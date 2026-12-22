@@ -20,7 +20,7 @@ export interface ActivityContext extends DialogContext {
   getState(): Workspace;
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   go(page: Page): void;
-  openRoom(id: string): void;
+  openRoom(id: string, messageId?: string): void;
   editRecord(kind: 'task' | 'event', id: string): void;
   /** Asks the system to let agents work in other apps. */
   allowControl?(): Promise<void>;
@@ -87,7 +87,7 @@ function toggle(id: string) {
 function openMessage(ctx: ActivityContext, id: string) {
   const [roomId = '', messageId = ''] = id.split('|');
   ctx.close();
-  ctx.openRoom(roomId);
+  ctx.openRoom(roomId, messageId);
   const turn = find(`[data-action="extract-task"][data-id="${escape(messageId)}"]`)?.closest(
     'article',
   );

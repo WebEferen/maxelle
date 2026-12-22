@@ -199,6 +199,12 @@
     visibility: visible;
   }
 }
+.log-more,
+.earlier {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0;
+}
 .conversation-empty p {
   margin-bottom: 16px;
 }

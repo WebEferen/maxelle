@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addMessage, createRoom, createWorkspace } from '@maxelle/core';
+import { addMessage, createRoom, createWorkspace, filesInProgress } from '@maxelle/core';
 import { conversationContext } from './conversation-context.js';
 import { decodeText } from './files.js';
 import { visibleDraft } from './growing-reply.js';
@@ -52,4 +52,11 @@ test('a message sends only the names of its files, and a file being written stay
   });
   assert.equal(visibleDraft('Ready.\n~~~~maxelle-file a.pdf\n# Se'), 'Ready.');
   assert.equal(visibleDraft('Ready.\n~~~~max'), 'Ready.');
+});
+
+test('a file shows while it is being written', () => {
+  const draft = 'Here it comes.\n\n~~~~maxelle-file Trip plan.pdf\n# Trip plan\n\nPack boots';
+  assert.deepEqual(filesInProgress(draft), [{ name: 'Trip plan.pdf', words: 4, done: false }]);
+  assert.equal(filesInProgress(draft + '\n~~~~')[0].done, true);
+  assert.deepEqual(filesInProgress('Just words.'), []);
 });

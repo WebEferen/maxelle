@@ -135,6 +135,10 @@ export function setRoomMuted(state: Workspace, id: string, muted: boolean): Work
   return replaceRoom(state, id, (room) => ({ ...room, muted }));
 }
 
+export function setRoomPinned(state: Workspace, id: string, pinned: boolean): Workspace {
+  return replaceRoom(state, id, (room) => ({ ...room, pinned }));
+}
+
 /** A room without a read marker predates unread tracking and counts as read. */
 export function unreadCount(room: Room): number {
   const { readAt } = room;

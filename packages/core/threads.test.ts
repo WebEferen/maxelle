@@ -149,3 +149,15 @@ test('deleting a room also erases what the assistant learned from it', () => {
   const { activity, memory } = core.assistantOf(core.deleteRoom(state, 'gone'));
   assert.deepEqual([activity, memory], [[], []]);
 });
+
+test('a pinned conversation stays pinned after a restart', () => {
+  let state = core.createRoom(core.createWorkspace(), {
+    id: 'p1',
+    title: 'Lisbon',
+    agentIds: ['mira'],
+  });
+  state = core.setRoomPinned(state, 'p1', true);
+  assert.equal(core.parseWorkspace(JSON.parse(JSON.stringify(state))).rooms[0].pinned, true);
+  assert.equal(core.setRoomPinned(state, 'p1', false).rooms[0].pinned, false);
+  assert.throws(() => core.setRoomPinned(state, 'nope', true), /not found/);
+});

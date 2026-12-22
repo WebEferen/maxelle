@@ -253,6 +253,7 @@ function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
     ...(groupId === undefined ? {} : { groupId }),
     ...(v.readAt === undefined ? {} : { readAt: instant(v.readAt) }),
     ...(v.muted === undefined ? {} : { muted: bool(v.muted, 'room.muted') }),
+    ...(v.pinned === undefined ? {} : { pinned: bool(v.pinned, 'room.pinned') }),
   };
 }
 function task(

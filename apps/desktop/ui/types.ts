@@ -29,6 +29,10 @@ export interface UIState {
   calendarView: CalendarViewMode;
   showDone: boolean;
   drafts: Map<string, string>;
+  /** How many conversations the list shows. */
+  listed?: number;
+  /** The first message shown of a conversation. Earlier ones come when scrolling up. */
+  since?: Map<string, number>;
   busy: Map<string, string>;
   errors: Map<string, string>;
   tools?: Map<string, string>;

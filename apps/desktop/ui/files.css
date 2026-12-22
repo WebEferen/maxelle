@@ -92,6 +92,33 @@
   min-height: 32px;
   padding: 0;
 }
+.file-cover.ghost {
+  position: relative;
+  align-content: center;
+  gap: 5px;
+}
+.ghost i {
+  width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: #6b6b6b;
+}
+.ghost i:last-child {
+  width: 14px;
+  margin-right: 10px;
+}
+.ghost-spin {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  border: 2px solid rgb(255 255 255 / 20%);
+  border-top-color: #fff;
+  border-radius: 50%;
+}
+.file-card.is-ghost .file-copy small {
+  font-variant-numeric: tabular-nums;
+}
 .is-missing {
   opacity: 0.75;
 }

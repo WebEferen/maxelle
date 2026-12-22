@@ -113,6 +113,7 @@ export class WebPane {
   /** The app was drawn again. */
   rendered(): void {
     if (this.#large && this.#opened !== this.#context.place()) void this.#resize(false);
+    else if (this.#root.hasAttribute('data-ghost') && !this.#context.live()) this.#beat();
     else if (!this.#root.hidden) this.#status();
   }
 
@@ -152,7 +153,9 @@ export class WebPane {
 
   async #look(): Promise<void> {
     this.#state = await webViewState();
-    const open = this.#state.tabs.length > 0;
+    const ghost = !this.#state.tabs.length && !!this.#context.live();
+    const open = this.#state.tabs.length > 0 || ghost;
+    this.#root.toggleAttribute('data-ghost', ghost);
     if (open !== !this.#root.hidden) {
       this.#root.hidden = !open;
       if (!open) {
@@ -163,6 +166,7 @@ export class WebPane {
     }
     if (!open) return this.#settle();
     this.#paint();
+    if (ghost) return this.#settle();
     const ask = this.#context.live()?.status.ask;
     // Signing in needs the real page, so it comes forward by itself.
     if (ask && ask.id !== this.#asked) {
