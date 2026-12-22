@@ -36,6 +36,7 @@ const shutdown = new AbortController();
 
 // Only errors composed locally may cross the HTTP boundary. SDK errors can
 // contain request headers, prompt fragments or provider-specific diagnostics.
+const limitReached = 'The provider rate limit or billing limit was reached.';
 const publicErrors = new Set([
   'Add an OpenAI API key in Settings.',
   'Choose a model downloaded to this computer.',
@@ -79,7 +80,12 @@ async function modelReply(
     if (status === 401 || status === 403)
       throw new ApiError(403, 'The provider rejected the credentials or model.');
     if (status === 429)
-      throw new ApiError(429, 'The provider rate limit or billing limit was reached.');
+      throw new ApiError(
+        429,
+        error instanceof Error && error.message.startsWith(limitReached)
+          ? error.message
+          : limitReached,
+      );
     throw new ApiError(
       503,
       'Could not get a reply. Check the provider, model, credentials and connection.',

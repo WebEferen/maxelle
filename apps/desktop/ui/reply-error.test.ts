@@ -25,6 +25,17 @@ test('known failures become plain lines and offer a model choice when settings c
   }
 });
 
+test('a spent plan limit says when it resets', () => {
+  const problem = replyProblem(
+    'The provider rate limit or billing limit was reached. It resets Dec 26th, 2026 11:33 PM. (429)',
+  );
+  assert.equal(
+    problem.text,
+    'No reply: the provider limit was reached. It resets Dec 26th, 2026 11:33 PM.',
+  );
+  assert.equal(problem.chooseModel, true);
+});
+
 test('the preview has nothing to retry and workspace errors keep their own words', () => {
   assert.deepEqual(replyProblem(previewReply), {
     text: 'Saved here. ' + previewReply,

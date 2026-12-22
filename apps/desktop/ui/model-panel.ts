@@ -92,6 +92,8 @@ const providers = ['codex-sdk', 'claude-sdk', 'openai', 'ollama'] as const;
 
 export function createModelPanel(ctx: ModelPanelContext) {
   const lists = new Map<string, ModelList>();
+  /** The model each provider had when it was last left. */
+  const last = new Map<string, string>();
   let statuses: AccountStatuses | undefined;
   let provider = '';
   const root = () => document.getElementById('model-panel');
@@ -212,7 +214,10 @@ export function createModelPanel(ctx: ModelPanelContext) {
         // The tab reads as chosen, so messages must really go there.
         if (provider !== id || id === ctx.getState().settings.provider) return;
         if (reason(id) || list?.state !== 'ready' || !list.models.length) return;
-        await ctx.save({ provider: id, model: pickModel(list.models, '', false).value });
+        const { settings } = ctx.getState();
+        last.set(settings.provider, settings.model);
+        const model = last.get(id) ?? pickModel(list.models, '', false).value;
+        await ctx.save({ provider: id, model });
         draw();
       }
     },

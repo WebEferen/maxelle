@@ -50,6 +50,13 @@ export function replyProblem(raw: string): ReplyProblem {
   if (access) return { text: raw.replace(/ \(\d+\)$/, ''), access: true, retry: true };
   if (/^(?:The task |Another task |No supported browser)/.test(raw))
     return { text: raw.replace(/ \(\d+\)$/, ''), retry: true };
+  const resets = /limit was reached\. It resets (.+?)\.(?: \(\d+\))?$/.exec(raw)?.[1];
+  if (resets)
+    return {
+      text: `No reply: the provider limit was reached. It resets ${resets}.`,
+      chooseModel: true,
+      retry: true,
+    };
   const match = known.find(([pattern]) => pattern.test(raw));
   return match
     ? { text: match[1], chooseModel: match[2] ?? false, retry: true }

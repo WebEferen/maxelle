@@ -4,7 +4,13 @@ import { access } from 'node:fs/promises';
 import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
 import { createRegistry, type ModelAdapter, type ModelTurn } from './registry.js';
 import { ollamaAdapter, openaiAdapter } from './api.js';
-import { claudeAdapter, codexAdapter, type ClaudeQuery, type SignedInProfiles } from './agents.js';
+import {
+  claudeAdapter,
+  codexAdapter,
+  limitError,
+  type ClaudeQuery,
+  type SignedInProfiles,
+} from './agents.js';
 
 const input: ModelTurn = {
   provider: 'custom',
@@ -177,4 +183,15 @@ test('a signed-in account is used instead of a saved key', async () => {
     if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = previous;
   }
+});
+
+test('a spent plan limit keeps its reset time and nothing else', () => {
+  const error = limitError(
+    'You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 26th, 2026 11:33 PM.',
+  );
+  assert.equal(
+    error?.message,
+    'The provider rate limit or billing limit was reached. It resets Dec 26th, 2026 11:33 PM.',
+  );
+  assert.equal(limitError('connection refused'), undefined);
 });

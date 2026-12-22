@@ -70,6 +70,19 @@ export interface SignedInProfiles {
   codexStore: string;
 }
 
+/** The CLIs report a spent limit, and when it resets, only in their message. */
+export function limitError(message: string): Error | undefined {
+  if (!/usage limit|rate limit|credit balance/i.test(message)) return undefined;
+  const resets = /try again at ([\w ,:]{4,40})/i.exec(message)?.[1].trim();
+  return Object.assign(
+    new Error(
+      'The provider rate limit or billing limit was reached.' +
+        (resets ? ` It resets ${resets}.` : ''),
+    ),
+    { status: 429 },
+  );
+}
+
 /** Longest wait for one tool, which includes the person's answer. */
 const toolSeconds = 900;
 const maxToolTurns = 80;
@@ -145,7 +158,10 @@ export function claudeAdapter(
           for await (const event of session) {
             if (event.type === 'result') {
               if (event.subtype !== 'success' || event.is_error)
-                throw new Error('Claude did not finish this turn.');
+                throw (
+                  limitError(event.subtype === 'success' ? event.result : '') ??
+                  new Error('Claude did not finish this turn.')
+                );
               return event.result;
             }
           }
@@ -216,8 +232,11 @@ export function codexAdapter(
         const found = tools
           ? `\nYour tools are ${tools.list.map(({ name }) => name).join(', ')} from the server "maxelle". Find them with one tool_search call first. Use no other tools.`
           : '';
-        const result = await thread.run(transcript(messages) + found, { signal });
-        return result.finalResponse;
+        try {
+          return (await thread.run(transcript(messages) + found, { signal })).finalResponse;
+        } catch (error) {
+          throw limitError(error instanceof Error ? error.message : '') ?? error;
+        }
       };
       return isolatedTurn((root, work) =>
         profiles && signedIn
