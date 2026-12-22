@@ -149,7 +149,10 @@ export class Assistant {
     });
     const covered =
       attention.candidate?.eventId !== undefined &&
-      this.currentBriefs(now).some((brief) => brief.eventId === attention.candidate?.eventId);
+      [
+        decision.action === 'ask' ? decision.event?.id : undefined,
+        ...this.currentBriefs(now).map((brief) => brief.eventId),
+      ].includes(attention.candidate.eventId);
     this.view = {
       routines: engine.detectRoutines(context, now),
       status: decision.reason,
