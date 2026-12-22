@@ -202,3 +202,39 @@ test('workspace decoder retains valid relations, limits fields, and restores the
   assert.throws(() => core.parseWorkspace(missingAgent), /room.agentIds/);
   assert.throws(() => core.parseWorkspace({ version: 2 }), /version/);
 });
+
+test('a weekly event becomes separate ordinary events that can be edited alone', () => {
+  const original = core.createWorkspace();
+  const input = {
+    id: 'w1',
+    title: 'Planning',
+    date: '2026-12-22',
+    start: '09:00',
+    end: '10:00',
+    reminderAt: '2026-12-22T08:00:00.000Z',
+  };
+  const state = core.addWeeklyEvents(original, input, 3);
+  assert.equal(original.events.length, 0);
+  assert.deepEqual(
+    state.events.map((event) => event.date),
+    ['2026-12-22', '2026-12-29', '2027-01-05'],
+  );
+  assert.equal(new Set(state.events.map((event) => event.id)).size, 3);
+  assert.equal(state.events[0].id, 'w1');
+  for (const [week, event] of state.events.entries()) {
+    const expected = new Date(input.reminderAt);
+    expected.setDate(expected.getDate() + week * 7);
+    assert.equal(event.reminderAt, expected.toISOString());
+  }
+  assert.equal(core.removeEvent(state, 'w1').events.length, 2);
+  assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(state))).events, state.events);
+});
+
+test('a weekly event rejects counts outside 2 to 12 and invalid times', () => {
+  const state = core.createWorkspace();
+  const input = { title: 'Planning', date: '2026-12-22', start: '09:00', end: '10:00' };
+  for (const weeks of [0, 1, 13, 2.5, Number.NaN])
+    assert.throws(() => core.addWeeklyEvents(state, input, weeks), /2 to 12/);
+  assert.throws(() => core.addWeeklyEvents(state, { ...input, end: '08:00' }, 4), /end after/);
+  assert.equal(core.addWeeklyEvents(state, input, 12).events.length, 12);
+});

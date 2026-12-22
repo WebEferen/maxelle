@@ -26,6 +26,17 @@ import {
   decodeResult,
   decodeTools,
 } from './integration-responses.js';
+import {
+  needsToken,
+  partStatus,
+  services,
+  tokenGuide,
+  webhookSteps,
+  type Check,
+  type Part,
+  type Service,
+} from './integration-catalog.js';
+import { describeParameters, renderResult } from './integration-results.js';
 
 type InstallInput = { name?: string; url?: string; token?: string };
 type SourcePayload = {
@@ -88,6 +99,8 @@ let inboxProblem = false;
 let generation = 0;
 const pending = new Set<string>();
 const toolsById = new Map<string, ReadTool[]>();
+const checks = new Map<string, Check>();
+const inFlight = new Map<string, Promise<Check>>();
 
 const button = (cmd: string, label: string, id = '', css = 'soft', disabled = false) =>
   action('integration-' + cmd, label, { id, className: css, disabled });
@@ -97,7 +110,14 @@ const installFor = (provider: string) => installed.find((item) => item.provider 
 const findRecord = (id: string) => installed.find((item) => item.id === id);
 const formatTime = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-US');
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
 };
 
 export async function loadIntegrations(ctx: IntegrationContext): Promise<void> {
@@ -122,6 +142,7 @@ export async function loadIntegrations(ctx: IntegrationContext): Promise<void> {
     events = inbox.status === 'fulfilled' ? inbox.value : [];
     inboxProblem = inbox.status === 'rejected';
     status = 'ready';
+    checkInstalled(ctx);
   } catch {
     if (generation !== request) return;
     status = 'failed';
@@ -130,67 +151,47 @@ export async function loadIntegrations(ctx: IntegrationContext): Promise<void> {
   ctx.render();
 }
 
-function installButton(provider: string, label: string) {
-  const record = installFor(provider);
-  return record
-    ? button('detail', label + ' settings', record.id)
-    : button('install', label, provider, 'soft', status !== 'ready');
+const redraw = (ctx: IntegrationContext) => {
+  if (document.querySelector('.integrations-page')) ctx.render();
+};
+
+function forgetCheck(id: string) {
+  checks.delete(id);
+  inFlight.delete(id);
 }
 
-function tile(
-  name: string,
-  glyph: 'github' | 'learn' | 'mcp' | 'webhook',
-  summary: string,
-  actions: string,
-  kind: string,
-) {
-  return `<li class="integration-entry"><article class="integration-tile">
-    <span class="integration-mark glyph-${kind}" aria-hidden="true">${icon(glyph)}</span>
-    <div class="integration-copy"><h3>${e(name)}</h3><p>${e(summary)}</p><div class="integration-tags">${actions}</div></div></article></li>`;
+/** Callers that arrive while a check runs share it. */
+function runCheck(ctx: IntegrationContext, record: InstalledIntegration): Promise<Check> {
+  const current = inFlight.get(record.id);
+  if (current) return current;
+  checks.set(record.id, { state: 'checking' });
+  redraw(ctx);
+  const attempt: Promise<Check> = integrationRequest('POST', apiPath(record, '/test'), {})
+    .then(decodeCheck)
+    .then(
+      (outcome): Check => ({ state: outcome.ok ? 'ok' : 'failed', detail: outcome.detail }),
+      (error: unknown): Check => ({
+        state: 'failed',
+        detail: error instanceof Error ? error.message : String(error),
+      }),
+    )
+    .then((result) => {
+      // Removal or new settings forget this attempt, so a late answer is dropped.
+      if (inFlight.get(record.id) === attempt) {
+        inFlight.delete(record.id);
+        checks.set(record.id, result);
+        redraw(ctx);
+      }
+      return result;
+    });
+  inFlight.set(record.id, attempt);
+  return attempt;
 }
 
-function catalogTiles() {
-  const github = catalog.find((item) => item.id === 'github');
-  const webhook = catalog.find((item) => item.id === 'github-webhook');
-  const result = [];
-  if (github || webhook) {
-    const actions =
-      (github ? installButton('github', 'MCP') : '') +
-      (webhook ? installButton('github-webhook', 'Webhook') : '');
-    const summary =
-      github && webhook
-        ? 'Read repositories or receive events as they happen.'
-        : github
-          ? 'Read repository information and approved tools.'
-          : 'Receive repository events as they happen.';
-    result.push(tile('GitHub', 'github', summary, actions, 'repository'));
-  }
-  for (const item of catalog.filter(
-    (entry) => entry.id !== 'github' && entry.id !== 'github-webhook',
-  )) {
-    const isMcp = item.kind === 'mcp';
-    const current = installFor(item.id);
-    const command = current
-      ? button('detail', 'Settings', current.id)
-      : button(
-          'install',
-          isMcp ? 'Install MCP' : 'Set up webhook',
-          item.id,
-          'soft',
-          status !== 'ready',
-        );
-    const glyph = item.id === 'microsoft-learn' ? 'learn' : isMcp ? 'mcp' : 'webhook';
-    result.push(
-      tile(
-        item.name,
-        glyph,
-        item.description || (isMcp ? 'Remote MCP server.' : 'Incoming event webhook.'),
-        command,
-        glyph,
-      ),
-    );
-  }
-  return result.join('');
+function checkInstalled(ctx: IntegrationContext) {
+  for (const part of services(catalog, installed).flatMap((service) => service.parts))
+    if (part.record?.kind === 'mcp' && !needsToken(part) && !checks.has(part.record.id))
+      runCheck(ctx, part.record).catch((error: unknown) => console.warn('Connection:', error));
 }
 
 function displayUrl(value: string) {
@@ -202,24 +203,52 @@ function displayUrl(value: string) {
   }
 }
 
-function installedList() {
-  if (!installed.length) return '<p class="integration-empty">No integrations installed yet.</p>';
-  return `<div class="list">${installed
-    .map(
-      (r) =>
-        `<button type="button" class="row integration-row" data-action="integration-detail" data-id="${e(r.id)}">
-      <span class="integration-mark">${icon(r.kind === 'mcp' ? 'mcp' : 'webhook')}</span>
-      <span class="row-body"><strong>${e(r.name)}</strong><small>${e(r.kind === 'mcp' ? displayUrl(r.url) : r.webhookPath)}</small></span>
-      <span class="pill">${r.kind === 'mcp' ? 'MCP' : 'Webhook'}</span>${icon('right')}</button>`,
-    )
-    .join('')}</div>`;
+const roleName = { tools: 'Tools', events: 'Events' } as const;
+
+function partRow(service: Service, part: Part) {
+  const record = part.record;
+  const subject = service.name + ' ' + roleName[part.role].toLowerCase();
+  const act = (cmd: string, label: string, id: string, css = 'soft') =>
+    action('integration-' + cmd, label, {
+      id,
+      className: css,
+      aria: label + ' ' + subject,
+      disabled: status !== 'ready',
+    });
+  const state = partStatus(part, record && checks.get(record.id), events, formatTime);
+  const actions = !record
+    ? act('install', 'Connect', part.entry?.id ?? '')
+    : (needsToken(part)
+        ? act('token', 'Add token', record.id, 'primary')
+        : part.role === 'tools'
+          ? act('check', 'Test', record.id)
+          : '') + act('detail', 'Manage', record.id, 'text-button');
+  return `<li class="service-part" data-tone="${state.tone}"><div class="service-state"><strong>${roleName[part.role]}</strong><span class="service-status"><i aria-hidden="true"></i>${e(state.label)}</span>${state.detail ? `<small>${e(state.detail)}</small>` : ''}</div><div class="service-actions">${actions}</div></li>`;
+}
+
+function serviceCard(service: Service) {
+  const glyph =
+    service.key === 'github'
+      ? 'github'
+      : service.key === 'microsoft-learn'
+        ? 'learn'
+        : service.parts[0].role === 'tools'
+          ? 'mcp'
+          : 'webhook';
+  return `<li class="service" data-motion="service:${e(service.key)}"><div class="service-head"><span class="integration-mark" aria-hidden="true">${icon(glyph)}</span><div class="integration-copy"><h3>${e(service.name)}</h3><p>${e(service.description)}</p></div></div><ul class="service-parts">${service.parts.map((part) => partRow(service, part)).join('')}</ul></li>`;
+}
+
+function serviceSection(title: string, list: Service[]) {
+  return list.length
+    ? `<section class="integration-section"><div class="integration-section-head"><h2>${title}</h2></div><ul class="integration-catalog">${list.map(serviceCard).join('')}</ul></section>`
+    : '';
 }
 
 function inboxView() {
   if (inboxProblem) return '<p class="integration-empty">The event inbox could not be loaded.</p>';
   if (!events.length)
     return '<p class="integration-empty">Incoming webhook deliveries will appear here.</p>';
-  return `<div class="list">${events.map((item) => `<div class="row integration-row" tabindex="-1" data-delivery-id="${e(item.id)}">${icon('bell')}<div class="row-body"><strong>${e(item.summary || item.type)}</strong><small>${e([item.repository, formatTime(item.receivedAt)].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>`;
+  return `<ul class="list">${events.map((item) => `<li class="row integration-row" tabindex="-1" data-delivery-id="${e(item.id)}" data-motion="delivery:${e(item.id)}">${icon('bell')}<div class="row-body"><strong>${e(item.summary || item.type)}</strong><small>${e([item.repository, formatTime(item.receivedAt)].filter(Boolean).join(' · '))}</small></div></li>`).join('')}</ul>`;
 }
 
 export function integrationView() {
@@ -227,21 +256,26 @@ export function integrationView() {
     status === 'preview'
       ? '<p class="notice">Open the desktop app to install integrations and receive events.</p>'
       : status === 'failed'
-        ? `<div class="notice">${e(problem)} ${button('reload', 'Retry')}</div>`
+        ? `<div class="notice" role="alert">${e(problem)} ${button('reload', 'Retry')}</div>`
         : status === 'loading'
           ? '<p class="integration-loading" role="status">Loading integrations…</p>'
           : '';
-  const tiles = catalogTiles();
+  const list = services(catalog, installed);
+  const connected = (service: Service) => service.parts.some((part) => part.record);
   return `<section class="page integrations-page">${titleBlock('Integrations', '', button('custom', 'Add custom MCP', '', 'soft integration-custom', status !== 'ready'))}
     <p class="integration-intro">Choose what your team can read and which events reach your inbox.</p>${alerts}
-    <div class="integration-layout${status === 'ready' ? '' : ' catalog-only'}"><section class="integration-catalog-section"><div class="integration-section-head"><h2>Catalog</h2></div>
-      ${tiles ? `<ul class="integration-catalog">${tiles}</ul>` : '<p class="integration-empty">No catalog integrations are available.</p>'}</section>
+    ${serviceSection('Your integrations', list.filter(connected))}
+    ${
+      serviceSection(
+        'Catalog',
+        list.filter((service) => !connected(service)),
+      ) || (list.length ? '' : '<p class="integration-empty">No integrations are available.</p>')
+    }
     ${
       status === 'ready'
-        ? `<div class="integration-side"><section class="integration-section"><div class="integration-section-head"><h2>Installed</h2></div>${installedList()}</section>
-      <section class="integration-section" id="event-inbox" tabindex="-1"><div class="integration-section-head"><h2>Event inbox</h2>${button('reload', 'Refresh', '', 'integration-refresh')}</div>${inboxView()}</section></div>`
+        ? `<section class="integration-section" id="event-inbox" tabindex="-1"><div class="integration-section-head"><h2>Event inbox</h2>${button('reload', 'Refresh', '', 'integration-refresh')}</div>${inboxView()}</section>`
         : ''
-    }</div>
+    }
   </section>`;
 }
 
@@ -250,48 +284,71 @@ function requireReady(ctx: IntegrationContext) {
     throw new Error('Open an available desktop integrations service to continue.');
 }
 
-function passwordField(required: boolean) {
+function passwordField(required: boolean, guide = tokenGuide('')) {
   return field(
-    required ? 'Access token' : 'Access token (optional)',
+    required ? guide.label : 'New access token (optional)',
     controlInput({
       type: 'password',
       name: 'token',
-      attrs: { autocomplete: 'off', spellcheck: 'false', maxlength: 4096, required },
+      attrs: {
+        autocomplete: 'off',
+        spellcheck: 'false',
+        maxlength: 4096,
+        required,
+        placeholder: guide.placeholder,
+      },
     }),
   );
 }
 
-function openInstall(ctx: IntegrationContext, provider: string, record?: ConnectorCatalogEntry) {
-  const custom = provider === 'custom';
-  if (!custom && !record) throw new Error('This integration is no longer available.');
-  const mcp = custom || record?.kind === 'mcp';
-  const content = custom
-    ? field(
-        'Server name',
-        controlInput({
-          name: 'name',
-          attrs: { required: true, maxlength: 80, placeholder: 'My MCP server' },
-        }),
-      ) +
-      field(
-        'HTTPS endpoint',
-        controlInput({
-          name: 'url',
-          type: 'url',
-          attrs: {
-            required: true,
-            placeholder: 'https://example.com/mcp',
-            autocomplete: 'off',
-            spellcheck: 'false',
-          },
-        }),
-      )
-    : `<p class="muted small">${e(record?.description || record?.name || provider)}</p>`;
+const steps = (list: string[]) =>
+  `<ol class="guide-steps">${list.map((step) => `<li>${e(step)}</li>`).join('')}</ol>`;
+const connect = (label: string) =>
+  controlButton({ type: 'submit', variant: 'primary', label, className: 'primary' });
+
+function openCustom(ctx: IntegrationContext) {
   ctx.modal(
-    custom ? 'Add a custom MCP server' : 'Connect ' + (record?.name || provider),
-    `<form class="stack" id="integration-install" data-id="${e(provider)}">${content}${custom || record?.requiresToken ? passwordField(!custom) : ''}
-      <p class="integration-field-help">${custom ? 'Use a trusted HTTPS endpoint. Tools marked read-only by a custom server still run on that server.' : e(record?.tokenHelp || 'Use a token with only the permissions this integration needs.')}</p>
-      ${controlButton({ type: 'submit', variant: 'primary', label: mcp ? 'Install MCP' : 'Set up webhook' })}</form>`,
+    'Add a custom MCP server',
+    `<form class="stack" id="integration-install" data-id="custom">${field(
+      'Server name',
+      controlInput({
+        name: 'name',
+        attrs: { required: true, maxlength: 80, placeholder: 'My MCP server' },
+      }),
+    )}${field(
+      'HTTPS endpoint',
+      controlInput({
+        name: 'url',
+        type: 'url',
+        attrs: {
+          required: true,
+          placeholder: 'https://example.com/mcp',
+          autocomplete: 'off',
+          spellcheck: 'false',
+        },
+      }),
+    )}${field(
+      'Access token (optional)',
+      controlInput({
+        type: 'password',
+        name: 'token',
+        attrs: { autocomplete: 'off', spellcheck: 'false', maxlength: 4096 },
+      }),
+    )}<p class="integration-field-help">Use a trusted HTTPS endpoint. Tools marked read-only by a custom server still run on that server.</p>${connect('Connect')}</form>`,
+  );
+}
+
+/** The one dialog for a token: first connection, or again after a restart. */
+function openToken(
+  ctx: IntegrationContext,
+  entry: ConnectorCatalogEntry,
+  record?: InstalledIntegration,
+) {
+  const name = entry.name.replace(/ MCP$/, '');
+  const guide = tokenGuide(entry.id, entry.tokenHelp);
+  ctx.modal(
+    record ? `Add your ${name} token again` : 'Connect ' + name,
+    `<form class="stack" id="integration-${record ? 'update' : 'install'}" data-id="${e(record?.id ?? entry.id)}">${record ? `<input type="hidden" name="name" value="${e(record.name)}">` : ''}${steps(guide.steps)}${passwordField(true, guide)}<p class="integration-field-help">The token is kept in memory on this device and cleared when Maxelle restarts.</p>${connect('Connect')}</form>`,
   );
 }
 
@@ -338,17 +395,25 @@ async function createIntegration(
   if (result.webhookSecret) showWebhookSetup(ctx, result.integration, result.webhookSecret);
   else {
     ctx.close();
-    ctx.notice(result.integration.name + ' installed.');
+    await reportCheck(ctx, result.integration);
   }
 }
 
+async function reportCheck(ctx: IntegrationContext, record: InstalledIntegration) {
+  const result = await runCheck(ctx, record);
+  if (result.state !== 'checking')
+    ctx.notice(
+      result.state === 'ok'
+        ? record.name + ' connected.'
+        : record.name + ' failed. ' + result.detail,
+    );
+}
+
 function showWebhookSetup(ctx: IntegrationContext, record: InstalledIntegration, secret: string) {
-  const github = record.kind === 'github-webhook';
   ctx.modal(
     'Configure the webhook',
-    `<div class="integration-detail"><p>${github ? 'In your repository settings, add a webhook that forwards signed GitHub events to this route.' : 'Configure the event sender to deliver signed events to this route.'} Remote senders require a public HTTPS ingress.</p>
+    `<div class="integration-detail">${steps(webhookSteps(record.kind, record.webhookPath ?? ''))}
     <div><strong>Payload route</strong><code>${e(record.webhookPath)}</code></div>
-    <p class="small muted">${github ? 'Select application/json and the GitHub event types you want to receive.' : 'Use the signing format specified by the event sender and the Maxelle integration.'}</p>
     ${field('Signing secret · shown once', controlInput({ type: 'password', attrs: { id: 'integration-once-secret', readonly: true, autocomplete: 'off' } }))}
     <div class="integration-detail-actions">${button('reveal-secret', 'Show secret')}${button('copy-secret', 'Copy secret')}${action('close', 'Done', { className: 'primary' })}</div></div>`,
   );
@@ -382,7 +447,7 @@ async function showTools(ctx: IntegrationContext, r: InstalledIntegration) {
   const rows = tools
     .map(
       (t, i) =>
-        `<li><strong>${e(t.name)}</strong><small>${e(t.description || '')}</small>${button('tool', 'Open', r.id + ':' + i)}</li>`,
+        `<li><div><strong>${e(t.name)}</strong><small>${e(t.description || '')}</small></div>${action('integration-tool', 'Open', { id: r.id + ':' + i, className: 'soft', aria: 'Open ' + t.name })}</li>`,
     )
     .join('');
   ctx.modal(
@@ -395,13 +460,21 @@ function openTool(ctx: IntegrationContext, id: string) {
   const [recordId, index] = id.split(':');
   const tool = toolsById.get(recordId)?.[Number(index)];
   if (!tool || !findRecord(recordId)) throw new Error('Reload the tool list.');
+  const parameters = describeParameters(tool.inputSchema);
   ctx.modal(
     tool.name,
     `<form id="integration-call" data-id="${e(id)}" class="stack">
-    <p class="small muted">${e(tool.description || '')}</p>
-    <details><summary>Input schema</summary><pre class="integration-result">${e(JSON.stringify(tool.inputSchema || {}, null, 2))}</pre></details>
-    ${field('JSON arguments', '<textarea name="arguments" rows="5" required spellcheck="false">{}</textarea>')}
-    ${controlButton({ type: 'submit', variant: 'primary', label: 'Run read tool' })}</form>`,
+    <p class="small muted">${e(tool.description || '')}</p>${parameters.list}
+    ${field('Arguments (JSON)', `<textarea name="arguments" rows="5" required spellcheck="false">${e(parameters.template)}</textarea>`)}
+    ${connect('Run read tool')}</form>`,
+  );
+}
+
+function showResult(ctx: IntegrationContext, id: string, name: string, result: unknown) {
+  const raw = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+  ctx.modal(
+    name,
+    `<div class="integration-detail"><div class="result-view" tabindex="0" role="region" aria-label="Result">${renderResult(result)}</div><pre class="integration-result" id="integration-raw" tabindex="0" hidden>${e(raw)}</pre><div class="integration-detail-actions">${action('integration-tool', 'Run again', { id, className: 'soft' })}${action('integration-raw', 'Show raw response', { className: 'text-button' })}${action('close', 'Done', { className: 'primary' })}</div></div>`,
   );
 }
 
@@ -410,7 +483,20 @@ export async function integrationAction(
   id: string,
   ctx: IntegrationContext,
 ): Promise<void> {
-  if (actionName === 'integration-reload') return loadIntegrations(ctx);
+  if (actionName === 'integration-reload') {
+    checks.clear();
+    inFlight.clear();
+    return loadIntegrations(ctx);
+  }
+  if (actionName === 'integration-raw') {
+    const raw = document.getElementById('integration-raw');
+    const control = document.querySelector('[data-action="integration-raw"]');
+    if (!raw || !control) return;
+    raw.hidden = !raw.hidden;
+    control.textContent = raw.hidden ? 'Show raw response' : 'Hide raw response';
+    control.setAttribute('aria-label', control.textContent);
+    return;
+  }
   if (actionName === 'integration-copy-secret' || actionName === 'integration-reveal-secret') {
     const input = document.getElementById('integration-once-secret');
     if (!(input instanceof HTMLInputElement)) return;
@@ -437,17 +523,23 @@ export async function integrationAction(
     return;
   }
   requireReady(ctx);
-  if (actionName === 'integration-custom') return openInstall(ctx, 'custom');
+  if (actionName === 'integration-custom') return openCustom(ctx);
   if (actionName === 'integration-install') {
     const config = catalog.find((entry) => entry.id === id);
     if (!config) throw new Error('Reload the catalog.');
-    if (config.requiresToken) return openInstall(ctx, id, config);
+    if (config.requiresToken) return openToken(ctx, config);
     return once('install:' + id, () => createIntegration(ctx, id));
   }
   if (actionName === 'integration-tool') return openTool(ctx, id);
   const r = findRecord(id);
   if (!r) throw new Error('This integration is no longer installed.');
   if (actionName === 'integration-detail') return showDetails(ctx, r);
+  if (actionName === 'integration-token') {
+    const config = catalog.find((entry) => entry.id === r.provider);
+    if (!config) throw new Error('Reload the catalog.');
+    return openToken(ctx, config, r);
+  }
+  if (actionName === 'integration-check') return once('test:' + id, () => reportCheck(ctx, r));
   if (actionName === 'integration-edit' && r.kind === 'mcp') {
     ctx.modal(
       'MCP settings',
@@ -461,10 +553,11 @@ export async function integrationAction(
   }
   if (actionName === 'integration-tools') return once('tools:' + id, () => showTools(ctx, r));
   if (actionName === 'integration-test') {
-    const outcome = decodeCheck(await integrationRequest('POST', apiPath(r, '/test'), {}));
+    const outcome = await runCheck(ctx, r);
+    if (outcome.state === 'checking') return;
     ctx.modal(
       'Connection check',
-      `<div class="integration-detail"><strong>${outcome.ok ? 'Connected' : 'Could not connect'}</strong><p>${e(outcome.detail || '')}</p></div>`,
+      `<div class="integration-detail"><strong>${outcome.state === 'ok' ? 'Connected' : 'Could not connect'}</strong><p>${e(outcome.detail)}</p></div>`,
     );
   }
   if (actionName === 'integration-remove') {
@@ -477,6 +570,7 @@ export async function integrationAction(
     return once('remove:' + id, async () => {
       confirmRemoval(await integrationRequest('DELETE', apiPath(r)));
       toolsById.delete(id);
+      forgetCheck(id);
       ctx.close();
       await loadIntegrations(ctx);
       ctx.notice('Integration removed.');
@@ -520,9 +614,12 @@ export async function integrationSubmit(
       decodeInstall(await integrationRequest('POST', '/v1/integrations', body));
       delete body.token;
       toolsById.delete(id);
+      forgetCheck(id);
       ctx.close();
       await loadIntegrations(ctx);
-      ctx.notice('Integration settings saved.');
+      const saved = findRecord(id);
+      if (token && saved) await reportCheck(ctx, saved);
+      else ctx.notice('Integration settings saved.');
     });
   }
   if (form.id === 'integration-call') {
@@ -541,10 +638,7 @@ export async function integrationSubmit(
       const result = decodeResult(
         await integrationRequest('POST', apiPath(r, '/call'), { name: tool.name, arguments: args }),
       );
-      ctx.modal(
-        tool.name,
-        `<div class="integration-detail"><strong>Result</strong><pre class="integration-result">${e(typeof result === 'string' ? result : JSON.stringify(result, null, 2))}</pre></div>`,
-      );
+      showResult(ctx, id, tool.name, result);
     });
   }
 }

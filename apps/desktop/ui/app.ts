@@ -57,7 +57,16 @@ import {
 import type { Task, CalendarEvent, Workspace } from '@maxelle/core';
 import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js';
 import { isNavigationPage } from './types.js';
-import { desktopShell, readSidebarPreference, writeSidebarPreference } from './navigation.js';
+import {
+  desktopShell,
+  readCalendarView,
+  readSidebarPreference,
+  writeCalendarView,
+  writeSidebarPreference,
+} from './navigation.js';
+import { createMotion } from './motion.js';
+import { focusSelector, restoreFocus } from './focus.js';
+import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext } from './conversation-context.js';
 import { installControls } from '@maxelle/design-system';
@@ -79,7 +88,8 @@ const ui: UIState = {
   selected: 'maxelle',
   speaker: 'maxelle',
   day: dateKey(),
-  scope: 'open',
+  calendarView: readCalendarView(),
+  showDone: false,
   drafts: new Map<string, string>(),
   busy: new Map<string, string>(),
   errors: new Map<string, string>(),
@@ -97,6 +107,9 @@ let expanded = readSidebarPreference();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
 let homeDraft = '';
+const motion = createMotion();
+let renderedPage = '';
+let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
 const agentById = (id: string) => store.current.agents.find((a) => a.id === id);
 const nativeErrors: Record<string, string> = {
@@ -121,10 +134,9 @@ function notice(text: string, openRoomId?: string) {
       'beforeend',
       btn('thread-open', 'Open', { id: openRoomId, className: 'toast-open' }),
     );
-  toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    toast.hidden = true;
+    toast.replaceChildren();
   }, 5500);
 }
 
@@ -220,6 +232,13 @@ function threadContext(): ThreadContext {
   };
 }
 function modal(title: string, body: string) {
+  if (!dialog.open) {
+    // A menu item is hidden once its menu closes, so return to the menu's button.
+    const menuButton = document.activeElement
+      ?.closest('[data-jx-menu]')
+      ?.querySelector('[data-jx-trigger]');
+    dialogOpener = focusSelector(menuButton ?? document.activeElement);
+  }
   dialogBody.innerHTML =
     '<header class="dialog-head"><h2 id="dialog-title">' +
     e(title) +
@@ -229,7 +248,11 @@ function modal(title: string, body: string) {
     body +
     '<p class="form-error" id="dialog-error" role="alert" hidden></p>';
   if (!dialog.open) dialog.showModal();
-  dialogBody.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select')?.focus();
+  (
+    dialogBody.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select') ??
+    dialogBody.querySelector<HTMLElement>(':not(.dialog-head) button:not(:disabled)') ??
+    dialogBody.querySelector<HTMLElement>('button')
+  )?.focus();
 }
 function close() {
   if (dialog.open) dialog.close();
@@ -254,13 +277,18 @@ function render(background = false) {
   const room = currentRoom();
   if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
   else if (ui.page === 'chats') body = views.roomList(store.current, collapsedGroups);
-  else if (ui.page === 'calendar') body = views.calendarView(store.current, ui.day);
-  else if (ui.page === 'tasks') body = views.tasksView(store.current, ui.scope);
+  else if (ui.page === 'calendar')
+    body = views.calendarView(store.current, ui.day, ui.calendarView);
+  else if (ui.page === 'tasks')
+    body = views.tasksView(store.current, ui.showDone, ui.drafts.get('quick-task'));
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'settings') body = views.settingsView(store.current, ui, native);
   else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant));
+  const page = ui.page === 'room' ? 'room:' + ui.roomId : ui.page;
+  const held = page === renderedPage ? focusSelector(document.activeElement) : '';
+  renderedPage = page;
   paint(desktopShell(ui.page, expanded, body), background);
   if (ui.page === 'team') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
@@ -270,6 +298,8 @@ function render(background = false) {
     const thread = document.querySelector('#thread');
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
+  if (!app.contains(document.activeElement)) restoreFocus(app, held);
+  motion(app.querySelector('.workspace-content'), page);
   threadsRendered(threadContext());
   activityRendered(activityContext(), ui.page);
 }
@@ -450,7 +480,28 @@ function sourceTask(id: string) {
       agentId: message.agentId || ui.speaker,
     });
 }
-async function handleAction(action: string, id: string, button: HTMLButtonElement) {
+/** Lets the check mark land before the row moves to its new group. */
+async function toggleTask(id: string, button: HTMLButtonElement) {
+  const item = store.current.tasks.find((t) => t.id === id);
+  if (!item) throw new Error('Task not found.');
+  const position = [...app.querySelectorAll('.task-toggle')].indexOf(button);
+  button.setAttribute('aria-pressed', String(!item.done));
+  button.closest('.work-row')?.classList.add(item.done ? 'is-reopening' : 'is-completing');
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    await new Promise((resolve) => setTimeout(resolve, 240));
+  await commit((s) => core.updateTask(s, id, { done: !item.done }));
+  render();
+  const toggles = app.querySelectorAll<HTMLElement>('.task-toggle');
+  if (position >= 0 && !restoreFocus(app, focusSelector(button)))
+    (toggles[Math.min(position, toggles.length - 1)] ?? app.querySelector('#quick-task'))?.focus();
+  notice(item.done ? 'Task reopened.' : 'Task done.');
+}
+async function handleAction(
+  action: string,
+  id: string,
+  button: HTMLButtonElement,
+  keyboard: boolean,
+) {
   if (action === 'assist-replay') {
     startOnboarding(store.current, true);
     render();
@@ -483,8 +534,11 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
     case 'go':
       if (isNavigationPage(id)) {
         await go(id);
+        // A pointer user keeps no focus ring or tooltip on the dock.
         app
-          .querySelector<HTMLButtonElement>('.dock-link[aria-current="page"]')
+          .querySelector<HTMLElement>(
+            keyboard ? '.dock-link[aria-current="page"]' : '#main-content',
+          )
           ?.focus({ preventScroll: true });
       }
       break;
@@ -547,18 +601,34 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
     case 'edit-event':
       recordEditor('event', id);
       break;
-    case 'filter-tasks':
-      if (id === 'open' || id === 'done' || id === 'all') ui.scope = id;
+    case 'toggle-done':
+      ui.showDone = !ui.showDone;
       render();
       break;
     case 'toggle-task':
-      await commit((s) => {
-        const item = s.tasks.find((t) => t.id === id);
-        if (!item) throw new Error('Task not found.');
-        return core.updateTask(s, id, { done: !item.done });
-      });
+      await toggleTask(id, button);
+      break;
+    case 'calendar-view':
+      if (id !== 'day' && id !== 'week') break;
+      ui.calendarView = id;
+      writeCalendarView(id);
       render();
       break;
+    case 'week-day':
+      ui.day = id;
+      ui.calendarView = 'day';
+      writeCalendarView('day');
+      render();
+      app
+        .querySelector<HTMLElement>('[data-action="calendar-view"][data-id="day"]')
+        ?.focus({ preventScroll: true });
+      break;
+    case 'slot': {
+      const [date, start] = id.split('|');
+      const end = clockText(Math.min(minutes(start) + 60, 23 * 60 + 59));
+      recordEditor('event', '', { date, start, end });
+      break;
+    }
     case 'date':
       ui.day = id;
       render();
@@ -657,6 +727,7 @@ async function handleForm(form: HTMLFormElement) {
     case 'record-form': {
       const kind = form.dataset.kind;
       let moved = 0;
+      let weeks = 0;
       const id = form.dataset.id;
       const local = get('reminder');
       const common = {
@@ -680,7 +751,14 @@ async function handleForm(form: HTMLFormElement) {
         // The input has minute precision, so an untouched reminder must not count as an edit.
         const untouched = (kept ?? '').slice(0, 16) === common.reminderAt.slice(0, 16);
         if (untouched && kept) event.reminderAt = kept;
-        await commit((s) => (id ? core.updateEvent(s, id, event) : core.addEvent(s, event)));
+        weeks = id ? 0 : Number(get('repeat'));
+        await commit((s) =>
+          id
+            ? core.updateEvent(s, id, event)
+            : weeks
+              ? core.addWeeklyEvents(s, event, weeks)
+              : core.addEvent(s, event),
+        );
         if (id && untouched) moved = core.movedReminders(before, store.current);
       } else throw new Error('Unknown planner record.');
       close();
@@ -688,11 +766,23 @@ async function handleForm(form: HTMLFormElement) {
       notice(
         kind === 'task'
           ? 'Task saved.'
-          : moved
-            ? `Event saved. ${moved === 1 ? 'Its reminder' : moved + ' reminders'} moved with it.`
-            : 'Event saved.',
+          : weeks
+            ? weeks + ' weekly events saved.'
+            : moved
+              ? `Event saved. ${moved === 1 ? 'Its reminder' : moved + ' reminders'} moved with it.`
+              : 'Event saved.',
       );
       await checkReminders();
+      break;
+    }
+    case 'quick-task-form': {
+      const title = get('title');
+      if (!title) break;
+      await commit((s) => core.addTask(s, { title }));
+      ui.drafts.delete('quick-task');
+      render();
+      app.querySelector<HTMLInputElement>('#quick-task')?.focus();
+      notice('Task added.');
       break;
     }
     case 'provider-form':
@@ -733,7 +823,7 @@ document.addEventListener('click', (ev) => {
   if (!button || button.disabled) return;
   if (button.dataset.pending) return;
   button.dataset.pending = 'yes';
-  handleAction(button.dataset.action ?? '', button.dataset.id || '', button)
+  handleAction(button.dataset.action ?? '', button.dataset.id || '', button, ev.detail === 0)
     .catch(fail)
     .finally(() => {
       delete button.dataset.pending;
@@ -741,6 +831,8 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const input = ev.target;
+  if (input instanceof HTMLInputElement && input.id === 'quick-task')
+    ui.drafts.set('quick-task', input.value);
   if (
     !(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) ||
     input.name !== 'text'
@@ -756,7 +848,7 @@ document.addEventListener('change', (ev) => {
     const { dataset, checked } = ev.target;
     const done =
       dataset.assist === 'reminders'
-        ? handleAction('notifications', '', document.createElement('button'))
+        ? handleAction('notifications', '', document.createElement('button'), false)
         : settingChange(dataset.assist ?? '', checked, activityContext());
     done.catch((error: unknown) => {
       render();
@@ -792,7 +884,31 @@ document.addEventListener('submit', async (ev) => {
     delete form.dataset.submitting;
   }
 });
+const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  Home: [0, -Infinity],
+  End: [0, Infinity],
+};
 document.addEventListener('keydown', (ev) => {
+  const slot = ev.target;
+  const step = slotKeys[ev.key];
+  if (step && slot instanceof HTMLElement && slot.matches('.week-slot')) {
+    ev.preventDefault();
+    const columns = [...app.querySelectorAll('.week-column')].map((column) => [
+      ...column.querySelectorAll<HTMLElement>('.week-slot'),
+    ]);
+    const x = columns.findIndex((column) => column.includes(slot));
+    const column = columns[Math.min(Math.max(x + step[0], 0), columns.length - 1)];
+    const y = columns[x].indexOf(slot) + step[1];
+    const next = column[Math.min(Math.max(y, 0), column.length - 1)];
+    slot.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+    return;
+  }
   if (
     ev.key === 'Enter' &&
     (ev.ctrlKey || ev.metaKey) &&
@@ -805,6 +921,10 @@ document.addEventListener('keydown', (ev) => {
 });
 dialog.addEventListener('close', () => {
   if (!dialog.open) {
+    // The opener may have been rendered again while the dialog was up.
+    if (!document.activeElement || document.activeElement === document.body)
+      if (!restoreFocus(app, dialogOpener))
+        app.querySelector<HTMLElement>('#main-content')?.focus();
     ui.source = null;
     voiceDialogClosed().catch(fail);
   }
@@ -834,6 +954,10 @@ async function init() {
   await checkReminders();
   scheduleAssistant(0);
   setInterval(() => {
+    const now = new Date();
+    app
+      .querySelector<HTMLElement>('.week-now')
+      ?.style.setProperty('--now', String(now.getHours() * 60 + now.getMinutes()));
     checkReminders();
     checkIssueRule();
     scheduleAssistant(0);

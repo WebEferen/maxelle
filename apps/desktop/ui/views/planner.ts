@@ -1,5 +1,6 @@
 import { agendaForDay, type CalendarEvent, type Task, type Workspace } from '@maxelle/core';
-import type { TaskScope } from '../types.js';
+import type { CalendarViewMode } from '../types.js';
+import { clockText, groupTasks, hourRange, layoutDay, weekDays } from '../planner-layout.js';
 import { evidencePanel } from '../issue-automation.js';
 import {
   escapeText as e,
@@ -13,114 +14,93 @@ import {
 import { dateKey, localDate, shiftDay, prettyDate, instantInput } from '../view-helpers.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
 
-export function tasksView(s: Workspace, scope: TaskScope) {
+export function tasksView(s: Workspace, showDone: boolean, draft = '') {
   const today = dateKey();
-  const fresh = s.tasks.filter((t) => scope === 'all' || (scope === 'done' ? t.done : !t.done));
-  const bucket = (t: Task) =>
-    t.done
-      ? 'Completed'
-      : !t.date
-        ? 'Unscheduled'
-        : t.date < today
-          ? 'Overdue'
-          : t.date === today
-            ? 'Today'
-            : 'Upcoming';
-  const groups =
-    scope === 'done'
-      ? ['Completed']
-      : scope === 'all'
-        ? ['Overdue', 'Today', 'Upcoming', 'Unscheduled', 'Completed']
-        : ['Overdue', 'Today', 'Upcoming', 'Unscheduled'];
+  const groups = groupTasks(s.tasks, today);
+  const row = (t: Task, group: string) => {
+    const owner = findAgent(s, t.agentId);
+    const event = s.events.find((item) => item.id === t.eventId);
+    const day =
+      group === 'Today' ? '' : t.date && prettyDate(t.date, { month: 'short', day: 'numeric' });
+    const deadline = [day, t.time].filter(Boolean).join(' · ');
+    const about = [
+      owner ? '<span class="task-owner">' + face(owner, true) + e(owner.name) + '</span>' : '',
+      event ? '<span class="task-event">' + icon('calendar') + e(event.title) + '</span>' : '',
+    ].join('');
+    return (
+      '<li class="work-row' +
+      (t.done ? ' completed' : '') +
+      '" data-motion="task:' +
+      e(t.id) +
+      (t.done ? ':done' : '') +
+      '"><button type="button" class="task-toggle" data-action="toggle-task" data-id="' +
+      e(t.id) +
+      '" aria-label="' +
+      e((t.done ? 'Reopen ' : 'Complete ') + t.title) +
+      '" aria-pressed="' +
+      t.done +
+      '">' +
+      icon('check') +
+      '</button><button type="button" class="work-detail" data-action="edit-task" data-id="' +
+      e(t.id) +
+      '"><span class="work-name"><strong>' +
+      e(t.title) +
+      '</strong>' +
+      (about ? '<small>' + about + '</small>' : '') +
+      '</span><span class="work-schedule">' +
+      (t.reminderAt
+        ? '<span class="task-bell">' +
+          icon('bell') +
+          '<span class="sr-only">Reminder set</span></span>'
+        : '') +
+      e(deadline) +
+      '</span></button></li>'
+    );
+  };
   const content = groups
-    .map((label) => {
-      const records = fresh
-        .filter((t) => bucket(t) === label)
-        .sort(
-          (a, b) =>
-            (a.date || '').localeCompare(b.date || '') ||
-            (a.time || '').localeCompare(b.time || ''),
-        );
-      if (!records.length) return '';
+    .map(([name, records]) => {
+      const done = name === 'Done';
+      const count = '<span class="work-count">' + records.length + '</span>';
+      const heading = done
+        ? '<button type="button" class="work-fold" data-action="toggle-done" aria-expanded="' +
+          showDone +
+          '">' +
+          icon('right') +
+          'Done ' +
+          count +
+          '</button>'
+        : e(name) + ' ' + count;
       return (
-        '<section class="work-group"><h2>' +
-        e(label) +
-        '<span>' +
-        records.length +
-        '</span></h2>' +
-        records
-          .map((t) => {
-            const owner = findAgent(s, t.agentId);
-            const deadline = t.date
-              ? prettyDate(t.date, { month: 'short', day: 'numeric' }) +
-                (t.time ? ' · ' + t.time : '')
-              : '';
-            return (
-              '<div class="work-row' +
-              (t.done ? ' completed' : '') +
-              '"><button type="button" class="task-toggle" data-action="toggle-task" data-id="' +
-              e(t.id) +
-              '" aria-label="' +
-              e((t.done ? 'Reopen ' : 'Complete ') + t.title) +
-              '" aria-pressed="' +
-              t.done +
-              '">' +
-              (t.done ? icon('check') : '') +
-              '</button>' +
-              '<button type="button" class="work-detail" data-action="edit-task" data-id="' +
-              e(t.id) +
-              '"><span class="work-name"><strong>' +
-              e(t.title) +
-              '</strong><small>' +
-              (owner ? face(owner, true) : '') +
-              e(owner?.name || 'Me') +
-              '</small></span>' +
-              '<span class="work-schedule">' +
-              (t.reminderAt
-                ? '<span title="Reminder set" aria-label="Reminder set">' + icon('bell') + '</span>'
-                : '') +
-              e(deadline) +
-              '</span>' +
-              icon('right') +
-              '</button></div>'
-            );
-          })
-          .join('') +
+        '<section class="work-group' +
+        (name === 'Overdue' ? ' is-overdue' : '') +
+        '"><h2>' +
+        heading +
+        '</h2>' +
+        (done && !showDone ? '' : '<ul>' + records.map((t) => row(t, name)).join('') + '</ul>') +
         '</section>'
       );
     })
     .join('');
+  const clear = !s.tasks.some((t) => !t.done);
   const none =
-    '<article class="studio-empty task-empty"><span class="task-empty-icon">' +
+    '<div class="studio-empty task-empty"><span class="task-empty-icon" aria-hidden="true">' +
     icon('tasks') +
-    '</span><h2>' +
-    (scope !== 'done' ? 'Your list is clear.' : 'No completed tasks yet.') +
-    '</h2><p>' +
-    (scope !== 'done'
-      ? 'Add a task here or turn a message from your team into a next step.'
-      : 'Use the circle next to an open task to mark it complete.') +
-    '</p>' +
-    (scope !== 'done'
-      ? btn('new-task', 'Add a task', { className: 'studio-secondary', pictogram: 'plus' })
-      : btn('filter-tasks', 'View open tasks', { id: 'open', className: 'studio-secondary' })) +
-    '</article>';
-  const filter = (id: string, label: string) =>
-    controlButton({
-      label,
-      variant: 'ghost',
-      attrs: { 'data-action': 'filter-tasks', 'data-id': id, 'aria-pressed': scope === id },
-    });
+    '</span><h2>Your list is clear.</h2>' +
+    '<p>Type a task above and press Enter, or turn a message from your team into a next step.</p></div>';
   return (
     '<section class="page studio-page work-page">' +
     studioHead(
       'To do',
-      btn('new-task', 'Add task', { className: 'studio-cta', pictogram: 'plus' }),
+      btn('new-task', 'New task', { className: 'studio-secondary', pictogram: 'plus' }),
     ) +
-    '<div class="work-tabs" aria-label="Filter tasks">' +
-    filter('open', 'Open') +
-    filter('done', 'Completed') +
-    '</div><div class="work-list">' +
-    (content || none) +
+    '<form id="quick-task-form" class="quick-add">' +
+    icon('plus') +
+    '<label class="sr-only" for="quick-task">New task</label>' +
+    '<input id="quick-task" name="title" maxlength="240" autocomplete="off" enterkeyhint="done" placeholder="Add a task and press Enter" value="' +
+    e(draft) +
+    '"></form><div class="work-list">' +
+    (clear ? none : '') +
+    content +
     '</div></section>'
   );
 }
@@ -169,7 +149,7 @@ function monthSheet(s: Workspace, day: string, today: string) {
   return `<aside class="plan-month" aria-label="Month calendar"><div class="plan-month-heading"><h2>${e(prettyDate(day, { month: 'long', year: 'numeric' }))}</h2><div class="plan-pager">${nav(-1, 'Previous month', 'left')}${nav(1, 'Next month', 'right')}</div></div><div class="plan-weekdays" aria-hidden="true">${names}</div><div class="plan-grid">${cells}</div></aside>`;
 }
 
-export function calendarView(s: Workspace, day: string) {
+function dayView(s: Workspace, day: string) {
   const today = dateKey();
   const items = agendaForDay(s, day);
   const date = localDate(day);
@@ -183,7 +163,7 @@ export function calendarView(s: Workspace, day: string) {
           : 'Task deadline';
       const duration =
         event && 'end' in record ? `<span class="plan-end">${e(record.end)}</span>` : '';
-      return `<li><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button></li>`;
+      return `<li data-motion="${kind}:${e(id)}:${day}"><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button></li>`;
     })
     .join('');
   const nav = (delta: number, label: string, art: 'left' | 'right') =>
@@ -194,7 +174,93 @@ export function calendarView(s: Workspace, day: string) {
       className: 'plan-step',
     });
   const noItems = `<div class="studio-empty plan-empty"><div class="plan-empty-mark" aria-hidden="true">${icon('calendar')}</div><h3>No plans for this day</h3><div class="plan-empty-actions">${btn('new-event', 'Add an event', { className: 'plan-empty-link', pictogram: 'plus' })}${btn('new-task', 'Add a deadline', { className: 'plan-empty-link' })}</div></div>`;
-  return `<section class="page studio-page plan-page"><header class="studio-head plan-head"><h1>Calendar</h1>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</header><div class="plan-layout"><div class="plan-agenda"><div class="plan-day-heading"><div class="plan-date-block"><span class="plan-number" aria-hidden="true">${date.getDate()}</span><div><h2 aria-label="${e(prettyDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}">${e(prettyDate(day, { weekday: 'long' }))}</h2><p>${e(prettyDate(day, { month: 'long', year: 'numeric' }))}</p></div></div><div class="plan-pager">${nav(-1, 'Previous day', 'left')}${btn('date', 'Today', { id: today, className: 'plan-today' })}${nav(1, 'Next day', 'right')}</div></div>${entries ? `<ol class="plan-entries">${entries}</ol>` : noItems}</div>${monthSheet(s, day, today)}</div></section>`;
+  return `<div class="plan-layout"><div class="plan-agenda"><div class="plan-day-heading"><div class="plan-date-block"><span class="plan-number" aria-hidden="true">${date.getDate()}</span><div><h2 aria-label="${e(prettyDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}">${e(prettyDate(day, { weekday: 'long' }))}</h2><p>${e(prettyDate(day, { month: 'long', year: 'numeric' }))}</p></div></div><div class="plan-pager">${nav(-1, 'Previous day', 'left')}${btn('date', 'Today', { id: today, className: 'plan-today' })}${nav(1, 'Next day', 'right')}</div></div>${entries ? `<ol class="plan-entries">${entries}</ol>` : noItems}</div>${monthSheet(s, day, today)}</div>`;
+}
+
+const longDay = (key: string) =>
+  prettyDate(key, { weekday: 'long', day: 'numeric', month: 'long' });
+
+function weekView(s: Workspace, day: string, now: Date) {
+  const today = dateKey(now);
+  const days = weekDays(day);
+  const events = s.events.filter((event) => days.includes(event.date));
+  const clockNow = now.getHours() * 60 + now.getMinutes();
+  const { start, end } = hourRange(events, days.includes(today) ? clockNow : undefined);
+  const slots = Array.from({ length: (end - start) / 30 }, (_, index) => start + index * 30);
+  // One slot is in the tab order; arrow keys move between the others.
+  const entry = Math.max(start, 9 * 60);
+  const heads = days
+    .map(
+      (key) =>
+        `<button type="button" class="week-date${key === today ? ' today' : ''}" data-action="week-day" data-id="${key}" aria-label="${e(`${prettyDate(key, { weekday: 'short' })} ${localDate(key).getDate()}, open ${longDay(key)}`)}"${key === today ? ' aria-current="date"' : ''}><span>${e(prettyDate(key, { weekday: 'short' }))}</span> <strong>${localDate(key).getDate()}</strong></button>`,
+    )
+    .join('');
+  const allDay = days
+    .map((key) => {
+      const chips = s.tasks
+        .filter((task) => task.date === key)
+        .sort((a, b) => a.time.localeCompare(b.time))
+        .map(
+          (task) =>
+            `<li data-motion="chip:${e(task.id)}:${key}"><button type="button" class="week-chip${task.done ? ' is-done' : ''}" data-action="edit-task" data-id="${e(task.id)}" aria-label="${e(`${task.time ? task.time + ' ' : ''}${task.title}, task due ${longDay(key)}${task.done ? ', done' : ''}`)}" title="${e(task.title)}"><span>${e((task.time ? task.time + ' ' : '') + task.title)}</span></button></li>`,
+        )
+        .join('');
+      return `<ul>${chips}</ul>`;
+    })
+    .join('');
+  const columns = days
+    .map((key) => {
+      const cells = slots
+        .map((from) => {
+          const time = clockText(from);
+          return `<button type="button" class="week-slot" data-action="slot" data-id="${key}|${time}" data-time="${time}" style="--from:${from}" tabindex="${key === day && from === entry ? 0 : -1}" aria-label="Add event ${e(longDay(key))} at ${time}"></button>`;
+        })
+        .join('');
+      const blocks = layoutDay(events.filter((event) => event.date === key))
+        .map(
+          ({ event, from, to, column, columns }) =>
+            `<button type="button" class="week-event${to - from < 45 ? ' is-short' : ''}" data-motion="block:${e(event.id)}:${key}" data-action="edit-event" data-id="${e(event.id)}" style="--from:${from};--to:${to};--column:${column};--columns:${columns}" aria-label="${e(`${event.title} ${event.start} to ${event.end}, ${longDay(key)}`)}" title="${e(event.title)}"><strong>${e(event.title)}</strong> <small>${e(event.start)}</small></button>`,
+        )
+        .join('');
+      const line =
+        key === today
+          ? `<div class="week-now" style="--now:${clockNow}" aria-hidden="true"></div>`
+          : '';
+      return `<div class="week-column${key === today ? ' today' : ''}" role="group" aria-label="${e(longDay(key))}">${cells}${blocks}${line}</div>`;
+    })
+    .join('');
+  const hours = Array.from(
+    { length: (end - start) / 60 },
+    (_, index) =>
+      `<span style="--from:${start + index * 60}">${clockText(start + index * 60)}</span>`,
+  ).join('');
+  const range =
+    prettyDate(days[0], { day: 'numeric', month: 'short' }) +
+    ' to ' +
+    prettyDate(days[6], { day: 'numeric', month: 'short', year: 'numeric' });
+  const nav = (delta: number, label: string, art: 'left' | 'right') =>
+    btn('date', '', {
+      id: shiftDay(day, delta),
+      aria: label,
+      pictogram: art,
+      className: 'plan-step',
+    });
+  return `<div class="week" style="--start:${start};--end:${end}"><div class="week-heading"><h2>${e(range)}</h2><div class="plan-pager">${nav(-7, 'Previous week', 'left')}${btn('date', 'Today', { id: today, className: 'plan-today' })}${nav(7, 'Next week', 'right')}</div></div><div class="week-sheet"><div class="week-top"><div class="week-head"><span></span>${heads}</div><div class="week-allday"><span>All day</span>${allDay}</div></div><div class="week-body"><div class="week-hours" aria-hidden="true">${hours}</div>${columns}</div></div></div>`;
+}
+
+export function calendarView(
+  s: Workspace,
+  day: string,
+  view: CalendarViewMode = 'day',
+  now = new Date(),
+) {
+  const choice = (id: CalendarViewMode, label: string) =>
+    controlButton({
+      label,
+      variant: 'ghost',
+      attrs: { 'data-action': 'calendar-view', 'data-id': id, 'aria-pressed': view === id },
+    });
+  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions"><div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
 }
 
 type EditorRecord = Partial<Task & CalendarEvent>;
@@ -258,6 +324,19 @@ export function editorDialog(
     field(task ? 'Time' : 'From', timeBox(task ? 'time' : 'start', task ? r.time : r.start)) +
     (task ? '' : field('To', timeBox('end', r.end))) +
     '</div>' +
+    (!task && !record
+      ? selectField('Repeat', {
+          name: 'repeat',
+          options: [
+            { id: '', name: 'Does not repeat' },
+            ...Array.from({ length: 11 }, (_, index) => ({
+              id: String(index + 2),
+              name: `Weekly, ${index + 2} events`,
+            })),
+          ],
+          value: '',
+        })
+      : '') +
     field(
       'Remind me at',
       input({ type: 'datetime-local', name: 'reminder', value: instantInput(r.reminderAt || '') }),

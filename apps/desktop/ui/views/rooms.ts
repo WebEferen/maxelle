@@ -114,7 +114,9 @@ function roomRow(s: Workspace, room: Room) {
     ? ((author ? author + ': ' : '') + last.text).replace(/\s+/gu, ' ').slice(0, 240)
     : 'No messages yet';
   return (
-    '<div class="thread-row"><button type="button" class="log-entry" data-action="room" data-id="' +
+    '<div class="thread-row" data-motion="room:' +
+    e(room.id) +
+    '"><button type="button" class="log-entry" data-action="room" data-id="' +
     e(room.id) +
     '">' +
     faceStack(members) +
@@ -284,6 +286,8 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
         separator +
         '<article class="chat-turn ' +
         (assistant ? 'agent-turn' : 'self-turn') +
+        '" data-motion="message:' +
+        e(m.id) +
         '">' +
         pict +
         '<div class="turn-content"><div class="turn-line"><strong>' +
@@ -337,7 +341,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
         roomMenu(room) +
         '</div>',
     ) +
-    '<div class="room-people" aria-label="Participants">' +
+    '<div class="room-people" role="group" aria-label="Participants">' +
     presence +
     '</div><div class="room-track" id="thread" role="log" aria-label="Messages">' +
     (messages || intro) +
