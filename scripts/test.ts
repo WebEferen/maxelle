@@ -42,7 +42,7 @@ async function discover(source: string, emitted: string): Promise<void> {
     }
   }
 }
-for (const directory of ['packages', 'apps/desktop/ui', 'apps/landing']) {
+for (const directory of ['packages', 'apps/desktop/ui', 'apps/landing', 'scripts']) {
   await discover(join(root, directory), join(root, '.build', directory));
 }
 assert.ok(tests.length, 'No TypeScript tests found.');

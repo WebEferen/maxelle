@@ -154,6 +154,11 @@ textarea {
 .dock-navigation {
   gap: 8px;
 }
+.dock-update .dock-glyph {
+  color: #141414;
+  background: #ededed;
+  border-radius: 12px;
+}
 .dock-group + .dock-group,
 .dock-toggle {
   margin-top: 1px;

@@ -319,3 +319,13 @@
     outline: 2px solid currentColor;
   }
 }
+
+.update-notes h3,
+.update-notes strong {
+  font-size: 15px;
+}
+.update-notes {
+  max-height: 46vh;
+  overflow: auto;
+  line-height: 1.55;
+}

@@ -3,18 +3,23 @@ name: Build desktop installers
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
     branches: [main]
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Builds signed updates under this version
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ inputs.version || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -127,8 +132,21 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
       - name: Build installer
+        if: ${{ !inputs.version }}
         working-directory: apps/desktop
         run: npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles ${{ matrix.bundles }} -- --locked
+      - name: Build release installer
+        if: inputs.version
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          MAXELLE_UPDATE_KEY: ${{ vars.MAXELLE_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          node -e 'const { VERSION: version, MAXELLE_UPDATE_KEY: pubkey } = process.env; require("node:fs").writeFileSync("release.conf.json", JSON.stringify({ version, bundle: { createUpdaterArtifacts: true }, plugins: { updater: { pubkey } } }))'
+          npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --config release.conf.json --bundles ${{ matrix.bundles }} -- --locked
       - name: Check runtime inside Debian package
         if: runner.os == 'Linux'
         shell: bash
@@ -154,28 +172,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Maxelle-${{ matrix.label }}
-          path: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}
+            ${{ inputs.version && 'target-desktop/release/bundle/macos/*.app.tar.gz*' || '' }}
+            ${{ inputs.version && 'target-desktop/release/bundle/nsis/*.sig' || '' }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-
-  release:
-    name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: desktop
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: installers
-          merge-multiple: true
-      - name: Create a draft with checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd installers
-          sha256sum -- * > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes -- *

@@ -17,6 +17,10 @@ import {
   localReply,
   integrationRequest,
   openLink,
+  appVersion,
+  updateCheck,
+  updateDownload,
+  updateInstall,
   onNotificationOpened,
   accountStatuses,
   accountLogin,
@@ -69,6 +73,9 @@ import {
   type ActivityContext,
 } from './activity.js';
 import { homeNote } from './views/activity.js';
+import { Updates } from './updates.js';
+import { updateButton, updateDialog, updateRow } from './views/updates.js';
+import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
 import { searchesWeb } from '@maxelle/providers/catalog';
 import { movable } from './movable.js';
@@ -206,6 +213,24 @@ const modelPanel = createModelPanel({
     await commit((s) => core.setSettings(s, patch));
     render();
   },
+});
+const manualUpdates = 'maxelle.updates.manual';
+const automaticUpdates = () => localStorage.getItem(manualUpdates) !== 'true';
+const updates = new Updates({
+  version: appVersion,
+  check: updateCheck,
+  download: updateDownload,
+  async install() {
+    await store.settled();
+    await updateInstall();
+  },
+  openPage: () => openLink('https://maxelle.ai/#download'),
+  automatic: automaticUpdates,
+  changed() {
+    const typing = document.activeElement?.matches('input, textarea');
+    if (!dialog.open && !typing) render(true);
+  },
+  announce: (text) => notice(text),
 });
 const waiting = new WaitingLine();
 const follow = new ThreadFollow();
@@ -556,7 +581,22 @@ function render(background = false) {
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'settings')
-    body = views.settingsView(store.current, settingsDraft(), chooserState(), permissions.state);
+    body = views.settingsView(
+      store.current,
+      settingsDraft(),
+      chooserState(),
+      permissions.state,
+      new Date(),
+      native
+        ? updateRow(updates.state) +
+            switchRow(
+              'updates',
+              'Download updates automatically',
+              'A new version waits until you restart. Nothing restarts by itself.',
+              automaticUpdates(),
+            )
+        : '',
+    );
   else if (ui.page === 'team')
     body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
   else {
@@ -569,7 +609,7 @@ function render(background = false) {
   const reading = app.querySelector<HTMLElement>('#thread');
   if (reading) follow.read(reading);
   const readAt = reading?.scrollTop;
-  paint(desktopShell(ui.page, expanded, body), background);
+  paint(desktopShell(ui.page, expanded, body, updateButton(updates.state)), background);
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
   if (ui.page === 'home') {
@@ -1260,6 +1300,16 @@ async function handleAction(
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
+    case 'update-check':
+      await updates.check(true);
+      break;
+    case 'update-show':
+      modal(`Maxelle ${updates.state.version}`, updateDialog(updates.state));
+      break;
+    case 'update-go':
+      dialog.close();
+      await updates.act();
+      break;
     case 'home-note-next':
       noteAfter = id;
       render();
@@ -1712,12 +1762,14 @@ function modelChosen(value: string) {
 function switchChanged(input: HTMLInputElement) {
   const key = input.dataset.assist ?? '';
   const done =
-    key === 'reminders'
-      ? handleAction('notifications', '', document.createElement('button'), false)
-      : settingChange(key, input.checked, {
-          ...activityContext(),
-          render: () => void switchesSettled().then(() => render()),
-        });
+    key === 'updates'
+      ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
+      : key === 'reminders'
+        ? handleAction('notifications', '', document.createElement('button'), false)
+        : settingChange(key, input.checked, {
+            ...activityContext(),
+            render: () => void switchesSettled().then(() => render()),
+          });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();
@@ -1857,6 +1909,7 @@ async function init() {
   render();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
+  if (native) updates.start();
   await onFocus({
     mode(on) {
       if (on) calls.end();

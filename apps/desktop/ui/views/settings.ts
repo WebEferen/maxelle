@@ -15,7 +15,7 @@ export const settingsSections = [
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
   ['notifications', 'Notifications'],
-  ['setup', 'Setup'],
+  ['setup', 'Setup and updates'],
 ] as const;
 
 const row = (title: string, hint: string, control = '') =>
@@ -256,6 +256,7 @@ export function settingsView(
   chooser: ChooserState,
   system: SystemPermissions = { platform: '', permissions: [] },
   now = new Date(),
+  updates = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -298,13 +299,14 @@ export function settingsView(
     notificationSection(s, now) +
     section(
       'setup',
-      'Setup',
+      'Setup and updates',
       panel(
-        row(
-          'Replay setup',
-          'Walk through the first steps again with your current answers. Nothing is erased.',
-          act('assist-replay', 'Replay setup'),
-        ),
+        updates +
+          row(
+            'Replay setup',
+            'Walk through the first steps again with your current answers. Nothing is erased.',
+            act('assist-replay', 'Replay setup'),
+          ),
       ),
     ) +
     '</div></div></section>'

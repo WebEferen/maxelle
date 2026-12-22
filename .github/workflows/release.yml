@@ -1,0 +1,134 @@
+name: Release
+
+on:
+  # Mondays, 7:00 or 8:00 in Warsaw. Runs only from the default branch.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Version and changelog
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+      go: ${{ steps.ready.outputs.go }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - id: plan
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: node scripts/release.ts plan "$BUMP"
+      # An unsigned release could not update anyone, so nothing is published without the keys.
+      - id: ready
+        env:
+          CHANGED: ${{ steps.plan.outputs.changed }}
+          UPDATE_KEY: ${{ vars.MAXELLE_UPDATE_KEY }}
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+        run: |
+          go=true
+          if [ "$CHANGED" != true ]; then
+            echo "::notice::Nothing new since the last release."
+            go=false
+          fi
+          if [ -z "$UPDATE_KEY" ] || [ -z "$SIGNING_KEY" ] || [ -z "$CERTIFICATE" ]; then
+            echo "::warning::Release skipped. Set the MAXELLE_UPDATE_KEY variable and the TAURI_SIGNING_PRIVATE_KEY and APPLE_CERTIFICATE secrets."
+            go=false
+          fi
+          if [ -z "$NOTARY_ID" ]; then
+            echo "::warning::The macOS app is not notarized, so macOS will block it when it is first opened."
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  build:
+    name: Build
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Maxelle-*
+          path: built
+          merge-multiple: true
+      - name: Give the files names that stay the same
+        run: |
+          set -euo pipefail
+          mkdir files
+          take() { mv -- "$(find built -type f -name "$1" -print -quit)" "files/$2"; }
+          take '*.dmg' Maxelle-macOS-arm64.dmg
+          take '*.app.tar.gz' Maxelle-macOS-arm64.app.tar.gz
+          take '*.app.tar.gz.sig' Maxelle-macOS-arm64.app.tar.gz.sig
+          take '*.exe' Maxelle-Windows-x64.exe
+          take '*.exe.sig' Maxelle-Windows-x64.exe.sig
+          take '*.deb' Maxelle-Linux-x64.deb
+          node scripts/release.ts feed "$VERSION" files
+          rm files/*.sig
+          cd files
+          sha256sum -- * > SHA256SUMS.txt
+      # A draft first, so nobody sees a release with half of its files.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PREVIOUS" ]; then
+            printf '\n[Every change since %s](https://github.com/%s/compare/%s...v%s)\n' "$PREVIOUS" "$GITHUB_REPOSITORY" "$PREVIOUS" "$VERSION" >> release-notes.md
+          fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Maxelle $VERSION" --notes-file release-notes.md -- files/*
+          gh release edit "v$VERSION" --draft=false --latest
+      - name: Rebuild the landing page
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::No VERCEL_DEPLOY_HOOK, so the landing page keeps the previous version number."
+            exit 0
+          fi
+          curl --fail --silent --show-error --request POST "$HOOK" > /dev/null

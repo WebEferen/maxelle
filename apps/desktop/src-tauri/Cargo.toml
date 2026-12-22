@@ -17,6 +17,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 keyring = { version = "=3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 cpal = "0.15.3"
 getrandom = "0.3"
+tauri-plugin-updater = "2.14"
 
 # Linux needs a system library for this, so there is no tray icon there.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]

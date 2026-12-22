@@ -50,7 +50,7 @@ export function writeCalendarView(view: CalendarViewMode): void {
   }
 }
 
-export function desktopShell(page: Page, expanded: boolean, content: string): string {
+export function desktopShell(page: Page, expanded: boolean, content: string, update = ''): string {
   const active = page === 'room' ? 'chats' : page === 'memory' ? 'activity' : page;
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
   const groups = navigation
@@ -74,6 +74,7 @@ export function desktopShell(page: Page, expanded: boolean, content: string): st
         <img src="./assets/maxelle-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Maxelle</span>
       </button>
       <nav class="dock-navigation" id="workspace-navigation" aria-label="Main navigation">${groups}</nav>
+      ${update}
       <button type="button" class="dock-link dock-toggle" data-action="toggle-sidebar" aria-label="${name}"
         aria-controls="workspace-navigation" aria-expanded="${expanded}">
         <span class="dock-glyph">${icon('sidebar')}</span><span class="dock-label" aria-hidden="true">Collapse</span>

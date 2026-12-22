@@ -520,6 +520,35 @@ export const permissionOpen = (kind: string): Promise<void> =>
 /** Some permissions count only after the app starts again. */
 export const appReopen = (): Promise<void> => callVoid('app_reopen');
 
+export interface FoundUpdate {
+  current: string;
+  /** Empty when this is the newest one. */
+  version: string;
+  notes: string;
+  /** False when this build can only point to the download page. */
+  installs: boolean;
+}
+export async function appVersion(): Promise<string> {
+  const value = await call('app_version');
+  return typeof value === 'string' ? value : unexpected('app_version');
+}
+export async function updateCheck(): Promise<FoundUpdate> {
+  const value = await call('update_check');
+  if (
+    !record(value) ||
+    typeof value.current !== 'string' ||
+    typeof value.version !== 'string' ||
+    typeof value.notes !== 'string' ||
+    typeof value.installs !== 'boolean'
+  )
+    return unexpected('update_check');
+  const { current, version, notes, installs } = value;
+  return { current, version, notes, installs };
+}
+export const updateDownload = (): Promise<void> => callVoid('update_download');
+/** Swaps the app and starts the new one. */
+export const updateInstall = (): Promise<void> => callVoid('update_install');
+
 /** Opens a web page in the person's own browser. */
 export async function openLink(url: string): Promise<void> {
   if (native) return callVoid('open_link', { url });

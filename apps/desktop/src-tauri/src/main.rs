@@ -10,6 +10,7 @@ mod provider;
 mod runtime;
 mod speech;
 mod store;
+mod updates;
 mod voice;
 
 use serde_json::Value;
@@ -62,7 +63,7 @@ fn main() {
     if control::is_helper() {
         return control::serve();
     }
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder
@@ -72,6 +73,7 @@ fn main() {
             std::fs::create_dir_all(&directory)?;
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
             app.manage(store);
+            app.manage(updates::Updates::default());
             app.manage(banner::Banner::default());
             app.manage(focus::Focus::default());
             app.manage(runtime::IntegrationRuntime::new()?);
@@ -99,6 +101,10 @@ fn main() {
             permissions::permission_open,
             permissions::app_reopen,
             links::open_link,
+            updates::app_version,
+            updates::update_check,
+            updates::update_download,
+            updates::update_install,
             banner::control_banner,
             banner::control_banner_state,
             banner::control_banner_answer,

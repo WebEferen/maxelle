@@ -54,6 +54,11 @@ export class WorkspaceStore {
     });
   }
 
+  /** Resolves once every change made so far is saved or refused. */
+  settled(): Promise<void> {
+    return this.tail;
+  }
+
   private enqueue(action: () => Promise<void>): Promise<void> {
     const operation = this.tail.then(action);
     // Propagate the individual operation's failure while allowing later retries.

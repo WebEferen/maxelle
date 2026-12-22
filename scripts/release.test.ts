@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { latestTag, nextVersion, releaseNotes, updateFeed } from './release.js';
+
+test('versions count up from the newest tag, and a higher one in the code wins', () => {
+  assert.equal(latestTag(['v0.9.0', 'v0.10.0', 'vnext', '1.0.0', '']), 'v0.10.0');
+  assert.equal(latestTag([]), '');
+  assert.equal(nextVersion('0.1.1', '', 'patch'), '0.1.1');
+  assert.equal(nextVersion('0.1.1', 'v0.1.1', 'patch'), '0.1.2');
+  assert.equal(nextVersion('0.1.1', 'v0.3.4', 'minor'), '0.4.0');
+  assert.equal(nextVersion('0.1.1', 'v0.3.4', 'major'), '1.0.0');
+  assert.equal(nextVersion('0.5.0', 'v0.3.4', 'patch'), '0.5.0');
+});
+
+test('the changelog groups what people notice and leaves out the rest', () => {
+  assert.equal(
+    releaseNotes([
+      'Add voice calls (#12)',
+      'Fix a menu that opened twice',
+      'Loosen reply spacing',
+      'add voice calls',
+      'Merge branch main',
+      'Refresh the README pictures',
+      'Stop CI from hanging',
+      '',
+    ]),
+    '### New\n\n- Add voice calls\n\n### Improved\n\n- Loosen reply spacing\n\n### Fixed\n\n- Fix a menu that opened twice',
+  );
+  assert.equal(releaseNotes(['Bump the lock file']), '');
+});
+
+test('the update feed names its version in every address and refuses unsigned files', () => {
+  const signatures = { mac: 'm\n', windows: 'w' };
+  const feed = JSON.parse(updateFeed('a/b', '1.2.3', 'Notes', signatures));
+  assert.equal(feed.version, '1.2.3');
+  assert.equal(feed.platforms['darwin-aarch64'].signature, 'm');
+  for (const { url } of Object.values<{ url: string }>(feed.platforms))
+    assert.ok(url.startsWith('https://github.com/a/b/releases/download/v1.2.3/Maxelle-'));
+  assert.throws(() => updateFeed('a/b', '1.2.3', '', { mac: '', windows: 'w' }), /signed/);
+});
