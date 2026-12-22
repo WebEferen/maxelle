@@ -169,6 +169,10 @@ jobs:
           ./node node_modules/@openai/codex/bin/codex.js --version
           node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude --version
           codesign --verify --deep --strict "$GITHUB_WORKSPACE"/target-desktop/release/bundle/macos/*.app
+          if [ -n "${APPLE_ID:-}" ]; then
+            xcrun stapler validate "$GITHUB_WORKSPACE"/target-desktop/release/bundle/macos/*.app
+            spctl --assess --type execute --verbose=2 "$GITHUB_WORKSPACE"/target-desktop/release/bundle/macos/*.app
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Maxelle-${{ matrix.label }}
