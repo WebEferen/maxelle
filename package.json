@@ -13,15 +13,17 @@
   "scripts": {
     "build:web": "node scripts/build.ts",
     "preview": "node scripts/preview.ts",
+    "build:landing": "node scripts/build-landing.ts",
+    "preview:landing": "node scripts/preview-landing.ts",
     "desktop": "node scripts/desktop.ts dev",
     "bundle": "node scripts/desktop.ts build",
     "test": "npm run compile && node scripts/test.ts",
     "runtime:prepare": "npm run compile && node scripts/prepare-runtime.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "compile": "tsc -p tsconfig.json && node scripts/export-packages.ts",
-    "lint": "eslint --max-warnings=0 \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\"",
-    "format:check": "prettier --check \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" eslint.config.mjs",
-    "format": "prettier --write \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" eslint.config.mjs",
+    "lint": "eslint --max-warnings=0 \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/landing/*.ts\"",
+    "format:check": "prettier --check \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" eslint.config.mjs",
+    "format": "prettier --write \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" eslint.config.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check"
   },
   "devDependencies": {

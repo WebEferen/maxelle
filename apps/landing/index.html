@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Maxelle: ready before you ask</title>
+    <meta
+      name="description"
+      content="A local-first desktop workspace for a team of AI assistants. Maxelle notices a routine, asks once, and prepares a private brief. You decide what happens next."
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#111111" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Maxelle: ready before you ask" />
+    <meta
+      property="og:description"
+      content="A local-first desktop workspace for a team of AI assistants. You decide what happens next."
+    />
+    <meta property="og:image" content="./assets/maxelle-face.png" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" type="image/png" href="./assets/maxelle-icon.png" />
+    <link rel="stylesheet" href="./assets/fonts/fonts.css" />
+    <link rel="stylesheet" href="./controls.css" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./main.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <a class="bar-brand" href="#top">
+        <img src="./assets/maxelle-icon.png" alt="" width="30" height="30" />Maxelle
+      </a>
+      <nav aria-label="Page">
+        <a href="#decides">How it decides</a>
+        <a href="#today">Today and next</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <a class="jx-button jx-button--secondary pill" href="https://github.com/WebEferen/jinx">
+        GitHub
+      </a>
+    </header>
+
+    <main id="main">
+      <section class="hero wrap" id="top" aria-labelledby="hero-title">
+        <h1 id="hero-title">Ready before you ask. <span>You decide what happens next.</span></h1>
+        <div class="hero-art">
+          <img class="hero-glass" src="./assets/maxelle.svg" alt="" />
+          <img
+            class="hero-face"
+            src="./assets/maxelle-face.png"
+            alt="Maxelle, drawn in black and white, smiling"
+            width="1254"
+            height="1254"
+          />
+        </div>
+        <div class="hero-copy">
+          <p>
+            Maxelle is a desktop workspace for your own team of AI assistants. Conversations, tasks
+            and calendar live on your computer, and help arrives prepared instead of noisy.
+          </p>
+          <div class="actions">
+            <a class="jx-button jx-button--primary pill" href="https://github.com/WebEferen/jinx">
+              Get the code on GitHub
+            </a>
+            <a class="jx-button jx-button--ghost pill" href="#decides">See how it decides</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="film" aria-labelledby="film-title">
+        <!-- slot:film-background -->
+        <div class="film-shade"></div>
+        <div class="film-copy wrap">
+          <h2 id="film-title">Help that shows up before the question.</h2>
+          <p>
+            Maxelle looks for the moment you will need something, gets it ready, and keeps quiet
+            until you want it.
+          </p>
+          <div class="actions"><!-- slot:film-controls --></div>
+        </div>
+      </section>
+      <!-- slot:trailer-dialog -->
+
+      <section class="decides wrap" id="decides" aria-labelledby="decides-title">
+        <header class="section-head">
+          <h2 id="decides-title">How it decides</h2>
+          <p>Proactive, with a short leash. You hold the other end.</p>
+        </header>
+        <ol class="moments">
+          <li class="moment">
+            <div class="moment-copy">
+              <h3>It notices a routine</h3>
+              <p>
+                When you keep doing the same thing at the same time, that pattern becomes a
+                candidate. Nothing happens yet.
+              </p>
+            </div>
+            <figure class="shot">
+              <div class="glass">
+                <p class="glass-title">Activity</p>
+                <ul class="log">
+                  <li><time>Thu 3 Sep, 15:52</time>Opened the sprint notes</li>
+                  <li><time>Thu 10 Sep, 15:47</time>Opened the sprint notes</li>
+                  <li><time>Thu 17 Sep, 15:55</time>Opened the sprint notes</li>
+                </ul>
+              </div>
+            </figure>
+          </li>
+          <li class="moment">
+            <div class="moment-copy">
+              <h3>It asks once</h3>
+              <p>A plain question, with a plain way to decline. No setup screen, no nagging.</p>
+            </div>
+            <figure class="shot">
+              <div class="glass glass-ask">
+                <img src="./assets/maxelle-icon.png" alt="" width="44" height="44" />
+                <div>
+                  <p>
+                    You usually read the sprint notes on Thursdays before 16:00. Want a brief ready
+                    by then?
+                  </p>
+                  <p class="chips">
+                    <span class="chip chip-primary">Yes, prepare it</span>
+                    <span class="chip">No</span>
+                  </p>
+                </div>
+              </div>
+            </figure>
+          </li>
+          <li class="moment">
+            <div class="moment-copy">
+              <h3>It prepares a private brief</h3>
+              <p>
+                What was agreed, what is still open and the next decision, with the sources. It
+                waits in your workspace until you open it.
+              </p>
+            </div>
+            <figure class="shot">
+              <div class="glass">
+                <p class="glass-title">Sprint review <small>Thursday, 16:00</small></p>
+                <dl>
+                  <dt>Agreed</dt>
+                  <dd>Ship the route map before the audio guide.</dd>
+                  <dt>Still open</dt>
+                  <dd>Who records the narration.</dd>
+                  <dt>Next decision</dt>
+                  <dd>Pick a date for the walking test.</dd>
+                </dl>
+                <p class="chips">
+                  <span class="chip">Sprint notes</span><span class="chip">Issue 42</span>
+                </p>
+              </div>
+            </figure>
+          </li>
+          <li class="moment">
+            <div class="moment-copy">
+              <h3>It stays quiet after a no</h3>
+              <p>
+                Decline, and that suggestion is dropped. No second try dressed up as a reminder.
+              </p>
+            </div>
+            <figure class="shot">
+              <div class="glass glass-quiet">
+                <p class="glass-title">Activity</p>
+                <p>Brief for sprint notes: you said no.</p>
+                <p class="quiet">Nothing else to show.</p>
+              </div>
+            </figure>
+          </li>
+        </ol>
+        <p class="caption">An illustration of the interface, with made-up data.</p>
+      </section>
+
+      <section class="today wrap" id="today" aria-labelledby="today-title">
+        <header class="section-head">
+          <h2 id="today-title">Where it stands</h2>
+          <p>Early software. Here is the line between done and planned.</p>
+        </header>
+        <div class="ledger"><!-- slot:roadmap --></div>
+      </section>
+
+      <section class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
+        <h2 id="privacy-title">Your data stays on your device.</h2>
+        <dl>
+          <div>
+            <dt>Stored locally</dt>
+            <dd>
+              Rooms, profiles and the planner are kept on your computer. API keys saved in the app
+              go to the operating system’s credential store.
+            </dd>
+          </div>
+          <div>
+            <dt>Cloud models get what you allow</dt>
+            <dd>
+              A cloud turn sends the selected agent’s instructions, your profile and recent room
+              history to the provider you picked. Recordings are uploaded only after you choose to.
+            </dd>
+          </div>
+          <div>
+            <dt>A local model is an option</dt>
+            <dd>Use Ollama and conversations are answered by a model running on your machine.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="outro wrap" aria-labelledby="outro-title">
+        <h2 id="outro-title">Read it, run it, change it.</h2>
+        <p>There are no public installers yet. The desktop app builds from source.</p>
+        <a class="jx-button jx-button--primary pill" href="https://github.com/WebEferen/jinx">
+          Open the repository
+        </a>
+      </section>
+    </main>
+
+    <footer class="foot wrap">
+      <span>Maxelle</span>
+      <span>No analytics, no forms, no third-party requests on this page.</span>
+    </footer>
+  </body>
+</html>

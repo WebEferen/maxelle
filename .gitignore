@@ -11,3 +11,5 @@ target-desktop/
 packages/*/dist/
 apps/desktop/.runtime-build-*/
 apps/desktop/.runtime-prepare.lock/
+apps/landing/dist/
+apps/landing/.landing-build-*/
