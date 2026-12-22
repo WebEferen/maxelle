@@ -116,6 +116,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ -z "$CERTIFICATE" ] && [ -n "$CERTIFICATE_PASSWORD" ]; then
+            echo "::error::APPLE_CERTIFICATE is empty although its password is set. Upload it again."
+            exit 1
+          fi
           if [ -z "$CERTIFICATE" ] || [ -z "$IDENTITY" ]; then
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
             echo "::notice::No publisher certificate configured. Building an ad hoc signed app."
