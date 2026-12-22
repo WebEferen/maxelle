@@ -1,0 +1,21 @@
+{
+  "name": "jinx-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build:web": "node scripts/build.mjs",
+    "preview": "node scripts/preview.mjs",
+    "desktop": "node scripts/desktop.mjs dev",
+    "bundle": "node scripts/desktop.mjs build",
+    "test": "node --test",
+    "runtime:prepare": "node scripts/prepare-runtime.mjs"
+  }
+}

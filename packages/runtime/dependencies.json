@@ -1,0 +1,13 @@
+{
+  "name": "jinx-embedded-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.142",
+    "@modelcontextprotocol/sdk": "1.26.0",
+    "@openai/codex-sdk": "0.179.0",
+    "ollama": "0.6.4",
+    "openai": "6.16.0"
+  }
+}

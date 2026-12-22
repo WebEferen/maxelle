@@ -1,0 +1,4 @@
+{
+  "name": "@jinx/providers", "private": true, "version": "0.1.0", "type": "module",
+  "exports": { "./catalog": "./catalog.js", "./registry": "./registry.js", "./api": "./api.js", "./agents": "./agents.js" }
+}

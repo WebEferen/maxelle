@@ -1,0 +1,112 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod provider;
+mod runtime;
+mod store;
+mod voice;
+
+use serde_json::Value;
+use store::{Saved, Snapshot, Store};
+use tauri::{plugin::PermissionState, AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
+
+async fn with_store<T, F>(app: AppHandle, operation: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&Store) -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || operation(&app.state::<Store>()))
+        .await
+        .map_err(|_| "database_unavailable".to_string())?
+}
+
+#[tauri::command]
+async fn load_workspace(app: AppHandle) -> Result<Snapshot, String> {
+    with_store(app, Store::load).await
+}
+
+#[tauri::command]
+async fn save_workspace(
+    app: AppHandle,
+    expected_revision: i64,
+    workspace: Value,
+) -> Result<Saved, String> {
+    with_store(app, move |store| store.save(expected_revision, workspace)).await
+}
+
+#[tauri::command]
+fn request_notifications(app: AppHandle) -> Result<&'static str, String> {
+    let permission = app
+        .notification()
+        .request_permission()
+        .map_err(|_| "notification_unavailable")?;
+    Ok(match permission {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        _ => "prompt",
+    })
+}
+
+#[tauri::command]
+async fn notify_reminder(
+    app: AppHandle,
+    reminder_id: String,
+    title: String,
+    body: String,
+) -> Result<bool, String> {
+    if title.trim().is_empty() || title.len() > 1024 || body.len() > 4096 {
+        return Err("invalid_reminder".into());
+    }
+    with_store(app.clone(), move |store| {
+        store.deliver(&reminder_id, || {
+            app.notification()
+                .builder()
+                .title(title)
+                .body(body)
+                .show()
+                .map_err(|_| "notification_unavailable".into())
+        })
+    })
+    .await
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let directory = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&directory)?;
+            let store = Store::open(&directory.join("workspace.sqlite3"))?;
+            app.manage(store);
+            app.manage(runtime::IntegrationRuntime::new()?);
+            runtime::IntegrationRuntime::resume_if_configured(app.handle().clone(), &directory);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            runtime::runtime_request,
+            load_workspace,
+            save_workspace,
+            notify_reminder,
+            request_notifications,
+            provider::provider_status,
+            provider::set_api_key,
+            provider::forget_api_key,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_discard,
+            voice::voice_transcribe,
+        ])
+        .build(tauri::generate_context!())
+        .expect("cannot start Jinx")
+        .run(|app, event| {
+            let closing = matches!(&event, tauri::RunEvent::Exit)
+                || matches!(&event, tauri::RunEvent::WindowEvent {
+                    label, event: tauri::WindowEvent::Destroyed, ..
+                } if label == "main");
+            if closing {
+                if let Some(runtime) = app.try_state::<runtime::IntegrationRuntime>() {
+                    runtime.shutdown();
+                }
+            }
+        });
+}

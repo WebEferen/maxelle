@@ -1,0 +1,10 @@
+{
+  "name": "@jinx/integrations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./server.js",
+  "engines": { "node": ">=22.13" },
+  "optionalDependencies": { "@modelcontextprotocol/sdk": "1.26.0" },
+  "scripts": { "start": "node cli.js", "test": "node --test" }
+}

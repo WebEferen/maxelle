@@ -1,0 +1,430 @@
+//! The renderer can access only the bundled Jinx service and the routes below.
+use reqwest::{redirect::Policy, Client, Method};
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+const ORIGIN: &str = "http://127.0.0.1:47831";
+const READY: &[u8] = b"JINX_RUNTIME_READY";
+const MAX_REQUEST: usize = 1024 * 1024;
+const MAX_RESPONSE: usize = 4 * 1024 * 1024;
+const RETRY_WINDOW: Duration = Duration::from_secs(60);
+const ALLOWED_ATTEMPTS: usize = 3;
+
+pub struct IntegrationRuntime {
+    process: Mutex<Process>,
+    http: Client,
+}
+
+#[derive(Default)]
+struct Process {
+    child: Option<Child>,
+    recent_starts: VecDeque<Instant>,
+    closing: bool,
+}
+
+impl IntegrationRuntime {
+    pub fn new() -> Result<Self, reqwest::Error> {
+        let http = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(120))
+            .build()?;
+        Ok(Self {
+            process: Mutex::new(Process::default()),
+            http,
+        })
+    }
+
+    pub fn resume_if_configured(app: AppHandle, data_dir: &Path) {
+        // Opening the desktop alone should resume a previously initialized webhook listener.
+        // On first launch the service remains lazy and starts on its first integration/model call.
+        if data_dir
+            .join("integrations")
+            .join("integrations.sqlite3")
+            .is_file()
+        {
+            tauri::async_runtime::spawn_blocking(move || {
+                // A failed warm-up leaves the UI available. The next explicit request retries.
+                let _ = app.state::<Self>().start(&app);
+            });
+        }
+    }
+
+    pub fn shutdown(&self) {
+        if let Ok(mut process) = self.process.lock() {
+            process.closing = true;
+            process.stop_child();
+        }
+    }
+
+    fn start(&self, app: &AppHandle) -> Result<String, String> {
+        let state_directory = app
+            .path()
+            .app_data_dir()
+            .map_err(|_| "Cannot find app data.")?
+            .join("integrations");
+        let mut process = self.process.lock().map_err(|_| "Runtime is unavailable.")?;
+        if process.closing {
+            return Err("Jinx is closing.".into());
+        }
+        let alive = if let Some(child) = process.child.as_mut() {
+            child
+                .try_wait()
+                .map_err(|_| "Cannot check the integration runtime.")?
+                .is_none()
+        } else {
+            false
+        };
+        if !alive {
+            process.stop_child();
+            process
+                .recent_starts
+                .retain(|instant| instant.elapsed() < RETRY_WINDOW);
+            if process.recent_starts.len() >= ALLOWED_ATTEMPTS {
+                return Err(
+                    "The integration runtime stopped repeatedly. Try again in a minute.".into(),
+                );
+            }
+            process.recent_starts.push_back(Instant::now());
+            let runtime = runtime_assets(app)?;
+            process.launch(&runtime, &state_directory)?;
+        }
+
+        // Credentials never cross the renderer boundary or the subprocess command line.
+        let mut token_bytes = Vec::new();
+        fs::File::open(state_directory.join("control-token"))
+            .and_then(|file| file.take(1025).read_to_end(&mut token_bytes))
+            .map_err(|_| "The integration runtime is missing its control credential.")?;
+        let token = std::str::from_utf8(&token_bytes)
+            .map_err(|_| "Invalid runtime credential.")?
+            .trim();
+        if token.len() != 64
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("Invalid runtime credential.".into());
+        }
+        Ok(token.to_owned())
+    }
+}
+
+fn runtime_assets(app: &AppHandle) -> Result<PathBuf, String> {
+    let packaged = app
+        .path()
+        .resource_dir()
+        .map_err(|_| "Cannot find application resources.")?
+        .join("runtime");
+    if packaged.join("server.js").is_file() {
+        return Ok(packaged);
+    }
+    // A development run has no platform bundle. Use the single known build-stage directory.
+    #[cfg(debug_assertions)]
+    {
+        let staged = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.runtime");
+        if staged.join("server.js").is_file() {
+            return Ok(staged);
+        }
+    }
+    Err("The bundled integration runtime is missing. Rebuild or reinstall Jinx.".into())
+}
+
+impl Process {
+    fn stop_child(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            // Closing the parent pipe lets the runtime clean up SDK children first.
+            drop(child.stdin.take());
+            for _ in 0..20 {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn launch(&mut self, resources: &Path, state_dir: &Path) -> Result<(), String> {
+        let mut command =
+            Command::new(resources.join(if cfg!(windows) { "node.exe" } else { "node" }));
+        command
+            .arg(resources.join("server.js"))
+            .current_dir(resources)
+            .env("JINX_INTEGRATIONS_DIR", state_dir)
+            .env("JINX_NATIVE_CHILD", "1")
+            .env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|_| "Could not start the bundled Node runtime.")?;
+        let output = child.stdout.take();
+        self.child = Some(child);
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let reader = std::thread::Builder::new()
+            .name("jinx-runtime-readiness".into())
+            .spawn(move || {
+                if let Some(output) = output {
+                    let mut stream = BufReader::new(output);
+                    let mut line = Vec::new();
+                    // Only the fixed, first stdout line from this child establishes readiness.
+                    let first = (&mut stream).take(64).read_until(b'\n', &mut line);
+                    if first.is_ok()
+                        && line
+                            .strip_suffix(b"\n")
+                            .map(|v| v.strip_suffix(b"\r").unwrap_or(v))
+                            == Some(READY)
+                    {
+                        let _ = ready_tx.send(());
+                    }
+                    // Drain unused output without holding logs in memory.
+                    drop(ready_tx);
+                    let _ = std::io::copy(&mut stream, &mut std::io::sink());
+                }
+            });
+        if reader.is_err() || ready_rx.recv_timeout(Duration::from_secs(12)).is_err() {
+            self.stop_child();
+            return Err(
+                "Cannot start the integration runtime. Check that port 47831 is available.".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        self.stop_child();
+    }
+}
+
+fn route(method: &str, path: &str) -> Option<Method> {
+    if path.len() > 256 {
+        return None;
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    let valid_id = |id: &str| {
+        let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        id.len() <= 63
+            && id.bytes().next().is_some_and(alnum)
+            && id.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
+    };
+    match (method, parts.as_slice()) {
+        ("GET", ["", "v1", "integrations"] | ["", "v1", "inbox"]) => Some(Method::GET),
+        ("POST", ["", "v1", "integrations"] | ["", "v1", "models", "reply"]) => Some(Method::POST),
+        ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
+        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call"]) if valid_id(id) => {
+            Some(Method::POST)
+        }
+        _ => None,
+    }
+}
+
+fn validate_model_request(body: &Value) -> Result<&str, String> {
+    let fields = body.as_object().ok_or("Expected a model request.")?;
+    if fields
+        .keys()
+        .any(|key| !matches!(key.as_str(), "provider" | "model" | "messages"))
+    {
+        return Err(
+            "The model request contains unsupported fields. Manage credentials in Settings.".into(),
+        );
+    }
+    let provider = body["provider"]
+        .as_str()
+        .ok_or("Select a model provider.")?;
+    let messages = body["messages"]
+        .as_array()
+        .ok_or("Expected a list of messages.")?;
+    if messages.iter().any(|msg| {
+        msg.as_object().map_or(true, |fields| {
+            fields
+                .keys()
+                .any(|key| !matches!(key.as_str(), "role" | "content"))
+        })
+    }) {
+        return Err("Invalid message fields.".into());
+    }
+    Ok(provider)
+}
+
+async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, String> {
+    let provider = validate_model_request(body)?;
+    let key = match provider {
+        "openai" => Some(
+            crate::provider::read_key()
+                .await?
+                .ok_or("Add an OpenAI API key in Settings.")?,
+        ),
+        "codex-sdk" => crate::provider::read_key().await.unwrap_or_default(),
+        _ => None,
+    };
+    if let Some(secret) = &key {
+        body["apiKey"] = Value::String(secret.clone());
+    }
+    Ok(key)
+}
+
+#[tauri::command]
+pub async fn runtime_request(
+    app: AppHandle,
+    method: String,
+    path: String,
+    mut body: Option<Value>,
+) -> Result<Value, String> {
+    let method = route(&method, &path).ok_or("Unsupported integration route.")?;
+    if method != Method::POST && body.is_some() {
+        return Err("This route does not accept a request body.".into());
+    }
+    let model_key = if path == "/v1/models/reply" {
+        attach_model_credential(body.as_mut().ok_or("Expected a model request.")?).await?
+    } else {
+        None
+    };
+    if method == Method::POST && body.is_none() {
+        body = Some(serde_json::json!({}));
+    }
+    let bytes = body
+        .as_ref()
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| "Invalid JSON.")?;
+    if bytes
+        .as_ref()
+        .is_some_and(|bytes| bytes.len() > MAX_REQUEST)
+    {
+        return Err("The integration request is too large.".into());
+    }
+
+    let startup = app.clone();
+    let token = tauri::async_runtime::spawn_blocking(move || {
+        startup.state::<IntegrationRuntime>().start(&startup)
+    })
+    .await
+    .map_err(|_| "Could not initialize the integration runtime.")??;
+    let service = app.state::<IntegrationRuntime>();
+    let mut request = service
+        .http
+        .request(method, format!("{ORIGIN}{path}"))
+        .bearer_auth(&token);
+    if let Some(bytes) = bytes {
+        request = request
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(bytes);
+    }
+    let mut response = request
+        .send()
+        .await
+        .map_err(|_| "The local integration runtime did not respond.")?;
+    let status = response.status();
+    if response
+        .content_length()
+        .is_some_and(|n| n > MAX_RESPONSE as u64)
+    {
+        return Err("The integration response is too large.".into());
+    }
+    let mut output = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "The integration response was interrupted.")?
+    {
+        if output.len() + chunk.len() > MAX_RESPONSE {
+            return Err("The integration response is too large.".into());
+        }
+        output.extend_from_slice(&chunk);
+    }
+    if status.as_u16() == 204 && output.is_empty() {
+        return Ok(Value::Null);
+    }
+    let result: Value =
+        serde_json::from_slice(&output).map_err(|_| "The local runtime returned invalid JSON.")?;
+    // Check decoded strings (including escaped JSON) before sending any result or error to the UI.
+    let serialized = result.to_string();
+    if serialized.contains(token.as_str())
+        || model_key
+            .as_ref()
+            .is_some_and(|key| serialized.contains(key.as_str()))
+    {
+        return Err("The integration returned a private credential.".into());
+    }
+    if !status.is_success() {
+        let detail = result
+            .get("error")
+            .and_then(|error| {
+                error
+                    .as_str()
+                    .or_else(|| error.get("message").and_then(Value::as_str))
+            })
+            .unwrap_or("The integration request failed.");
+        return Err(format!(
+            "{} ({})",
+            detail.chars().take(300).collect::<String>(),
+            status.as_u16()
+        ));
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn renderer_cannot_supply_or_override_model_credentials() {
+        let valid = serde_json::json!({"provider":"openai","model":"small","messages":[{"role":"user","content":"Hi."}]});
+        assert_eq!(validate_model_request(&valid).unwrap(), "openai");
+        for key in ["apiKey", "auth", "headers", "baseURL"] {
+            let mut request = valid.clone();
+            request[key] = Value::String("renderer-supplied".into());
+            assert!(validate_model_request(&request).is_err());
+        }
+        let mut nested = valid;
+        nested["messages"][0]["apiKey"] = Value::String("extra".into());
+        assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn only_known_operations_can_reach_the_daemon() {
+        for (verb, path) in [
+            ("GET", "/v1/integrations"),
+            ("GET", "/v1/inbox"),
+            ("POST", "/v1/integrations"),
+            ("DELETE", "/v1/integrations/a_9-b"),
+            ("POST", "/v1/integrations/a-1/test"),
+            ("POST", "/v1/integrations/a-1/tools"),
+            ("POST", "/v1/integrations/a-1/call"),
+            ("POST", "/v1/models/reply"),
+        ] {
+            assert!(route(verb, path).is_some());
+        }
+        for (verb, path) in [
+            ("GET", "/v1/models/reply"),
+            ("POST", "/v1/integrations/a/secrets"),
+            ("GET", "http://other.example/v1/inbox"),
+            ("DELETE", "/v1/integrations/../a"),
+            ("DELETE", "/v1/integrations/%2f"),
+            ("DELETE", "/v1/integrations/"),
+            ("GET", "/v1/inbox?token"),
+            ("GET", "//v1/inbox"),
+            ("PUT", "/v1/inbox"),
+        ] {
+            assert!(route(verb, path).is_none());
+        }
+    }
+}

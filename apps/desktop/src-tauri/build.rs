@@ -1,0 +1,18 @@
+fn main() {
+    let commands = tauri_build::AppManifest::new().commands(&[
+        "load_workspace",
+        "save_workspace",
+        "notify_reminder",
+        "request_notifications",
+        "provider_status",
+        "set_api_key",
+        "forget_api_key",
+        "runtime_request",
+        "voice_start",
+        "voice_stop",
+        "voice_discard",
+        "voice_transcribe",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
+        .expect("cannot build Jinx's desktop manifest");
+}
