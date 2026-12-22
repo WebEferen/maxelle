@@ -1,1 +1,12 @@
-{"name":"@jinx/runtime","version":"0.1.0","private":true,"type":"module"}
+{
+  "name": "@jinx/runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private desktop sidecar entry point",
+  "exports": {},
+  "dependencies": {
+    "@jinx/integrations": "0.1.0",
+    "@jinx/providers": "0.1.0"
+  }
+}

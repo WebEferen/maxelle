@@ -7,3 +7,7 @@ apps/desktop/src-tauri/gen/schemas/
 apps/desktop/.runtime/
 apps/desktop/.ui-build-*/
 target-desktop/
+.build/
+packages/*/dist/
+apps/desktop/.runtime-build-*/
+apps/desktop/.runtime-prepare.lock/

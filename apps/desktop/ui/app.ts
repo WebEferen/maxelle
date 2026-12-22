@@ -1,0 +1,661 @@
+import * as core from '@jinx/core';
+import {
+  native,
+  providerStatus,
+  setApiKey,
+  forgetApiKey,
+  reply,
+  notifyReminder,
+  requestNotifications,
+} from '@jinx/desktop-platform';
+import { providerDescriptors } from '@jinx/providers/catalog';
+import {
+  integrationAction,
+  integrationSubmit,
+  integrationView,
+  loadIntegrations,
+} from './integrations.js';
+import { voiceAction, voiceDialogClosed } from './voice.js';
+import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
+import { homeView } from './home.js';
+import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
+import * as views from './views.js';
+
+import type { Task, CalendarEvent, Workspace } from '@jinx/core';
+import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js';
+import { isNavigationPage } from './types.js';
+import { desktopShell, readSidebarPreference, writeSidebarPreference } from './navigation.js';
+import { WorkspaceStore } from './workspace-store.js';
+import { conversationContext } from './conversation-context.js';
+import { installControls } from '@jinx/design-system';
+
+function requiredElement<T extends Element>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error('Required UI element missing: ' + selector);
+  return element;
+}
+const app = requiredElement<HTMLElement>('#app');
+const dialog = requiredElement<HTMLDialogElement>('#dialog');
+const dialogBody = requiredElement<HTMLElement>('#dialog-content');
+const toast = requiredElement<HTMLElement>('#toast');
+const ui: UIState = {
+  native,
+  page: 'team',
+  roomId: '',
+  selected: 'jinx',
+  speaker: 'jinx',
+  day: dateKey(),
+  scope: 'open',
+  drafts: new Map<string, string>(),
+  busy: new Map<string, string>(),
+  errors: new Map<string, string>(),
+  hasKey: false,
+  source: null,
+};
+const store = new WorkspaceStore();
+let expanded = readSidebarPreference();
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let checkingReminders = false;
+let homeDraft = '';
+const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
+const agentById = (id: string) => store.current.agents.find((a) => a.id === id);
+const nativeErrors: Record<string, string> = {
+  revision_conflict: 'This workspace changed in another window. Reload it to continue.',
+  database_unavailable: 'The local database could not be opened.',
+  workspace_too_large: 'The workspace exceeds the local storage limit.',
+  invalid_workspace: 'This workspace could not be saved.',
+  notification_unavailable:
+    'Notifications are unavailable. Check your system notification settings.',
+  invalid_reminder: 'This reminder could not be delivered.',
+};
+function messageText(error: unknown) {
+  const raw = String(
+    error instanceof Error ? error.message : error || 'This action could not be completed.',
+  );
+  return nativeErrors[raw] || raw;
+}
+function notice(text: string) {
+  toast.textContent = text;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 5500);
+}
+
+function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
+  return store.update(reducer, () => {
+    document.querySelectorAll('.conflict-bar').forEach((el) => el.remove());
+    const banner = document.createElement('div');
+    banner.className = 'conflict-bar notice';
+    banner.innerHTML =
+      'Your workspace changed in another window. ' + btn('reload', 'Reload workspace');
+    app.before(banner);
+  });
+}
+function modal(title: string, body: string) {
+  dialogBody.innerHTML =
+    '<header class="dialog-head"><h2 id="dialog-title">' +
+    e(title) +
+    '</h2>' +
+    btn('close', '', { aria: 'Close', className: 'icon-button', pictogram: 'close' }) +
+    '</header>' +
+    body +
+    '<p class="form-error" id="dialog-error" role="alert" hidden></p>';
+  if (!dialog.open) dialog.showModal();
+  dialogBody.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select')?.focus();
+}
+function close() {
+  if (dialog.open) dialog.close();
+  ui.source = null;
+}
+function fail(err: unknown) {
+  const message = messageText(err);
+  if (dialog.open) {
+    const box = requiredElement<HTMLElement>('#dialog-error');
+    box.textContent = message;
+    box.hidden = false;
+  } else notice(message);
+}
+function render() {
+  if (!store.current.profile.name) {
+    app.innerHTML = views.welcome(store.current);
+    return;
+  }
+  let body;
+  const room = currentRoom();
+  if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
+  else if (ui.page === 'chats') body = views.roomList(store.current);
+  else if (ui.page === 'calendar') body = views.calendarView(store.current, ui.day);
+  else if (ui.page === 'tasks') body = views.tasksView(store.current, ui.scope);
+  else if (ui.page === 'integrations') body = integrationView();
+  else if (ui.page === 'settings') body = views.settingsView(store.current, ui, native);
+  else body = homeView(store.current, ui.selected);
+  app.innerHTML = desktopShell(ui.page, expanded, body);
+  if (ui.page === 'team') {
+    const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
+    if (input) input.value = homeDraft;
+  }
+  if (ui.page === 'room') {
+    const thread = document.querySelector('#thread');
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }
+}
+function go(page: Page) {
+  close();
+  ui.page = page;
+  render();
+  window.scrollTo(0, 0);
+  if (page === 'integrations') return loadIntegrations(integrationContext()).catch(fail);
+}
+function openRoom(id: string) {
+  const room = store.current.rooms.find((r) => r.id === id);
+  if (!room) throw new Error('Conversation not found.');
+  ui.roomId = id;
+  ui.speaker = room.agentIds[0];
+  go('room');
+}
+async function startRoom(text = '', respond = false, selected = ui.selected) {
+  const id = core.newId();
+  const members = selected === 'all' ? store.current.agents.map((a) => a.id) : [selected];
+  await commit((s) => {
+    let next = core.createRoom(s, {
+      id,
+      title: text.replace(/\s+/g, ' ').slice(0, 80),
+      agentIds: members,
+    });
+    if (text) next = core.addMessage(next, id, { role: 'user', text });
+    return next;
+  });
+  homeDraft = '';
+  openRoom(id);
+  if (respond && text) await requestReply(id, ui.speaker);
+}
+async function requestReply(roomId: string, agentId: string) {
+  if (ui.busy.has(roomId)) return;
+  const room = store.current.rooms.find((r) => r.id === roomId);
+  const agent = agentById(agentId);
+  if (!agent || !room || !room.agentIds.includes(agentId))
+    throw new Error('Choose a conversation participant.');
+  const refresh = () => {
+    if (ui.roomId === roomId && ui.page === 'room') render();
+  };
+  if (!native) {
+    ui.errors.set(roomId, 'Message saved locally. Model replies are available in the desktop app.');
+    refresh();
+    return;
+  }
+  ui.busy.set(roomId, agentId);
+  ui.errors.delete(roomId);
+  refresh();
+  try {
+    const text = await reply({
+      provider: store.current.settings.provider,
+      model: store.current.settings.model,
+      messages: conversationContext(store.current, room, agent),
+    });
+    if (typeof text !== 'string' || !text.trim())
+      throw new Error('The model returned an empty reply.');
+    await commit((s) => core.addMessage(s, roomId, { role: 'assistant', agentId, text }));
+  } catch (err) {
+    ui.errors.set(roomId, 'Message saved. ' + messageText(err));
+  } finally {
+    ui.busy.delete(roomId);
+    refresh();
+  }
+}
+async function sendTurn(form: HTMLFormElement, asNote = false) {
+  const composer = form.querySelector<HTMLTextAreaElement>('[name=text]');
+  if (!composer) return;
+  const text = composer.value.trim();
+  if (!text) {
+    composer.focus();
+    return;
+  }
+  const roomId = ui.roomId;
+  const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
+  if (ui.busy.has(roomId)) {
+    notice('Please wait for the current response.');
+    return;
+  }
+  const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
+  await commit((s) => {
+    let next = core.addMessage(s, roomId, { role: 'user', text });
+    if (invite && !asNote)
+      next = core.inviteAgents(
+        next,
+        roomId,
+        s.agents.map((a) => a.id),
+      );
+    return next;
+  });
+  ui.drafts.delete(roomId);
+  ui.errors.delete(roomId);
+  render();
+  if (asNote) {
+    notice('Note saved to this conversation.');
+    return;
+  }
+  if (invite) {
+    notice('The whole team has joined this conversation.');
+    return;
+  }
+  await requestReply(roomId, agentId);
+}
+function recordEditor(
+  kind: 'task' | 'event',
+  id = '',
+  defaults: Partial<Task & CalendarEvent> = {},
+) {
+  const task = kind === 'task';
+  const r = id
+    ? (task ? store.current.tasks : store.current.events).find((x) => x.id === id)
+    : null;
+  if (id && !r) throw new Error('Record not found.');
+  ui.source = (r && 'source' in r ? r.source : defaults.source) ?? null;
+  modal(
+    task ? (id ? 'Edit task' : 'New task') : id ? 'Edit event' : 'New event',
+    views.editorDialog(store.current, kind, r, defaults),
+  );
+}
+async function checkReminders() {
+  if (checkingReminders || !store.current?.settings.notifications || store.conflicted) return;
+  checkingReminders = true;
+  try {
+    for (const item of core.dueReminders(store.current).slice(0, 5)) {
+      if (!store.current.settings.notifications) break;
+      await notifyReminder({
+        reminderId: item.id,
+        title: 'Jinx · ' + (item.kind === 'task' ? 'Task' : 'Event'),
+        body: item.title,
+      });
+      await commit((s) => core.markReminderDelivered(s, item.id));
+    }
+  } catch (err) {
+    console.warn('Reminders:', messageText(err));
+  } finally {
+    checkingReminders = false;
+  }
+}
+function integrationContext(): IntegrationContext {
+  const refreshPlanner = () => {
+    if (!dialog.open && ['team', 'calendar', 'tasks'].includes(ui.page)) render();
+  };
+  return {
+    state: store.current,
+    getState: () => store.current,
+    native,
+    commit,
+    render,
+    modal,
+    close,
+    notice,
+    go,
+    checkReminders,
+    refreshPlanner,
+  };
+}
+function checkIssueRule() {
+  if (!store.conflicted) pollIssueRule(integrationContext()).catch(fail);
+}
+function sourceTask(id: string) {
+  const room = currentRoom();
+  const message = room?.messages.find((m) => m.id === id);
+  if (!room || !message) throw new Error('This message is no longer available.');
+  const found = store.current.tasks.find(
+    (t) => t.source?.roomId === room.id && t.source?.messageId === id,
+  );
+  if (found) recordEditor('task', found.id);
+  else
+    recordEditor('task', '', {
+      title: message.text.replace(/\s+/g, ' ').slice(0, 240),
+      source: { roomId: room.id, messageId: id },
+      agentId: message.agentId || ui.speaker,
+    });
+}
+async function handleAction(action: string, id: string, button: HTMLButtonElement) {
+  if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
+  if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
+  if (action.startsWith('voice-')) return voiceAction(action, voiceContext());
+  switch (action) {
+    case 'reload':
+      window.location.reload();
+      break;
+    case 'toggle-sidebar': {
+      expanded = !expanded;
+      writeSidebarPreference(expanded);
+      const shell = button.closest<HTMLElement>('.workspace-shell');
+      if (shell) shell.dataset.expanded = String(expanded);
+      const label = expanded ? 'Collapse sidebar' : 'Expand sidebar';
+      button.setAttribute('aria-expanded', String(expanded));
+      button.setAttribute('aria-label', label);
+      const tip = button.querySelector('.dock-tip');
+      if (tip) tip.textContent = label;
+      break;
+    }
+    case 'go':
+      if (isNavigationPage(id)) {
+        await go(id);
+        app
+          .querySelector<HTMLButtonElement>('.dock-link[aria-current="page"]')
+          ?.focus({ preventScroll: true });
+      }
+      break;
+    case 'select-agent':
+      ui.selected = id;
+      render();
+      break;
+    case 'team-profile': {
+      const agent = agentById(id);
+      if (agent) modal(agent.name, views.agentDialog(agent));
+      break;
+    }
+    case 'start-with':
+      await startRoom('', false, id);
+      break;
+    case 'new-agent':
+      modal('Create an agent', views.newAgentDialog());
+      break;
+    case 'room':
+    case 'source':
+      openRoom(id);
+      break;
+    case 'invite': {
+      const room = currentRoom();
+      if (room) modal('Invite agents', views.inviteDialog(store.current, room));
+      break;
+    }
+    case 'invite-all':
+      await commit((s) =>
+        core.inviteAgents(
+          s,
+          ui.roomId,
+          s.agents.map((a) => a.id),
+        ),
+      );
+      close();
+      render();
+      notice('The whole team has joined this conversation.');
+      break;
+    case 'keep-note': {
+      const form = button.closest('form');
+      if (form) await sendTurn(form, true);
+      break;
+    }
+    case 'retry':
+      await requestReply(ui.roomId, ui.speaker);
+      break;
+    case 'extract-task':
+      sourceTask(id);
+      break;
+    case 'new-task':
+      recordEditor('task', '', ui.page === 'calendar' ? { date: ui.day } : {});
+      break;
+    case 'new-event':
+      recordEditor('event', '', { date: ui.day, start: '09:00', end: '10:00' });
+      break;
+    case 'edit-task':
+      recordEditor('task', id);
+      break;
+    case 'edit-event':
+      recordEditor('event', id);
+      break;
+    case 'filter-tasks':
+      if (id === 'open' || id === 'done' || id === 'all') ui.scope = id;
+      render();
+      break;
+    case 'toggle-task':
+      await commit((s) => {
+        const item = s.tasks.find((t) => t.id === id);
+        if (!item) throw new Error('Task not found.');
+        return core.updateTask(s, id, { done: !item.done });
+      });
+      render();
+      break;
+    case 'date':
+      ui.day = id;
+      render();
+      app
+        .querySelector<HTMLElement>('.plan-day[aria-pressed=true]')
+        ?.focus({ preventScroll: true });
+      break;
+    case 'calendar-add':
+      modal(
+        'Add to calendar',
+        '<div class="stack">' +
+          btn('new-event', 'Event') +
+          btn('new-task', 'Task deadline') +
+          '</div>',
+      );
+      break;
+    case 'delete-task':
+    case 'delete-event':
+      modal(
+        'Delete this ' + (action === 'delete-task' ? 'task' : 'event') + '?',
+        '<div class="actions">' +
+          btn('close', 'Cancel') +
+          btn('confirm-' + action, 'Delete', { id, className: 'primary' }) +
+          '</div>',
+      );
+      break;
+    case 'confirm-delete-task':
+    case 'confirm-delete-event':
+      await commit((s) => (action.endsWith('task') ? core.removeTask : core.removeEvent)(s, id));
+      close();
+      render();
+      break;
+    case 'notifications': {
+      const enabled = !store.current.settings.notifications;
+      if (enabled && (await requestNotifications()) !== 'granted')
+        throw new Error(
+          'Notifications are unavailable or permission was denied. Check system settings.',
+        );
+      await commit((s) => core.setSettings(s, { notifications: enabled }));
+      render();
+      if (enabled) await checkReminders();
+      break;
+    }
+    case 'forget-key':
+      await forgetApiKey();
+      ui.hasKey = false;
+      render();
+      notice('API key removed.');
+      break;
+    case 'close':
+      close();
+      break;
+  }
+}
+async function handleForm(form: HTMLFormElement) {
+  if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
+  if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
+  const data = new FormData(form);
+  const get = (key: string) => String(data.get(key) || '').trim();
+  switch (form.id) {
+    case 'profile-form':
+      await commit((s) => core.setProfile(s, { name: get('name'), about: get('about') }));
+      render();
+      notice('Profile saved.');
+      break;
+    case 'agent-form':
+      await commit((s) =>
+        core.addAgent(s, {
+          name: get('name'),
+          role: get('role'),
+          instructions: get('instructions'),
+        }),
+      );
+      close();
+      render();
+      break;
+    case 'home-compose': {
+      const text = get('text');
+      await startRoom(text, !!text);
+      break;
+    }
+    case 'chat-compose':
+      await sendTurn(form);
+      break;
+    case 'invite-form': {
+      const ids = data.getAll('agent').filter((id): id is string => typeof id === 'string');
+      if (!ids.length) throw new Error('Choose at least one agent to invite.');
+      await commit((s) => core.inviteAgents(s, ui.roomId, ids));
+      close();
+      render();
+      break;
+    }
+    case 'record-form': {
+      const kind = form.dataset.kind;
+      const id = form.dataset.id;
+      const local = get('reminder');
+      const common = {
+        title: get('title'),
+        date: get('date'),
+        reminderAt: local ? new Date(local).toISOString() : '',
+      };
+      if (kind === 'task') {
+        const task = { ...common, time: get('time'), agentId: get('agentId'), source: ui.source };
+        await commit((s) => (id ? core.updateTask(s, id, task) : core.addTask(s, task)));
+      } else if (kind === 'event') {
+        const event = { ...common, start: get('start'), end: get('end') };
+        await commit((s) => (id ? core.updateEvent(s, id, event) : core.addEvent(s, event)));
+      } else throw new Error('Unknown planner record.');
+      close();
+      render();
+      notice(kind === 'task' ? 'Task saved.' : 'Event saved.');
+      await checkReminders();
+      break;
+    }
+    case 'provider-form':
+      await commit((s) => core.setSettings(s, { provider: get('provider'), model: get('model') }));
+      render();
+      notice('Model selection saved.');
+      break;
+    case 'key-form':
+      if (!native) throw new Error('API keys can only be saved in the desktop app.');
+      await setApiKey(get('key'));
+      form.reset();
+      ui.hasKey = true;
+      render();
+      notice('API key saved.');
+      break;
+  }
+}
+function voiceContext(): VoiceContext {
+  const roomId = ui.roomId;
+  return {
+    native,
+    hasKey: ui.hasKey,
+    roomId,
+    modal,
+    close,
+    notice,
+    render,
+    fail,
+    draft: (text) => {
+      ui.drafts.set(roomId, [ui.drafts.get(roomId), text].filter(Boolean).join(' '));
+      render();
+    },
+  };
+}
+document.addEventListener('click', (ev) => {
+  if (!(ev.target instanceof Element)) return;
+  const button = ev.target.closest<HTMLButtonElement>('button[data-action]');
+  if (!button || button.disabled) return;
+  if (button.dataset.pending) return;
+  button.dataset.pending = 'yes';
+  handleAction(button.dataset.action ?? '', button.dataset.id || '', button)
+    .catch(fail)
+    .finally(() => {
+      delete button.dataset.pending;
+    });
+});
+document.addEventListener('input', (ev) => {
+  const input = ev.target;
+  if (
+    !(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) ||
+    input.name !== 'text'
+  )
+    return;
+  if (input.form?.id === 'home-compose') homeDraft = input.value;
+  if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
+});
+document.addEventListener('change', (ev) => {
+  if (!(ev.target instanceof HTMLSelectElement)) return;
+  if (ev.target.name === 'speaker') {
+    ui.speaker = ev.target.value;
+    render();
+    app.querySelector<HTMLSelectElement>('#chat-compose select[name=speaker]')?.focus();
+  }
+  if (ev.target.id === 'provider') {
+    const target = ev.target.value;
+    requiredElement<HTMLInputElement>('#model-name').value =
+      target === store.current.settings.provider
+        ? store.current.settings.model
+        : providerDescriptors.find((p) => p.id === target)?.defaultModel || '';
+    requiredElement<HTMLElement>('#provider-hint').textContent = views.providerHint(target, native);
+  }
+});
+document.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const form = ev.target;
+  if (!(form instanceof HTMLFormElement) || form.dataset.submitting === 'yes') return;
+  form.dataset.submitting = 'yes';
+  try {
+    await handleForm(form);
+  } catch (err) {
+    fail(err);
+  } finally {
+    delete form.dataset.submitting;
+  }
+});
+document.addEventListener('keydown', (ev) => {
+  if (
+    ev.key === 'Enter' &&
+    (ev.ctrlKey || ev.metaKey) &&
+    ev.target instanceof HTMLTextAreaElement &&
+    ev.target.name === 'text'
+  ) {
+    ev.preventDefault();
+    ev.target.form?.requestSubmit();
+  }
+});
+dialog.addEventListener('close', () => {
+  if (!dialog.open) {
+    ui.source = null;
+    voiceDialogClosed().catch(fail);
+  }
+});
+window.addEventListener('focus', () => {
+  checkReminders();
+  checkIssueRule();
+});
+window.addEventListener('storage', (ev) => {
+  if (!native && (ev.key === null || ev.key?.startsWith('jinx.'))) checkReminders();
+});
+async function init() {
+  await store.load();
+  installControls(document);
+  if (native) {
+    try {
+      ui.hasKey = (await providerStatus()).hasKey;
+    } catch (err) {
+      notice(messageText(err));
+    }
+  }
+  render();
+  checkIssueRule();
+  await checkReminders();
+  setInterval(() => {
+    checkReminders();
+    checkIssueRule();
+  }, 30000);
+}
+init().catch((err) => {
+  app.innerHTML =
+    '<main class="setup"><div class="card"><h1>Could not open your workspace</h1><p>' +
+    e(messageText(err)) +
+    '</p>' +
+    btn('reload', 'Try again') +
+    '</div></main>';
+});

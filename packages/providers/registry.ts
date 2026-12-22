@@ -1,0 +1,98 @@
+export interface ModelMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface ModelTurn {
+  provider: string;
+  model: string;
+  messages: ModelMessage[];
+}
+
+export interface ModelReply {
+  text: string;
+}
+
+export interface ModelContext {
+  apiKey?: string;
+  signal: AbortSignal;
+}
+
+export interface ModelAdapter {
+  readonly id: string;
+  generate(turn: ModelTurn, context: ModelContext): Promise<string>;
+}
+
+export interface ModelRegistry {
+  ids(): string[];
+  reply(value: unknown, context?: Partial<ModelContext>): Promise<ModelReply>;
+}
+
+const idPattern = /^[a-z][a-z0-9-]{0,48}$/;
+const modelPattern = /^[a-zA-Z0-9_.:/-]{1,160}$/;
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function decodeMessage(value: unknown): ModelMessage {
+  if (
+    !record(value) ||
+    typeof value.content !== 'string' ||
+    !value.content.trim() ||
+    (value.role !== 'system' && value.role !== 'user' && value.role !== 'assistant')
+  ) {
+    throw new Error('Invalid message in conversation.');
+  }
+  return { role: value.role, content: value.content };
+}
+
+export function validateTurn(value: unknown): ModelTurn {
+  if (
+    !record(value) ||
+    typeof value.provider !== 'string' ||
+    !idPattern.test(value.provider) ||
+    typeof value.model !== 'string' ||
+    !modelPattern.test(value.model)
+  ) {
+    throw new Error('Invalid provider or model.');
+  }
+  if (!Array.isArray(value.messages) || !value.messages.length || value.messages.length > 96) {
+    throw new Error('Send between 1 and 96 messages.');
+  }
+  const messages = value.messages.map(decodeMessage);
+  const bytes = messages.reduce((total, message) => total + Buffer.byteLength(message.content), 0);
+  if (bytes > 160000) throw new Error('Conversation exceeds the context limit.');
+  return { provider: value.provider, model: value.model, messages };
+}
+
+// Credentials and cancellation belong to the host, separate from the persisted turn.
+export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry {
+  const available = new Map<string, ModelAdapter>();
+  for (const adapter of adapters) {
+    if (
+      !idPattern.test(adapter.id) ||
+      typeof adapter.generate !== 'function' ||
+      available.has(adapter.id)
+    ) {
+      throw new Error('Invalid or duplicate model adapter.');
+    }
+    available.set(adapter.id, adapter);
+  }
+  return {
+    ids: () => [...available.keys()],
+    async reply(request, { apiKey, signal } = {}) {
+      const turn = validateTurn(request);
+      const adapter = available.get(turn.provider);
+      if (!adapter) throw new Error('Unknown provider.');
+      const text = await adapter.generate(turn, {
+        ...(apiKey === undefined ? {} : { apiKey }),
+        signal: signal ?? AbortSignal.timeout(90_000),
+      });
+      if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {
+        throw new Error('Provider returned no usable text.');
+      }
+      return { text };
+    },
+  };
+}

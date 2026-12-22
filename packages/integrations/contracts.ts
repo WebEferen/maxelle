@@ -1,0 +1,118 @@
+import type { IncomingHttpHeaders } from 'node:http';
+
+export type ConnectorKind = 'mcp' | 'github-webhook' | 'webhook';
+export type JsonObject = Record<string, unknown>;
+
+export function isObject(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function isConnectorKind(value: unknown): value is ConnectorKind {
+  return value === 'mcp' || value === 'github-webhook' || value === 'webhook';
+}
+
+export interface ConnectorCatalogEntry {
+  id: string;
+  name: string;
+  kind: ConnectorKind;
+  url: string;
+  description: string;
+  requiresToken: boolean;
+}
+
+export interface EventDetails {
+  type: string;
+  summary: string;
+  action: string;
+  repository: string;
+}
+
+export interface InboxEvent extends EventDetails {
+  id: string;
+  sourceId: string;
+  deliveryId: string;
+  receivedAt: string;
+}
+
+interface ManifestMetadata {
+  id: string;
+  name: string;
+  description?: string;
+  requiresToken?: boolean;
+}
+
+export interface McpDefinition extends ManifestMetadata {
+  kind: 'mcp';
+  url: string;
+  readOnlyTools: Iterable<string>;
+  headers?: Readonly<Record<string, string>>;
+}
+
+export interface WebhookInput {
+  raw: Buffer;
+  headers: IncomingHttpHeaders;
+  signingSecret: string;
+}
+
+export interface WebhookDelivery {
+  deliveryId: string;
+  details: Pick<EventDetails, 'type' | 'summary'> &
+    Partial<Pick<EventDetails, 'action' | 'repository'>>;
+}
+
+export interface WebhookDefinition extends ManifestMetadata {
+  kind: 'github-webhook' | 'webhook';
+  verifyAndNormalize(input: WebhookInput): WebhookDelivery | Promise<WebhookDelivery>;
+}
+export type ConnectorDefinition = McpDefinition | WebhookDefinition;
+export type McpManifest = Omit<McpDefinition, 'readOnlyTools'> & {
+  readOnlyTools: ReadonlySet<string>;
+};
+export type ConnectorManifest = McpManifest | (WebhookDefinition & { url: '' });
+
+export interface ConnectorRegistry {
+  get(id: string): ConnectorManifest | undefined;
+  catalog: ConnectorCatalogEntry[];
+}
+
+export interface IntegrationRecord {
+  id: string;
+  name: string;
+  kind: ConnectorKind;
+  provider: string;
+  url: string;
+  nonce: string;
+}
+export interface InstalledIntegration extends Omit<IntegrationRecord, 'nonce'> {
+  hasToken: boolean;
+  webhookPath: string | null;
+}
+export interface InstallResult {
+  integration: InstalledIntegration;
+  webhookSecret?: string;
+}
+
+export interface ReadTool {
+  name: string;
+  description: string;
+  inputSchema?: JsonObject;
+  readOnly: true;
+}
+
+export interface IntegrationStore {
+  readonly controlToken: string;
+  get(id: string): IntegrationRecord;
+  signingSecret(source: IntegrationRecord): string;
+  install(input: JsonObject): InstallResult;
+  remove(id: string): void;
+  receive(
+    source: IntegrationRecord,
+    deliveryId: string,
+    raw: Buffer,
+    details: EventDetails,
+  ): boolean;
+  inbox(): InboxEvent[];
+  token(id: string): string | undefined;
+  list(): InstalledIntegration[];
+  close(): void;
+}

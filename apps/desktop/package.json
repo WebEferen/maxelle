@@ -1,7 +1,13 @@
 {
   "name": "@jinx/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
-  "dependencies": { "@jinx/core": "0.1.0" }
+  "dependencies": {
+    "@jinx/core": "0.1.0",
+    "@jinx/design-system": "0.1.1",
+    "@jinx/integrations": "0.1.0",
+    "@jinx/providers": "0.1.0",
+    "@jinx/runtime": "0.1.0"
+  }
 }

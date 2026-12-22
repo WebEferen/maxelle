@@ -1,0 +1,65 @@
+import { icon } from './view-helpers.js';
+import type { NavigationPage, Page } from './types.js';
+
+const navigation = [
+  [
+    ['team', 'Team'],
+    ['chats', 'Conversations'],
+  ],
+  [
+    ['calendar', 'Calendar'],
+    ['tasks', 'Tasks'],
+  ],
+  [
+    ['integrations', 'Integrations'],
+    ['settings', 'Settings'],
+  ],
+] as const satisfies readonly (readonly (readonly [NavigationPage, string])[])[];
+
+const preference = 'jinx.navigation.expanded';
+export function readSidebarPreference(): boolean {
+  try {
+    return localStorage.getItem(preference) === 'true';
+  } catch {
+    return false;
+  }
+}
+export function writeSidebarPreference(expanded: boolean): void {
+  try {
+    localStorage.setItem(preference, String(expanded));
+  } catch {
+    /* Still applies to this session. */
+  }
+}
+
+export function desktopShell(page: Page, expanded: boolean, content: string): string {
+  const active = page === 'room' ? 'chats' : page;
+  const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
+  const groups = navigation
+    .map(
+      (group) =>
+        '<div class="dock-group">' +
+        group
+          .map(([id, label]) => {
+            const current = active === id ? ' aria-current="page"' : '';
+            return `<button type="button" class="dock-link" data-action="go" data-id="${id}" aria-label="${label}"${current}>
+      <span class="dock-glyph">${icon(id)}</span><span class="dock-label" aria-hidden="true">${label}</span>
+      <span class="dock-tip" aria-hidden="true">${label}</span></button>`;
+          })
+          .join('') +
+        '</div>',
+    )
+    .join('');
+  return `<div class="workspace-shell" data-expanded="${expanded}">
+    <aside class="dock-slot" aria-label="Workspace"><div class="workspace-dock">
+      <button class="dock-brand" data-action="go" data-id="team" aria-label="Jinx home">
+        <img src="./assets/jinx-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Jinx</span>
+      </button>
+      <nav class="dock-navigation" id="workspace-navigation" aria-label="Main navigation">${groups}</nav>
+      <button type="button" class="dock-link dock-toggle" data-action="toggle-sidebar" aria-label="${name}"
+        aria-controls="workspace-navigation" aria-expanded="${expanded}">
+        <span class="dock-glyph">${icon('sidebar')}</span><span class="dock-label" aria-hidden="true">Collapse</span>
+        <span class="dock-tip" aria-hidden="true">${name}</span></button>
+    </div></aside>
+    <main class="workspace-main" id="main-content"><div class="workspace-content">${content}</div></main></div>`;
+}

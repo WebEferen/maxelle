@@ -1,6 +1,6 @@
 [package]
 name = "jinx-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Jinx — your personal agent team"
 edition = "2021"
 publish = false

@@ -1,0 +1,402 @@
+@import url('./assets/fonts/fonts.css');
+
+:root {
+  --bg: #111;
+  --fg: #f5f5f5;
+  --muted: #b1b1b1;
+  --display-font: 'Space Grotesk Variable', 'Manrope Variable', sans-serif;
+  --body-font: 'Manrope Variable', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--body-font);
+  font-weight: 450;
+}
+body {
+  background: #111;
+}
+h1,
+h2,
+h3,
+.dock-brand {
+  font-family: var(--display-font);
+}
+h1 {
+  font-weight: 570;
+  letter-spacing: -0.052em;
+}
+h2,
+h3 {
+  font-weight: 570;
+  letter-spacing: -0.039em;
+}
+button,
+select,
+input,
+textarea {
+  font-family: inherit;
+}
+.workspace-shell {
+  --dock-width: 64px;
+  --gutter: clamp(12px, 1.8vw, 28px);
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: calc(var(--dock-width) + 2 * var(--gutter)) minmax(0, 1fr);
+  position: relative;
+  isolation: isolate;
+}
+.workspace-shell[data-expanded='true'] {
+  --dock-width: 188px;
+}
+.workspace-shell::before {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 29% 56% at -10% 47%,
+      transparent 51%,
+      rgb(255 255 255 / 0.035) 71%,
+      transparent 86%
+    ),
+    radial-gradient(ellipse 30% 63% at -5% 22%, rgb(255 255 255 / 0.06), transparent 80%),
+    radial-gradient(ellipse 68% 65% at 72% -17%, rgb(255 255 255 / 0.045), transparent 85%), #111;
+}
+.dock-slot {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 20;
+  pointer-events: none;
+}
+.workspace-dock {
+  isolation: isolate;
+  position: relative;
+  pointer-events: auto;
+  width: var(--dock-width);
+  padding: 9px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border-radius: 30px;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(
+        144deg,
+        rgb(80 80 80 / 0.67),
+        rgb(33 33 33 / 0.86) 26%,
+        rgb(27 27 27 / 0.78) 65%,
+        rgb(57 57 57 / 0.69)
+      )
+      padding-box,
+    linear-gradient(134deg, #969696 0%, #515151 13%, #303030 41%, #494949 73%, #737373 97%)
+      border-box;
+  -webkit-backdrop-filter: blur(20px) saturate(0.66);
+  backdrop-filter: blur(20px) saturate(0.66);
+  box-shadow:
+    inset 1px 1px 1px rgb(255 255 255 / 0.14),
+    inset -1px -1px 1.5px rgb(255 255 255 / 0.06),
+    0 11px 26px rgb(0 0 0 / 0.26),
+    0 2px 6px rgb(0 0 0 / 0.2);
+}
+.workspace-dock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 34% at 0% 6%, rgb(255 255 255 / 0.11), transparent 75%),
+    linear-gradient(105deg, rgb(255 255 255 / 0.035), transparent 19% 73%, rgb(255 255 255 / 0.03));
+}
+.dock-brand,
+.dock-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  color: #d5d5d5;
+  border: 1px solid transparent;
+  background: transparent;
+  min-width: 0;
+}
+.dock-brand {
+  height: 52px;
+  border-radius: 20px;
+  padding: 0 6px;
+  gap: 11px;
+  margin-bottom: 6px;
+  font-size: 25px;
+  font-weight: 630;
+  letter-spacing: -0.07em;
+  color: white;
+}
+.dock-brand img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px #0005);
+}
+.dock-brand span,
+.dock-label {
+  display: none;
+}
+.dock-navigation,
+.dock-group {
+  display: grid;
+  gap: 4px;
+}
+.dock-navigation {
+  gap: 8px;
+}
+.dock-group + .dock-group,
+.dock-toggle {
+  margin-top: 1px;
+}
+.dock-group + .dock-group::before,
+.dock-toggle::before {
+  content: '';
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.15), transparent);
+}
+.dock-group + .dock-group::before {
+  margin: 0 6px 5px;
+}
+.dock-link {
+  min-height: 44px;
+  width: 100%;
+  padding: 0 10px;
+  gap: 11px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.dock-link:hover,
+.dock-brand:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 0.075);
+}
+.dock-link[aria-current='page'] {
+  color: white;
+  border-color: rgb(255 255 255 / 0.22);
+  border-top-color: rgb(255 255 255 / 0.62);
+  background: linear-gradient(
+    145deg,
+    rgb(255 255 255 / 0.27),
+    rgb(255 255 255 / 0.095) 55%,
+    rgb(255 255 255 / 0.16)
+  );
+  box-shadow:
+    inset 0 1px 2px rgb(255 255 255 / 0.16),
+    inset 0 -1px 1px rgb(255 255 255 / 0.06),
+    0 3px 8px #0003;
+}
+.dock-glyph {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+}
+.dock-glyph svg {
+  width: 22px;
+  height: 22px;
+}
+.dock-toggle {
+  margin-top: 11px;
+  color: #b8b8b8;
+}
+.dock-toggle::before {
+  position: absolute;
+  top: -6px;
+  left: 8px;
+  right: 8px;
+}
+.dock-toggle .dock-glyph svg {
+  width: 19px;
+  height: 19px;
+}
+.dock-tip {
+  pointer-events: none;
+  position: absolute;
+  left: calc(100% + 17px);
+  top: 50%;
+  transform: translate(0, -50%);
+  border: 1px solid #686868;
+  border-radius: 10px;
+  padding: 7px 11px;
+  background: #282828;
+  color: #f5f5f5;
+  line-height: 1.2;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px #0005;
+  visibility: hidden;
+  opacity: 0;
+}
+.dock-link:focus-visible .dock-tip {
+  visibility: visible;
+  opacity: 1;
+}
+@media (hover: hover) {
+  .dock-link:hover .dock-tip {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 0.15s ease 0.18s;
+  }
+}
+.workspace-shell[data-expanded='true'] .dock-label,
+.workspace-shell[data-expanded='true'] .dock-brand span {
+  display: inline;
+}
+.workspace-shell[data-expanded='true'] .dock-tip {
+  display: none;
+}
+.workspace-shell[data-expanded='true'] .workspace-dock {
+  border-radius: 26px;
+  padding-inline: 9px;
+}
+.workspace-shell[data-expanded='true'] .dock-brand {
+  padding-left: 6px;
+}
+.workspace-shell[data-expanded='true'] .dock-link {
+  border-radius: 13px;
+}
+.workspace-shell[data-expanded='true'] .dock-toggle .dock-glyph {
+  transform: scaleX(-1);
+}
+.workspace-main {
+  min-width: 0;
+}
+.workspace-content {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding-inline: clamp(22px, 4vw, 70px);
+}
+.workspace-content .page {
+  padding-top: clamp(38px, 6.8vh, 78px);
+}
+@media (min-width: 631px) and (max-height: 590px) {
+  .workspace-dock {
+    padding-block: 5px;
+  }
+  .dock-navigation {
+    gap: 4px;
+  }
+  .dock-brand {
+    margin-bottom: 3px;
+    height: 40px;
+  }
+  .dock-link {
+    min-height: 37px;
+  }
+}
+@media (hover: none) and (min-width: 631px) {
+  .workspace-shell[data-expanded='false'] .dock-link[aria-current='page'] {
+    flex-direction: column;
+    gap: 0;
+    padding: 4px 0;
+  }
+  .workspace-shell[data-expanded='false'] .dock-link[aria-current='page'] .dock-label {
+    display: block;
+    font-size: 9px;
+  }
+}
+@media (max-width: 630px) {
+  .workspace-shell,
+  .workspace-shell[data-expanded='true'] {
+    display: block;
+    padding-bottom: calc(81px + env(safe-area-inset-bottom));
+  }
+  .dock-slot {
+    position: fixed;
+    inset: auto 10px max(8px, env(safe-area-inset-bottom)) 10px;
+    height: auto;
+    min-height: 0;
+  }
+  .workspace-dock,
+  .workspace-shell[data-expanded='true'] .workspace-dock {
+    width: min(100%, 460px);
+    display: block;
+    padding: 5px;
+    border-radius: 24px;
+  }
+  .dock-navigation {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1px;
+  }
+  .dock-group {
+    display: contents;
+  }
+  .workspace-dock .dock-brand,
+  .workspace-dock .dock-toggle,
+  .dock-group + .dock-group::before,
+  .workspace-dock .dock-tip {
+    display: none;
+  }
+  .workspace-dock .dock-link,
+  .workspace-shell[data-expanded='true'] .dock-link {
+    min-height: 46px;
+    flex: 1;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 1px;
+    border-radius: 17px;
+  }
+  .workspace-dock .dock-link[aria-current='page'] {
+    flex-direction: column;
+    gap: 0;
+  }
+  .workspace-shell .workspace-dock .dock-label {
+    display: none;
+  }
+  .workspace-shell .workspace-dock [aria-current='page'] .dock-label {
+    display: block;
+    font-size: 9px;
+    line-height: 1.1;
+    letter-spacing: 0;
+  }
+  .workspace-content {
+    padding-inline: 19px;
+  }
+  .workspace-content .page {
+    padding-top: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-shell *,
+  .workspace-shell *::before,
+  .workspace-shell *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .workspace-dock {
+    background: #242424;
+    border-color: #858585;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .workspace-dock::before,
+  .workspace-shell::before {
+    display: none;
+  }
+  .dock-link[aria-current='page'] {
+    background: #515151;
+    border-color: #afafaf;
+  }
+}

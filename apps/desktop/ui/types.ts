@@ -1,0 +1,44 @@
+import type { Source, Workspace } from '@jinx/core';
+
+export const routes = ['team', 'chats', 'calendar', 'tasks', 'integrations', 'settings'] as const;
+export type NavigationPage = (typeof routes)[number];
+export type Page = NavigationPage | 'room';
+export type TaskScope = 'all' | 'open' | 'done';
+export interface UIState {
+  native: boolean;
+  page: Page;
+  roomId: string;
+  selected: string;
+  speaker: string;
+  day: string;
+  scope: TaskScope;
+  drafts: Map<string, string>;
+  busy: Map<string, string>;
+  errors: Map<string, string>;
+  hasKey: boolean;
+  source: Source | null;
+}
+export interface DialogContext {
+  native: boolean;
+  modal(title: string, body: string): void;
+  close(): void;
+  notice(message: string): void;
+  render(): void;
+}
+export interface IntegrationContext extends DialogContext {
+  state: Workspace;
+  getState(): Workspace;
+  commit(reduce: (state: Workspace) => Workspace): Promise<void>;
+  go(page: Page): void;
+  checkReminders(): Promise<void>;
+  refreshPlanner(): void;
+}
+export interface VoiceContext extends DialogContext {
+  hasKey: boolean;
+  roomId: string;
+  fail(error: unknown): void;
+  draft(text: string): void;
+}
+export function isNavigationPage(value: string): value is NavigationPage {
+  return routes.some((route) => route === value);
+}

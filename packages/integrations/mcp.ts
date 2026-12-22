@@ -1,0 +1,278 @@
+import { lookup } from 'node:dns/promises';
+import { BlockList, isIP } from 'node:net';
+import https from 'node:https';
+import type { IncomingMessage } from 'node:http';
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import {
+  isObject,
+  type JsonObject,
+  type ReadTool,
+  type McpManifest,
+  type IntegrationRecord,
+} from './contracts.js';
+import type { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
+import type { StreamableHTTPClientTransport as SdkTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { ApiError, checkUrl, readable } from './catalog.js';
+
+export type McpSource = Pick<IntegrationRecord, 'provider' | 'url'>;
+export type McpOperation = 'test' | 'tools' | 'call';
+export type OperationResult =
+  | { ok: true; detail: string }
+  | { tools: ReadTool[] }
+  | { result: JsonObject };
+interface CallOptions {
+  signal: AbortSignal;
+  timeout: number;
+}
+export interface McpConnection {
+  listTools(params: { cursor?: string }, options: CallOptions): Promise<unknown>;
+  callTool(
+    params: { name: string; arguments: JsonObject },
+    schema: undefined,
+    options: CallOptions,
+  ): Promise<unknown>;
+  close(): Promise<void>;
+}
+export type McpFactory = (
+  source: McpSource,
+  token: string | undefined,
+  deadline: AbortSignal,
+  manifest?: McpManifest,
+) => Promise<McpConnection>;
+export type TransportFactory = (endpoint: string, deadline: AbortSignal) => FetchLike;
+
+const excluded = new BlockList();
+for (const [prefix, bits] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const)
+  excluded.addSubnet(prefix, bits, 'ipv4');
+for (const [prefix, bits] of [
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
+] as const)
+  excluded.addSubnet(prefix, bits, 'ipv6');
+const globalV6 = new BlockList();
+globalV6.addSubnet('2000::', 3, 'ipv6');
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  return family === 4
+    ? !excluded.check(address, 'ipv4')
+    : family === 6 && globalV6.check(address, 'ipv6') && !excluded.check(address, 'ipv6');
+}
+
+// A pull-driven body preserves SSE streaming and cancels the HTTP socket with its reader.
+function responseBody(response: IncomingMessage): ReadableStream<Uint8Array> {
+  const chunks = response[Symbol.asyncIterator]();
+  let received = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await chunks.next();
+        if (next.done) {
+          controller.close();
+          return;
+        }
+        const bytes: unknown = next.value;
+        if (!(bytes instanceof Uint8Array)) throw new Error('Invalid remote response.');
+        received += bytes.byteLength;
+        if (received > 1024 * 1024) throw new Error('Remote response too large.');
+        controller.enqueue(bytes);
+      } catch (error) {
+        response.destroy();
+        controller.error(error);
+      }
+    },
+    cancel() {
+      response.destroy();
+    },
+  });
+}
+
+// Validate every DNS answer and connect to a checked address in the same request.
+// TLS still verifies the configured hostname. This fetch never follows a redirect.
+function endpointFetch(endpoint: string, deadline: AbortSignal): FetchLike {
+  return async (input, init = {}) => {
+    const url = new URL(input);
+    if (url.href !== endpoint)
+      throw new ApiError(400, 'MCP tried to use an unconfigured endpoint.');
+    const signal = init.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
+    signal.throwIfAborted();
+    const answers = await lookup(url.hostname, { all: true });
+    if (!answers.length || !answers.every((answer) => isPublicAddress(answer.address)))
+      throw new ApiError(400, 'MCP endpoints must resolve only to public addresses.');
+    const pin = answers.find((answer) => answer.family === 4) ?? answers[0];
+    if (!pin) throw new ApiError(400, 'MCP domain has no usable address.');
+    const body = init.body;
+    if (body != null && typeof body !== 'string' && !Buffer.isBuffer(body))
+      throw new ApiError(400, 'Unsupported MCP request body.');
+    return new Promise<Response>((resolve, reject) => {
+      const req = https.request(
+        url,
+        {
+          method: init.method ?? 'GET',
+          headers: Object.fromEntries(new Headers(init.headers)),
+          signal,
+          agent: false,
+          lookup(_name, options, done) {
+            if (options.all) done(null, [pin]);
+            else done(null, pin.address, pin.family);
+          },
+        },
+        (res) => {
+          const status = res.statusCode ?? 500;
+          if (status >= 300 && status < 400) {
+            res.destroy();
+            reject(new ApiError(502, 'MCP redirects are disabled.'));
+            return;
+          }
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(res.headers))
+            if (value !== undefined)
+              headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+          if ([204, 205, 304].includes(status)) {
+            res.resume();
+            resolve(new Response(null, { status, headers }));
+            return;
+          }
+          resolve(new Response(responseBody(res), { status, headers }));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  };
+}
+
+export async function openMcpClient(
+  source: McpSource,
+  token: string | undefined,
+  deadline: AbortSignal,
+  manifest?: McpManifest,
+  transportFetch: TransportFactory = endpointFetch,
+): Promise<McpConnection> {
+  let Client: typeof SdkClient, StreamableHTTPClientTransport: typeof SdkTransport;
+  try {
+    ({ Client } = await import('@modelcontextprotocol/sdk/client/index.js'));
+    ({ StreamableHTTPClientTransport } =
+      await import('@modelcontextprotocol/sdk/client/streamableHttp.js'));
+  } catch {
+    throw new ApiError(
+      503,
+      'Install the optional @modelcontextprotocol/sdk dependency and restart the runtime.',
+    );
+  }
+  const url = checkUrl(source.url);
+  const headers: Record<string, string> = { ...manifest?.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    fetch: transportFetch(url, deadline),
+    requestInit: { headers },
+  });
+  const client = new Client({ name: 'jinx-desktop', version: '0.1.0' }, { capabilities: {} });
+  try {
+    await client.connect(transport, { timeout: 10000 });
+    return client;
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw error;
+  }
+}
+
+async function toolsFrom(
+  client: McpConnection,
+  manifest: McpManifest | undefined,
+  signal: AbortSignal,
+): Promise<ReadTool[]> {
+  const tools: ReadTool[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 8; page++) {
+    const result = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 10000 });
+    if (
+      !isObject(result) ||
+      !Array.isArray(result.tools) ||
+      (result.nextCursor !== undefined && typeof result.nextCursor !== 'string')
+    )
+      throw new ApiError(502, 'Invalid remote tool catalog.');
+    const entries: unknown[] = result.tools;
+    for (const entry of entries)
+      if (
+        isObject(entry) &&
+        typeof entry.name === 'string' &&
+        readable(entry, manifest) &&
+        !tools.some((t) => t.name === entry.name)
+      )
+        tools.push({
+          name: entry.name,
+          description:
+            typeof entry.description === 'string' ? entry.description.slice(0, 2000) : '',
+          ...(isObject(entry.inputSchema) ? { inputSchema: entry.inputSchema } : {}),
+          readOnly: true,
+        });
+    cursor = result.nextCursor;
+    if (!cursor) return tools;
+  }
+  throw new ApiError(502, 'Remote server exceeded the tool catalog page limit.');
+}
+
+export async function mcpOperation(
+  source: McpSource,
+  token: unknown,
+  operation: McpOperation,
+  input: JsonObject,
+  createClient: McpFactory = openMcpClient,
+  manifest?: McpManifest,
+): Promise<OperationResult> {
+  if (manifest?.requiresToken && !token)
+    throw new ApiError(400, 'Enter an access token for this integration.');
+  if (
+    token !== undefined &&
+    (typeof token !== 'string' || token.length > 4096 || /[\s\x00-\x1f\x7f]/.test(token))
+  )
+    throw new ApiError(400, 'Invalid bearer token.');
+  const deadline = AbortSignal.timeout(18000);
+  let client: McpConnection | undefined;
+  try {
+    client = await createClient(source, token, deadline, manifest);
+    const tools = await toolsFrom(client, manifest, deadline);
+    if (operation === 'test')
+      return { ok: true, detail: `Connected. ${tools.length} available read tools.` };
+    if (operation === 'tools') return { tools };
+    if (typeof input.name !== 'string' || !tools.some((t) => t.name === input.name))
+      throw new ApiError(403, 'This tool is not available for a read-only call.');
+    const args = input.arguments ?? {};
+    if (!isObject(args)) throw new ApiError(400, 'Tool arguments must be a JSON object.');
+    const result = await client.callTool({ name: input.name, arguments: args }, undefined, {
+      signal: deadline,
+      timeout: 10000,
+    });
+    if (!isObject(result)) throw new ApiError(502, 'Invalid MCP result.');
+    if (result.isError) throw new ApiError(502, 'The remote tool reported an error.');
+    if (JSON.stringify(result).length > 256 * 1024)
+      throw new ApiError(502, 'Result is too large to display.');
+    return { result };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(
+      502,
+      'MCP request failed. Check connectivity, credentials and endpoint compatibility.',
+    );
+  } finally {
+    if (client) await client.close().catch(() => {});
+  }
+}

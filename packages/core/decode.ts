@@ -1,0 +1,233 @@
+import type {
+  Agent,
+  CalendarEvent,
+  IssueAutomation,
+  IssueRule,
+  Message,
+  Profile,
+  Room,
+  Settings,
+  Task,
+  TaskEvidence,
+  Workspace,
+} from './types.js';
+
+// Persisted rows and IPC values are untrusted. Reconstruct known fields so
+// incidental values (for example provider credentials) cannot be saved back.
+function invalid(field: string): never {
+  throw new Error(`Invalid workspace field: ${field}.`);
+}
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function object(value: unknown, field: string): Record<string, unknown> {
+  return isObject(value) ? value : invalid(field);
+}
+function string(value: unknown, field: string, max: number): string {
+  return typeof value === 'string' && value.length <= max ? value : invalid(field);
+}
+function required(value: unknown, field: string, max: number): string {
+  const result = string(value, field, max);
+  return result.trim() ? result : invalid(field);
+}
+function id(value: unknown): string {
+  return typeof value === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(value) ? value : invalid('id');
+}
+function bool(value: unknown, field: string): boolean {
+  return typeof value === 'boolean' ? value : invalid(field);
+}
+function list<T>(value: unknown, field: string, read: (entry: unknown) => T): T[] {
+  if (!Array.isArray(value)) return invalid(field);
+  return value.map((entry: unknown) => read(entry));
+}
+function distinct<T>(values: T[], key: (value: T) => string, field: string): T[] {
+  const ids = new Set(values.map(key));
+  return ids.size === values.length ? values : invalid(field);
+}
+function instant(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value))
+    return invalid('timestamp');
+  const time = new Date(value);
+  return Number.isFinite(time.getTime()) && time.toISOString() === value
+    ? value
+    : invalid('timestamp');
+}
+function civilDay(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return invalid('date');
+  instant(`${value}T12:00:00.000Z`);
+  return value;
+}
+function clock(value: unknown): string {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+    ? value
+    : invalid('time');
+}
+function optionalString(value: unknown, parse: (s: unknown) => string): string {
+  return value === '' ? '' : parse(value);
+}
+function profile(value: unknown): Profile {
+  const v = object(value, 'profile');
+  return { name: string(v.name, 'name', 100), about: string(v.about, 'about', 4000) };
+}
+function settings(value: unknown): Settings {
+  const v = object(value, 'settings');
+  const provider = required(v.provider, 'provider', 63);
+  if (!/^[a-z][a-z0-9-]*$/.test(provider)) return invalid('provider');
+  return {
+    provider,
+    model: required(v.model, 'model', 160),
+    notifications: bool(v.notifications, 'notifications'),
+  };
+}
+function agent(value: unknown): Agent {
+  const v = object(value, 'agent');
+  return {
+    id: id(v.id),
+    name: required(v.name, 'agent.name', 80),
+    role: string(v.role, 'agent.role', 160),
+    instructions: string(v.instructions, 'agent.instructions', 4000),
+  };
+}
+function message(value: unknown): Message {
+  const v = object(value, 'message');
+  if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
+  if (v.role === 'user' && v.agentId !== '') return invalid('message.agentId');
+  return {
+    id: id(v.id),
+    role: v.role,
+    agentId: v.role === 'user' ? '' : id(v.agentId),
+    text: required(v.text, 'message.text', 32000),
+    createdAt: instant(v.createdAt),
+  };
+}
+function room(value: unknown, agents: Set<string>): Room {
+  const v = object(value, 'room');
+  const agentIds = distinct(list(v.agentIds, 'room.agentIds', id), (v) => v, 'room.agentIds');
+  const members = new Set(agentIds);
+  if (!members.size || agentIds.some((member) => !agents.has(member)))
+    return invalid('room.agentIds');
+  const messages = distinct(
+    list(v.messages, 'room.messages', message),
+    (v) => v.id,
+    'room.messages',
+  );
+  if (messages.some((item) => item.role === 'assistant' && !members.has(item.agentId)))
+    return invalid('room.messages.author');
+  // Automatic room titles can include all invited agents and exceed the manual title limit.
+  return {
+    id: id(v.id),
+    title: required(v.title, 'room.title', 32000),
+    agentIds,
+    messages,
+    createdAt: instant(v.createdAt),
+  };
+}
+function task(value: unknown, agents: Set<string>, rooms: Map<string, Set<string>>): Task {
+  const v = object(value, 'task');
+  const agentId = optionalString(v.agentId, id);
+  if (agentId && !agents.has(agentId)) return invalid('task.agentId');
+  const date = optionalString(v.date, civilDay),
+    time = optionalString(v.time, clock);
+  if (time && !date) return invalid('task.time');
+  let source: Task['source'] = null;
+  if (v.source !== null) {
+    const ref = object(v.source, 'task.source');
+    const roomId = id(ref.roomId),
+      messageId = id(ref.messageId);
+    if (!rooms.get(roomId)?.has(messageId)) return invalid('task.source');
+    source = { roomId, messageId };
+  }
+  return {
+    id: id(v.id),
+    title: required(v.title, 'task.title', 500),
+    agentId,
+    date,
+    time,
+    reminderAt: optionalString(v.reminderAt, instant),
+    done: bool(v.done, 'task.done'),
+    source,
+  };
+}
+function event(value: unknown): CalendarEvent {
+  const v = object(value, 'event');
+  const start = clock(v.start),
+    end = clock(v.end);
+  if (end <= start) return invalid('event.end');
+  return {
+    id: id(v.id),
+    title: required(v.title, 'event.title', 500),
+    date: civilDay(v.date),
+    start,
+    end,
+    reminderAt: optionalString(v.reminderAt, instant),
+  };
+}
+function receipt(value: unknown): TaskEvidence {
+  const v = object(value, 'automation.receipt');
+  if (v.type !== 'issues' || v.action !== 'opened') return invalid('automation.receipt');
+  return {
+    taskId: id(v.taskId),
+    sourceId: id(v.sourceId),
+    deliveryId: id(v.deliveryId),
+    receivedAt: instant(v.receivedAt),
+    repository: string(v.repository, 'repository', 180),
+    summary: string(v.summary, 'summary', 320),
+    type: v.type,
+    action: v.action,
+  };
+}
+function automation(value: unknown, agents: Set<string>): IssueAutomation {
+  const v = object(value, 'automation');
+  const config = object(v.rule, 'automation.rule');
+  const agentId = id(config.agentId);
+  if (!agents.has(agentId)) return invalid('automation.rule.agentId');
+  const rule: IssueRule = {
+    agentId,
+    sourceId: id(config.sourceId),
+    sourceName: required(config.sourceName, 'sourceName', 100),
+    enabled: bool(config.enabled, 'rule.enabled'),
+    since: instant(config.since),
+    atActivation: list(config.atActivation, 'rule.atActivation', id),
+  };
+  // Receipts outlive deletion of the created task so that a redelivery stays idempotent.
+  const receipts = distinct(
+    list(v.receipts, 'automation.receipts', receipt),
+    (r) => `${r.sourceId}:${r.deliveryId}`,
+    'automation.receipts',
+  );
+  return { rule, receipts };
+}
+export function parseWorkspace(value: unknown): Workspace {
+  const v = object(value, 'workspace');
+  if (v.version !== 1) return invalid('version');
+  const agents = distinct(list(v.agents, 'agents', agent), (v) => v.id, 'agents');
+  if (!agents.length) return invalid('agents');
+  const agentIds = new Set(agents.map((a) => a.id));
+  const rooms = distinct(
+    list(v.rooms, 'rooms', (r) => room(r, agentIds)),
+    (r) => r.id,
+    'rooms',
+  );
+  const messages = new Map(rooms.map((r) => [r.id, new Set(r.messages.map((m) => m.id))]));
+  const tasks = distinct(
+    list(v.tasks, 'tasks', (t) => task(t, agentIds, messages)),
+    (t) => t.id,
+    'tasks',
+  );
+  const events = distinct(list(v.events, 'events', event), (v) => v.id, 'events');
+  return {
+    version: 1,
+    profile: profile(v.profile),
+    settings: settings(v.settings),
+    agents,
+    rooms,
+    tasks,
+    events,
+    deliveredReminders: list(v.deliveredReminders ?? [], 'deliveredReminders', (r) =>
+      required(r, 'reminder receipt', 256),
+    ),
+    ...(v.issueAutomation === undefined
+      ? {}
+      : { issueAutomation: automation(v.issueAutomation, agentIds) }),
+  };
+}

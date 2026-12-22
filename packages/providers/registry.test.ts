@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
+import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
+import { createRegistry, type ModelAdapter, type ModelTurn } from './registry.js';
+import { ollamaAdapter, openaiAdapter } from './api.js';
+import { claudeAdapter, codexAdapter, type ClaudeQuery } from './agents.js';
+
+const input: ModelTurn = {
+  provider: 'custom',
+  model: 'test',
+  messages: [{ role: 'user', content: 'Plan a walking tour.' }],
+};
+
+test('independent adapters share a validated contract and host credentials stay out of the turn', async () => {
+  const provider: ModelAdapter = {
+    id: 'custom',
+    async generate(turn, { apiKey, signal }) {
+      assert.equal(apiKey, 'test-credential');
+      assert.ok(signal instanceof AbortSignal);
+      assert.deepEqual(turn, input);
+      return 'Start with the waterfront.';
+    },
+  };
+  const registry = createRegistry([provider]);
+  assert.deepEqual(
+    await registry.reply({ ...input, apiKey: 'discard-this' }, { apiKey: 'test-credential' }),
+    { text: 'Start with the waterfront.' },
+  );
+  await assert.rejects(registry.reply({ ...input, provider: 'missing' }), /Unknown provider/);
+  await assert.rejects(
+    registry.reply({ ...input, messages: [{ role: 'tool', content: 'x' }] }),
+    /Invalid message/,
+  );
+  assert.throws(() => createRegistry([provider, provider]), /duplicate/);
+});
+
+function response(body: unknown): Response {
+  return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+test('Ollama confirms local weights before sending the transcript; OpenAI normalizes the reply', async (t) => {
+  const calls: string[] = [];
+  let remote = true;
+  const transport: typeof fetch = async (target, options) => {
+    const req = new Request(target, options);
+    const url = new URL(req.url);
+    calls.push(url.pathname);
+    if (url.origin === 'http://127.0.0.1:11434') {
+      if (url.pathname === '/api/show')
+        return response(
+          remote ? { remote_host: 'cloud.example' } : { model_info: { architecture: 'llama' } },
+        );
+      assert.equal(url.pathname, '/api/chat');
+      assert.equal(remote, false, 'The conversation must never reach an unverified model.');
+      return response({ message: { role: 'assistant', content: 'Local answer' }, done: true });
+    }
+    assert.equal(url.href, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(req.headers.get('authorization'), 'Bearer fixture');
+    const payload: unknown = await req.json();
+    assert.ok(isRecord(payload));
+    assert.equal(payload.store, false);
+    assert.deepEqual(payload.messages, input.messages);
+    return response({ choices: [{ message: { role: 'assistant', content: 'API answer' } }] });
+  };
+  t.mock.method(globalThis, 'fetch', transport);
+  const registry = createRegistry([ollamaAdapter(), openaiAdapter()]);
+  await assert.rejects(registry.reply({ ...input, provider: 'ollama' }), /local model weights/);
+  assert.deepEqual(calls, ['/api/show']);
+  remote = false;
+  assert.deepEqual(await registry.reply({ ...input, provider: 'ollama' }), {
+    text: 'Local answer',
+  });
+  assert.deepEqual(await registry.reply({ ...input, provider: 'openai' }, { apiKey: 'fixture' }), {
+    text: 'API answer',
+  });
+  assert.deepEqual(calls, ['/api/show', '/api/show', '/api/chat', '/v1/chat/completions']);
+});
+
+test('agent SDK adapters isolate working directories and normalize final text', async () => {
+  const workdirs: string[] = [];
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  try {
+    const query: ClaudeQuery = async function* ({ options }) {
+      assert.ok(options?.cwd);
+      workdirs.push(options.cwd);
+      assert.deepEqual(options.tools, []);
+      assert.deepEqual(options.settingSources, []);
+      assert.equal(options.env?.ANTHROPIC_API_KEY, 'fixture');
+      yield { type: 'result', subtype: 'success', is_error: false, result: 'Claude answer' };
+    };
+    class FixtureCodex {
+      constructor(options: CodexOptions) {
+        assert.equal(options.apiKey, 'fixture');
+      }
+      startThread(options: ThreadOptions) {
+        assert.ok(options.workingDirectory);
+        workdirs.push(options.workingDirectory);
+        assert.equal(options.sandboxMode, 'read-only');
+        return {
+          async run(prompt: string) {
+            const value: unknown = JSON.parse(prompt);
+            assert.deepEqual(value, input.messages);
+            return { finalResponse: 'Codex answer' };
+          },
+        };
+      }
+    }
+    const registry = createRegistry([
+      claudeAdapter(async () => ({ query })),
+      codexAdapter(async () => ({ Codex: FixtureCodex })),
+    ]);
+    assert.deepEqual(await registry.reply({ ...input, provider: 'claude-sdk' }), {
+      text: 'Claude answer',
+    });
+    assert.deepEqual(
+      await registry.reply({ ...input, provider: 'codex-sdk' }, { apiKey: 'fixture' }),
+      {
+        text: 'Codex answer',
+      },
+    );
+    assert.equal(workdirs.length, 2);
+    assert.notEqual(workdirs[0], workdirs[1]);
+    for (const dir of workdirs) await assert.rejects(access(dir));
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
+});

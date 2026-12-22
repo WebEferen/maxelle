@@ -3,8 +3,35 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./server.js",
-  "engines": { "node": ">=22.13" },
-  "optionalDependencies": { "@modelcontextprotocol/sdk": "1.26.0" },
-  "scripts": { "start": "node cli.js", "test": "node --test" }
+  "exports": {
+    ".": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js",
+      "default": "./dist/server.js"
+    },
+    "./contracts": {
+      "types": "./dist/contracts.d.ts",
+      "import": "./dist/contracts.js",
+      "default": "./dist/contracts.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "optionalDependencies": {
+    "@modelcontextprotocol/sdk": "1.26.0"
+  },
+  "scripts": {
+    "start": "node dist/cli.js",
+    "test": "npm --prefix ../.. test"
+  },
+  "types": "./dist/server.d.ts",
+  "files": [
+    "dist"
+  ]
 }

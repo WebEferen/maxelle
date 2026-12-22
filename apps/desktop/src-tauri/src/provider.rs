@@ -39,7 +39,9 @@ pub(super) async fn required_openai_key() -> Result<String, String> {
 
 #[tauri::command]
 pub async fn provider_status() -> Result<ProviderStatus, String> {
-    Ok(ProviderStatus { has_key: read_key().await?.is_some() })
+    Ok(ProviderStatus {
+        has_key: read_key().await?.is_some(),
+    })
 }
 
 #[tauri::command]
@@ -49,7 +51,12 @@ pub async fn set_api_key(key: String) -> Result<(), String> {
         return Err("Paste the complete OpenAI API key.".into());
     }
     let key = key.to_owned();
-    credential(move |entry| entry.set_password(&key).map_err(|_| STORE_ERROR.to_string())).await
+    credential(move |entry| {
+        entry
+            .set_password(&key)
+            .map_err(|_| STORE_ERROR.to_string())
+    })
+    .await
 }
 
 #[tauri::command]

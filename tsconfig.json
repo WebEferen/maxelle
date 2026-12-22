@@ -1,0 +1,61 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "strict": true,
+    "noEmitOnError": true,
+    "forceConsistentCasingInFileNames": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "rootDir": ".",
+    "outDir": ".build",
+    "declaration": true,
+    "baseUrl": ".",
+    "paths": {
+      "@jinx/core": [
+        "packages/core/index.ts"
+      ],
+      "@jinx/core/rules": [
+        "packages/core/rules.ts"
+      ],
+      "@jinx/design-system": [
+        "packages/design-system/controls.ts"
+      ],
+      "@jinx/providers/catalog": [
+        "packages/providers/catalog.ts"
+      ],
+      "@jinx/providers/registry": [
+        "packages/providers/registry.ts"
+      ],
+      "@jinx/desktop-platform": [
+        "apps/desktop/bridge/platform.ts"
+      ],
+      "@jinx/integrations/contracts": [
+        "packages/integrations/contracts.ts"
+      ]
+    },
+    "rewriteRelativeImportExtensions": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": [
+    "apps/desktop/ui/**/*.ts",
+    "apps/desktop/bridge/**/*.ts",
+    "packages/*/*.ts",
+    "scripts/*.ts"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/.runtime/**"
+  ]
+}

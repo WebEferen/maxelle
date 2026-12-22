@@ -1,6 +1,6 @@
 {
   "name": "jinx-workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -8,14 +8,28 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=22.13"
+    "node": ">=24.0.0"
   },
   "scripts": {
-    "build:web": "node scripts/build.mjs",
-    "preview": "node scripts/preview.mjs",
-    "desktop": "node scripts/desktop.mjs dev",
-    "bundle": "node scripts/desktop.mjs build",
-    "test": "node --test",
-    "runtime:prepare": "node scripts/prepare-runtime.mjs"
+    "build:web": "node scripts/build.ts",
+    "preview": "node scripts/preview.ts",
+    "desktop": "node scripts/desktop.ts dev",
+    "bundle": "node scripts/desktop.ts build",
+    "test": "npm run compile && node scripts/test.ts",
+    "runtime:prepare": "npm run compile && node scripts/prepare-runtime.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "compile": "tsc -p tsconfig.json && node scripts/export-packages.ts",
+    "lint": "eslint --max-warnings=0 \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\"",
+    "format:check": "prettier --check \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" eslint.config.mjs",
+    "format": "prettier --write \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" eslint.config.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.25.12",
+    "eslint": "10.17.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0"
   }
 }

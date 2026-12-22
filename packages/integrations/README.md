@@ -1,10 +1,24 @@
 # Jinx integrations
 
-Use Node.js 22.13 or later. The desktop runtime mounts this service alongside its model adapters. To run just the integration service for development, use `node packages/integrations/cli.js`. One process owns the fixed control port, `127.0.0.1:47831`.
+Jinx can call read-only MCP tools and receive signed webhooks. The desktop app launches a bundled Node runtime on `127.0.0.1:47831`. Open **Integrations** to configure a source, test the connection, inspect tools or review incoming events.
+
+## Run from source
+
+Use Node.js 24 or later. From the monorepo root, these commands start the standalone integration service with the lockfile dependencies and compiled TypeScript.
+
+```sh
+npm ci --include=optional
+npm run compile
+npm start --workspace @jinx/integrations
+```
+
+The standalone service and the desktop runtime use the same port. Stop the standalone service before opening the desktop app. For a desktop development build, `npm run runtime:prepare` stages the model adapters, MCP SDK and Node executable for the build machine’s platform. Distributed installers contain this prepared runtime. `npm test` includes the signed webhook and Streamable HTTP protocol tests.
 
 ## Add an MCP service
 
-Set `JINX_CONNECTORS_FILE` to the absolute path of a JSON file and restart the runtime. Entries appear in the Integrations catalog and can be installed from the desktop UI. Replace the illustrative host and tool name below with the real service endpoint and its documented read operation.
+**GitHub MCP** accepts a scoped GitHub bearer token. **Microsoft Learn** supports anonymous documentation queries. Choose **Custom MCP** for a server with its own public HTTPS endpoint. Jinx uses Streamable HTTP, requires port 443, pins each connection to a validated public DNS answer and rejects redirects, URL credentials, query strings and fragments. The bearer for an installed source stays in runtime memory and can be re-entered after restart. OAuth flows and local stdio transports require a new adapter.
+
+For a reusable preset, point `JINX_CONNECTORS_FILE` to an absolute JSON file and restart the process that launches the runtime. Replace the illustrative host and tool name with values supplied by the service operator.
 
 ```json
 [
@@ -13,39 +27,37 @@ Set `JINX_CONNECTORS_FILE` to the absolute path of a JSON file and restart the r
     "name": "Team handbook",
     "kind": "mcp",
     "url": "https://handbook.example.org/mcp",
-    "description": "Search internal policies on your authenticated public HTTPS endpoint.",
+    "description": "Search the engineering handbook.",
     "requiresToken": true,
     "readOnlyTools": ["search_handbook"]
   }
 ]
 ```
 
-The manifest is supplied by the local operator. Treat its read-tool allowlist as reviewed configuration. A custom MCP server installed directly by URL must mark each offered tool `readOnlyHint: true`. These labels express the server operator’s promise. Install services you trust with least-privilege credentials. Jinx requires a separate user action to invoke a tool. Incoming events are stored as data and cannot run a tool. GitHub also receives the `X-MCP-Readonly: true` header.
+A preset exposes only allowlisted tools and honors an explicit `readOnlyHint: false`. A custom URL requires `readOnlyHint: true` on each tool. Both paths reject an explicit destructive hint. These annotations come from the remote server, so give each integration only the access its job needs. The GitHub preset also sends `X-MCP-Readonly: true`. The manifest file can contain up to 100 MCP definitions in 64 KiB, with up to 250 read-tool names per definition. [Connector registry](./catalog.ts)
 
-The client supports Streamable HTTP over public HTTPS on port 443. It pins the connection to a checked DNS answer and rejects redirects, anonymous-to-private address changes, and credentials embedded in URLs. Unsupported transports and OAuth-only services require an adapter extension. The Microsoft Learn preset requires no credential. The GitHub MCP preset accepts a scoped bearer token. A supplied bearer lives in process memory until the runtime exits. Renew it by configuring the same integration ID and endpoint again.
+## Receive webhooks
 
-## Add a webhook driver
+1. Install **GitHub webhooks**. Copy the signing secret from the initial response and note the instance’s `/hooks/<id>` path.
+2. Configure an HTTPS ingress that forwards only `POST /hooks/<id>` to the local runtime and preserves the exact request bytes and signature headers. The runtime binds to loopback. Receiving while the desktop is offline requires provider redelivery or a separately deployed relay.
+3. Set GitHub’s webhook URL to the public ingress path, select `application/json`, enter the signing secret and choose the events. Send a test delivery. The inbox displays its normalized summary. [GitHub webhook validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
 
-Pass a trusted JavaScript manifest to `startServer({connectorManifests: [driver]})`. The built-in GitHub implementation in `github-webhook.js` is the reference. Give a driver a stable `id`, `name`, `kind: 'webhook'`, `description` and `verifyAndNormalize({raw, headers, signingSecret})`. This function verifies the provider’s signature over the original request bytes, then returns a `deliveryId` plus `details` containing `type`, `summary` and optional `repository` and `action` strings. Throw `ApiError(401, safeMessage)` on failed authentication. Registration makes the driver visible to every client using the catalog API.
+For another sender, register a trusted `WebhookDefinition` via `startServer({connectorManifests: [driver]})`. Its `verifyAndNormalize({raw, headers, signingSecret})` verifies the original bytes and returns a stable `deliveryId` plus `details` with `type`, `summary` and optional `action` and `repository` strings. Throw `new ApiError(401, safeMessage)` on failed verification. The JSON manifest file supports MCP descriptors only. [Driver contract](./contracts.ts) · [GitHub driver](./github-webhook.ts)
 
-On initial installation, `/v1/integrations` returns a `webhookSecret` once and an `integration.webhookPath`. Configure an HTTPS reverse proxy or tunnel on a host that can reach this runtime. Expose **only** `POST /hooks/<instance-id>`, preserve the raw body and signature headers, and keep the control endpoints private. For GitHub, set the repository webhook URL to the public HTTPS path, select `application/json`, paste the signing secret and select events. Send a test delivery to verify the complete path. The localhost service itself does not provide a public endpoint. A sleeping or disconnected laptop needs the provider’s redelivery mechanism or a separately deployed relay.
+The SQLite inbox retains the newest 500 normalized events across sources. The runtime stores the signed-body digest and delivery ID to detect redelivery. Receipts expire after 30 days or after 50,000 newer receipts. A duplicate returns HTTP 200 with `accepted: false`. Deleting a source also deletes its events and receipts. Raw webhook bodies are not stored.
 
-The SQLite inbox retains the newest 500 normalized events. Replay receipts retain the sender delivery ID and signed-body digest for up to 30 days or 50,000 deliveries across integrations, whichever bound is reached first. Removing an integration also removes its events and receipts. Duplicate deliveries within that window acknowledge successfully with `accepted: false`.
+## Local control API
 
-## Control API
-
-The native bridge supplies the local `Bearer` secret from `~/.jinx/integrations/control-token`. `JINX_INTEGRATIONS_DIR` overrides the directory. The control file is created mode `0600` on POSIX. On Windows use the current user’s private profile directory with its native ACL. Browser origins are rejected. The public webhook path verifies its own provider-specific signing secret.
+The desktop bridge reads `control-token` from the `integrations` directory inside Tauri’s app data directory. The standalone service defaults to `.jinx/integrations` under the current user’s home directory and honors `JINX_INTEGRATIONS_DIR`. Both keep `integrations.sqlite3` there. POSIX permissions are `0700` for the directory and `0600` for the token and database. On Windows, use a directory with a user-private ACL. Control requests require a local `Host`, no `Origin` header and `Authorization: Bearer <control-token>`. Webhooks authenticate separately. [Native bridge](../../apps/desktop/src-tauri/src/runtime.rs)
 
 | Method and path | Request or result |
 | --- | --- |
-| `GET /v1/integrations` | Catalog manifest metadata and configured integrations. |
-| `POST /v1/integrations` | `{id, name, kind, provider, url?, token?}` installs an instance or edits its name or token at the same endpoint. `url` is required for custom MCP. |
+| `GET /v1/integrations` | Catalog metadata and installed sources. |
+| `POST /v1/integrations` | `{id, name, kind, provider, url?, token?}` installs an instance or edits its name or token. Supply `url` for a custom MCP endpoint. A different endpoint requires a new instance ID. |
 | `DELETE /v1/integrations/:id` | Remove the instance and its local data. |
-| `POST /v1/integrations/:id/test` | Send `{}` to initialize/list a remote MCP service, or inspect whether a genuine webhook delivery has arrived. |
-| `POST /v1/integrations/:id/tools` | Send `{}` to list permitted tools and JSON input schemas. |
-| `POST /v1/integrations/:id/call` | `{name, arguments}` invokes one explicitly selected permitted tool. |
-| `GET /v1/inbox` | Newest normalized deliveries, with immutable source and delivery IDs. |
+| `POST /v1/integrations/:id/test` | Send `{}` to discover available MCP tools or check the most recent signed webhook delivery. |
+| `POST /v1/integrations/:id/tools` | Send `{}` to list permitted tools and their input schemas when supplied. |
+| `POST /v1/integrations/:id/call` | `{name, arguments}` invokes one permitted MCP tool. |
+| `GET /v1/inbox` | Newest normalized deliveries, with source and delivery IDs. |
 
-Install optional dependencies to run the real MCP client and the wire-level transport test. The webhook path uses Node built-ins. Run `node --test packages/integrations/integrations.test.js` from the workspace root.
-
-[GitHub MCP configuration](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) · [GitHub webhook validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) · [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)
+[HTTP implementation](./server.ts) · [Protocol tests](./integrations.test.ts) · [GitHub MCP configuration](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) · [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)

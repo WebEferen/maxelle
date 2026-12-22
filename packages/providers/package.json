@@ -1,4 +1,43 @@
 {
-  "name": "@jinx/providers", "private": true, "version": "0.1.0", "type": "module",
-  "exports": { "./catalog": "./catalog.js", "./registry": "./registry.js", "./api": "./api.js", "./agents": "./agents.js" }
+  "name": "@jinx/providers",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/registry.d.ts",
+      "import": "./dist/registry.js",
+      "default": "./dist/registry.js"
+    },
+    "./catalog": {
+      "types": "./dist/catalog.d.ts",
+      "import": "./dist/catalog.js",
+      "default": "./dist/catalog.js"
+    },
+    "./registry": {
+      "types": "./dist/registry.d.ts",
+      "import": "./dist/registry.js",
+      "default": "./dist/registry.js"
+    },
+    "./api": {
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
+    },
+    "./agents": {
+      "types": "./dist/agents.d.ts",
+      "import": "./dist/agents.js",
+      "default": "./dist/agents.js"
+    }
+  },
+  "types": "./dist/registry.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.142",
+    "@openai/codex-sdk": "0.179.0",
+    "ollama": "0.6.4",
+    "openai": "6.16.0"
+  }
 }

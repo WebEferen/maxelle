@@ -1,0 +1,101 @@
+import {
+  isObject,
+  isConnectorKind,
+  type ConnectorCatalogEntry,
+  type InboxEvent,
+  type InstalledIntegration,
+  type InstallResult,
+  type ReadTool,
+} from '@jinx/integrations/contracts';
+
+function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isConnectorKind(value.kind) &&
+    typeof value.url === 'string' &&
+    typeof value.description === 'string' &&
+    typeof value.requiresToken === 'boolean'
+  );
+}
+
+function installedIntegration(value: unknown): value is InstalledIntegration {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isConnectorKind(value.kind) &&
+    typeof value.provider === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.hasToken === 'boolean' &&
+    (value.webhookPath === null || typeof value.webhookPath === 'string')
+  );
+}
+
+function inboxEvent(value: unknown): value is InboxEvent {
+  return (
+    isObject(value) &&
+    ['id', 'sourceId', 'deliveryId', 'receivedAt', 'type', 'summary', 'action', 'repository'].every(
+      (key) => typeof value[key] === 'string',
+    )
+  );
+}
+
+function readTool(value: unknown): value is ReadTool {
+  return (
+    isObject(value) &&
+    typeof value.name === 'string' &&
+    typeof value.description === 'string' &&
+    value.readOnly === true &&
+    (value.inputSchema === undefined || isObject(value.inputSchema))
+  );
+}
+
+function readArray<T>(value: unknown, guard: (item: unknown) => item is T): T[] {
+  if (!Array.isArray(value) || !value.every(guard)) throw invalidResponse();
+  return value;
+}
+
+const invalidResponse = () =>
+  new Error('The desktop integrations service returned an unexpected response.');
+
+export function decodeCatalog(value: unknown) {
+  if (!isObject(value)) throw invalidResponse();
+  return {
+    integrations: readArray(value.integrations, installedIntegration),
+    catalog: readArray(value.catalog, catalogEntry),
+  };
+}
+
+export function decodeInbox(value: unknown): InboxEvent[] {
+  if (!isObject(value)) throw invalidResponse();
+  return readArray(value.events, inboxEvent);
+}
+
+export function decodeInstall(value: unknown): InstallResult {
+  if (!isObject(value) || !installedIntegration(value.integration)) throw invalidResponse();
+  if (value.webhookSecret === undefined) return { integration: value.integration };
+  if (typeof value.webhookSecret !== 'string') throw invalidResponse();
+  return { integration: value.integration, webhookSecret: value.webhookSecret };
+}
+
+export function decodeTools(value: unknown): ReadTool[] {
+  if (!isObject(value)) throw invalidResponse();
+  return readArray(value.tools, readTool);
+}
+
+export function decodeCheck(value: unknown): { ok: boolean; detail: string } {
+  if (!isObject(value) || typeof value.ok !== 'boolean' || typeof value.detail !== 'string')
+    throw invalidResponse();
+  return { ok: value.ok, detail: value.detail };
+}
+
+export function decodeResult(value: unknown): unknown {
+  if (!isObject(value) || !Object.hasOwn(value, 'result')) throw invalidResponse();
+  return value.result;
+}
+
+export function confirmRemoval(value: unknown): void {
+  if (!isObject(value) || value.removed !== true) throw invalidResponse();
+}

@@ -1,0 +1,390 @@
+import type {
+  Workspace,
+  Agent,
+  AgentInput,
+  RoomInput,
+  MessageInput,
+  Profile,
+  Settings,
+  Task,
+  TaskInput,
+  TaskPatch,
+  CalendarEvent,
+  EventInput,
+  EventPatch,
+  Source,
+  AgendaItem,
+  Reminder,
+} from './types.js';
+export type * from './types.js';
+export { parseWorkspace } from './decode.js';
+
+// Calendar days and clock times are civil values. Reminders and message times
+// are UTC instants; travelling never changes when an existing reminder fires.
+const initialAgents: Agent[] = [
+  {
+    id: 'jinx',
+    name: 'Jinx',
+    role: 'Coordinator',
+    instructions: 'Clarify ideas, ask about intent, and involve the right teammates.',
+  },
+  {
+    id: 'mira',
+    name: 'Mira',
+    role: 'Work',
+    instructions: 'Help with projects and agree on practical next steps.',
+  },
+  {
+    id: 'niko',
+    name: 'Niko',
+    role: 'Home',
+    instructions: 'Help plan everyday tasks, free time, and travel.',
+  },
+];
+
+let sequence = 0;
+export function newId(): string {
+  // These are record identifiers, independent of authentication and device identity.
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${(++sequence).toString(36)}-${Math.random().toString(36).slice(2)}`
+  );
+}
+
+export function createWorkspace(): Workspace {
+  return {
+    version: 1,
+    profile: { name: '', about: '' },
+    settings: { provider: 'ollama', model: 'llama3.2', notifications: false },
+    agents: initialAgents.map((agent) => ({ ...agent })),
+    rooms: [],
+    tasks: [],
+    events: [],
+    deliveredReminders: [],
+  };
+}
+
+function text(value: unknown, label: string, max: number, required = false): string {
+  if (typeof value !== 'string') throw new Error(`Invalid field: ${label}.`);
+  const result = value.trim();
+  if (required && !result) throw new Error(`Enter a value for ${label}.`);
+  if (result.length > max) throw new Error(`${label} can contain up to ${max} characters.`);
+  return result;
+}
+
+function boolean(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new Error('Expected a boolean setting.');
+  return value;
+}
+
+function recordId(input?: string): string {
+  if (input === undefined) return newId();
+  if (typeof input !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(input))
+    throw new Error('Invalid identifier.');
+  return input;
+}
+
+function requireRecord<T extends { id: string }>(list: readonly T[], id: string): T {
+  const result = list.find((record) => record.id === id);
+  if (!result) throw new Error('Item not found.');
+  return result;
+}
+
+function append<T extends { id: string }>(list: T[], record: T): T[] {
+  if (list.some((item) => item.id === record.id))
+    throw new Error('This identifier is already in use.');
+  return [...list, record];
+}
+function edit<T extends { id: string }>(list: T[], id: string, modify: (record: T) => T): T[] {
+  const next = modify(requireRecord(list, id));
+  return list.map((item) => (item.id === id ? next : item));
+}
+
+export function setProfile(state: Workspace, patch: Partial<Profile>): Workspace {
+  return {
+    ...state,
+    profile: {
+      name: text(patch.name ?? state.profile.name, 'Name', 100, true),
+      about: text(patch.about ?? state.profile.about, 'About me', 4000),
+    },
+  };
+}
+
+export function setSettings(state: Workspace, patch: Partial<Settings>): Workspace {
+  const values = { ...state.settings, ...patch };
+  if (typeof values.provider !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(values.provider))
+    throw new Error('Invalid model provider ID.');
+  return {
+    ...state,
+    settings: {
+      provider: values.provider,
+      model: text(values.model, 'Model', 160, true),
+      notifications: boolean(values.notifications),
+    },
+  };
+}
+
+export function addAgent(
+  state: Workspace,
+  { id, name, role = '', instructions = '' }: AgentInput,
+): Workspace {
+  return {
+    ...state,
+    agents: append(state.agents, {
+      id: recordId(id),
+      name: text(name, 'Agent name', 80, true),
+      role: text(role, 'Role', 160),
+      instructions: text(instructions, 'Instructions', 4000),
+    }),
+  };
+}
+
+function agentIds(state: Workspace, ids: string[]): string[] {
+  if (!Array.isArray(ids) || !ids.length) throw new Error('Select at least one agent.');
+  return [...new Set(ids.map((id) => requireRecord(state.agents, id).id))];
+}
+
+function instant(value: Date | string = new Date()): string {
+  if (
+    !(value instanceof Date) &&
+    (typeof value !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/i.test(value))
+  ) {
+    throw new Error('The timestamp must include a time zone.');
+  }
+  if (typeof value === 'string') {
+    dateValue(value.slice(0, 10), true);
+    clock(value.slice(11, 16), true);
+  }
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(parsed.getTime())) throw new Error('Invalid date or time.');
+  return parsed.toISOString();
+}
+
+export function createRoom(
+  state: Workspace,
+  { id, title = '', agentIds: ids, createdAt }: RoomInput,
+): Workspace {
+  const members = agentIds(state, ids);
+  const names = members.map((member) => requireRecord(state.agents, member).name);
+  return {
+    ...state,
+    rooms: append(state.rooms, {
+      id: recordId(id),
+      title: text(title, 'Conversation name', 180) || names.join(', '),
+      agentIds: members,
+      messages: [],
+      createdAt: instant(createdAt),
+    }),
+  };
+}
+
+export function inviteAgents(state: Workspace, roomId: string, ids: string[]): Workspace {
+  const members = agentIds(state, ids);
+  return {
+    ...state,
+    rooms: edit(state.rooms, roomId, (room) => ({
+      ...room,
+      agentIds: [...new Set([...room.agentIds, ...members])],
+    })),
+  };
+}
+
+export function addMessage(
+  state: Workspace,
+  roomId: string,
+  { id, role, agentId = '', text: content, createdAt }: MessageInput,
+): Workspace {
+  return {
+    ...state,
+    rooms: edit(state.rooms, roomId, (room) => {
+      if (!['user', 'assistant'].includes(role)) throw new Error('Invalid message author.');
+      if (role === 'assistant' && !room.agentIds.includes(agentId))
+        throw new Error('This agent is not in this conversation.');
+      const message = {
+        id: recordId(id),
+        role,
+        agentId: role === 'assistant' ? agentId : '',
+        text: text(content, 'Message', 32000, true),
+        createdAt: instant(createdAt),
+      };
+      if (room.messages.some((entry) => entry.id === message.id))
+        throw new Error('Message already exists.');
+      return { ...room, messages: [...room.messages, message] };
+    }),
+  };
+}
+
+function dateValue(value: unknown, required = false): string {
+  if (value === '' && !required) return '';
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    throw new Error('Enter a date as YYYY-MM-DD.');
+  const date = new Date(`${value}T12:00:00Z`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value)
+    throw new Error('This date does not exist.');
+  return value;
+}
+
+function clock(value: unknown, required = false): string {
+  if (value === '' && !required) return '';
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
+    throw new Error('Enter a time as HH:MM.');
+  return value;
+}
+
+function sourceRef(state: Workspace, source: Source | null | undefined): Source | null {
+  if (source == null) return null;
+  const room = requireRecord(state.rooms, source.roomId);
+  const message = requireRecord(room.messages, source.messageId);
+  return { roomId: room.id, messageId: message.id };
+}
+
+function reminder(value?: string): string {
+  return value ? instant(value) : '';
+}
+
+function taskValues(state: Workspace, input: TaskInput): Omit<Task, 'id'> {
+  const date = dateValue(input.date ?? '');
+  const time = clock(input.time ?? '');
+  if (time && !date) throw new Error('Choose a date before setting a task time.');
+  return {
+    title: text(input.title, 'Task', 500, true),
+    agentId: input.agentId ? requireRecord(state.agents, input.agentId).id : '',
+    date,
+    time,
+    reminderAt: reminder(input.reminderAt),
+    done: boolean(input.done ?? false),
+    source: sourceRef(state, input.source),
+  };
+}
+
+export function addTask(state: Workspace, input: TaskInput): Workspace {
+  const values = taskValues(state, input);
+  const { source } = values;
+  if (
+    source &&
+    state.tasks.some(
+      (task) =>
+        task.title === values.title &&
+        task.source?.roomId === source.roomId &&
+        task.source?.messageId === source.messageId,
+    )
+  )
+    return state;
+  return { ...state, tasks: append(state.tasks, { ...values, id: recordId(input.id) }) };
+}
+
+export function updateTask(state: Workspace, id: string, patch: TaskPatch): Workspace {
+  return {
+    ...state,
+    tasks: edit(state.tasks, id, (current) => {
+      const values = { ...current, ...patch };
+      if (patch.date === '' && patch.time === undefined) values.time = '';
+      return { ...taskValues(state, values), id };
+    }),
+  };
+}
+
+function removeRecord(state: Workspace, key: 'tasks' | 'events', id: string): Workspace {
+  requireRecord<{ id: string }>(state[key], id);
+  const kind = key === 'tasks' ? 'task' : 'event';
+  return {
+    ...state,
+    [key]: state[key].filter((record) => record.id !== id),
+    deliveredReminders: (state.deliveredReminders ?? []).filter(
+      (receipt) => !receipt.startsWith(`${kind}:${id}:`),
+    ),
+  };
+}
+
+export function removeTask(state: Workspace, id: string): Workspace {
+  return removeRecord(state, 'tasks', id);
+}
+
+function eventValues(input: EventInput): Omit<CalendarEvent, 'id'> {
+  const start = clock(input.start, true);
+  const end = clock(input.end, true);
+  if (end <= start) throw new Error('The event must end after it starts on the same day.');
+  return {
+    title: text(input.title, 'Event', 500, true),
+    date: dateValue(input.date, true),
+    start,
+    end,
+    reminderAt: reminder(input.reminderAt),
+  };
+}
+
+export function addEvent(state: Workspace, input: EventInput): Workspace {
+  return {
+    ...state,
+    events: append(state.events, { ...eventValues(input), id: recordId(input.id) }),
+  };
+}
+export function updateEvent(state: Workspace, id: string, patch: EventPatch): Workspace {
+  return {
+    ...state,
+    events: edit(state.events, id, (current) => ({ ...eventValues({ ...current, ...patch }), id })),
+  };
+}
+export function removeEvent(state: Workspace, id: string): Workspace {
+  return removeRecord(state, 'events', id);
+}
+
+export function agendaForDay(state: Workspace, date: string): AgendaItem[] {
+  dateValue(date, true);
+  const tasks = state.tasks
+    .filter((task) => task.date === date)
+    .map(
+      (record): AgendaItem => ({
+        kind: 'task',
+        id: record.id,
+        title: record.title,
+        time: record.time,
+        record,
+      }),
+    );
+  const events = state.events
+    .filter((event) => event.date === date)
+    .map(
+      (record): AgendaItem => ({
+        kind: 'event',
+        id: record.id,
+        title: record.title,
+        time: record.start,
+        record,
+      }),
+    );
+  return [...tasks, ...events].sort(
+    (a, b) => a.time.localeCompare(b.time) || a.title.localeCompare(b.title, 'en'),
+  );
+}
+
+function reminders(state: Workspace): Reminder[] {
+  const tasks = state.tasks.filter((task) => !task.done && task.reminderAt);
+  const events = state.events.filter((event) => event.reminderAt);
+  const occurrence = (kind: Reminder['kind'], record: Task | CalendarEvent): Reminder => ({
+    id: `${kind}:${record.id}:${record.reminderAt}`,
+    kind,
+    recordId: record.id,
+    title: record.title,
+    at: record.reminderAt,
+  });
+  return [
+    ...tasks.map((record) => occurrence('task', record)),
+    ...events.map((record) => occurrence('event', record)),
+  ];
+}
+
+export function dueReminders(state: Workspace, now: Date | string = new Date()): Reminder[] {
+  const cutoff = instant(now);
+  const delivered = new Set(state.deliveredReminders ?? []);
+  return reminders(state)
+    .filter((item) => item.at <= cutoff && !delivered.has(item.id))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+export function markReminderDelivered(state: Workspace, id: string): Workspace {
+  if (!reminders(state).some((item) => item.id === id) || state.deliveredReminders?.includes(id))
+    return state;
+  return { ...state, deliveredReminders: [...(state.deliveredReminders ?? []), id] };
+}
