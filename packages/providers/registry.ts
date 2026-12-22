@@ -35,6 +35,8 @@ export interface ModelContext {
   apiKey?: string;
   signal: AbortSignal;
   tools?: ToolAccess;
+  /** Gets the whole reply so far, each time it grows. Not every provider can report it. */
+  onText?: (text: string) => void;
 }
 
 export interface ModelAdapter {
@@ -107,13 +109,14 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
   }
   return {
     ids: () => [...available.keys()],
-    async reply(request, { apiKey, signal, tools } = {}) {
+    async reply(request, { apiKey, signal, tools, onText } = {}) {
       const turn = validateTurn(request);
       const adapter = available.get(turn.provider);
       if (!adapter) throw new Error('Unknown provider.');
       const text = await adapter.generate(turn, {
         ...(apiKey === undefined ? {} : { apiKey }),
         ...(tools === undefined ? {} : { tools }),
+        ...(onText === undefined ? {} : { onText }),
         signal: signal ?? AbortSignal.timeout(90_000),
       });
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {

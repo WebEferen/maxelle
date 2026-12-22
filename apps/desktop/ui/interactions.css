@@ -166,6 +166,10 @@
   font-size: 13px;
   color: #ccc;
 }
+.turn-live[hidden],
+.turn-live:not([hidden]) + .turn-wait > :not(.sr-only) {
+  display: none;
+}
 .turn-line {
   font-size: 14px;
 }

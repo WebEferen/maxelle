@@ -24,7 +24,7 @@ export interface AssistLimits {
   planMs: number;
   totalMs: number;
 }
-type Model = (input: JsonObject) => Promise<unknown>;
+type Model = (input: JsonObject, onText?: (text: string) => void) => Promise<unknown>;
 type Decision =
   | { action: 'answer' }
   | { action: 'ask'; question: string }
@@ -206,8 +206,12 @@ function mentions(text: string, source: ConnectorTools): boolean {
 export function createAssist(
   model: Model,
   { planMs, totalMs }: AssistLimits = { planMs: 60_000, totalMs: 100_000 },
-): (input: JsonObject, connectors: ConnectorGateway) => Promise<AssistReply> {
-  return async (input, connectors) => {
+): (
+  input: JsonObject,
+  connectors: ConnectorGateway,
+  onText?: (text: string) => void,
+) => Promise<AssistReply> {
+  return async (input, connectors, onText) => {
     let turn: ModelTurn;
     try {
       turn = validateTurn(input);
@@ -216,16 +220,23 @@ export function createAssist(
     }
     const total = AbortSignal.timeout(totalMs);
     const planning = AbortSignal.timeout(planMs);
-    async function ask(messages: ModelMessage[], signal: AbortSignal): Promise<string> {
+    async function ask(
+      messages: ModelMessage[],
+      signal: AbortSignal,
+      shown?: (text: string) => void,
+    ): Promise<string> {
       signal.throwIfAborted();
       const reply = await within(
-        model({
-          provider: turn.provider,
-          model: turn.model,
-          messages,
-          ...(turn.effort ? { effort: turn.effort } : {}),
-          ...(typeof input.apiKey === 'string' ? { apiKey: input.apiKey } : {}),
-        }),
+        model(
+          {
+            provider: turn.provider,
+            model: turn.model,
+            messages,
+            ...(turn.effort ? { effort: turn.effort } : {}),
+            ...(typeof input.apiKey === 'string' ? { apiKey: input.apiKey } : {}),
+          },
+          shown,
+        ),
         signal,
       );
       if (!isObject(reply) || typeof reply.text !== 'string' || !reply.text.trim())
@@ -234,7 +245,7 @@ export function createAssist(
     }
 
     const sources = await within(connectors.tools(), total);
-    if (!sources.length) return { text: await ask(turn.messages, total), steps: [] };
+    if (!sources.length) return { text: await ask(turn.messages, total, onText), steps: [] };
 
     const system = turn.messages[0]?.role === 'system' ? turn.messages[0].content : '';
     const history = system ? turn.messages.slice(1) : turn.messages;
@@ -347,6 +358,6 @@ export function createAssist(
       role: 'system',
       content: [system, note].filter(Boolean).join('\n'),
     };
-    return { text: await ask(fit(head, history, data()), total), steps };
+    return { text: await ask(fit(head, history, data()), total, onText), steps };
   };
 }

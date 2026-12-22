@@ -34,7 +34,11 @@ export interface ServerOptions {
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
-  assist?: (input: JsonObject, connectors: ConnectorGateway) => Promise<unknown>;
+  assist?: (
+    input: JsonObject,
+    connectors: ConnectorGateway,
+    onText: (text: string) => void,
+  ) => Promise<unknown>;
   host?: string;
   port?: number;
   dataDir?: string;
@@ -105,6 +109,8 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks, total);
 }
 
+const draftId = /^[0-9a-f-]{36}$/;
+
 export async function startServer({
   modelReply,
   assist,
@@ -122,6 +128,8 @@ export async function startServer({
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry);
   const gateway = createGateway(store, registry, createMcpClient);
+  // Replies still being written, under the id the app chose for each.
+  const drafts = new Map<string, string>();
   const server = createServer(
     { maxHeaderSize: 8192, requestTimeout: 12000, headersTimeout: 8000 },
     async (req, res) => {
@@ -184,9 +192,21 @@ export async function startServer({
         if (path === '/v1/assist' && req.method === 'POST') {
           if (typeof assist !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
-          const body = asObject(await readBody(req, 196608));
-          return send(res, 200, await modelResult(() => assist(body, gateway)));
+          const { draft, ...body } = asObject(await readBody(req, 196608));
+          const id = typeof draft === 'string' && draftId.test(draft) ? draft : '';
+          try {
+            const reply = await modelResult(() =>
+              assist(body, gateway, (text) => {
+                if (id) drafts.set(id, text);
+              }),
+            );
+            return send(res, 200, reply);
+          } finally {
+            drafts.delete(id);
+          }
         }
+        const draft = /^\/v1\/drafts\/([0-9a-f-]{36})$/.exec(path)?.[1];
+        if (draft && req.method === 'GET') return send(res, 200, { text: drafts.get(draft) ?? '' });
         if (path === '/v1/control' && req.method === 'POST' && control)
           return send(res, 200, await control.start(asObject(await readBody(req, 196608))));
         const task = /^\/v1\/control\/([0-9a-f-]{36})(?:\/(answer|stop))?$/.exec(path);

@@ -238,7 +238,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
         ) => Some(Method::POST),
-        ("GET", ["", "v1", "control", id]) if valid_id(id) => Some(Method::GET),
+        ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
             Some(Method::POST)
         }
@@ -334,12 +334,18 @@ pub async fn runtime_request(
     }
     let model_key = if is_model_route(&path) {
         let request = body.as_mut().ok_or("Expected a model request.")?;
-        let target = (path == CONTROL)
-            .then(|| request.as_object_mut()?.remove("target"))
-            .flatten();
+        // What to control, or the id under which the growing reply can be read.
+        let extra = match path.as_str() {
+            CONTROL => "target",
+            "/v1/assist" => "draft",
+            _ => "",
+        };
+        let extra_value = request
+            .as_object_mut()
+            .and_then(|fields| fields.remove(extra));
         let key = attach_model_credential(request).await?;
-        if let Some(target) = target {
-            request["target"] = target;
+        if let Some(value) = extra_value {
+            request[extra] = value;
         }
         key
     } else if path == "/v1/models/list" {

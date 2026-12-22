@@ -1,4 +1,5 @@
 import {
+  automationInstruction,
   controlInstruction,
   controlTargets,
   learningOn,
@@ -107,7 +108,8 @@ export function conversationContext(
     now = new Date(),
     excerpts = '',
     task = '',
-  }: { now?: Date; excerpts?: string; task?: string } = {},
+    unattended = false,
+  }: { now?: Date; excerpts?: string; task?: string; unattended?: boolean } = {},
 ): ModelMessage[] {
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
@@ -121,6 +123,7 @@ export function conversationContext(
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
     ...(excerpts || task ? [] : [recallInstruction]),
+    ...(excerpts || task || unattended ? [] : [automationInstruction]),
     ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
     'User-provided profile: ' + JSON.stringify(workspace.profile),

@@ -470,6 +470,23 @@ dialog .form-actions {
 .auto-toggle {
   flex: none;
 }
+.auto-web {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+}
+.auto-web input {
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: #ececec;
+}
+.auto-web small {
+  display: block;
+  color: #a8a8a8;
+  font-size: 13px;
+}
 .auto-days {
   display: flex;
   flex-wrap: wrap;

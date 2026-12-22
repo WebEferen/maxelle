@@ -4,7 +4,7 @@ import type { Automation, Workspace } from './types.js';
 export const automationLimit = 40;
 export type AutomationInput = Pick<
   Automation,
-  'id' | 'title' | 'agentId' | 'instruction' | 'days' | 'time'
+  'id' | 'title' | 'agentId' | 'instruction' | 'days' | 'time' | 'web'
 >;
 
 const automationsOf = (state: Workspace) => state.automations ?? [];
@@ -40,6 +40,7 @@ export function saveAutomation(
     days,
     time: input.time,
     agentId: input.agentId,
+    ...(input.web ? { web: true } : {}),
     enabled: previous?.enabled ?? true,
     roomId: previous?.roomId ?? '',
     lastRun: previous?.lastRun ?? '',

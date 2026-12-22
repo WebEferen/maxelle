@@ -1,6 +1,7 @@
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
+import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
 import { efforts } from './types.js';
@@ -169,6 +170,13 @@ function learned(value: unknown): MessageMemory {
     }),
   };
 }
+function offered(value: unknown): MessageAutomation {
+  const v = object(value, 'message.automation');
+  const offer = decodeAutomationOffer(v.offer);
+  if (!offer || (v.state !== 'added' && v.state !== 'proposed' && v.state !== 'undone'))
+    return invalid('message.automation');
+  return { state: v.state, offer, id: optionalString(v.id, id) };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -184,6 +192,7 @@ function message(value: unknown): Message {
     ...(v.recall === undefined ? {} : { recall: recall(v.recall) }),
     ...(v.control === undefined ? {} : { control: control(v.control) }),
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
+    ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };
 }
@@ -319,6 +328,7 @@ function scheduled(value: unknown, agents: Set<string>): Automation {
     instruction: required(v.instruction, 'automations.instruction', 4000),
     days,
     time: clock(v.time),
+    ...(v.web === true ? { web: true } : {}),
     enabled: bool(v.enabled, 'automations.enabled'),
     roomId: optionalString(v.roomId, id),
     lastRun: optionalString(v.lastRun, civilDay),

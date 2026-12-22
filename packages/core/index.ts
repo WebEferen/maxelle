@@ -23,6 +23,7 @@ export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './overlaps.js';
 export * from './plan.js';
+export * from './automation-offer.js';
 export * from './mentions.js';
 export * from './recall.js';
 export * from './control.js';

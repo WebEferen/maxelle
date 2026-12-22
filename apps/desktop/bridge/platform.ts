@@ -177,13 +177,12 @@ export async function providerStatus(): Promise<{ hasKey: boolean }> {
 export const setApiKey = (key: string): Promise<void> => callVoid('set_api_key', { key });
 export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
 
-export async function assist({
-  provider,
-  model,
-  messages,
-  effort,
-}: ModelTurn): Promise<{ text: string; steps: MessageStep[] }> {
+export async function assist(
+  { provider, model, messages, effort }: ModelTurn,
+  draft: string,
+): Promise<{ text: string; steps: MessageStep[] }> {
   const value = await integrationRequest('POST', '/v1/assist', {
+    draft,
     provider,
     model,
     messages,
@@ -192,6 +191,12 @@ export async function assist({
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
   return { text: value.text, steps: parseSteps(value.steps) };
+}
+
+/** The reply as far as the model got. Empty when it has not begun or cannot report it. */
+export async function draftText(draft: string): Promise<string> {
+  const value = await integrationRequest('GET', '/v1/drafts/' + draft);
+  return record(value) && typeof value.text === 'string' ? value.text : '';
 }
 
 export async function connectedToolNames(): Promise<string[]> {

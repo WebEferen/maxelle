@@ -55,6 +55,7 @@ const publicErrors = new Set([
 async function modelReply(
   input: unknown,
   task?: { tools: ToolAccess; signal: AbortSignal },
+  onText?: (text: string) => void,
 ): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
@@ -67,6 +68,7 @@ async function modelReply(
     return await registry.reply(input, {
       ...(validKey === undefined ? {} : { apiKey: validKey }),
       ...(task ? { tools: task.tools } : {}),
+      ...(onText ? { onText } : {}),
       signal: AbortSignal.any([shutdown.signal, task?.signal ?? AbortSignal.timeout(90_000)]),
     });
   } catch (error) {
@@ -131,7 +133,7 @@ const control = createControl(
 );
 const server = await startServer({
   modelReply: (input) => modelReply(input),
-  assist: createAssist((input) => modelReply(input)),
+  assist: createAssist((input, onText) => modelReply(input, undefined, onText)),
   control,
   dataDir,
   listModels,

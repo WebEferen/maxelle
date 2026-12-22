@@ -1,3 +1,4 @@
+import type { MessageAutomation } from './automation-offer.js';
 import type { MessagePlan } from './plan.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
@@ -43,6 +44,7 @@ export interface Message {
   recall?: MessageRecall;
   control?: MessageControl;
   memory?: MessageMemory;
+  automation?: MessageAutomation;
   /** Written by a schedule, not by the person. */
   automated?: boolean;
 }
@@ -107,6 +109,8 @@ export interface Automation {
   /** 0 is Sunday, as in Date. */
   days: number[];
   time: string;
+  /** Runs in the browser, because it needs something from the web. */
+  web?: boolean;
   enabled: boolean;
   roomId: string;
   /** Local day of the last scheduled run. */

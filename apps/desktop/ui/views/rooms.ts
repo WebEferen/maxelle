@@ -1,3 +1,4 @@
+import { automationCard } from './automation-card.js';
 import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
@@ -350,6 +351,7 @@ function thread(s: Workspace, room: Room) {
         (assistant ? renderMarkdown(m.text, m.id, names) : renderPlain(m.text, names)) +
         '</div>' +
         planCard(s, m) +
+        automationCard(s, m) +
         recallCard(s, m) +
         controlCard(s, m) +
         memoryCard(s, m) +
@@ -438,7 +440,13 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     (live
       ? liveControl(ownName(s, activeAgent), live)
       : busy
-        ? '<div class="turn-wait" role="status"><img class="speaking-art" src="' +
+        ? '<div class="msg is-agent is-start turn-live" aria-hidden="true" data-live="' +
+          e(room.id) +
+          '" hidden>' +
+          face(findAgent(s, activeAgent), true) +
+          '<div class="msg-head"><strong>' +
+          e(ownName(s, activeAgent)) +
+          '</strong></div><div class="msg-body"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
           agentArt(activeAgent) +
           '" alt=""><span class="sr-only">' +
           e(ownName(s, activeAgent)) +

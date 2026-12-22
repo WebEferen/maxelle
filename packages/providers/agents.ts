@@ -9,8 +9,10 @@ import type { ModelAdapter, ModelMessage } from './registry.js';
 // The adapter uses only result events and single-turn text. Keeping the ports
 // this narrow also lets tests supply protocol fixtures without running a CLI.
 type SdkResult = Extract<SDKMessage, { type: 'result' }>;
+type SdkPart = Extract<SDKMessage, { type: 'stream_event' }>;
 type ClaudeEvent =
-  | Pick<Exclude<SDKMessage, SdkResult>, 'type'>
+  | Pick<Exclude<SDKMessage, SdkResult | SdkPart>, 'type'>
+  | Pick<SdkPart, 'type' | 'event'>
   | Pick<Extract<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error' | 'result'>
   | Pick<Exclude<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error'>;
 type ClaudeRequest = Parameters<typeof query>[0];
@@ -98,7 +100,7 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages, effort }, { signal, tools }) {
+    async generate({ model, messages, effort }, { signal, tools, onText }) {
       const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
       if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
@@ -140,6 +142,7 @@ export function claudeAdapter(
               }),
               maxTurns: tools ? maxToolTurns : 1,
               persistSession: false,
+              ...(onText ? { includePartialMessages: true } : {}),
               abortController,
               env: {
                 ...(profiles && signedIn
@@ -155,7 +158,14 @@ export function claudeAdapter(
               },
             },
           });
+          let text = '';
           for await (const event of session) {
+            if (event.type === 'stream_event') {
+              const part = event.event;
+              if (part.type === 'content_block_delta' && part.delta.type === 'text_delta')
+                onText?.((text += part.delta.text));
+              continue;
+            }
             if (event.type === 'result') {
               if (event.subtype !== 'success' || event.is_error)
                 throw (

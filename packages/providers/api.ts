@@ -38,7 +38,7 @@ function decodeArguments(text: string): Record<string, unknown> {
 export function openaiAdapter(load: OpenAILoader = () => import('openai')): ModelAdapter {
   return {
     id: 'openai',
-    async generate({ model, messages, effort }, { apiKey, signal, tools }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools, onText }) {
       const key = apiKey ?? process.env.OPENAI_API_KEY;
       if (!key) throw new Error('Add an OpenAI API key in Settings.');
       const { default: OpenAI } = await load();
@@ -91,17 +91,28 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
         }
         throw new Error('The task took too many steps.');
       }
-      const output = await client.chat.completions.create(
-        {
-          model,
-          messages,
-          store: false,
-          // Thinking counts towards this limit and would otherwise leave no room for the reply.
-          max_completion_tokens: reasons(model) ? 16_384 : 2048,
-          ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
-        },
-        { signal },
-      );
+      const request = {
+        model,
+        messages,
+        store: false,
+        // Thinking counts towards this limit and would otherwise leave no room for the reply.
+        max_completion_tokens: reasons(model) ? 16_384 : 2048,
+        ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
+      };
+      if (onText) {
+        let text = '';
+        const parts = await client.chat.completions.create(
+          { ...request, stream: true },
+          { signal },
+        );
+        for await (const { choices } of parts) {
+          const delta = choices[0]?.delta;
+          const more = delta?.content || delta?.refusal;
+          if (more) onText((text += more));
+        }
+        return text;
+      }
+      const output = await client.chat.completions.create(request, { signal });
       const message = output.choices[0]?.message;
       return message?.content || message?.refusal || '';
     },
@@ -111,7 +122,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
 export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): ModelAdapter {
   return {
     id: 'ollama',
-    async generate({ model, messages }, { signal, tools }) {
+    async generate({ model, messages }, { signal, tools, onText }) {
       if (/[-:]cloud(?:$|:)/i.test(model))
         throw new Error('Choose a model downloaded to this computer.');
       const { Ollama } = await load();
@@ -158,6 +169,18 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
           dropOldViews(thread);
         }
         throw new Error('The task took too many steps.');
+      }
+      if (onText) {
+        let text = '';
+        const parts = await local.chat({
+          model,
+          messages,
+          stream: true,
+          options: { num_predict: 2048 },
+        });
+        for await (const { message } of parts)
+          if (message.content) onText((text += message.content));
+        return text;
       }
       const result = await local.chat({
         model,

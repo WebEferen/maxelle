@@ -195,3 +195,59 @@ test('a spent plan limit keeps its reset time and nothing else', () => {
   );
   assert.equal(limitError('connection refused'), undefined);
 });
+
+test('a growing reply is reported by every provider that can', async (t) => {
+  const encode = (parts: string[], type: string) =>
+    new Response(parts.join(''), { headers: { 'content-type': type } });
+  t.mock.method(globalThis, 'fetch', async (target: RequestInfo | URL, options?: RequestInit) => {
+    const { pathname } = new URL(new Request(target, options).url);
+    if (pathname === '/api/show') return response({ model_info: { architecture: 'llama' } });
+    if (pathname === '/api/chat')
+      return encode(
+        ['One', ' two'].map(
+          (content, index) =>
+            JSON.stringify({ message: { role: 'assistant', content }, done: index === 1 }) + '\n',
+        ),
+        'application/x-ndjson',
+      );
+    return encode(
+      [
+        ...['One', ' two'].map(
+          (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`,
+        ),
+        'data: [DONE]\n\n',
+      ],
+      'text/event-stream',
+    );
+  });
+  const query: ClaudeQuery = async function* ({ options }) {
+    assert.equal(options?.includePartialMessages, true);
+    for (const text of ['One', ' two'])
+      yield {
+        type: 'stream_event',
+        event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+      };
+    yield { type: 'result', subtype: 'success', is_error: false, result: 'One two' };
+  };
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  try {
+    const registry = createRegistry([
+      ollamaAdapter(),
+      openaiAdapter(),
+      claudeAdapter(async () => ({ query })),
+    ]);
+    for (const provider of registry.ids()) {
+      const seen: string[] = [];
+      const reply = await registry.reply(
+        { ...input, provider },
+        { apiKey: 'fixture', onText: (text) => seen.push(text) },
+      );
+      assert.equal(reply.text, 'One two');
+      assert.deepEqual(seen, ['One', 'One two']);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
+});

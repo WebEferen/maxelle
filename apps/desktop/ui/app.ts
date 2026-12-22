@@ -5,6 +5,7 @@ import {
   setApiKey,
   forgetApiKey,
   assist,
+  draftText,
   plainReply,
   connectedToolNames,
   appReopen,
@@ -55,6 +56,7 @@ import {
 } from './activity.js';
 import { waitingLine } from './activity-model.js';
 import { WaitingLine } from './waiting.js';
+import { GrowingReply } from './growing-reply.js';
 import {
   onboardingAction,
   onboardingActive,
@@ -185,6 +187,7 @@ const modelPanel = createModelPanel({
   },
 });
 const waiting = new WaitingLine();
+const growing = new GrowingReply(draftText);
 let renderedPage = '';
 let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
@@ -469,6 +472,7 @@ function render(background = false) {
   renderedPage = page;
   paint(desktopShell(ui.page, expanded, body), background);
   waiting.rendered(app, ui.busy);
+  growing.rendered(app, store.current.agents);
   if (ui.page === 'team') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
@@ -661,9 +665,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       provider,
       model,
       ...(effort ? { effort } : {}),
-      messages: conversationContext(store.current, room, agent, { excerpts }),
+      messages: conversationContext(store.current, room, agent, { excerpts, unattended }),
     };
-    const reply = allowed ? { text: await plainReply(turn), steps: [] } : await assist(turn);
+    const reply = allowed
+      ? { text: await plainReply(turn), steps: [] }
+      : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
     const learned = core.extractMemory(reply.text, known);
     const recall = core.extractRecall(learned.text);
@@ -671,7 +677,8 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       recall.text,
       allowed ? [] : core.controlTargets(store.current),
     );
-    const { text, items, invalid } = core.extractPlan(offered.text);
+    const repeated = core.extractAutomation(offered.text);
+    const { text, items, invalid } = core.extractPlan(repeated.text);
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -682,6 +689,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
         text:
           text ||
           items.map((item) => item.title).join('\n') ||
+          repeated.offer?.title ||
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
       });
@@ -699,15 +707,18 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
           core.findConversations(next, roomId, recall.query),
         );
       if (offered.control) next = core.askControl(next, roomId, id, offered.control);
-      if (!items.length) return next;
-      const proposed = core.proposePlan(next, roomId, id, items);
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
       // scheduled run, so those additions wait for a click.
-      return steps.length || allowed || unattended
-        ? proposed
-        : core.acceptPlan(proposed, roomId, id, new Date());
+      const waits = steps.length > 0 || allowed !== undefined || unattended;
+      if (repeated.offer) {
+        next = core.proposeAutomation(next, roomId, id, repeated.offer);
+        if (!waits) next = core.acceptAutomation(next, roomId, id);
+      }
+      if (!items.length) return next;
+      const proposed = core.proposePlan(next, roomId, id, items);
+      return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
-    if (invalid) notice('Nothing was added. Say the day and time once more.');
+    if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
   } finally {
@@ -805,7 +816,9 @@ async function runAutomation(id: string, scheduled: boolean) {
     redraw();
     const roomId = store.current.automations?.find((entry) => entry.id === id)?.roomId ?? fresh;
     if (!scheduled) openRoom(roomId);
-    await requestReply(roomId, item.agentId, '', true);
+    if (item.web)
+      await runControl(roomId, item.agentId, { target: 'browser', task: item.instruction });
+    else await requestReply(roomId, item.agentId, '', true);
     if (scheduled)
       notice(
         ui.errors.has(roomId) ? `${item.title} could not finish.` : `${item.title} is ready.`,
@@ -885,6 +898,13 @@ async function planAction(action: string, id: string) {
   else if (action === 'plan-undo') await commit((s) => core.undoPlan(s, roomId, id));
   render();
   notice(action === 'plan-undo' ? 'Removed.' : 'Added.');
+}
+async function offerAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'offer-accept') await commit((s) => core.acceptAutomation(s, roomId, id));
+  else await commit((s) => core.undoAutomation(s, roomId, id));
+  render();
+  notice(action === 'offer-accept' ? 'Automation added.' : 'Removed.');
 }
 async function sendTurn(form: HTMLFormElement, asNote = false) {
   const composer = form.querySelector<HTMLTextAreaElement>('[name=text]');
@@ -1030,6 +1050,7 @@ async function handleAction(
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
+  if (action.startsWith('offer-')) return offerAction(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action === 'access-allow') return permissions.allow(id);
@@ -1274,6 +1295,7 @@ async function handleForm(form: HTMLFormElement) {
         instruction: text('instruction'),
         time: text('time'),
         days: data.getAll('days').map(Number),
+        web: data.has('web'),
       }),
     );
     close();

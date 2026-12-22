@@ -55,12 +55,13 @@ const toggle = (id: string, name: string, on: boolean, disabled = false) =>
 function automationRow(s: Workspace, item: Automation, now: Date, running: boolean): string {
   const agent = findAgent(s, item.agentId);
   const next = nextRun(item, now);
+  const where = item.web ? 'In the browser' : '';
   const status = running
     ? 'Working on it now'
     : next
       ? 'Next ' + relativeTime(next.toISOString(), now)
       : 'Off';
-  return `<li class="auto-row${item.enabled ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([agent?.name ?? '', `${daysText(item.days)} at ${item.time}`, status].filter(Boolean).join(' · '))}</span></span></button>${toggle(item.id, item.title, item.enabled)}</li>`;
+  return `<li class="auto-row${item.enabled ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([agent?.name ?? '', `${daysText(item.days)} at ${item.time}`, where, status].filter(Boolean).join(' · '))}</span></span></button>${toggle(item.id, item.title, item.enabled)}</li>`;
 }
 
 function issueRow(s: Workspace, native: boolean, unavailable: boolean): string {
@@ -145,6 +146,7 @@ export function automationForm(
       'What should they do?',
       `<textarea name="instruction" rows="4" maxlength="4000" required placeholder="Help me plan today.">${e(start?.instruction ?? '')}</textarea>`,
     ) +
+    `<label class="auto-web"><input type="checkbox" name="web"${item?.web ? ' checked' : ''}><span>Use the browser<small>For anything that comes from the web. You see the window while it works.</small></span></label>` +
     '<fieldset class="auto-days"><legend>Days</legend>' +
     week
       .map(

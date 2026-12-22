@@ -133,3 +133,11 @@
     opacity: 0;
   }
 }
+.plan-foot > span {
+  margin-right: auto;
+}
+.plan-note {
+  margin: 0;
+  color: #bdbdbd;
+  font-size: 13px;
+}
