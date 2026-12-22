@@ -48,6 +48,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
     close: () => {},
     notice: (message, id) => toasts.push([message, id]),
     notify: async (content) => sent.push(content),
+    informs: () => state.settings.notifications,
     render: () => {},
     go: () => {},
     openRoom: (id) => opened.push(id),

@@ -40,7 +40,7 @@ export async function pictureFile(
   const title =
     name
       .replace(/\.(?:png|jpe?g)$/i, '')
-       
+
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
       .replace(/\s+/g, ' ')
       .replace(/^[. ]+|[. ]+$/g, '')

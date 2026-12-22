@@ -19,6 +19,7 @@ body {
   white-space: nowrap;
 }
 #helper {
+  --wide: 452px;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -40,90 +41,97 @@ body {
     0 5px 12px #0007;
 }
 #row {
-  display: flex;
+  position: relative;
   flex: none;
-  align-items: center;
-  height: 96px;
+  height: 72px;
 }
-#helper[data-right] #row {
-  flex-direction: row;
+/* One piece of glass: a circle around the head that stretches into the bar. */
+#shell {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 28px;
 }
-#helper:not([data-right]) #row {
-  flex-direction: row-reverse;
+#helper[data-right] #shell {
+  right: 8px;
+  left: auto;
+}
+#helper[data-open] #shell {
+  width: calc(100% - 16px);
 }
 #head {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   display: grid;
-  flex: none;
   place-items: center;
-  width: 96px;
-  height: 96px;
+  width: 54px;
+  height: 54px;
   padding: 0;
   border: 0;
+  border-radius: 50%;
   background: none;
   cursor: pointer;
 }
 #helper[data-right] #head {
-  margin-left: auto;
+  right: 0;
+  left: auto;
 }
 #head img {
-  filter: drop-shadow(0 3px 5px #0009);
   transition: scale 260ms cubic-bezier(0.2, 1.5, 0.4, 1);
 }
 #head:hover img {
-  scale: 1.07;
+  scale: 1.08;
 }
 #head:active img {
-  scale: 0.95;
+  scale: 0.94;
 }
 #head:focus-visible {
-  outline: none;
-}
-#head:focus-visible #halo {
-  opacity: 1;
   outline: 2px solid #fff;
-  outline-offset: 1px;
+  outline-offset: -3px;
 }
 #halo {
   position: absolute;
-  inset: 8px;
+  inset: 2px;
   border-radius: 50%;
-  background: radial-gradient(circle, #1a1a1acc 52%, #1a1a1a66 70%, transparent 71%);
   opacity: 0;
   transition: opacity 200ms;
 }
 #helper[data-busy] #halo,
 #helper[data-asks] #halo {
   background: conic-gradient(from var(--turn, 0deg), transparent 30%, #fff 92%, transparent);
-  mask: radial-gradient(circle, transparent 64%, #000 66%);
-  opacity: 0.9;
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  opacity: 0.95;
 }
 #helper[data-asks] #halo {
   background: #fff;
 }
+/* Keeps its full width while the glass opens, so nothing in it moves. */
 #bar {
+  position: absolute;
+  top: 0;
+  left: 54px;
   display: flex;
-  flex: 1;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: 52px;
+  gap: 2px;
+  box-sizing: border-box;
+  width: calc(var(--wide) - 72px);
+  height: 54px;
   margin: 0;
-  padding: 0 6px 0 18px;
-  border-radius: 999px;
+  padding: 0 8px 0 4px;
   opacity: 0;
-  clip-path: inset(-14px -14px -14px 100% round 999px);
 }
 #helper[data-right] #bar {
-  margin: 0 -10px 0 14px;
-}
-#helper:not([data-right]) #bar {
-  margin: 0 14px 0 -10px;
-  clip-path: inset(-14px 100% -14px -14px round 999px);
+  right: 54px;
+  left: auto;
+  padding: 0 4px 0 20px;
 }
 #helper[data-open] #bar {
   opacity: 1;
-  clip-path: inset(-14px round 999px);
 }
 #text {
   flex: 1;
@@ -137,7 +145,7 @@ body {
 #text::placeholder {
   color: #a8a8a8;
 }
-#bar:has(#text:focus-visible) {
+#helper[data-open] #shell:has(#text:focus-visible) {
   border-color: #ffffff80;
 }
 #heard {
@@ -181,16 +189,16 @@ body {
   flex: none;
   flex-direction: column;
   gap: 8px;
-  margin: 6px 14px 0;
+  margin: 6px 8px 0;
   padding: 12px 14px;
   border-radius: 20px;
 }
 #helper:not([data-up]) #card {
-  margin: 0 14px 6px;
+  margin: 0 8px 6px;
 }
 #card[hidden],
 #card [hidden],
-#helper:not([data-open]) #card {
+#helper:not([data-open], [data-peek], [data-closing]) #card {
   display: none;
 }
 #reply {
@@ -213,6 +221,63 @@ body {
 }
 #reply button {
   display: none;
+}
+#badge {
+  position: absolute;
+  top: 3px;
+  left: 46px;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid #1a1a1a;
+  border-radius: 10px;
+  background: #fff;
+  color: #141414;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+#helper[data-right] #badge {
+  right: 6px;
+  left: auto;
+}
+#badge[hidden] {
+  display: none;
+}
+#news {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#news button {
+  display: grid;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#news button:hover {
+  background: #ffffff14;
+}
+#news button:focus-visible {
+  outline: 2px solid #fff;
+}
+#news span {
+  overflow: hidden;
+  color: #c6c6c6;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #note {
   margin: 0;
@@ -244,10 +309,14 @@ body {
   initial-value: 0deg;
 }
 @media (prefers-reduced-motion: no-preference) {
+  #shell {
+    transition: width 320ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
   #bar {
-    transition:
-      clip-path 300ms cubic-bezier(0.2, 0.9, 0.25, 1),
-      opacity 160ms;
+    transition: opacity 180ms;
+  }
+  #helper[data-open] #bar {
+    transition-delay: 90ms;
   }
   #head img {
     animation: float 4.2s ease-in-out infinite alternate;
@@ -255,8 +324,24 @@ body {
   #helper[data-busy] #halo {
     animation: turn 1.5s linear infinite;
   }
-  #helper[data-open] #card {
+  #card {
+    transform-origin: left top;
     animation: card-in 260ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  #helper[data-right] #card {
+    transform-origin: right top;
+  }
+  #helper[data-up] #card {
+    transform-origin: left bottom;
+  }
+  #helper[data-up][data-right] #card {
+    transform-origin: right bottom;
+  }
+  #helper[data-closing] #card {
+    animation: card-out 220ms ease-in forwards;
+  }
+  #badge {
+    animation: badge-in 360ms cubic-bezier(0.2, 1.6, 0.4, 1);
   }
   #mic[aria-pressed='true'] {
     animation: listen 1.2s ease-in-out infinite alternate;
@@ -267,10 +352,10 @@ body {
 }
 @keyframes float {
   from {
-    transform: translateY(2px) rotate(-2deg);
+    transform: translateY(1px) rotate(-2deg);
   }
   to {
-    transform: translateY(-3px) rotate(2deg);
+    transform: translateY(-1px) rotate(2deg);
   }
 }
 @keyframes turn {
@@ -278,10 +363,21 @@ body {
     --turn: 360deg;
   }
 }
+@keyframes card-out {
+  to {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
 @keyframes card-in {
   from {
     opacity: 0;
     translate: 0 8px;
+  }
+}
+@keyframes badge-in {
+  from {
+    scale: 0;
   }
 }
 @keyframes listen {

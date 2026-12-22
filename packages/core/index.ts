@@ -450,7 +450,7 @@ export function agendaForDay(state: Workspace, date: string): AgendaItem[] {
   );
 }
 
-function reminders(state: Workspace): Reminder[] {
+export function reminders(state: Workspace): Reminder[] {
   const tasks = state.tasks.filter((task) => !task.done && task.reminderAt);
   const events = state.events.filter((event) => event.reminderAt);
   const occurrence = (kind: Reminder['kind'], record: Task | CalendarEvent): Reminder => ({

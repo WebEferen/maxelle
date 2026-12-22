@@ -11,6 +11,7 @@ import {
   plainReply,
   connectedToolNames,
   appReopen,
+  type NotificationContent,
   notifyReminder,
   requestNotifications,
   localReply,
@@ -265,7 +266,7 @@ async function runAssistant() {
   const { suggestion } = assistant.view;
   if (suggestion?.channel === 'notification' && suggestion.candidate) {
     const { candidate } = suggestion;
-    await notifyReminder({
+    await inform({
       reminderId: 'suggestion:' + candidate.id,
       title: candidate.title,
       body: candidate.reason,
@@ -391,7 +392,8 @@ function threadContext(): ThreadContext {
     modal,
     close,
     notice,
-    notify: notifyReminder,
+    notify: inform,
+    informs,
     render,
     go,
     openRoom,
@@ -652,7 +654,21 @@ async function sayInFocus(known: string, text: string): Promise<string> {
     await runControl(roomId, last.agentId, last.control, last.id);
   return roomId;
 }
-async function leaveFocus(action: string) {
+const informs = () => focusMode.on || store.current.settings.notifications;
+/** In Focus mode the floating head says it, so the system stays quiet. */
+async function inform(news: NotificationContent): Promise<boolean> {
+  if (!focusMode.on) return notifyReminder(news);
+  focusMode.tell({ id: news.reminderId, title: news.title, body: news.body });
+  return true;
+}
+async function leaveFocus(action: string, id: string) {
+  if (action === 'seen') return focusMode.seen();
+  if (action === 'news') {
+    const [kind, roomId] = id.split(':');
+    const reminder = core.reminders(store.current).find((item) => item.id === id);
+    if (kind === 'room') return openRoom(roomId);
+    return go(reminder ? (reminder.kind === 'task' ? 'tasks' : 'calendar') : 'activity');
+  }
   if (action === 'conversation' && focusMode.roomId) return openRoom(focusMode.roomId);
   if (action !== 'permissions' && action !== 'model') return;
   await go('settings');
@@ -1006,12 +1022,12 @@ function recordEditor(
   );
 }
 async function checkReminders() {
-  if (checkingReminders || !store.current?.settings.notifications || store.conflicted) return;
+  if (checkingReminders || !store.current || !informs() || store.conflicted) return;
   checkingReminders = true;
   try {
     for (const item of core.dueReminders(store.current).slice(0, 5)) {
-      if (!store.current.settings.notifications) break;
-      await notifyReminder({
+      if (!informs()) break;
+      await inform({
         reminderId: item.id,
         title: 'Maxelle · ' + (item.kind === 'task' ? 'Task' : 'Event'),
         body: item.title,
@@ -1674,7 +1690,7 @@ async function init() {
   await onFocus({
     mode: (on) => focusMode.set(on),
     say: (text) => void focusMode.say(text),
-    act: (action) => void leaveFocus(action).catch(fail),
+    act: (action, id) => void leaveFocus(action, id).catch(fail),
   });
   await onControlAnswer((answer) => void control.answer(answer).catch(fail));
   checkIssueRule();

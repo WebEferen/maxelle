@@ -17,6 +17,8 @@ export interface ThreadContext {
   modal(title: string, body: string): void;
   close(): void;
   notice(message: string, openRoomId?: string): void;
+  /** The person wants to hear about things that happen out of sight. */
+  informs(): boolean;
   notify(content: NotificationContent): Promise<unknown>;
   render(): void;
   go(page: Page): void;
@@ -66,7 +68,7 @@ function announce(ctx: ThreadContext, room: Room, message: Message) {
   const agent = state.agents.find((item) => item.id === message.agentId)?.name ?? 'Agent';
   const title = room.title.slice(0, 120);
   ctx.notice(`${agent} replied in ${title}`, room.id);
-  if (!state.settings.notifications) return;
+  if (!ctx.informs()) return;
   ctx
     .notify({ reminderId: `room:${room.id}:${message.id}`, title: agent, body: title })
     .catch((error: unknown) => console.warn('Notification:', error));

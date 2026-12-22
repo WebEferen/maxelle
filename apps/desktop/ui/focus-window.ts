@@ -1,5 +1,5 @@
 /** The floating head of Focus mode and the bar it opens into. */
-import { icon } from '@maxelle/design-system';
+import { escapeText, icon } from '@maxelle/design-system';
 import {
   voiceDiscard,
   voiceOnDevice,
@@ -23,6 +23,8 @@ function find<T extends HTMLElement>(selector: string): T {
 const helper = find('#helper');
 const card = find('#card');
 const reply = find('#reply');
+const news = find('#news');
+const badge = find('#badge');
 const note = find('#note');
 const buttons = find('#buttons');
 const bar = find<HTMLFormElement>('#bar');
@@ -35,7 +37,7 @@ mic.innerHTML = icon('mic');
 find('#send').innerHTML = icon('send');
 find('#main').innerHTML = icon('open');
 
-const closingMs = 240;
+const closingMs = 330;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 let state: FocusState = {
   busy: false,
@@ -49,6 +51,7 @@ let state: FocusState = {
   computer: true,
   language: '',
   hasKey: false,
+  news: [],
 };
 let open = false;
 let height = 0;
@@ -56,35 +59,85 @@ let closing: ReturnType<typeof setTimeout> | undefined;
 let confirming = 0;
 let problem = '';
 /** The person closed the card, so the same reply does not come back. */
-let dismissed = '';
+let dismissed: string | undefined;
 
 async function layout(): Promise<void> {
-  const place = await call('focus_layout', { open, height });
+  const place = await call('focus_layout', { open: open || peeking, height });
   if (typeof place !== 'object' || place === null) return;
   helper.toggleAttribute('data-right', 'right' in place && place.right === true);
   helper.toggleAttribute('data-up', 'up' in place && place.up === true);
 }
 const settled = (after: () => void) => setTimeout(after, still.matches ? 0 : closingMs);
 
+/** The glass folds back before the window shrinks around the head. */
+function collapse(): void {
+  helper.setAttribute('data-closing', '');
+  closing = settled(() => {
+    helper.removeAttribute('data-closing');
+    height = 0;
+    drawn = '';
+    draw();
+    void layout();
+  });
+}
+
+const peekMs = 7000;
+/** The bubble next to the closed head, shown when something new happened. */
+let peeking = false;
+let peekTimer: ReturnType<typeof setTimeout> | undefined;
+let known = new Set<string>();
+function endPeek(): void {
+  clearTimeout(peekTimer);
+  if (!peeking) return;
+  if (card.matches(':hover')) return void (peekTimer = setTimeout(endPeek, 1500));
+  peeking = false;
+  helper.removeAttribute('data-peek');
+  if (open) return;
+  collapse();
+}
+async function peek(): Promise<void> {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(endPeek, peekMs);
+  if (peeking) return;
+  peeking = true;
+  clearTimeout(closing);
+  helper.removeAttribute('data-closing');
+  await layout();
+  helper.setAttribute('data-peek', '');
+  drawn = '';
+  draw();
+}
+
 async function setOpen(next: boolean, focus = true): Promise<void> {
   if (next === open) return;
   open = next;
   clearTimeout(closing);
+  helper.removeAttribute('data-closing');
   head.setAttribute('aria-expanded', String(open));
   head.setAttribute('aria-label', open ? 'Close the bar' : 'Maxelle');
   bar.inert = !open;
+  clearTimeout(peekTimer);
+  peeking = false;
+  helper.removeAttribute('data-peek');
   if (open) {
+    drawn = '';
     await layout();
-    requestAnimationFrame(() => helper.setAttribute('data-open', ''));
-    draw();
+    requestAnimationFrame(() => {
+      helper.setAttribute('data-open', '');
+      // The card can be measured only once it is shown.
+      drawn = '';
+      draw();
+    });
     if (focus) field.focus();
   } else {
     void dictation.discard();
     helper.removeAttribute('data-open');
-    closing = settled(() => {
-      height = 0;
-      void layout();
-    });
+    // Everything listed has been seen by now.
+    if (state.news.length) {
+      state = { ...state, news: [] };
+      void call('focus_act', { action: 'seen' });
+    }
+    collapse();
     void call('focus_rest');
   }
 }
@@ -123,11 +176,32 @@ function draw(): void {
   drawn = key;
   helper.toggleAttribute('data-busy', state.busy && !state.ask);
   helper.toggleAttribute('data-asks', state.ask !== null);
-  const shown = !!(words || state.busy || state.text) && resultKey() !== dismissed;
+  const result = !!(words || state.busy || state.text) && resultKey() !== dismissed;
+  const listed = state.news.filter((item) => !item.own).slice(-3);
+  const count = open ? 0 : state.news.length;
+  badge.hidden = !count;
+  badge.textContent = count > 9 ? '9+' : String(count);
+  if (!open) head.setAttribute('aria-label', count ? `Maxelle, ${count} new` : 'Maxelle');
+  news.hidden = !listed.length;
+  news.innerHTML = listed
+    .map(
+      ({ id, title, body }) =>
+        `<li><button type="button" data-news="${escapeText(id)}"><strong>${escapeText(title)}</strong><span>${escapeText(body)}</span></button></li>`,
+    )
+    .join('');
+  // The bubble tells only what is new. The reply joins it when it is the new thing.
+  const own = state.news.some((item) => item.own);
+  const answer = result && (open || own);
+  const shown = answer || listed.length > 0;
   // A question needs an answer even when the bar is closed.
   if (state.ask && !open) return void setOpen(true, false);
   card.hidden = !shown;
-  if (shown) {
+  reply.hidden = !answer;
+  if (!answer) {
+    note.hidden = true;
+    buttons.hidden = true;
+  }
+  if (answer) {
     if (working) {
       if (reply.dataset.line !== line) {
         reply.dataset.line = line;
@@ -148,7 +222,7 @@ function draw(): void {
     if (buttons.innerHTML !== next) buttons.innerHTML = next;
     buttons.hidden = !next;
   }
-  if (!open) return;
+  if (!open && !peeking) return;
   const wanted = shown ? Math.ceil(card.offsetHeight) + 6 : 0;
   if (wanted === height) return;
   height = wanted;
@@ -218,7 +292,7 @@ bar.addEventListener('submit', (event) => {
   if (!text || state.busy) return;
   field.value = '';
   problem = '';
-  dismissed = '';
+  dismissed = undefined;
   // The app the person was in comes back to the front, so a task sees what they saw.
   void call('focus_say', { text }).then(
     () => call('focus_rest'),
@@ -230,6 +304,10 @@ bar.addEventListener('submit', (event) => {
   );
 });
 mic.addEventListener('click', () => void dictation.toggle('helper'));
+news.addEventListener('click', (event) => {
+  const row = event.target instanceof Element ? event.target.closest('[data-news]') : null;
+  if (row instanceof HTMLElement) void call('focus_act', { action: 'news', id: row.dataset.news });
+});
 find('#main').addEventListener('click', () => void call('focus_act', { action: 'open' }));
 buttons.addEventListener('click', (event) => {
   const chosen = event.target instanceof Element ? event.target.closest('[data-do]') : null;
@@ -284,6 +362,9 @@ const isState = (value: unknown): value is FocusState =>
 const receive = (value: unknown) => {
   if (!isState(value)) return;
   state = value;
+  const fresh = state.news.some((item) => !known.has(item.id));
+  known = new Set(state.news.map((item) => item.id));
+  if (fresh && !open) void peek();
   field.placeholder = state.busy ? 'Working on it…' : 'Ask Maxelle…';
   draw();
 };

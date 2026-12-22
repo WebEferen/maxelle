@@ -45,6 +45,8 @@ export class FocusMode {
   #sent = '';
   #started = 0;
   #failed = '';
+  #on = false;
+  #news: FocusState['news'] = [];
   readonly #host: FocusHost;
   constructor(host: FocusHost) {
     this.#host = host;
@@ -54,8 +56,24 @@ export class FocusMode {
     return this.#room;
   }
 
+  get on(): boolean {
+    return this.#on;
+  }
+
+  /** Something happened out of sight. It stays until the person has looked. */
+  tell(news: { id: string; title: string; body: string }): void {
+    const own = !!this.#room && news.id.startsWith(`room:${this.#room}:`);
+    const others = this.#news.filter((item) => item.id !== news.id);
+    this.#news = [...others, { ...news, own }].slice(-20);
+  }
+  seen(): void {
+    this.#news = [];
+  }
+
   set(on: boolean): void {
     clearInterval(this.#timer);
+    this.#on = on;
+    this.#news = [];
     this.#sent = '';
     if (!on) return;
     this.#room = '';
@@ -104,6 +122,7 @@ export class FocusMode {
       computer: host.computer(),
       language: settings.dictation ?? '',
       hasKey: host.hasKey(),
+      news: this.#news,
     };
   }
 

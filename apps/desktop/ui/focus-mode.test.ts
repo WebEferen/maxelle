@@ -51,3 +51,22 @@ test('it shows the growing reply, then the result or the way out of a problem', 
   errors.set('room1', 'Turn on “Use the apps on this computer” in Settings, Permissions.');
   assert.equal(focus.state().fix, 'permissions');
 });
+
+test('news waits until the person has looked, and a reply shown here is marked as such', async () => {
+  const { focus } = setup();
+  focus.set(true);
+  await focus.say('First');
+  focus.tell({ id: 'room:room1:m', title: 'Maxelle', body: 'First' });
+  focus.tell({ id: 'task:a', title: 'Task', body: 'Call the bank' });
+  focus.tell({ id: 'task:a', title: 'Task', body: 'Call the bank' });
+  assert.deepEqual(
+    focus.state().news.map(({ id, own }) => [id, own]),
+    [
+      ['room:room1:m', true],
+      ['task:a', false],
+    ],
+  );
+  focus.seen();
+  assert.equal(focus.state().news.length, 0);
+  focus.set(false);
+});

@@ -10,8 +10,8 @@ use tauri::{
 };
 
 const LABEL: &str = "focus";
-/// The closed window: the head with room for its shadow.
-const HEAD: f64 = 96.0;
+/// The closed window: a glass circle with room for its shadow.
+const HEAD: f64 = 72.0;
 const WIDTH: f64 = 452.0;
 const MOST: f64 = 420.0;
 
@@ -38,6 +38,7 @@ pub fn is_on(app: &AppHandle) -> bool {
 
 #[cfg(target_os = "macos")]
 mod front {
+    use objc2::{runtime::NSObjectProtocol, sel};
     use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
 
     pub fn current() -> Option<i64> {
@@ -48,7 +49,13 @@ mod front {
     pub fn activate(app: i64) {
         let Ok(pid) = i32::try_from(app) else { return };
         if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
-            app.activateWithOptions(NSApplicationActivationOptions::empty());
+            // Since macOS 14 an app comes to the front only when the one in front lets it.
+            let own = NSRunningApplication::currentApplication();
+            if app.respondsToSelector(sel!(activateFromApplication:options:)) {
+                app.activateFromApplication_options(&own, NSApplicationActivationOptions::empty());
+            } else {
+                app.activateWithOptions(NSApplicationActivationOptions::empty());
+            }
         }
     }
 }
@@ -258,17 +265,21 @@ pub fn focus_say(app: AppHandle, text: String) -> Result<(), String> {
         .map_err(|_| "Could not pass the message on.".into())
 }
 
-/// A button of the helper. Each of them ends in the main window.
+/// A button of the helper. All but "seen" end in the main window.
 #[tauri::command]
-pub fn focus_act(app: AppHandle, action: String) -> Result<(), String> {
+pub fn focus_act(app: AppHandle, action: String, id: Option<String>) -> Result<(), String> {
     if !matches!(
         action.as_str(),
-        "open" | "conversation" | "permissions" | "model"
+        "open" | "conversation" | "permissions" | "model" | "news" | "seen"
     ) {
         return Err("Unknown action.".into());
     }
-    let _ = app.emit_to("main", "focus-act", action);
-    set(&app, false);
+    let stays = action == "seen";
+    let id = id.filter(|id| id.len() <= 300);
+    let _ = app.emit_to("main", "focus-act", json!({ "action": action, "id": id }));
+    if !stays {
+        set(&app, false);
+    }
     Ok(())
 }
 

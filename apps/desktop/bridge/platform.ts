@@ -396,6 +396,8 @@ export interface FocusState {
   computer: boolean;
   language: string;
   hasKey: boolean;
+  /** What happened out of sight since the person last looked. `own` is the reply shown here. */
+  news: { id: string; title: string; body: string; own: boolean }[];
 }
 
 export interface ControlAsk {
@@ -471,7 +473,7 @@ export const focusVeil = (on: boolean): Promise<void> => callVoid('focus_veil', 
 export async function onFocus(handlers: {
   mode(on: boolean): void;
   say(text: string): void;
-  act(action: string): void;
+  act(action: string, id: string): void;
 }): Promise<void> {
   const listen = globalThis.__TAURI__?.event?.listen;
   await listen?.('focus-mode', ({ payload }) => handlers.mode(payload === true));
@@ -479,7 +481,8 @@ export async function onFocus(handlers: {
     if (typeof payload === 'string') handlers.say(payload);
   });
   await listen?.('focus-act', ({ payload }) => {
-    if (typeof payload === 'string') handlers.act(payload);
+    if (record(payload) && typeof payload.action === 'string')
+      handlers.act(payload.action, typeof payload.id === 'string' ? payload.id : '');
   });
 }
 

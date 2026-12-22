@@ -12,29 +12,50 @@
   <body>
     <main id="helper" data-right>
       <section id="card" class="glass" aria-label="Reply" hidden>
+        <ul id="news"></ul>
         <div id="reply" role="status" tabindex="0"></div>
         <p id="note" hidden></p>
         <div id="buttons"></div>
       </section>
       <div id="row">
-        <form id="bar" class="glass" inert>
-          <input
-            id="text"
-            type="text"
-            aria-label="Message Maxelle"
-            placeholder="Ask Maxelle…"
-            autocomplete="off"
-            maxlength="12000"
-          />
-          <span id="heard" role="status"></span>
-          <button type="button" id="mic" aria-label="Dictate" title="Dictate" aria-pressed="false"></button>
-          <button type="submit" id="send" aria-label="Send" title="Send"></button>
-          <button type="button" id="main" aria-label="Open the Maxelle window" title="Open the Maxelle window"></button>
-        </form>
-        <button type="button" id="head" aria-label="Maxelle" aria-expanded="false" aria-controls="bar">
-          <span id="halo" aria-hidden="true"></span>
-          <img src="./assets/maxelle-head.png" alt="" width="66" height="66" draggable="false" />
-        </button>
+        <div id="shell" class="glass">
+          <form id="bar" inert>
+            <input
+              id="text"
+              type="text"
+              aria-label="Message Maxelle"
+              placeholder="Ask Maxelle…"
+              autocomplete="off"
+              maxlength="12000"
+            />
+            <span id="heard" role="status"></span>
+            <button
+              type="button"
+              id="mic"
+              aria-label="Dictate"
+              title="Dictate"
+              aria-pressed="false"
+            ></button>
+            <button type="submit" id="send" aria-label="Send" title="Send"></button>
+            <button
+              type="button"
+              id="main"
+              aria-label="Open the Maxelle window"
+              title="Open the Maxelle window"
+            ></button>
+          </form>
+          <button
+            type="button"
+            id="head"
+            aria-label="Maxelle"
+            aria-expanded="false"
+            aria-controls="bar"
+          >
+            <span id="halo" aria-hidden="true"></span>
+            <img src="./assets/maxelle-head.png" alt="" width="40" height="40" draggable="false" />
+          </button>
+        </div>
+        <span id="badge" aria-hidden="true" hidden></span>
       </div>
     </main>
   </body>

@@ -19,7 +19,7 @@ cpal = "0.15.3"
 
 # Linux needs a system library for this, so there is no tray icon there.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
