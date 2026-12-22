@@ -52,6 +52,7 @@
     "apps/desktop/ui/**/*.ts",
     "apps/desktop/bridge/**/*.ts",
     "apps/landing/**/*.ts",
+    "apps/mobile/src/logic/**/*.ts",
     "packages/*/*.ts",
     "scripts/*.ts"
   ],

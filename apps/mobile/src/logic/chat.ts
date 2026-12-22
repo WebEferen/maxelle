@@ -1,0 +1,121 @@
+import {
+  acceptPlan,
+  addMessage,
+  createRoom,
+  extractPlan,
+  inviteAgents,
+  mentionedAgents,
+  newId,
+  planInstruction,
+  proposePlan,
+  type Agent,
+  type Room,
+  type Workspace,
+} from '@maxelle/core';
+import type { Turn } from './provider.js';
+
+/** Characters of conversation that go with one message, as on the desktop. */
+const historyLimit = 18_000;
+
+export function replyContext(
+  workspace: Workspace,
+  room: Room,
+  agent: Agent,
+  now = new Date(),
+): { system: string; messages: Turn[] } {
+  const participants = room.agentIds
+    .map((id) => workspace.agents.find((person) => person.id === id)?.name)
+    .filter(Boolean);
+  const system = [
+    `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,
+    `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,
+    'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
+    'You are answering on the phone of the user. Here you cannot browse, open apps, send anything or run automations; their computer can.',
+    planInstruction(now),
+    'User-provided profile: ' + JSON.stringify(workspace.profile),
+  ].join('\n');
+  const messages: Turn[] = [];
+  let budget = historyLimit;
+  for (const message of room.messages.slice(-32).reverse()) {
+    const author =
+      message.role === 'assistant'
+        ? workspace.agents.find((person) => person.id === message.agentId)?.name
+        : '';
+    const content = (author ? author + ': ' : '') + message.text;
+    if (!content.trim()) continue;
+    if (messages.length && content.length > budget) break;
+    const excerpt = content.slice(-budget);
+    messages.unshift({ role: message.role, content: excerpt });
+    budget -= excerpt.length;
+    if (!budget) break;
+  }
+  // A conversation sent to a model starts with the person.
+  while (messages[0]?.role === 'assistant') messages.shift();
+  return { system, messages };
+}
+
+/** Says something in a conversation, starting one when `roomId` is empty. */
+export function say(
+  workspace: Workspace,
+  roomId: string,
+  text: string,
+  agentId = 'maxelle',
+): { workspace: Workspace; roomId: string; answering: string[] } {
+  const mentions = mentionedAgents(workspace, text);
+  const id = roomId || newId();
+  const first = workspace.agents.some((agent) => agent.id === agentId)
+    ? agentId
+    : (workspace.agents[0]?.id ?? '');
+  let next = roomId
+    ? mentions.length
+      ? inviteAgents(workspace, roomId, mentions)
+      : workspace
+    : createRoom(workspace, {
+        id,
+        title: text.replace(/\s+/g, ' ').trim().slice(0, 80),
+        agentIds: mentions.length ? mentions : [first],
+      });
+  next = addMessage(next, id, { role: 'user', text });
+  const room = next.rooms.find((entry) => entry.id === id)!;
+  const last = room.messages.findLast((message) => message.role === 'assistant')?.agentId;
+  const usual = last && room.agentIds.includes(last) ? last : room.agentIds[0]!;
+  return { workspace: next, roomId: id, answering: mentions.length ? mentions : [usual] };
+}
+
+const marks = ['```maxelle-', '~~~~maxelle-'];
+/** Blocks for the app come at the end of a reply. Not even their first characters may show. */
+export function visibleDraft(text: string): string {
+  const found = marks.map((mark) => text.indexOf(mark)).filter((at) => at >= 0);
+  if (found.length) return text.slice(0, Math.min(...found)).trimEnd();
+  for (const mark of marks)
+    for (let size = Math.min(mark.length, text.length); size > 0; size--)
+      if (text.endsWith(mark.slice(0, size))) return text.slice(0, -size).trimEnd();
+  return text;
+}
+
+/** Saves a finished reply and puts what it planned on the list and in the calendar. */
+export function keepReply(
+  workspace: Workspace,
+  roomId: string,
+  agentId: string,
+  reply: string,
+  now = new Date(),
+): { workspace: Workspace; missed: boolean } {
+  const { text, items, invalid } = extractPlan(reply);
+  const id = newId();
+  const next = addMessage(workspace, roomId, {
+    id,
+    role: 'assistant',
+    agentId,
+    text: (text || items.map((item) => item.title).join('\n') || 'I could not do that.').slice(
+      0,
+      32_000,
+    ),
+  });
+  return {
+    workspace: items.length
+      ? acceptPlan(proposePlan(next, roomId, id, items), roomId, id, now)
+      : next,
+    missed: invalid,
+  };
+}
