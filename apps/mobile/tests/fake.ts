@@ -1,0 +1,121 @@
+import { createWorkspace, type Workspace } from '@maxelle/core';
+import { createServices, type Platform } from '../src/services/services';
+import type { Alarm } from '../src/logic/reminders';
+
+export function fakePlatform({
+  workspace,
+  keys = {},
+  reply = 'Done.',
+}: {
+  workspace?: Workspace;
+  keys?: Record<string, string>;
+  reply?: string;
+} = {}) {
+  const stored = new Map<string, string>();
+  if (workspace) stored.set('workspace', JSON.stringify(workspace));
+  const secrets = new Map(Object.entries(keys));
+  const alarms: Alarm[][] = [];
+  const event = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
+  const fetch = jest.fn(async () => {
+    const bytes = new TextEncoder().encode(
+      event({ type: 'content_block_delta', delta: { type: 'text_delta', text: reply } }) +
+        event({ type: 'message_stop' }),
+    );
+    let sent = false;
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: async () =>
+            sent ? { done: true } : ((sent = true), { done: false, value: bytes }),
+          cancel: async () => {},
+          releaseLock: () => {},
+        }),
+      },
+    };
+  });
+  const platform: Platform = {
+    storage: {
+      read: async (key) => stored.get(key) ?? null,
+      write: async (entries) => {
+        for (const [key, value] of Object.entries(entries))
+          if (value === null) stored.delete(key);
+          else stored.set(key, value);
+      },
+    },
+    encrypted: () => true,
+    secrets: {
+      get: async (name) => secrets.get(name) ?? null,
+      set: async (name, value) => void secrets.set(name, value),
+      delete: async (name) => void secrets.delete(name),
+    },
+    notifier: {
+      available: true,
+      allow: async () => true,
+      replace: async (next) => void alarms.push(next),
+    },
+    authorize: async () => undefined,
+    random: (length) => new Uint8Array(length).fill(1),
+    fetch: fetch as unknown as Platform['fetch'],
+    clientId: '',
+    redirectUri: 'maxelle://sign-in',
+    visible: () => true,
+  };
+  return { platform, services: createServices(platform), stored, secrets, alarms, fetch };
+}
+
+const two = (value: number) => String(value).padStart(2, '0');
+export const day = (offset: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+};
+
+export function sample(): Workspace {
+  const now = new Date().toISOString();
+  return {
+    ...createWorkspace(),
+    rooms: [
+      {
+        id: 'r1',
+        title: 'This week',
+        agentIds: ['maxelle'],
+        createdAt: now,
+        messages: [
+          { id: 'm1', role: 'user', agentId: '', text: 'Bread today', createdAt: now },
+          {
+            id: 'm2',
+            role: 'assistant',
+            agentId: 'maxelle',
+            text: 'On your list.',
+            createdAt: now,
+          },
+        ],
+      },
+    ],
+    tasks: [
+      {
+        id: 't1',
+        title: 'Water the plants',
+        agentId: '',
+        date: day(0),
+        time: '',
+        reminderAt: '',
+        done: false,
+        source: null,
+      },
+    ],
+    events: [
+      { id: 'e1', title: 'Vet', date: day(1), start: '17:00', end: '17:45', reminderAt: '' },
+      {
+        id: 'e2',
+        title: 'Landlord call',
+        date: day(1),
+        start: '17:00',
+        end: '17:30',
+        reminderAt: '',
+      },
+    ],
+  };
+}

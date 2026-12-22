@@ -9,6 +9,7 @@ export default defineConfig([
       'packages/integrations/connectors/*.ts',
       'scripts/*.ts',
       'apps/landing/*.ts',
+      'apps/mobile/{src,tests}/**/*.{ts,tsx}',
     ],
     extends: [tseslint.configs.recommended],
     rules: {
@@ -16,6 +17,11 @@ export default defineConfig([
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
+  },
+  {
+    // Metro takes images through require().
+    files: ['apps/mobile/src/**/*.tsx'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
     files: ['packages/core/*.ts'],

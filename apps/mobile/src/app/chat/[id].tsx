@@ -1,0 +1,254 @@
+import { markRoomRead, undoPlan, type Message } from '@maxelle/core';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useReplies, useServices, useWorkspace } from '../../services/context';
+import { dayLabel } from '../../logic/views';
+import { Composer } from '../../ui/composer';
+import { Button, Card, Empty, Line, Notice, Round } from '../../ui/controls';
+import { useReducedMotion } from '../../ui/frame';
+import { Icon } from '../../ui/icon';
+import { Face } from '../../ui/portrait';
+import { T } from '../../ui/text';
+import { colors } from '../../ui/theme';
+import { useNow } from '../../ui/use-now';
+import { useSay } from '../../ui/use-say';
+
+export default function Chat() {
+  const { id, agent: asked } = useLocalSearchParams<{ id: string; agent?: string }>();
+  const workspace = useWorkspace();
+  const { store, replier } = useServices();
+  const replies = useReplies();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const reduced = useReducedMotion();
+  const say = useSay();
+  const scroll = useRef<ScrollViewInstance>(null);
+
+  const room = workspace.rooms.find((entry) => entry.id === id);
+  const fresh = id === 'new';
+  const { replying, trouble } = (room && replies[room.id]) || {};
+  const agentOf = (agentId: string) => workspace.agents.find((entry) => entry.id === agentId);
+  const members = room
+    ? room.agentIds.flatMap((agentId) => agentOf(agentId) ?? [])
+    : [agentOf(asked ?? 'maxelle') ?? workspace.agents[0]].flatMap((entry) => entry ?? []);
+  const count = room?.messages.length ?? 0;
+
+  useEffect(() => {
+    if (room) void store.update((next) => markRoomRead(next, room.id)).catch(() => {});
+  }, [room?.id, count]);
+
+  // A new conversation replaces this screen, so going back does not return to an empty one.
+  const send = (text: string) => say(fresh ? '' : id, text, asked, fresh);
+
+  if (!room && !fresh)
+    return (
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        <Empty title="This conversation is gone" text="It may have been removed on another device.">
+          <Button label="Back to chats" onPress={() => router.replace('/chats')} />
+        </Empty>
+      </View>
+    );
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={[styles.screen, { paddingTop: insets.top + 8 }]}
+    >
+      <View style={styles.header}>
+        <Round
+          icon="left"
+          label="Back to chats"
+          plain
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/chats'))}
+        />
+        <Face agent={members[0]} size={38} />
+        <View style={{ flex: 1 }}>
+          <T kind="heading" accessibilityRole="header" numberOfLines={1}>
+            {room?.title ?? 'New conversation'}
+          </T>
+          <T kind="small" numberOfLines={1}>
+            {members.map((member) => member.name).join(' and ')}
+          </T>
+        </View>
+      </View>
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.thread}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !reduced })}
+      >
+        {!count ? (
+          <Empty
+            title={`Talk to ${members[0]?.name ?? 'your team'}`}
+            text="Ask for anything. Write @ and a name to bring in another agent."
+          />
+        ) : null}
+        {room?.messages.map((message, index) => (
+          <Bubble
+            key={message.id}
+            roomId={room.id}
+            message={message}
+            named={
+              message.role === 'assistant' &&
+              (room.agentIds.length > 1 || room.messages[index - 1]?.role !== 'assistant')
+            }
+          />
+        ))}
+        {replying ? (
+          <View style={{ gap: 8 }}>
+            <Speaker agentId={replying.agentId} />
+            {replying.draft ? (
+              <T>{replying.draft}</T>
+            ) : (
+              <T kind="note" accessibilityLiveRegion="polite">
+                Thinking…
+              </T>
+            )}
+          </View>
+        ) : null}
+        {trouble && room ? (
+          <View style={{ gap: 8, alignItems: 'flex-start' }}>
+            <Notice text={trouble.text} />
+            {trouble.needsKey ? (
+              <Button
+                label="Open Settings"
+                kind="secondary"
+                onPress={() => router.push('/settings')}
+              />
+            ) : null}
+            {trouble.agentIds.length ? (
+              <Button
+                label="Try again"
+                kind="secondary"
+                onPress={() => void replier.answer(room.id, trouble.agentIds)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+      </ScrollView>
+      <View style={{ paddingHorizontal: 14, paddingBottom: insets.bottom + 10 }}>
+        <Composer
+          placeholder="Message"
+          onSend={send}
+          {...(replying && room ? { onStop: () => replier.stop(room.id) } : {})}
+        />
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Speaker({ agentId }: { agentId: string }) {
+  const agent = useWorkspace().agents.find((entry) => entry.id === agentId);
+  return (
+    <View style={styles.speaker}>
+      <Face agent={agent} size={30} />
+      <T kind="label" style={{ color: colors.inkSoft }}>
+        {agent?.name ?? 'Agent'}
+      </T>
+    </View>
+  );
+}
+
+function Bubble({ roomId, message, named }: { roomId: string; message: Message; named: boolean }) {
+  const workspace = useWorkspace();
+  const { store } = useServices();
+  const now = useNow();
+  if (message.role === 'user')
+    return (
+      <View accessible accessibilityLabel={'You: ' + message.text} style={styles.mine}>
+        <T style={{ color: colors.inverse }}>{message.text}</T>
+      </View>
+    );
+  const { plan } = message;
+  return (
+    <View style={{ gap: 10 }}>
+      {named ? <Speaker agentId={message.agentId} /> : null}
+      <T selectable>{message.text}</T>
+      {message.files?.length ? (
+        <T kind="small">
+          Files stay on the computer: {message.files.map((file) => file.name).join(', ')}
+        </T>
+      ) : null}
+      {plan && plan.state !== 'proposed' ? (
+        <Card>
+          <T kind="label" accessibilityRole="header">
+            {plan.state === 'added' ? 'Added to your plan' : 'Removed from your plan'}
+          </T>
+          {plan.items.map((item, index) => (
+            <View key={index}>
+              {index ? <Line /> : null}
+              <View style={styles.item}>
+                <View style={styles.tile}>
+                  <Icon name={item.kind === 'task' ? 'tasks' : 'calendar'} size={19} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <T kind="item">{item.title}</T>
+                  {item.date ? (
+                    <T kind="small">
+                      {dayLabel(item.date, now)}
+                      {item.time ? ', ' + item.time : ''}
+                    </T>
+                  ) : null}
+                </View>
+              </View>
+            </View>
+          ))}
+          {plan.state === 'added' &&
+          plan.refs.some(({ id }) =>
+            [...workspace.tasks, ...workspace.events].some((record) => record.id === id),
+          ) ? (
+            <Button
+              label="Undo"
+              kind="ghost"
+              style={{ alignSelf: 'flex-start', paddingHorizontal: 4 }}
+              onPress={() => void store.update((next) => undoPlan(next, roomId, message.id))}
+            />
+          ) : null}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  thread: { padding: 18, gap: 14 },
+  speaker: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  mine: {
+    alignSelf: 'flex-end',
+    maxWidth: '85%',
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
+    backgroundColor: colors.solid,
+  },
+  tile: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.soft,
+  },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+});
