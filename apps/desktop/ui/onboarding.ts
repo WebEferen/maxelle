@@ -1,15 +1,14 @@
 import * as core from '@maxelle/core';
-import { setApiKey } from '@maxelle/desktop-platform';
 import { providerDescriptors } from '@maxelle/providers/catalog';
 import type { RoutineSource } from '@maxelle/emotion';
 import type { ActivityContext } from './activity.js';
 import { onboardingView, type OnboardingDraft } from './views/onboarding.js';
-import { learnableSources, usesKey } from './views/settings.js';
+import { learnableSources, usesKey } from './views/switches.js';
 
 export interface OnboardingContext extends ActivityContext {
   hasKey: boolean;
   keySaved(): void;
-  saveKey?: typeof setApiKey;
+  saveKey(key: string): Promise<void>;
   startRoom(text: string): Promise<void>;
 }
 
@@ -114,7 +113,7 @@ export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingCon
   if (current.step === 1) {
     const key = String(new FormData(form).get('key') ?? '').trim();
     if (key && ctx.native && usesKey(current.provider)) {
-      await (ctx.saveKey ?? setApiKey)(key);
+      await ctx.saveKey(key);
       current.keySaved = true;
       ctx.keySaved();
     }

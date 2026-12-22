@@ -1,4 +1,11 @@
-import { assistantOf, type Brief, type BriefSection, type Workspace } from '@maxelle/core';
+import {
+  assistantOf,
+  type Brief,
+  type BriefSection,
+  type Overlap,
+  type Slot,
+  type Workspace,
+} from '@maxelle/core';
 import type { RoutineSource } from '@maxelle/emotion';
 import {
   button as control,
@@ -10,21 +17,25 @@ import {
 } from '@maxelle/design-system';
 import type { Assistant } from '../assistant.js';
 import {
+  clashHeadline,
   factSource,
   factStatus,
   forYouItems,
   whyOf,
   type ForYouItem,
+  type MovedMeeting,
   type SourceRef,
   type Why,
 } from '../activity-model.js';
 import { capitalize, relativeTime } from '../relative-time.js';
+import { dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 
 export interface ActivityViewOptions {
   now?: Date;
   /** Item keys whose "Why this" is expanded. */
   open?: ReadonlySet<string>;
   logOpen?: boolean;
+  moved?: readonly MovedMeeting[];
 }
 
 export const sourceNames: Record<RoutineSource, string> = {
@@ -98,28 +109,88 @@ const openTasks = (state: Workspace, brief: Brief) =>
 export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 function card(
-  item: ForYouItem,
+  item: Pick<ForYouItem, 'key' | 'kind'>,
   {
     glyph,
     title,
     context,
     actions,
+    detail = '',
     extra = '',
-  }: { glyph: IconName; title: string; context: string; actions: string; extra?: string },
+  }: {
+    glyph: IconName;
+    title: string;
+    context: string;
+    actions: string;
+    detail?: string;
+    extra?: string;
+  },
 ): string {
   return (
     `<li class="for-item for-${item.kind}" data-key="${e(item.key)}">` +
     `<span class="for-glyph">${icon(glyph)}</span>` +
     `<div class="for-text"><h3 tabindex="-1">${title}</h3><p class="for-context">${context}</p></div>` +
+    (detail ? `<div class="for-detail">${detail}</div>` : '') +
     `<div class="for-actions">${actions}</div>` +
     (extra ? `<div class="for-more">${extra}</div>` : '') +
     '</li>'
   );
 }
 
+export function dayName(date: string, now: Date): string {
+  const today = dateKey(now);
+  if (date === today) return 'today';
+  if (date === shiftDay(today, 1)) return 'tomorrow';
+  return prettyDate(date, { weekday: 'long', month: 'short', day: 'numeric' });
+}
+const span = (slot: Slot) => `${slot.start} to ${slot.end}`;
+
+function clashView(state: Workspace, key: string, overlap: Overlap, now: Date): string {
+  const { event, other, slot } = overlap;
+  const reminders =
+    Boolean(event.reminderAt) ||
+    state.tasks.some((task) => task.eventId === event.id && !task.done && task.reminderAt);
+  const shown = JSON.stringify({ key: overlap.key, slot });
+  const time = (label: string, at: Slot, className: string) =>
+    `<div class="${className}"><span>${label}</span><strong>${e(span(at))}</strong><small>${e(capitalize(dayName(at.date, now)))}</small></div>`;
+  return card(
+    { key, kind: 'clash' },
+    {
+      glyph: 'calendar',
+      title: e(clashHeadline(overlap)),
+      context: e(`${other.title} is ${span(other)}, ${dayName(other.date, now)}`),
+      actions:
+        act('assist-clash-approve', 'Approve reschedule', { id: shown, variant: 'primary' }) +
+        act('assist-clash-keep', 'Keep both', { id: overlap.key, variant: 'ghost' }),
+      detail:
+        `<div class="clash-times">${time('Now', event, 'clash-was')}${icon('arrow')}${time('Proposed', slot, 'clash-new')}</div>` +
+        `<p class="clash-note">Nothing changes until you approve.${reminders ? ' Linked reminders move with it.' : ''}</p>`,
+    },
+  );
+}
+
+function movedView(state: Workspace, key: string, moved: MovedMeeting, now: Date): string {
+  const event = state.events.find((entry) => entry.id === moved.eventId);
+  if (!event) return '';
+  return card(
+    { key, kind: 'moved' },
+    {
+      glyph: 'check',
+      title: `${e(event.title)} moved`,
+      context: e(
+        `Now ${span(event)}, ${dayName(event.date, now)}.` +
+          (moved.reminders ? ` ${plural(moved.reminders, 'linked reminder')} moved with it.` : ''),
+      ),
+      actions: act('assist-open-event', 'Open event', { id: event.id }),
+    },
+  );
+}
+
 function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlySet<string>) {
   const why = whyOf(state, item);
   const extra = why ? disclosure(item.key, 'Why this', open.has(item.key), whyBody(why)) : '';
+  if (item.kind === 'clash') return clashView(state, item.key, item.overlap, now);
+  if (item.kind === 'moved') return movedView(state, item.key, item.moved, now);
   if (item.kind === 'ask') {
     const { routine } = item;
     const next = routine.next
@@ -241,6 +312,14 @@ function emptyState(state: Workspace): string {
   );
 }
 
+/** The log stores the new date as data, so only that trailing date is reworded. */
+const readableMove = (title: string) =>
+  title.replace(
+    / to (\d{4}-\d{2}-\d{2}), (\d{2}:\d{2})$/,
+    (_, date: string, time: string) =>
+      ` to ${prettyDate(date, { month: 'short', day: 'numeric' })}, ${time}`,
+  );
+
 function aside(state: Workspace, now: Date, logOpen: boolean): string {
   const { routines, memory, actions } = assistantOf(state);
   const guesses = memory.filter((note) => note.status === 'inferred').length;
@@ -252,7 +331,7 @@ function aside(state: Workspace, now: Date, logOpen: boolean): string {
     .reverse()
     .map(
       (entry) =>
-        `<li><strong>${e(entry.title)}</strong><time datetime="${e(entry.at)}">${e(capitalize(relativeTime(entry.at, now)))}</time><p>${e(entry.reason)}</p>` +
+        `<li><strong>${e(entry.kind === 'moved' ? readableMove(entry.title) : entry.title)}</strong><time datetime="${e(entry.at)}">${e(capitalize(relativeTime(entry.at, now)))}</time><p>${e(entry.reason)}</p>` +
         (entry.data.length
           ? `<p class="log-data"><span>Used:</span> ${entry.data.map(e).join(' · ')}</p>`
           : '') +
@@ -279,9 +358,9 @@ function aside(state: Workspace, now: Date, logOpen: boolean): string {
 export function activityPage(
   state: Workspace,
   assistant: Assistant,
-  { now = new Date(), open = new Set<string>(), logOpen = false }: ActivityViewOptions = {},
+  { now = new Date(), open = new Set<string>(), logOpen = false, moved }: ActivityViewOptions = {},
 ): string {
-  const items = forYouItems(state, assistant, now);
+  const items = forYouItems(state, assistant, now, moved);
   const list = (entries: ForYouItem[]) =>
     `<ul class="for-list">${entries.map((item) => itemView(state, item, now, open)).join('')}</ul>`;
   const current = items.filter((item) => item.kind !== 'upcoming');

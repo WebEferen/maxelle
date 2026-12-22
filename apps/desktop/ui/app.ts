@@ -168,7 +168,14 @@ async function runAssistant() {
     assistant.refresh(foreground);
   }
   const busy = dialog.open || app.querySelector('.jx-menu__trigger[aria-expanded="true"]');
-  if (!busy && ['activity', 'memory', 'team'].includes(ui.page)) render(true);
+  // Home only redraws when its one line changes, so typing there is never interrupted.
+  const stale =
+    ui.page === 'activity' ||
+    ui.page === 'memory' ||
+    (ui.page === 'team' &&
+      (app.querySelector('.team-waiting span')?.textContent ?? '') !==
+        waitingLine(store.current, assistant));
+  if (!busy && stale) render(true);
   else if (!onboardingActive()) activityRendered(activityContext(), ui.page);
 }
 function activityContext(): ActivityContext {
@@ -184,12 +191,14 @@ function activityContext(): ActivityContext {
     go,
     openRoom,
     editRecord: recordEditor,
+    requestNotifications,
   };
 }
 function onboardingContext(): OnboardingContext {
   return {
     ...activityContext(),
     hasKey: ui.hasKey,
+    saveKey: setApiKey,
     keySaved: () => {
       ui.hasKey = true;
     },
@@ -445,6 +454,7 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
   if (action === 'assist-replay') {
     startOnboarding(store.current, true);
     render();
+    app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
     window.scrollTo(0, 0);
     return;
   }
@@ -818,6 +828,7 @@ async function init() {
     }
   }
   render();
+  app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
   checkIssueRule();
   await checkReminders();

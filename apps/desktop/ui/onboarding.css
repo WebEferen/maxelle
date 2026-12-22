@@ -22,7 +22,7 @@
   letter-spacing: -0.05em;
 }
 .ob-body {
-  width: min(100%, 460px);
+  width: min(100%, 500px);
   margin: auto;
   padding-top: 20px;
 }
@@ -181,10 +181,15 @@
   .ob-form {
     gap: 11px;
   }
+  .ob-form h1 {
+    font-size: 24px;
+  }
+  .ob-choice {
+    padding-block: 9px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ob-form[data-enter],
-  .ob-form:not([data-enter]) .ob-current[data-enter] {
+  .ob-form[data-enter] {
     animation: item-in 220ms ease both;
   }
 }

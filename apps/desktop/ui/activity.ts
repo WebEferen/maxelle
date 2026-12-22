@@ -3,7 +3,7 @@ import type { RoutineTiming } from '@maxelle/emotion';
 import type { Brief, Workspace } from '@maxelle/core';
 import type { Assistant } from './assistant.js';
 import type { DialogContext, Page } from './types.js';
-import { forYouItems, itemHeadline, newsKeys } from './activity-model.js';
+import { forYouItems, itemHeadline, newsKeys, type MovedMeeting } from './activity-model.js';
 import { settingAction, settingSubmit } from './settings-actions.js';
 import { activityPage, briefDialog } from './views/activity.js';
 import {
@@ -21,13 +21,20 @@ export interface ActivityContext extends DialogContext {
   go(page: Page): void;
   openRoom(id: string): void;
   editRecord(kind: 'task' | 'event', id: string): void;
+  requestNotifications?(): Promise<string>;
 }
 
 const expanded = new Set<string>();
 let filter: MemoryFilter = 'all';
+let movedMeetings: MovedMeeting[] = [];
 
 export function activityView(state: Workspace, assistant: Assistant, now = new Date()): string {
-  return activityPage(state, assistant, { now, open: expanded, logOpen: expanded.has('log') });
+  return activityPage(state, assistant, {
+    now,
+    open: expanded,
+    logOpen: expanded.has('log'),
+    moved: movedMeetings,
+  });
 }
 export const memoryView = (state: Workspace) => memoryPage(state, filter);
 
@@ -94,11 +101,44 @@ async function rate(ctx: ActivityContext, id: string, field: 'useful' | 'timing'
     button.setAttribute('aria-pressed', String(button === pressed));
 }
 
+async function approveClash(ctx: ActivityContext, id: string) {
+  // Exactly what was on screen: the reducer refuses anything that no longer matches.
+  const shown = JSON.parse(id) as { key: string; slot: core.Slot };
+  const before = ctx.getState();
+  const eventId = core.nextOverlap(before, new Date())?.event.id;
+  try {
+    await ctx.commit((state) => core.approveOverlap(state, shown, new Date()));
+  } catch (error) {
+    ctx.render();
+    ctx.notice(error instanceof Error ? error.message : 'This meeting could not be moved.');
+    return;
+  }
+  if (eventId)
+    movedMeetings.push({
+      key: shown.key,
+      eventId,
+      reminders: core.movedReminders(before, ctx.getState()),
+    });
+  ctx.assistant.refresh(true);
+  ctx.render();
+  find(`.for-item[data-key="${escape('clash:' + shown.key)}"] h3`)?.focus({ preventScroll: true });
+}
+
 export async function activityAction(action: string, id: string, ctx: ActivityContext) {
   switch (action) {
     case 'assist-why':
       toggle(id);
       break;
+    case 'assist-clash-approve':
+      await approveClash(ctx, id);
+      break;
+    case 'assist-clash-keep': {
+      const index = indexOfItem('clash:' + id);
+      await ctx.commit((state) => core.keepOverlap(state, id));
+      focusAfter(ctx, index);
+      ctx.notice('Both stay where they are.');
+      break;
+    }
     case 'assist-yes':
     case 'assist-no': {
       const routine = ctx.assistant.view.ask?.routine;
@@ -289,6 +329,7 @@ function readSeen(): string[] {
  * suggestion actually reached the person on the Activity page.
  */
 export function activityRendered(ctx: ActivityContext, page: Page) {
+  if (page !== 'activity') movedMeetings = [];
   const state = ctx.getState();
   const items = forYouItems(state, ctx.assistant, new Date());
   const keys = newsKeys(items);

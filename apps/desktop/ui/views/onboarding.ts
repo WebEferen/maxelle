@@ -2,7 +2,7 @@ import { providerDescriptors } from '@maxelle/providers/catalog';
 import type { RoutineSource } from '@maxelle/emotion';
 import { escapeText as e, field, input, selectField } from '@maxelle/design-system';
 import { act, sourceNames } from './activity.js';
-import { learnableSources, switchRow, usesKey } from './settings.js';
+import { learnableSources, switchRow, usesKey } from './switches.js';
 
 export interface OnboardingDraft {
   step: 0 | 1 | 2 | 3;
@@ -126,7 +126,7 @@ function talkStep(draft: OnboardingDraft): string {
       : `<textarea name="text" rows="3" maxlength="560" aria-labelledby="ob-question" placeholder="${draft.question ? 'For example, keeping track of follow-ups' : 'For example, launching a product beta'}">${e(draft.question ? draft.help : draft.working)}</textarea>`;
   return (
     (past ? `<div class="ob-thread">${past}</div>` : '') +
-    `<div class="ob-current" data-key="question:${draft.question}"><img src="./assets/maxelle.svg" alt=""><h1 id="ob-question" tabindex="-1">${question}</h1></div>` +
+    `<div class="ob-current"><img src="./assets/maxelle.svg" alt=""><h1 id="ob-question" tabindex="-1">${question}</h1></div>` +
     answer +
     footer(draft, next(), true)
   );
@@ -163,7 +163,7 @@ export function onboardingView(draft: OnboardingDraft, native: boolean): string 
           ? talkStep(draft)
           : summaryStep(draft);
   return (
-    '<main class="onboarding"><div class="ob-top">' +
+    '<main class="onboarding" data-drafts><div class="ob-top">' +
     `<span class="ob-brand"><img src="./assets/maxelle-avatar.png" alt="" width="28" height="28">Maxelle</span>` +
     (draft.replay
       ? act('onboard-close', 'Close setup', { variant: 'icon', pictogram: 'close' })
@@ -172,6 +172,6 @@ export function onboardingView(draft: OnboardingDraft, native: boolean): string 
     `<div class="ob-progress" role="progressbar" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${draft.step + 1}" aria-label="Setup progress">` +
     stepNames.map((_, index) => `<i${index <= draft.step ? ' data-done' : ''}></i>`).join('') +
     `</div><p class="ob-step">Step ${draft.step + 1} of 4 · ${stepNames[draft.step]}</p>` +
-    `<form id="onboard-form" class="ob-form" data-key="step:${draft.step}">${body}</form></div></main>`
+    `<form id="onboard-form" class="ob-form" data-key="step:${draft.step}:${draft.step === 2 ? draft.question : 0}">${body}</form></div></main>`
   );
 }

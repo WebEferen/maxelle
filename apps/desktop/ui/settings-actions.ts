@@ -1,8 +1,7 @@
 import * as core from '@maxelle/core';
-import { requestNotifications } from '@maxelle/desktop-platform';
 import type { RoutineSource } from '@maxelle/emotion';
 import type { ActivityContext } from './activity.js';
-import { learnableSources } from './views/settings.js';
+import { learnableSources } from './views/switches.js';
 
 function refreshed(ctx: ActivityContext, message = '') {
   ctx.assistant.refresh(true);
@@ -29,7 +28,7 @@ export async function settingChange(key: string, on: boolean, ctx: ActivityConte
       on ? { enabled: true } : { enabled: false, notifications: false },
     );
   } else if (key === 'suggestion-notifications') {
-    if (on && (await requestNotifications()) !== 'granted') {
+    if (on && (await ctx.requestNotifications?.()) !== 'granted') {
       ctx.render();
       throw new Error(
         'Notifications are unavailable or permission was denied. Check system settings.',

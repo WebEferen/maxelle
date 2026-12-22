@@ -1,10 +1,18 @@
 import * as core from '@maxelle/core';
-import type { Brief, BriefFact, Reminder, Workspace } from '@maxelle/core';
+import type { Brief, BriefFact, Overlap, Reminder, Workspace } from '@maxelle/core';
 import type { AttentionCandidate, Routine } from '@maxelle/emotion';
 import type { Assistant } from './assistant.js';
 import { relativeTime } from './relative-time.js';
 
+/** A move approved on this visit, shown in place until the person leaves the page. */
+export interface MovedMeeting {
+  key: string;
+  eventId: string;
+  reminders: number;
+}
 export type ForYouItem =
+  | { kind: 'clash'; key: string; overlap: Overlap }
+  | { kind: 'moved'; key: string; moved: MovedMeeting }
   | { kind: 'ask'; key: string; routine: Routine }
   | { kind: 'brief'; key: string; brief: Brief; opened: boolean }
   | { kind: 'suggestion'; key: string; candidate: AttentionCandidate }
@@ -17,8 +25,19 @@ function upcomingReminders(state: Workspace, now: Date): Reminder[] {
     .filter((item) => !due.has(item.id) && item.at > now.toISOString());
 }
 
-export function forYouItems(state: Workspace, assistant: Assistant, now: Date): ForYouItem[] {
-  const items: ForYouItem[] = [];
+export function forYouItems(
+  state: Workspace,
+  assistant: Assistant,
+  now: Date,
+  moved: readonly MovedMeeting[] = [],
+): ForYouItem[] {
+  const items: ForYouItem[] = moved.map((entry) => ({
+    kind: 'moved',
+    key: 'clash:' + entry.key,
+    moved: entry,
+  }));
+  const overlap = core.nextOverlap(state, now);
+  if (overlap) items.push({ kind: 'clash', key: 'clash:' + overlap.key, overlap });
   const { ask, suggestion } = assistant.view;
   if (ask?.routine) items.push({ kind: 'ask', key: 'ask:' + ask.routine.id, routine: ask.routine });
   const prepared = core.assistantOf(state).routines.prepared;
@@ -44,10 +63,17 @@ export function forYouItems(state: Workspace, assistant: Assistant, now: Date): 
 /** Keys that can light the dock dot. An upcoming reminder is not news. */
 export const newsKeys = (items: readonly ForYouItem[]) =>
   items.flatMap((item) =>
-    item.kind === 'upcoming' || (item.kind === 'brief' && item.opened) ? [] : [item.key],
+    item.kind === 'upcoming' || item.kind === 'moved' || (item.kind === 'brief' && item.opened)
+      ? []
+      : [item.key],
   );
 
+export const clashHeadline = ({ event, other }: Overlap) =>
+  `${event.title} overlaps with ${other.title}`;
+
 export function itemHeadline(item: ForYouItem): string {
+  if (item.kind === 'clash') return clashHeadline(item.overlap);
+  if (item.kind === 'moved') return 'Meeting moved';
   if (item.kind === 'ask') return 'A question about ' + item.routine.title;
   if (item.kind === 'brief') return 'Brief ready for ' + item.brief.title;
   if (item.kind === 'suggestion') return item.candidate.title;
@@ -60,6 +86,7 @@ export function waitingLine(state: Workspace, assistant: Assistant, now = new Da
   const waiting = items.filter((item) => newsKeys([item]).length);
   const first =
     waiting.find((item) => item.kind === 'brief') ??
+    waiting.find((item) => item.kind === 'clash') ??
     waiting.find((item) => item.kind === 'ask') ??
     waiting[0];
   if (!first) return '';
