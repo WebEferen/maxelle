@@ -7,7 +7,7 @@ import {
   type AccountStatuses,
   type ModelOption,
 } from '@maxelle/desktop-platform';
-import type { ModelList } from './accounts.js';
+import { pickModel, type ModelList } from './accounts.js';
 import { effortNames, nameOf } from './model-line.js';
 import { contextUsage, type ContextUsage } from './conversation-context.js';
 
@@ -207,7 +207,13 @@ export function createModelPanel(ctx: ModelPanelContext) {
       if (name === 'panel-provider') {
         provider = id;
         draw();
-        return load(id);
+        await load(id);
+        const list = lists.get(id);
+        // The tab reads as chosen, so messages must really go there.
+        if (provider !== id || id === ctx.getState().settings.provider) return;
+        if (reason(id) || list?.state !== 'ready' || !list.models.length) return;
+        await ctx.save({ provider: id, model: pickModel(list.models, '', false).value });
+        draw();
       }
     },
     /** While dragging: only the picture and the words follow. */
