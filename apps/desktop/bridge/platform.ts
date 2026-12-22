@@ -178,7 +178,7 @@ export const setApiKey = (key: string): Promise<void> => callVoid('set_api_key',
 export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
 
 export async function assist(
-  { provider, model, messages, effort }: ModelTurn,
+  { provider, model, messages, effort, search }: ModelTurn & { search?: boolean },
   draft: string,
 ): Promise<{ text: string; steps: MessageStep[] }> {
   const value = await integrationRequest('POST', '/v1/assist', {
@@ -187,6 +187,7 @@ export async function assist(
     model,
     messages,
     ...(effort ? { effort } : {}),
+    ...(search ? { search } : {}),
   });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
