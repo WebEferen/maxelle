@@ -13,6 +13,7 @@ import {
 } from '../providers/models.js';
 import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
+import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
 import { Browser } from '../control/browser.js';
 import { createControl } from '../control/runs.js';
@@ -161,6 +162,7 @@ const server = await startServer({
   dataDir,
   listModels,
   accounts,
+  account: createAccount,
   ...(vaultKey ? { vaultKey } : {}),
 });
 process.stdout.write('MAXELLE_RUNTIME_READY\n');

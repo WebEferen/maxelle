@@ -1,0 +1,124 @@
+import type { Workspace } from '@maxelle/core';
+import type { CloudAccount } from '../bridge/platform.js';
+
+export interface CloudHost {
+  status(): Promise<CloudAccount>;
+  step(step: 'sign-in' | 'cancel' | 'leave' | 'erase'): Promise<CloudAccount>;
+  enter(code: string): Promise<CloudAccount>;
+  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace }>;
+  keep(ticket: string): Promise<void>;
+  current(): Workspace;
+  /** Saves the merged workspace, unless the person changed something since `before`. */
+  replace(before: Workspace, next: Workspace): Promise<boolean>;
+  changed(): void;
+}
+export interface CloudView extends CloudAccount {
+  syncing: boolean;
+  /** When both sides last agreed, or empty. */
+  last: string;
+}
+
+const settle = 4000;
+const every = 60_000;
+const attempts = 4;
+
+/** Keeps this device and the encrypted copy in step while the person is signed in. */
+export class CloudSync {
+  view: CloudView = { state: 'off', label: '', error: '', syncing: false, last: '' };
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private running: Promise<void> | undefined;
+  private readonly host: CloudHost;
+  private readonly delays: { settle: number; every: number; poll: number };
+
+  constructor(host: CloudHost, delays = { settle, every, poll: 1500 }) {
+    this.host = host;
+    this.delays = delays;
+  }
+
+  async start(): Promise<void> {
+    try {
+      this.set(await this.host.status());
+    } catch {
+      return;
+    }
+    this.plan(0);
+  }
+
+  /** After a change here. Several quick ones go together. */
+  soon(): void {
+    if (this.view.state === 'on' && !this.running) this.plan(this.delays.settle);
+  }
+
+  private set(patch: Partial<CloudView>): void {
+    const next = { ...this.view, ...patch };
+    const quiet = (Object.keys(next) as (keyof CloudView)[]).every(
+      (key) => next[key] === this.view[key],
+    );
+    this.view = next;
+    if (!quiet) this.host.changed();
+  }
+
+  private plan(delay: number): void {
+    clearTimeout(this.timer);
+    const { state } = this.view;
+    if (state === 'signing-in') this.timer = setTimeout(() => void this.watch(), this.delays.poll);
+    else if (state === 'on') this.timer = setTimeout(() => void this.run(false), delay);
+  }
+
+  /** The sign-in finishes in the browser, so its result is looked up. */
+  private async watch(): Promise<void> {
+    try {
+      this.set(await this.host.status());
+    } catch {
+      // The next look may work.
+    }
+    this.plan(0);
+  }
+
+  async act(step: 'sign-in' | 'cancel' | 'leave' | 'erase'): Promise<void> {
+    clearTimeout(this.timer);
+    await this.running;
+    const account = await this.host.step(step);
+    this.set({ ...account, ...(account.state === 'off' ? { last: '' } : {}) });
+    this.plan(0);
+  }
+
+  async enter(code: string): Promise<void> {
+    this.set(await this.host.enter(code));
+    this.plan(0);
+  }
+
+  /** `asked` is a click. Then the progress shows. */
+  run(asked: boolean): Promise<void> {
+    if (this.view.state !== 'on') return Promise.resolve();
+    clearTimeout(this.timer);
+    if (asked) this.set({ syncing: true });
+    this.running ??= this.exchange().finally(() => {
+      this.running = undefined;
+      this.set({ syncing: false });
+      this.plan(this.delays.every);
+    });
+    return this.running;
+  }
+
+  private async exchange(): Promise<void> {
+    try {
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const before = this.host.current();
+        const { ticket, workspace } = await this.host.sync(before);
+        if (workspace && !(await this.host.replace(before, workspace))) continue;
+        await this.host.keep(ticket);
+        // Something was typed meanwhile, so it goes with the next round.
+        if (!workspace && this.host.current() !== before) continue;
+        break;
+      }
+      this.set({ error: '', last: new Date().toISOString() });
+    } catch (error) {
+      const message = String(error instanceof Error ? error.message : error)
+        .replace(/^Error: /, '')
+        .replace(/ \(\d{3}\)$/, '');
+      const account = await this.host.status().catch(() => undefined);
+      this.set({ ...account, error: account?.error || message });
+    }
+  }
+}

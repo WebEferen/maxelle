@@ -255,6 +255,7 @@ export function openStore(
     remove,
     receive,
     inbox,
+    vault,
     secret: ({ id, url }) => vault.get(id, url),
     keepSecret: ({ id, url }, value) => {
       // The connection can be removed while the person is still signing in.

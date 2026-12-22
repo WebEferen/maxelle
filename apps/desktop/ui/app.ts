@@ -18,6 +18,12 @@ import {
   integrationRequest,
   openLink,
   appVersion,
+  cloudCode,
+  cloudEnterCode,
+  cloudKeep,
+  cloudStatus,
+  cloudStep,
+  cloudSync,
   updateCheck,
   updateDownload,
   updateInstall,
@@ -74,6 +80,8 @@ import {
 } from './activity.js';
 import { homeNote } from './views/activity.js';
 import { Updates } from './updates.js';
+import { CloudSync } from './cloud-sync.js';
+import { accountSection, codeDialog, eraseDialog } from './views/account.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -232,6 +240,28 @@ const updates = new Updates({
   },
   announce: (text) => notice(text),
 });
+const cloud = new CloudSync({
+  status: cloudStatus,
+  step: cloudStep,
+  enter: cloudEnterCode,
+  sync: cloudSync,
+  keep: cloudKeep,
+  current: () => store.current,
+  replace: async (before, next) => {
+    let replaced = false;
+    // Not through commit: what another device did is not this person's activity here.
+    await store.update(
+      (now) => ((replaced = now === before) ? next : now),
+      () => {},
+    );
+    if (replaced) scheduleAssistant();
+    return replaced;
+  },
+  changed() {
+    const typing = document.activeElement?.matches('input, textarea');
+    if (!dialog.open && !typing) render(true);
+  },
+});
 const waiting = new WaitingLine();
 const follow = new ThreadFollow();
 /** The suggestion on Home, and the one the person moved on from. */
@@ -349,7 +379,10 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     },
   );
   threadsCommitted(threadContext(), before, store.current);
-  if (before !== store.current) scheduleAssistant();
+  if (before !== store.current) {
+    scheduleAssistant();
+    cloud.soon();
+  }
 }
 /** Lets the engine look again after planner or conversation changes settle. */
 let lookAgain: ReturnType<typeof setTimeout> | undefined;
@@ -596,6 +629,7 @@ function render(background = false) {
               automaticUpdates(),
             )
         : '',
+      accountSection(native ? cloud.view : undefined, new Date()),
     );
   else if (ui.page === 'team')
     body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
@@ -1311,6 +1345,32 @@ async function handleAction(
       dialog.close();
       await updates.act();
       break;
+    case 'cloud-sign-in':
+    case 'cloud-cancel':
+      await cloud.act(action === 'cloud-sign-in' ? 'sign-in' : 'cancel');
+      break;
+    case 'cloud-leave':
+      await cloud.act('leave');
+      notice('Signed out. Everything stays on this device.');
+      break;
+    case 'cloud-now':
+      await cloud.run(true);
+      break;
+    case 'cloud-code':
+      modal('Your sync code', codeDialog(await cloudCode()));
+      break;
+    case 'cloud-code-copy':
+      await navigator.clipboard.writeText(await cloudCode());
+      notice('Copied. Keep it in your password manager.');
+      break;
+    case 'cloud-erase':
+      modal('Delete the synced copy?', eraseDialog());
+      break;
+    case 'cloud-erase-yes':
+      await cloud.act('erase');
+      dialog.close();
+      notice('The synced copy is deleted. Everything stays on this device.');
+      break;
     case 'home-note-next':
       noteAfter = id;
       render();
@@ -1576,6 +1636,12 @@ async function handleForm(form: HTMLFormElement) {
     render();
     notice('Automation saved.');
     return;
+  }
+  if (form.id === 'cloud-code-form') {
+    const input = form.querySelector<HTMLInputElement>('input[name="code"]');
+    await cloud.enter(input?.value ?? '');
+    input?.blur();
+    return render();
   }
   if (form.id === 'connect-form') return connects.submit(form);
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
@@ -1910,7 +1976,10 @@ async function init() {
   render();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
-  if (native) updates.start();
+  if (native) {
+    updates.start();
+    void cloud.start();
+  }
   await onFocus({
     mode(on) {
       if (on) calls.end();

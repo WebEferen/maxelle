@@ -93,15 +93,18 @@ export async function inTransaction<T>(sql: Sql, work: () => Promise<T>): Promis
 }
 
 /** Locks the account, so two devices of one person take turns and versions never repeat. */
-async function account(sql: Sql, user: string, proof: string) {
-  await sql.query(
-    'insert into accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
-    [user, proof],
-  );
+async function account(sql: Sql, user: string, proof: string, fresh: boolean) {
+  if (fresh)
+    await sql.query(
+      'insert into accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
+      [user, proof],
+    );
   const row = (
     await sql.query('select proof, seq, bytes from accounts where user_id = $1 for update', [user])
   ).rows[0];
-  if (row?.proof !== proof)
+  // Only a device that has never synced may start a copy, or an old one would bring back erased data.
+  if (!row) throw new ServiceError(410, 'The synced copy was deleted.');
+  if (row.proof !== proof)
     throw new ServiceError(409, 'This account already uses a different sync code.');
   return { seq: Number(row.seq), bytes: Number(row.bytes) };
 }
@@ -114,7 +117,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
   const push = body.push.map(change);
   if (new Set(push.map(({ id }) => id)).size !== push.length) return refuse();
   return inTransaction(sql, async () => {
-    let { seq, bytes } = await account(sql, user, proof);
+    let { seq, bytes } = await account(sql, user, proof, cursor === 0);
     const accepted: Record<string, number> = {};
     if (push.length) {
       const held = new Map(
@@ -188,7 +191,7 @@ export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ pl
   });
   if (new Set(alerts.map(({ id }) => id)).size !== alerts.length) return refuse();
   return inTransaction(sql, async () => {
-    await account(sql, user, proof);
+    await account(sql, user, proof, false);
     await sql.query('delete from alerts where user_id = $1', [user]);
     await sql.query(
       `insert into alerts (user_id, id, due, sealed)
@@ -202,6 +205,11 @@ export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ pl
     );
     return { planned: alerts.length };
   });
+}
+
+export async function accountExists(sql: Sql, user: string): Promise<{ exists: boolean }> {
+  const { rows } = await sql.query('select 1 from accounts where user_id = $1', [user]);
+  return { exists: rows.length > 0 };
 }
 
 export async function removeAccount(sql: Sql, user: string): Promise<{ removed: true }> {

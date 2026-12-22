@@ -199,6 +199,44 @@ export async function draftText(draft: string): Promise<string> {
   return record(value) && typeof value.text === 'string' ? value.text : '';
 }
 
+export interface CloudAccount {
+  /** `code` means another device already synced and this one needs its code. */
+  state: 'off' | 'signing-in' | 'code' | 'on';
+  label: string;
+  error: string;
+}
+function cloudAccount(value: unknown): CloudAccount {
+  if (!record(value)) return unexpected('account');
+  const { state, label, error } = value;
+  if (state !== 'off' && state !== 'signing-in' && state !== 'code' && state !== 'on')
+    return unexpected('account');
+  return { state, label: String(label ?? ''), error: String(error ?? '') };
+}
+export const cloudStatus = async (): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('GET', '/v1/account'));
+export const cloudStep = async (
+  step: 'sign-in' | 'cancel' | 'leave' | 'erase',
+): Promise<CloudAccount> => cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
+export const cloudEnterCode = async (code: string): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/code', { code }));
+export async function cloudCode(): Promise<string> {
+  const value = await integrationRequest('POST', '/v1/account/reveal');
+  return record(value) && typeof value.code === 'string' ? value.code : '';
+}
+export async function cloudSync(
+  workspace: Workspace,
+): Promise<{ ticket: string; workspace?: Workspace }> {
+  const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
+  if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
+  return {
+    ticket: value.ticket,
+    ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
+  };
+}
+export async function cloudKeep(ticket: string): Promise<void> {
+  await integrationRequest('POST', '/v1/account/keep', { ticket });
+}
+
 export async function connectedToolNames(): Promise<string[]> {
   const value = await integrationRequest('GET', '/v1/integrations');
   if (!record(value) || !Array.isArray(value.integrations)) return unexpected('integrations');

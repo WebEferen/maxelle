@@ -1,4 +1,4 @@
-import { parseWorkspace, type Agent, type Workspace } from '@maxelle/core';
+import { parseWorkspace, type Agent, type Workspace } from '../core/index.js';
 
 export type Fields = Record<string, unknown>;
 /** Records by a readable key such as task:abc. A missing key means there is no such record. */
@@ -32,6 +32,8 @@ export function same(a: unknown, b: unknown): boolean {
   );
 }
 
+/** Taken together, because a start from one device and an end from another may not fit. */
+const timing = ['date', 'time', 'start', 'end', 'reminderAt'];
 const names = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
@@ -49,15 +51,16 @@ export function mergeRecord(
   if (!local || !remote) return local ?? remote;
   if (!base) return remote;
   const merged: Fields = {};
+  const moved = timing.some((key) => !same(remote[key], base[key]));
   for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
     const theirs = remote[key];
     const ours = local[key];
-    const value =
-      !same(theirs, base[key]) && names(theirs) && names(ours)
+    const changed = timing.includes(key) ? moved : !same(theirs, base[key]);
+    const value = !changed
+      ? ours
+      : names(theirs) && names(ours)
         ? [...new Set([...theirs, ...ours])]
-        : same(theirs, base[key])
-          ? ours
-          : theirs;
+        : theirs;
     if (value !== undefined) merged[key] = value;
   }
   return merged;
@@ -123,6 +126,8 @@ export function assemble(current: Workspace, records: Records, known: Records): 
   });
   for (const { agentId } of current.automations ?? []) need(agentId);
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
+  // Each device removed a different one of the last agents.
+  if (!agents.length && current.agents[0]) need(current.agents[0].id);
   const tasks = ordered(records, 'task', current.tasks).map((task) => {
     const source = task.source as { roomId: string; messageId: string } | null;
     return {

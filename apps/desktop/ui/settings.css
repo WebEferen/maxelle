@@ -329,3 +329,24 @@
   overflow: auto;
   line-height: 1.55;
 }
+.set-problem {
+  color: var(--jx-danger, #ffb4a8);
+}
+.set-link {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cloud-code {
+  margin: 18px 0;
+  padding: 16px 18px;
+  border: 1px solid #ffffff1f;
+  border-radius: 14px;
+  font:
+    500 17px/1.6 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.04em;
+  user-select: all;
+}

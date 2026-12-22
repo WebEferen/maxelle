@@ -9,6 +9,7 @@ import {
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { Vault } from './vault.js';
 import { ApiError, createConnectorRegistry } from './catalog.js';
 export { ApiError };
 import { openStore } from './store.js';
@@ -31,6 +32,19 @@ export interface ControlEndpoints {
   answer(id: string, ask: string, allowed: boolean): void;
   stop(id: string): void;
 }
+export interface AccountParts {
+  vault: Vault;
+  /** False when secrets would be gone after a restart. */
+  durable: boolean;
+  callback: () => string;
+}
+/** The person's own Maxelle account. */
+export interface PersonalAccount {
+  status(): object;
+  act(step: string, body: JsonObject): Promise<unknown>;
+  /** False when the sign-in belongs to a connection and not to this account. */
+  finish(query: URLSearchParams): Promise<boolean>;
+}
 export interface ServerOptions {
   control?: ControlEndpoints;
   listModels?: (input: JsonObject) => Promise<unknown>;
@@ -48,6 +62,7 @@ export interface ServerOptions {
   connectorManifests?: readonly ConnectorDefinition[];
   /** 32 bytes from the system credential store. Without them secrets stay in memory. */
   vaultKey?: Buffer;
+  account?: (parts: AccountParts) => PersonalAccount;
 }
 export interface RunningServer {
   readonly server: Server;
@@ -125,6 +140,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks, total);
 }
 
+const maxWorkspace = 32 * 1024 * 1024;
 const draftId = /^[0-9a-f-]{36}$/;
 
 export async function startServer({
@@ -139,20 +155,22 @@ export async function startServer({
   createMcpClient,
   connectorManifests,
   vaultKey,
+  account: openAccount,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry, vaultKey);
-  const signIns = createSignIns(
-    { read: store.secret, write: store.keepSecret },
-    {
-      callback: () => {
-        const at = server.address();
-        return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
-      },
-    },
-  );
+  const callback = () => {
+    const at = server.address();
+    return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
+  };
+  const signIns = createSignIns({ read: store.secret, write: store.keepSecret }, { callback });
+  const personal = openAccount?.({
+    vault: store.vault,
+    durable: vaultKey?.length === 32,
+    callback,
+  });
   const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, string>();
@@ -165,7 +183,8 @@ export async function startServer({
         if (path.startsWith('/oauth/callback?') && req.method === 'GET') {
           let text = 'You are signed in. You can close this page and go back to Maxelle.';
           try {
-            await signIns.finish(new URLSearchParams(path.slice(path.indexOf('?') + 1)));
+            const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+            if (!(await personal?.finish(query))) await signIns.finish(query);
           } catch (error) {
             text = error instanceof ApiError ? error.message : 'Signing in did not work.';
           }
@@ -277,6 +296,13 @@ export async function startServer({
             );
           }
           return send(res, 200, { ok: true });
+        }
+        if (path === '/v1/account' && req.method === 'GET' && personal)
+          return send(res, 200, personal.status());
+        const accountStep = /^\/v1\/account\/([a-z-]+)$/.exec(path)?.[1];
+        if (accountStep && req.method === 'POST' && personal) {
+          const body = asObject(await readBody(req, accountStep === 'sync' ? maxWorkspace : 4096));
+          return send(res, 200, await personal.act(accountStep, body));
         }
         if (path === '/v1/integrations/find' && req.method === 'POST') {
           const { query } = asObject(await readBody(req, 4096));

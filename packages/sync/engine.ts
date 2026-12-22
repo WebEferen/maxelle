@@ -1,4 +1,4 @@
-import type { Workspace } from '@maxelle/core';
+import type { Workspace } from '../core/index.js';
 import type { Keys } from './seal.js';
 import { assemble, mergeRecord, same, split, type Fields, type Records } from './records.js';
 

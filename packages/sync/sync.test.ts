@@ -74,6 +74,15 @@ test('a change beats no change, an edit beats a deletion and fields combine', ()
   assert.deepEqual(mergeRecord(base, undefined, { ...base, done: true }), { ...base, done: true });
   assert.equal(mergeRecord(base, undefined, base), undefined);
   assert.equal(mergeRecord(base, base, undefined), undefined);
+  const event = { id: 'e', title: 'Call', start: '09:00', end: '10:00' };
+  assert.deepEqual(
+    mergeRecord(
+      event,
+      { ...event, title: 'Bank', start: '09:30' },
+      { ...event, start: '08:00', end: '09:00' },
+    ),
+    { id: 'e', title: 'Bank', start: '08:00', end: '09:00' },
+  );
   assert.equal(mergeRecord(base, { ...base, title: 'B' }, { ...base, title: 'C' })?.title, 'C');
 });
 
@@ -194,6 +203,7 @@ test('accounts are apart, a wrong code is refused and leaving removes everything
   await planAlerts(sql, 'user_1', { proof: keys.proof, alerts: [alert] });
   assert.equal((await db.query('select * from alerts')).rows.length, 1);
   await removeAccount(sql, 'user_1');
+  await assert.rejects(mine.sync(), { status: 410 });
   for (const table of ['records', 'alerts', 'accounts'])
     assert.equal(
       (await db.query(`select * from ${table} where user_id = 'user_1'`)).rows.length,

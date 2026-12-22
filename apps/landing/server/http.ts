@@ -36,7 +36,7 @@ export function endpoint(
     try {
       const user = await userOf(request.headers.get('authorization'), keys);
       let body: unknown;
-      if (request.method !== 'DELETE') {
+      if (request.method === 'POST') {
         const text = await request.text();
         if (text.length > maxBody) throw new ServiceError(413, 'This request is too large.');
         try {

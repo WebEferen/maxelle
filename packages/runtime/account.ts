@@ -1,0 +1,321 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { parseWorkspace } from '../core/index.js';
+import { cloud } from '../sync/cloud.js';
+import { freshState, synchronize, type SyncAnswer, type SyncState } from '../sync/engine.js';
+import { createCode, openKeys } from '../sync/seal.js';
+import { isObject, type JsonObject } from '../integrations/contracts.js';
+import { ApiError } from '../integrations/errors.js';
+import { openInBrowser } from '../integrations/sign-in.js';
+import type { AccountParts, PersonalAccount } from '../integrations/server.js';
+
+export interface AccountOptions extends AccountParts {
+  openPage?: (url: URL) => void;
+  request?: typeof fetch;
+}
+/** `code` means another device already synced and this one needs its code. */
+export interface AccountState {
+  state: 'off' | 'signing-in' | 'code' | 'on';
+  label: string;
+  error: string;
+}
+interface Session {
+  user: string;
+  label: string;
+  access: string;
+  refresh: string;
+  expires: number;
+}
+
+const attemptMs = 10 * 60_000;
+const early = 60_000;
+const offline = 'Maxelle could not reach the sync service. It tries again later.';
+
+/** The token came straight from the issuer over TLS, so its signature adds nothing here. */
+function claims(token: unknown): JsonObject {
+  if (typeof token !== 'string') return {};
+  try {
+    const value: unknown = JSON.parse(
+      Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'),
+    );
+    return isObject(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The person's own Maxelle account. Optional, and the only thing here that talks to maxelle.ai. */
+export function createAccount({
+  vault,
+  durable,
+  callback,
+  openPage = openInBrowser,
+  request = fetch,
+}: AccountOptions): Omit<PersonalAccount, 'status'> & { status(): AccountState } {
+  let attempt: { state: string; verifier: string; ends: number } | undefined;
+  let error = '';
+  let renewal: Promise<Session> | undefined;
+  let running = false;
+  let pending: { ticket: string; state: SyncState } | undefined;
+
+  const read = <T>(name: string): T | undefined => {
+    const value = vault.get('account:' + name, cloud.origin);
+    return value === undefined ? undefined : (JSON.parse(value) as T);
+  };
+  const write = (name: string, value: unknown) =>
+    vault.set('account:' + name, cloud.origin, JSON.stringify(value));
+  const drop = (...names: string[]) => {
+    for (const name of names) vault.delete('account:' + name);
+  };
+  const forgetCopy = () => {
+    pending = undefined;
+    drop('code', 'state');
+  };
+
+  async function token(body: Record<string, string>): Promise<JsonObject> {
+    let response: Response;
+    try {
+      response = await request(cloud.issuer + '/oauth/token', {
+        method: 'POST',
+        body: new URLSearchParams({ client_id: cloud.desktopClient, ...body }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new ApiError(503, offline);
+    }
+    if (response.status >= 500 || response.status === 429) throw new ApiError(503, offline);
+    const answer: unknown = await response.json().catch(() => undefined);
+    if (!response.ok || !isObject(answer) || typeof answer.access_token !== 'string')
+      throw new ApiError(401, 'Sign in again to keep syncing.');
+    return answer;
+  }
+
+  function keepSession(answer: JsonObject, before?: Session): Session {
+    const person = claims(answer.id_token);
+    const session: Session = {
+      user: String(person.sub ?? before?.user ?? ''),
+      label: String(person.email ?? before?.label ?? '').slice(0, 200),
+      access: String(answer.access_token),
+      refresh: String(answer.refresh_token ?? before?.refresh ?? ''),
+      expires: Date.now() + (Number(answer.expires_in) || 3600) * 1000,
+    };
+    write('session', session);
+    return session;
+  }
+
+  /** A refresh token works once, so callers share one renewal. */
+  async function session(): Promise<Session> {
+    const saved = read<Session>('session');
+    if (!saved) throw new ApiError(401, 'Sign in to sync.');
+    if (saved.expires - early > Date.now()) return saved;
+    renewal ??= token({ grant_type: 'refresh_token', refresh_token: saved.refresh })
+      .then((answer) => {
+        if (read<Session>('session')?.refresh !== saved.refresh)
+          throw new ApiError(401, 'Sign in to sync.');
+        return keepSession(answer, saved);
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof ApiError && reason.status === 401) {
+          drop('session');
+          error = reason.message;
+        }
+        throw reason;
+      })
+      .finally(() => {
+        renewal = undefined;
+      });
+    return renewal;
+  }
+
+  async function call(method: string, path: string, body?: unknown): Promise<unknown> {
+    const { access } = await session();
+    let response: Response;
+    let answer: unknown;
+    try {
+      response = await request(cloud.origin + path, {
+        method,
+        headers: {
+          Authorization: 'Bearer ' + access,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(40_000),
+      });
+      answer = await response.json();
+    } catch {
+      throw new ApiError(503, offline);
+    }
+    if (response.ok) return answer;
+    if (response.status === 410) {
+      forgetCopy();
+      drop('session');
+      error = 'The synced copy was deleted. Everything on this device is still here.';
+      throw new ApiError(410, error);
+    }
+    const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : offline;
+    throw new ApiError(response.status, said.slice(0, 200));
+  }
+  const send = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
+
+  function status(): AccountState {
+    const saved = read<Session>('session');
+    if (attempt && attempt.ends < Date.now()) attempt = undefined;
+    return {
+      state: attempt ? 'signing-in' : !saved ? 'off' : read('code') ? 'on' : 'code',
+      label: saved?.label ?? '',
+      error,
+    };
+  }
+
+  /** Without a copy on the service this is the first device, so it makes the code. */
+  async function settle(): Promise<void> {
+    const { exists } = (await call('GET', '/api/account')) as { exists: boolean };
+    if (!exists) {
+      forgetCopy();
+      write('code', await createCode());
+    }
+  }
+
+  const steps: Record<string, (body: JsonObject) => unknown> = {
+    'sign-in'() {
+      if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
+      const verifier = randomBytes(48).toString('base64url');
+      const state = randomBytes(24).toString('base64url');
+      const url = new URL(cloud.issuer + '/oauth/authorize');
+      url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: cloud.desktopClient,
+        redirect_uri: callback(),
+        scope: 'openid profile email offline_access',
+        state,
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+      }).toString();
+      openPage(url);
+      attempt = { state, verifier, ends: Date.now() + attemptMs };
+      error = '';
+      return status();
+    },
+    cancel() {
+      attempt = undefined;
+      return status();
+    },
+    /** For the person to write down. Asked for by a click, never sent anywhere. */
+    reveal: () => ({ code: read<string>('code') ?? '' }),
+    async code(body) {
+      const code = String(body.code ?? '').slice(0, 100);
+      const keys = await openKeys(code).catch(() => {
+        throw new ApiError(400, 'This is not a sync code. Check it for a typing mistake.');
+      });
+      try {
+        await send({ proof: keys.proof, cursor: 0, push: [] });
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 409)
+          throw new ApiError(400, 'This code belongs to a different account.');
+        throw reason;
+      }
+      forgetCopy();
+      write('code', code);
+      error = '';
+      return status();
+    },
+    async sync(body) {
+      const code = read<string>('code');
+      if (!code) throw new ApiError(409, 'Syncing is off.');
+      if (running) throw new ApiError(429, 'Syncing is already running.');
+      running = true;
+      try {
+        const workspace = parseWorkspace(body.workspace);
+        const keys = await openKeys(code);
+        const before = read<SyncState>('state') ?? freshState();
+        const result = await synchronize(workspace, before, keys, send);
+        if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
+        error = '';
+        const ticket = randomUUID();
+        pending = { ticket, state: result.state };
+        const changed = result.workspace !== workspace;
+        return { ticket, changed, ...(changed ? { workspace: result.workspace } : {}) };
+      } catch (reason) {
+        if (reason instanceof ApiError) {
+          if (reason.status === 409 && read('code')) {
+            forgetCopy();
+            error = 'This account now uses a different sync code.';
+          }
+          throw reason;
+        }
+        throw new ApiError(500, 'The synced data could not be combined. Nothing was changed.');
+      } finally {
+        running = false;
+      }
+    },
+    /**
+     * The workspace is saved, so this is what both sides agree on. Remembering it earlier would
+     * make records that never reached the workspace look deleted.
+     */
+    keep(body) {
+      if (pending && pending.ticket === body.ticket) {
+        write('state', pending.state);
+        pending = undefined;
+      }
+      return { ok: true };
+    },
+    async leave() {
+      const saved = read<Session>('session');
+      attempt = undefined;
+      error = '';
+      forgetCopy();
+      drop('session', 'owner');
+      if (saved)
+        await request(cloud.issuer + '/oauth/token/revoke', {
+          method: 'POST',
+          body: new URLSearchParams({ client_id: cloud.desktopClient, token: saved.refresh }),
+          signal: AbortSignal.timeout(5000),
+        }).catch(() => {});
+      return status();
+    },
+    async erase() {
+      await call('DELETE', '/api/account');
+      return steps.leave!({});
+    },
+  };
+
+  return {
+    status,
+    async act(step: string, body: JsonObject): Promise<unknown> {
+      if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
+      return steps[step]!(body);
+    },
+    async finish(query: URLSearchParams): Promise<boolean> {
+      const mine = attempt;
+      if (!mine || query.get('state') !== mine.state) return false;
+      attempt = undefined;
+      if (mine.ends < Date.now())
+        throw new ApiError(400, 'This sign-in is no longer waiting. Start again in Maxelle.');
+      const code = query.get('code');
+      if (!code) {
+        error = 'Signing in was cancelled.';
+        throw new ApiError(400, error);
+      }
+      try {
+        const next = keepSession(
+          await token({
+            grant_type: 'authorization_code',
+            code,
+            redirect_uri: callback(),
+            code_verifier: mine.verifier,
+          }),
+        );
+        // A code and a history of another person must not touch this one's copy.
+        if (read<string>('owner') !== next.user) forgetCopy();
+        write('owner', next.user);
+        if (!read('code')) await settle();
+      } catch (reason) {
+        drop('session');
+        error = 'Signing in did not work. Try again.';
+        throw reason instanceof ApiError ? new ApiError(reason.status, error) : reason;
+      }
+      return true;
+    },
+  };
+}

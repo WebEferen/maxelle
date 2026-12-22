@@ -1,3 +1,4 @@
+import type { Vault } from './vault.js';
 import type { IncomingHttpHeaders } from 'node:http';
 
 export type ConnectorKind = 'mcp' | 'github-webhook' | 'webhook';
@@ -148,6 +149,7 @@ export interface IntegrationStore {
     details: EventDetails,
   ): boolean;
   inbox(): InboxEvent[];
+  vault: Vault;
   secret(source: Pick<IntegrationRecord, 'id' | 'url'>): string | undefined;
   keepSecret(source: Pick<IntegrationRecord, 'id' | 'url'>, value: string): void;
   list(): InstalledIntegration[];

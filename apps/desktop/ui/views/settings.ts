@@ -10,6 +10,7 @@ import { controlSwitches, systemAccess } from './access.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
+  ['account', 'Account and sync'],
   ['model', 'Model'],
   ['dictation', 'Dictation'],
   ['learning', 'Suggestions'],
@@ -257,6 +258,7 @@ export function settingsView(
   system: SystemPermissions = { platform: '', permissions: [] },
   now = new Date(),
   updates = '',
+  account = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -292,6 +294,7 @@ export function settingsView(
           '</form>',
       ),
     ) +
+    section('account', 'Account and sync', account) +
     modelSection(draft, chooser) +
     dictationSection(s) +
     learningSection(s) +

@@ -15,6 +15,9 @@ const CONTROL: &str = "/v1/control";
 const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
+const SYNC: &str = "/v1/account/sync";
+/// The whole workspace travels both ways.
+const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
 const ALLOWED_ATTEMPTS: usize = 3;
 
@@ -236,13 +239,17 @@ fn route(method: &str, path: &str) -> Option<Method> {
             && id.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
     };
     match (method, parts.as_slice()) {
-        ("GET", ["", "v1", "integrations" | "inbox" | "accounts"]) => Some(Method::GET),
+        ("GET", ["", "v1", "integrations" | "inbox" | "accounts" | "account"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
         ("POST", ["", "v1", "integrations", "find" | "access"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
         (
             "POST",
             ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
+        ) => Some(Method::POST),
+        (
+            "POST",
+            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "leave" | "erase"],
         ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
@@ -364,6 +371,11 @@ pub async fn runtime_request(
     if method == Method::POST && body.is_none() {
         body = Some(serde_json::json!({}));
     }
+    let (max_request, max_response) = if path == SYNC {
+        (MAX_WORKSPACE, MAX_WORKSPACE)
+    } else {
+        (MAX_REQUEST, MAX_RESPONSE)
+    };
     let bytes = body
         .as_ref()
         .map(serde_json::to_vec)
@@ -371,7 +383,7 @@ pub async fn runtime_request(
         .map_err(|_| "Invalid JSON.")?;
     if bytes
         .as_ref()
-        .is_some_and(|bytes| bytes.len() > MAX_REQUEST)
+        .is_some_and(|bytes| bytes.len() > max_request)
     {
         return Err("The integration request is too large.".into());
     }
@@ -399,7 +411,7 @@ pub async fn runtime_request(
     let status = response.status();
     if response
         .content_length()
-        .is_some_and(|n| n > MAX_RESPONSE as u64)
+        .is_some_and(|n| n > max_response as u64)
     {
         return Err("The integration response is too large.".into());
     }
@@ -409,7 +421,7 @@ pub async fn runtime_request(
         .await
         .map_err(|_| "The integration response was interrupted.")?
     {
-        if output.len() + chunk.len() > MAX_RESPONSE {
+        if output.len() + chunk.len() > max_response {
             return Err("The integration response is too large.".into());
         }
         output.extend_from_slice(&chunk);
@@ -529,12 +541,17 @@ mod tests {
             ("GET", "/v1/control/a-1"),
             ("POST", "/v1/control/a-1/answer"),
             ("POST", "/v1/control/a-1/stop"),
+            ("GET", "/v1/account"),
+            ("POST", "/v1/account/sync"),
+            ("POST", "/v1/account/erase"),
         ] {
             assert!(route(verb, path).is_some());
         }
         for (verb, path) in [
             ("GET", "/v1/models/reply"),
             ("GET", "/v1/assist"),
+            ("GET", "/v1/account/reveal"),
+            ("POST", "/v1/account/token"),
             ("GET", "/v1/control"),
             ("POST", "/v1/control/a-1/run"),
             ("POST", "/v1/assist/x"),
