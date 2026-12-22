@@ -43,6 +43,8 @@ Everything else is optional. You can turn on learning, connections and control o
 
 **When you always do the same thing.** You order groceries every Thursday. Maxelle notices and asks one question: want the list ready next time? Say no and it does not ask about it again.
 
+**When it is about a document.** Drop in a PDF, a photo, a Word or Excel file, or paste a picture, and ask about it. Ask for a document and you get a PDF, Markdown, text or CSV file in the conversation, with a preview and a way to open it on your computer.
+
 **When it lives on a website or in another app.** An agent offers to do it. You press **Start**, watch each step and can stop it at any moment. Before it buys, sends or deletes anything, it asks.
 
 <table>

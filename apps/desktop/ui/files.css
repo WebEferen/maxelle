@@ -1,0 +1,256 @@
+/* Files in messages, in the message box and in their own window. */
+.file-list,
+.file-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-list {
+  margin-top: 10px;
+  max-width: min(100%, 560px);
+}
+.is-self .file-list {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(100%, 360px);
+  padding-right: 8px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 16px;
+  background: linear-gradient(140deg, rgb(255 255 255 / 7%), rgb(255 255 255 / 2%));
+}
+.file-card:hover {
+  border-color: rgb(255 255 255 / 26%);
+}
+.file-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 15px;
+  text-align: left;
+}
+.file-cover {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: linear-gradient(160deg, #3a3a3a, #222);
+  box-shadow:
+    inset 0 0 0 1px #ffffff1f,
+    0 6px 14px -8px #000;
+}
+.file-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.file-kind {
+  max-width: 100%;
+  padding: 0 2px;
+  overflow: hidden;
+  color: #e4e4e4;
+  font-size: 9px;
+  font-weight: 700;
+}
+.file-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.file-copy strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-copy small {
+  overflow: hidden;
+  color: #b4b4b4;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-card .jx-button {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+.is-missing {
+  opacity: 0.75;
+}
+.file-shot button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  min-width: 90px;
+  min-height: 70px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #222;
+  box-shadow: 0 0 0 1px #ffffff1f;
+}
+.file-shot img {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 240px;
+}
+
+.file-tray {
+  max-height: 148px;
+  padding: 2px 4px 8px;
+  overflow-y: auto;
+}
+.tray-file {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 220px;
+  padding: 5px 4px 5px 5px;
+  border: 1px solid #ffffff20;
+  border-radius: 13px;
+  background: #ffffff0a;
+}
+.tray-file .file-cover {
+  width: 34px;
+  height: 38px;
+}
+.tray-file .file-copy {
+  flex: 1;
+}
+.tray-file .jx-button {
+  flex: none;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+.tray-file .jx-button svg {
+  width: 14px;
+  height: 14px;
+}
+.tray-file[data-state='failed'] {
+  border-style: dashed;
+}
+.tray-file[data-state='failed'] small {
+  color: #fff;
+}
+.composer.is-over {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px #ffffff2e;
+}
+
+dialog:has(.file-view) {
+  width: min(880px, calc(100vw - 32px));
+  overflow: hidden;
+}
+.file-view {
+  display: grid;
+  gap: 12px;
+}
+.file-view > p {
+  margin: -10px 0 0;
+}
+.file-pages {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 14px;
+  height: min(66dvh, 900px);
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid #ffffff1a;
+  border-radius: 16px;
+  background: #0f0f0f;
+  scrollbar-color: #555 transparent;
+}
+.file-pages:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.file-pages canvas {
+  width: 100%;
+  max-width: 760px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 12px 30px -14px #000;
+}
+.file-picture {
+  max-width: 100%;
+  border-radius: 8px;
+}
+.file-paper {
+  width: 100%;
+  max-width: 680px;
+}
+.file-plain {
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.file-pages h3 {
+  justify-self: start;
+  margin: 0;
+  font-size: 14px;
+}
+.file-table {
+  justify-self: start;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.file-table :is(th, td) {
+  max-width: 340px;
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid #ffffff1c;
+  text-align: left;
+  vertical-align: top;
+}
+.file-table th {
+  position: sticky;
+  z-index: 1;
+  top: -16px;
+  background: #0f0f0f;
+}
+.file-wait {
+  align-self: center;
+  color: #b4b4b4;
+}
+.file-view .actions {
+  margin: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tray-file,
+  .file-card {
+    animation: file-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .tray-file[data-state='reading'] .file-cover {
+    animation: file-read 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes file-in {
+  from {
+    translate: 0 6px;
+    opacity: 0;
+  }
+}
+@keyframes file-read {
+  to {
+    opacity: 0.45;
+  }
+}

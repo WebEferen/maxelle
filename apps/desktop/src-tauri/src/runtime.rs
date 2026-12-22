@@ -16,6 +16,7 @@ const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SYNC: &str = "/v1/account/sync";
+const FILES: &str = "/v1/files";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -243,6 +244,11 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
         ("POST", ["", "v1", "integrations", "find" | "access"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
+        ("POST", ["", "v1", "files"]) => Some(Method::POST),
+        ("GET", ["", "v1", "files", id]) if valid_id(id) => Some(Method::GET),
+        ("GET", ["", "v1", "files", id, "look"]) if valid_id(id) => Some(Method::GET),
+        ("DELETE", ["", "v1", "files", id]) if valid_id(id) => Some(Method::DELETE),
+        ("POST", ["", "v1", "files", id, "open" | "reveal"]) if valid_id(id) => Some(Method::POST),
         (
             "POST",
             ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
@@ -289,7 +295,7 @@ fn validate_model_request(body: &Value) -> Result<&str, String> {
         msg.as_object().map_or(true, |fields| {
             fields
                 .keys()
-                .any(|key| !matches!(key.as_str(), "role" | "content"))
+                .any(|key| !matches!(key.as_str(), "role" | "content" | "files"))
         })
     }) {
         return Err("Invalid message fields.".into());
@@ -371,7 +377,7 @@ pub async fn runtime_request(
     if method == Method::POST && body.is_none() {
         body = Some(serde_json::json!({}));
     }
-    let (max_request, max_response) = if path == SYNC {
+    let (max_request, max_response) = if path == SYNC || path.starts_with(FILES) {
         (MAX_WORKSPACE, MAX_WORKSPACE)
     } else {
         (MAX_REQUEST, MAX_RESPONSE)
@@ -544,6 +550,10 @@ mod tests {
             ("GET", "/v1/account"),
             ("POST", "/v1/account/sync"),
             ("POST", "/v1/account/erase"),
+            ("POST", "/v1/files"),
+            ("GET", "/v1/files/a-1"),
+            ("GET", "/v1/files/a-1/look"),
+            ("POST", "/v1/files/a-1/reveal"),
         ] {
             assert!(route(verb, path).is_some());
         }
@@ -553,6 +563,9 @@ mod tests {
             ("GET", "/v1/account/reveal"),
             ("POST", "/v1/account/token"),
             ("GET", "/v1/control"),
+            ("GET", "/v1/files"),
+            ("GET", "/v1/files/../a"),
+            ("POST", "/v1/files/a/run"),
             ("POST", "/v1/control/a-1/run"),
             ("POST", "/v1/assist/x"),
             ("POST", "/v1/integrations/a/secrets"),

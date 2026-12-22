@@ -2,6 +2,7 @@ import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeConnect, type MessageConnect } from './connect-offer.js';
+import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
@@ -185,6 +186,14 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
+export function parseFiles(value: unknown): MessageFile[] {
+  const files = list(
+    value,
+    'message.files',
+    (entry) => decodeFile(entry) ?? invalid('message.file'),
+  );
+  return files.length <= fileLimits.perMessage ? files : invalid('message.files');
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -193,7 +202,7 @@ function message(value: unknown): Message {
     id: id(v.id),
     role: v.role,
     agentId: v.role === 'user' ? '' : id(v.agentId),
-    text: required(v.text, 'message.text', 32000),
+    text: (v.files === undefined ? required : string)(v.text, 'message.text', 32000),
     createdAt: instant(v.createdAt),
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
     ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
@@ -202,6 +211,7 @@ function message(value: unknown): Message {
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
+    ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };
 }

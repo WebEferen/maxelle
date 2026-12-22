@@ -68,6 +68,7 @@ export function homeView(
   selectedId: string,
   note = '',
   dictation = false,
+  tray = '',
 ): string {
   const agents = state.agents;
   const selected = agents.find((a) => a.id === selectedId) ?? agents[0];
@@ -83,6 +84,7 @@ export function homeView(
         model: modelLine(state),
         who: recipient(agents, selected),
         members: [selected.id],
+        tray,
       })}
       <div class="team-below">${nextLink(nextToday(state))}</div>
     </div>`;

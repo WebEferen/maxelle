@@ -1,7 +1,12 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, ApiError } from '../integrations/server.js';
-import { createRegistry, type ModelReply, type ToolAccess } from '../providers/registry.js';
+import {
+  cannotSee,
+  createRegistry,
+  type ModelReply,
+  type ToolAccess,
+} from '../providers/registry.js';
 import { openaiAdapter, ollamaAdapter } from '../providers/api.js';
 import { claudeAdapter, codexAdapter } from '../providers/agents.js';
 import {
@@ -15,6 +20,7 @@ import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
+import { createFiles } from './files.js';
 import { Browser } from '../control/browser.js';
 import { createControl } from '../control/runs.js';
 import { controlSurfaces } from '../control/surfaces.js';
@@ -51,6 +57,7 @@ const publicErrors = new Set([
   'Unknown provider.',
   'The task took too many steps.',
   'Invalid provider or model.',
+  cannotSee,
 ]);
 
 async function modelReply(
@@ -163,6 +170,7 @@ const server = await startServer({
   listModels,
   accounts,
   account: createAccount,
+  files: createFiles(join(dataDir, 'files')),
   ...(vaultKey ? { vaultKey } : {}),
 });
 process.stdout.write('MAXELLE_RUNTIME_READY\n');

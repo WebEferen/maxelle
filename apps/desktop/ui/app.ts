@@ -133,6 +133,8 @@ import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
 import { previewReply, replyProblem } from './reply-error.js';
+import { FileShelf, pastedFiles } from './files.js';
+import { fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
 
@@ -280,6 +282,73 @@ const connects = new Connects({
   installed: () => void loadIntegrations(integrationContext()).catch(fail),
 });
 ui.connects = connects;
+const shelf = new FileShelf({
+  request: integrationRequest,
+  changed: () => render(true),
+  failed: fail,
+});
+ui.look = (id) => shelf.look(id);
+const homeBox = 'home';
+const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
+const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
+ui.tray = trayOf;
+function attachTo(formId: string, files: readonly File[]) {
+  if (!files.length) return;
+  if (!native) return notice('Open the desktop app to attach files.');
+  shelf.add(boxOf(formId), files);
+  app.querySelector<HTMLTextAreaElement>(`#${CSS.escape(formId)} textarea`)?.focus();
+}
+function chooseFiles(formId: string) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.multiple = true;
+  input.addEventListener('change', () => attachTo(formId, [...(input.files ?? [])]));
+  input.click();
+}
+function fileById(id: string): core.MessageFile {
+  for (const { messages } of store.current.rooms)
+    for (const { files } of messages)
+      for (const file of files ?? []) if (file.id === id) return file;
+  throw new Error('This file is no longer available.');
+}
+async function fileAction(action: string, id: string) {
+  if (action === 'file-open') return void (await shelf.show(id, 'open'));
+  if (action === 'file-reveal') return void (await shelf.show(id, 'reveal'));
+  if (action === 'file-drop') return shelf.takeOut(ui.page === 'home' ? homeBox : ui.roomId, id);
+  const file = fileById(id);
+  if (action === 'file-add') {
+    close();
+    shelf.reuse(ui.roomId, file);
+    return app.querySelector<HTMLTextAreaElement>('#chat-compose textarea')?.focus();
+  }
+  modal(file.name, fileWindow(file));
+  const pages = dialogBody.querySelector<HTMLElement>('.file-pages');
+  if (!pages) return;
+  pages.focus();
+  try {
+    await shelf.fill(file, pages);
+  } catch (error) {
+    pages.innerHTML = `<p class="file-wait" role="alert">${e(messageText(error))}</p>`;
+  }
+}
+/** Files go away with the last conversation that shows them. */
+async function dropFiles(work: () => Promise<void>) {
+  const before = store.current;
+  await work();
+  shelf.remove(core.droppedFiles(before, store.current));
+}
+/** Makes the files an agent wrote. The reply is kept even when one of them fails. */
+async function makeFiles(reply: string): Promise<{ text: string; files: core.MessageFile[] }> {
+  const { text, files, cut } = core.extractFiles(reply);
+  const made: core.MessageFile[] = [];
+  try {
+    for (const file of files) made.push(await shelf.create(file));
+    if (cut) notice('The document was cut short. Ask for a shorter one.');
+  } catch (error) {
+    fail(error);
+  }
+  return { text: text || (made.length ? 'Here it is.' : ''), files: made };
+}
 const focusMode = new FocusMode({
   current: () => store.current,
   busy: (id) => ui.busy.has(id),
@@ -636,7 +705,7 @@ function render(background = false) {
     body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
   else {
     shownNote = homeNote(store.current, assistant, noteAfter);
-    body = homeView(store.current, ui.selected, shownNote, native);
+    body = homeView(store.current, ui.selected, shownNote, native, trayOf(homeBox));
   }
   const page = ui.page === 'room' ? 'room:' + ui.roomId : ui.page;
   const held = page === renderedPage ? focusSelector(document.activeElement) : '';
@@ -706,7 +775,8 @@ function fitComposer(form: HTMLFormElement) {
   field.style.height = 'auto';
   field.style.height = field.scrollHeight + 'px';
   if (thread) follow.settle(thread);
-  send.disabled = form.hasAttribute('data-busy') || !field.value.trim();
+  send.disabled =
+    form.hasAttribute('data-busy') || (!field.value.trim() && !form.querySelector('.tray-file'));
 }
 const draftOf = (form: HTMLFormElement | null) =>
   form?.querySelector<HTMLTextAreaElement>('[name=text]')?.value.trim() ?? '';
@@ -793,6 +863,7 @@ function openRoom(id: string) {
   go('room');
 }
 async function startRoom(text = '', respond = false, selected = ui.selected) {
+  const files = await shelf.ready(homeBox);
   const id = core.newId();
   const mentions = core.mentionedAgents(store.current, text);
   const members =
@@ -802,15 +873,16 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
   await commit((s) => {
     let next = core.createRoom(s, {
       id,
-      title: text.replace(/\s+/g, ' ').slice(0, 80),
+      title: core.messageTitle({ text, files }).replace(/\s+/g, ' ').slice(0, 80),
       agentIds: members,
     });
-    if (text) next = core.addMessage(next, id, { role: 'user', text });
+    if (text || files.length) next = core.addMessage(next, id, { role: 'user', text, files });
     return next;
   });
   homeDraft = '';
+  shelf.sent(homeBox);
   openRoom(id);
-  if (respond && text) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
+  if (respond) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
 }
 /** A message from the floating helper. Its conversation opens in the main window when asked for. */
 async function sayInFocus(known: string, text: string): Promise<string> {
@@ -916,7 +988,8 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       ? { text: await plainReply(turn), steps: [] }
       : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
-    const learned = core.extractMemory(reply.text, known);
+    const written = await makeFiles(reply.text);
+    const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
     const offered = core.extractControl(
       recall.text,
@@ -939,6 +1012,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
+        files: written.files,
       });
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
@@ -1009,11 +1083,13 @@ async function runControl(
       messages: conversationContext(store.current, room, agent, { task }),
     });
     if (state === 'failed') throw new Error(text);
+    const written = await makeFiles(text);
     await commit((s) =>
       core.addMessage(s, roomId, {
         role: 'assistant',
         agentId,
-        text: state === 'stopped' ? 'Stopped. Nothing more happens.' : text,
+        text: state === 'stopped' ? 'Stopped. Nothing more happens.' : written.text,
+        files: written.files,
         steps: steps.length
           ? [
               {
@@ -1176,20 +1252,21 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
   const composer = form.querySelector<HTMLTextAreaElement>('[name=text]');
   if (!composer) return;
   const text = composer.value.trim();
-  if (!text) {
+  const roomId = ui.roomId;
+  if (!text && !shelf.tray(roomId).length) {
     composer.focus();
     return;
   }
-  const roomId = ui.roomId;
   const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
   if (ui.busy.has(roomId)) {
     notice('Please wait for the current response.');
     return;
   }
+  const files = await shelf.ready(roomId);
   const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
   const mentions = asNote ? [] : core.mentionedAgents(store.current, text);
   await commit((s) => {
-    let next = core.addMessage(s, roomId, { role: 'user', text });
+    let next = core.addMessage(s, roomId, { role: 'user', text, files });
     if (mentions.length) next = core.inviteAgents(next, roomId, mentions);
     if (invite && !asNote)
       next = core.inviteAgents(
@@ -1200,6 +1277,7 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return next;
   });
   ui.drafts.delete(roomId);
+  shelf.sent(roomId);
   ui.errors.delete(roomId);
   render();
   if (asNote) {
@@ -1278,7 +1356,7 @@ function sourceTask(id: string) {
   if (found) recordEditor('task', found.id);
   else
     recordEditor('task', '', {
-      title: message.text.replace(/\s+/g, ' ').slice(0, 240),
+      title: core.messageTitle(message).replace(/\s+/g, ' ').slice(0, 240),
       source: { roomId: room.id, messageId: id },
       agentId: message.agentId || ui.speaker,
     });
@@ -1312,6 +1390,7 @@ async function handleAction(
     window.scrollTo(0, 0);
     return;
   }
+  if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);
@@ -1327,7 +1406,8 @@ async function handleAction(
   if (action === 'access-allow') return permissions.allow(id);
   if (action === 'access-open') return permissions.open(id);
   if (action === 'access-reopen') return appReopen();
-  if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
+  if (action.startsWith('thread-'))
+    return dropFiles(() => threadAction(action, id, threadContext()));
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action === 'habit-automate' || action.startsWith('automation-'))
     return automationAction(action, id);
@@ -1467,12 +1547,15 @@ async function handleAction(
       setDraft(id, `Use ${action.endsWith('browser') ? 'the browser' : 'this computer'}: ${draft}`);
       break;
     }
+    case 'composer-attach':
+      chooseFiles(id);
+      break;
     case 'keep-note': {
       const form = button.closest('form');
       // Lets the closing menu hand focus back before anything here moves it.
       await Promise.resolve();
       if (form?.id === 'chat-compose') await sendTurn(form, true);
-      else if (draftOf(form)) await startRoom(draftOf(form));
+      else if (draftOf(form) || shelf.tray(homeBox).length) await startRoom(draftOf(form));
       else form?.querySelector('textarea')?.focus();
       break;
     }
@@ -1616,7 +1699,7 @@ async function handleAction(
 async function handleForm(form: HTMLFormElement) {
   if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
   if (form.id === 'onboard-form') return onboardingSubmit(form, onboardingContext());
-  if (form.id.startsWith('thread-')) return threadSubmit(form, threadContext());
+  if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);
     const text = (name: string) => String(data.get(name) ?? '');
@@ -1672,7 +1755,7 @@ async function handleForm(form: HTMLFormElement) {
     }
     case 'home-compose': {
       const text = get('text');
-      await startRoom(text, !!text);
+      await startRoom(text, !!text || shelf.tray(homeBox).length > 0);
       break;
     }
     case 'chat-compose':
@@ -1891,6 +1974,33 @@ document.addEventListener('submit', async (ev) => {
     delete form.dataset.submitting;
   }
 });
+document.addEventListener('paste', (ev) => {
+  const form = ev.target instanceof Element ? ev.target.closest('form.composer') : null;
+  const files = form ? pastedFiles(ev.clipboardData) : [];
+  if (!form || !files.length) return;
+  ev.preventDefault();
+  attachTo(form.id, files);
+});
+const composerNow = () => app.querySelector<HTMLFormElement>('form.composer');
+const overFiles = (ev: DragEvent) => ev.dataTransfer?.types.includes('Files') === true;
+document.addEventListener('dragover', (ev) => {
+  if (!overFiles(ev)) return;
+  // Without this the window would open the dropped file instead of the app.
+  ev.preventDefault();
+  const form = dialog.open ? null : composerNow();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = form ? 'copy' : 'none';
+  form?.classList.add('is-over');
+});
+document.addEventListener('dragleave', (ev) => {
+  if (!ev.relatedTarget) composerNow()?.classList.remove('is-over');
+});
+document.addEventListener('drop', (ev) => {
+  if (!overFiles(ev)) return;
+  ev.preventDefault();
+  const form = composerNow();
+  form?.classList.remove('is-over');
+  if (form && !dialog.open) attachTo(form.id, [...(ev.dataTransfer?.files ?? [])]);
+});
 const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
@@ -1931,10 +2041,12 @@ document.addEventListener('keydown', (ev) => {
     ev.target.name === 'text'
   ) {
     ev.preventDefault();
-    if (ev.target.value.trim()) ev.target.form?.requestSubmit();
+    if (ev.target.value.trim() || ev.target.form?.querySelector('.tray-file'))
+      ev.target.form?.requestSubmit();
   }
 });
 dialog.addEventListener('close', () => {
+  shelf.closed();
   if (!dialog.open) {
     // The opener may have been rendered again while the dialog was up.
     if (!document.activeElement || document.activeElement === document.body)

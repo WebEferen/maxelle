@@ -2,6 +2,7 @@ import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { MessagePlan } from './plan.js';
 import type { MessageControl } from './control.js';
+import type { MessageFile } from './files.js';
 import type { MessageRecall } from './recall.js';
 import type { MessageMemory } from './learning.js';
 import type { AssistantState } from './assistant.js';
@@ -47,6 +48,7 @@ export interface Message {
   memory?: MessageMemory;
   automation?: MessageAutomation;
   connect?: MessageConnect;
+  files?: MessageFile[];
   /** Written by a schedule, not by the person. */
   automated?: boolean;
 }
@@ -160,6 +162,7 @@ export interface MessageInput {
   createdAt?: string | Date;
   automated?: boolean;
   steps?: MessageStep[];
+  files?: MessageFile[];
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {

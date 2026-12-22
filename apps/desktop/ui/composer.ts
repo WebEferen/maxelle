@@ -13,18 +13,31 @@ export interface ComposerConfig {
   /** The model in use, shown under its menu entry. */
   model: string;
   busy?: boolean;
+  /** Files waiting to be sent. */
+  tray?: string;
   /** The dictation control, where the app can record. */
   mic?: string;
 }
 
 export function composer(config: ComposerConfig): string {
-  const { id, inputId, className = '', value = '', placeholder, maxLength, who, busy } = config;
+  const {
+    id,
+    inputId,
+    className = '',
+    value = '',
+    placeholder,
+    maxLength,
+    who,
+    busy,
+    tray = '',
+  } = config;
   const add = menu({
     label: '',
     icon: icon('plus'),
     className: 'composer-add',
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
     items: [
+      { label: 'Attach files', action: 'composer-attach', id },
       { label: 'Model and context', description: config.model, action: 'panel-open', id },
       { label: 'Use the browser', action: 'composer-browser', id },
       { label: 'Use this computer', action: 'composer-computer', id },
@@ -44,7 +57,9 @@ export function composer(config: ComposerConfig): string {
     (busy ? ' data-busy' : '') +
     '><div class="mention-list" role="listbox" aria-label="Suggestions" id="' +
     e(id) +
-    '-mentions" hidden></div><textarea' +
+    '-mentions" hidden></div>' +
+    tray +
+    '<textarea' +
     (inputId ? ' id="' + e(inputId) + '"' : '') +
     ' name="text" rows="1" maxlength="' +
     maxLength +
@@ -64,7 +79,7 @@ export function composer(config: ComposerConfig): string {
       variant: 'primary',
       icon: icon('send'),
       className: 'composer-send',
-      disabled: busy || !value.trim(),
+      disabled: busy || (!value.trim() && !tray),
       attrs: { 'aria-label': 'Send', title: 'Send' },
     }) +
     '</div></div></form>'

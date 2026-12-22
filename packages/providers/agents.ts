@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, delimiter, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { SDKMessage, query } from '@anthropic-ai/claude-agent-sdk';
-import type { CodexOptions, ThreadOptions, TurnOptions, RunResult } from '@openai/codex-sdk';
+import type { SDKMessage, SDKUserMessage, query } from '@anthropic-ai/claude-agent-sdk';
+import type { CodexOptions, Input, ThreadOptions, TurnOptions, RunResult } from '@openai/codex-sdk';
 
-import type { ModelAdapter, ModelMessage } from './registry.js';
+import { picturesIn, type ModelAdapter, type ModelMessage } from './registry.js';
 
 // The adapter uses only result events and single-turn text. Keeping the ports
 // this narrow also lets tests supply protocol fixtures without running a CLI.
@@ -23,7 +23,7 @@ type ClaudeLoader = () => Promise<{ query: ClaudeQuery }>;
 
 interface TextThread {
   run(
-    prompt: string,
+    prompt: Input,
     options: TurnOptions,
   ): Promise<Pick<RunResult, 'finalResponse'> & Partial<Pick<RunResult, 'items'>>>;
 }
@@ -102,7 +102,26 @@ function searchOf(input: unknown): string {
 
 function transcript(messages: readonly ModelMessage[]): string {
   // SDK runs are stateless. The workspace holds the canonical speaker history.
-  return JSON.stringify(messages);
+  return JSON.stringify(messages.map(({ role, content }) => ({ role, content })));
+}
+async function* oneMessage(text: string, messages: readonly ModelMessage[]) {
+  yield {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        { type: 'text', text },
+        ...picturesIn(messages).flatMap(({ name, data }) => [
+          { type: 'text' as const, text: 'Picture from ' + name },
+          {
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data },
+          },
+        ]),
+      ],
+    },
+  } satisfies SDKUserMessage;
 }
 
 export function claudeAdapter(
@@ -122,8 +141,9 @@ export function claudeAdapter(
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) abort();
         try {
+          const text = transcript(tools ? messages.slice(1) : messages);
           const session = query({
-            prompt: transcript(tools ? messages.slice(1) : messages),
+            prompt: picturesIn(messages).length ? oneMessage(text, messages) : text,
             options: {
               model,
               ...(tools ? { systemPrompt: messages[0].content } : {}),
@@ -171,12 +191,12 @@ export function claudeAdapter(
               },
             },
           });
-          let text = '';
+          let said = '';
           for await (const event of session) {
             if (event.type === 'stream_event') {
               const part = event.event;
               if (part.type === 'content_block_delta' && part.delta.type === 'text_delta')
-                onText?.((text += part.delta.text));
+                onText?.((said += part.delta.text));
               continue;
             }
             if (event.type === 'assistant') {
@@ -261,10 +281,19 @@ export function codexAdapter(
         const found = tools
           ? `\nYour tools are ${tools.list.map(({ name }) => name).join(', ')} from the server "maxelle". Find them with one tool_search call first. Use no other tools.`
           : '';
+        const text = transcript(messages) + found;
+        const pictures = await Promise.all(
+          picturesIn(messages).map(async ({ data }, index) => {
+            const path = join(root, 'scratch', `picture-${index}.jpg`);
+            await writeFile(path, data, 'base64');
+            return { type: 'local_image' as const, path };
+          }),
+        );
         try {
-          const { finalResponse, items = [] } = await thread.run(transcript(messages) + found, {
-            signal,
-          });
+          const { finalResponse, items = [] } = await thread.run(
+            pictures.length ? [{ type: 'text', text }, ...pictures] : text,
+            { signal },
+          );
           for (const item of items) if (item.type === 'web_search') onSearch?.(item.query || 'web');
           return finalResponse;
         } catch (error) {

@@ -1,0 +1,117 @@
+import type { Message, Workspace } from './types.js';
+
+/** Formats with a preview. Only these ever open in another app, and none of them runs code. */
+export const fileTypes = {
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  txt: 'text/plain',
+  md: 'text/markdown',
+  csv: 'text/csv',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+} as const;
+export type FileKind = keyof typeof fileTypes;
+export const fileLimits = { bytes: 20 * 1024 * 1024, perMessage: 10, name: 120 } as const;
+
+/** Kept with the message. The file itself stays on the computer it was added on. */
+export interface MessageFile {
+  id: string;
+  name: string;
+  size: number;
+}
+/** A document an agent wrote. The app turns it into a file. */
+export interface WrittenFile {
+  name: string;
+  content: string;
+}
+
+export function fileKind(name: string): FileKind | undefined {
+  const ending = /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
+  return Object.hasOwn(fileTypes, ending) ? (ending as FileKind) : undefined;
+}
+export const isPicture = (name: string): boolean =>
+  fileTypes[fileKind(name) ?? 'txt'].startsWith('image/');
+
+const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
+/** A name every system accepts, with the ending kept. Empty when nothing is left of it. */
+export function fileName(value: string): string {
+  const clean = value
+    .normalize('NFC')
+     
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '-')
+    .replace(/\s+/g, ' ')
+    .replace(/^[.\s-]+/, '')
+    .trim();
+  const dot = clean.lastIndexOf('.');
+  const ending = dot > 0 ? clean.slice(dot) : '';
+  const stem = (dot > 0 ? clean.slice(0, dot) : clean)
+    .slice(0, fileLimits.name - ending.length)
+    .replace(/[\s.]+$/, '');
+  if (!stem) return '';
+  return (reserved.test(stem) ? stem + '-' : stem) + ending;
+}
+
+const writable = ['pdf', 'md', 'txt', 'csv'];
+const mark = '(~{4,}|`{3,})maxelle-file';
+const block = new RegExp(`${mark}[ \\t]*([^\\n]*)\\n([\\s\\S]*?)(?:\\n\\1[ \\t]*(?=\\n|$)|$)`, 'g');
+const closed = new RegExp(`\\n(?:~{4,}|\`{3,})[ \\t]*$`);
+
+export const fileInstruction = [
+  'You can create files in this app: PDF, Markdown, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
+  '~~~~maxelle-file Trip plan.pdf',
+  '# Trip plan',
+  '',
+  'The whole content of the file.',
+  '~~~~',
+  'The first line holds the file name with its ending: .pdf, .md, .txt or .csv. For a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+].join('\n');
+
+/** Takes the files out of a reply. This goes first, because a document can contain any text. */
+export function extractFiles(reply: string): {
+  text: string;
+  files: WrittenFile[];
+  /** The model stopped before the end of a file, so that file is left out. */
+  cut: boolean;
+} {
+  const files: WrittenFile[] = [];
+  let cut = false;
+  const text = reply.replace(block, (whole, _fence, title: string, content: string) => {
+    const given = fileName(title.replace(/^(?:name=)?["']?|["']$/g, ''));
+    const ending = fileKind(given);
+    const name = ending && writable.includes(ending) ? given : given && given + '.md';
+    if (!closed.test(whole)) cut = true;
+    else if (name && content.trim() && files.length < fileLimits.perMessage)
+      files.push({ name, content });
+    return '';
+  });
+  return { text: files.length || cut ? text.trim() : reply, files, cut };
+}
+
+export function decodeFile(value: unknown): MessageFile | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { id, name, size } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return undefined;
+  if (typeof name !== 'string' || !name || fileName(name) !== name || !fileKind(name))
+    return undefined;
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < 0) return undefined;
+  return { id, name, size };
+}
+
+const filesOf = (state: Workspace): MessageFile[] =>
+  state.rooms.flatMap((room) => room.messages.flatMap((message) => message.files ?? []));
+/** Files no message points to any more. */
+export function droppedFiles(before: Workspace, after: Workspace): string[] {
+  if (before.rooms === after.rooms) return [];
+  const kept = new Set(filesOf(after).map((file) => file.id));
+  return [...new Set(filesOf(before).map((file) => file.id))].filter((id) => !kept.has(id));
+}
+
+/** What stands for a message that is only files. */
+export const messageTitle = ({ text, files }: Pick<Message, 'text' | 'files'>): string =>
+  text || (files ?? []).map((file) => file.name).join(', ');

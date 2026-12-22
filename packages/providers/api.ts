@@ -1,7 +1,14 @@
 import type OpenAI from 'openai';
 import type { Message, Ollama } from 'ollama';
 import { reasons } from './models.js';
-import type { ModelAdapter, ModelContext, ModelTurn } from './registry.js';
+import {
+  picturesIn,
+  withoutPictures,
+  type ModelAdapter,
+  type ModelContext,
+  type ModelMessage,
+  type ModelTurn,
+} from './registry.js';
 
 const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: 'error' });
 
@@ -35,6 +42,35 @@ function decodeArguments(text: string): Record<string, unknown> {
   return {};
 }
 
+const jpeg = 'data:image/jpeg;base64,';
+const seen = ({ role, content, images }: ModelMessage): OpenAI.Chat.ChatCompletionMessageParam =>
+  images && role === 'user'
+    ? {
+        role,
+        content: [
+          { type: 'text', text: content },
+          ...images.map(({ data }) => ({
+            type: 'image_url' as const,
+            image_url: { url: jpeg + data },
+          })),
+        ],
+      }
+    : { role, content };
+const seenInput = ({ role, content, images }: ModelMessage): OpenAI.Responses.EasyInputMessage =>
+  images && role === 'user'
+    ? {
+        role,
+        content: [
+          { type: 'input_text', text: content },
+          ...images.map(({ data }) => ({
+            type: 'input_image' as const,
+            image_url: jpeg + data,
+            detail: 'auto' as const,
+          })),
+        ],
+      }
+    : { role, content };
+
 async function searched(
   client: OpenAI,
   { model, messages, effort }: Pick<ModelTurn, 'model' | 'messages' | 'effort'>,
@@ -43,7 +79,7 @@ async function searched(
   const events = await client.responses.create(
     {
       model,
-      input: messages,
+      input: messages.map(seenInput),
       store: false,
       stream: true,
       max_output_tokens: 16_384,
@@ -87,14 +123,14 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
         maxRetries: 0,
       });
       if (tools) {
-        const thread: OpenAI.Chat.ChatCompletionMessageParam[] = [...messages];
+        const thread: OpenAI.Chat.ChatCompletionMessageParam[] = messages.map(seen);
         for (let round = 0; round < maxToolRounds; round++) {
           const { choices } = await client.chat.completions.create(
             {
               model,
               messages: thread,
               store: false,
-              max_completion_tokens: reasons(model) ? 16_384 : 2048,
+              max_completion_tokens: reasons(model) ? 16_384 : 4096,
               ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
               parallel_tool_calls: false,
               tools: tools.list.map(({ name, description, inputSchema }) => ({
@@ -121,9 +157,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
           for (const image of images)
             thread.push({
               role: 'user',
-              content: [
-                { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image } },
-              ],
+              content: [{ type: 'image_url', image_url: { url: jpeg + image } }],
             });
           dropOldViews(thread);
         }
@@ -139,10 +173,10 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
       }
       const request = {
         model,
-        messages,
+        messages: messages.map(seen),
         store: false,
         // Thinking counts towards this limit and would otherwise leave no room for the reply.
-        max_completion_tokens: reasons(model) ? 16_384 : 2048,
+        max_completion_tokens: reasons(model) ? 16_384 : 4096,
         ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
       };
       if (onText) {
@@ -168,7 +202,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
 export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): ModelAdapter {
   return {
     id: 'ollama',
-    async generate({ model, messages }, { signal, tools, onText }) {
+    async generate({ model, messages: given }, { signal, tools, onText }) {
       if (/[-:]cloud(?:$|:)/i.test(model))
         throw new Error('Choose a model downloaded to this computer.');
       const { Ollama } = await load();
@@ -188,6 +222,22 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
       ) {
         throw new Error('The local server did not confirm local model weights.');
       }
+      const sighted = !picturesIn(given).length || metadata.capabilities?.includes('vision');
+      const messages: Message[] = (sighted ? given : withoutPictures(given)).map(
+        ({ role, content, images }) => ({
+          role,
+          content,
+          ...(images ? { images: images.map(({ data }) => data) } : {}),
+        }),
+      );
+      // Ollama silently drops the start of a conversation that does not fit its small default.
+      const size = messages.reduce((sum, { content }) => sum + Buffer.byteLength(content), 0);
+      const options = {
+        num_predict: 4096,
+        ...(size > 9000
+          ? { num_ctx: Math.min(32_768, 8192 * Math.ceil((size / 3 + 4096) / 8192)) }
+          : {}),
+      };
       if (tools) {
         const thread: Message[] = [...messages];
         for (let round = 0; round < maxToolRounds; round++) {
@@ -222,7 +272,7 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
           model,
           messages,
           stream: true,
-          options: { num_predict: 2048 },
+          options,
         });
         for await (const { message } of parts)
           if (message.content) onText((text += message.content));
@@ -232,7 +282,7 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
         model,
         messages,
         stream: false,
-        options: { num_predict: 2048 },
+        options,
       });
       return result.message.content;
     },

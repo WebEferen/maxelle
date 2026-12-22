@@ -1,6 +1,20 @@
+/** A JPEG, base64. */
+export interface ModelPicture {
+  name: string;
+  data: string;
+}
 export interface ModelMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: ModelPicture[];
+}
+export const cannotSee = 'This model cannot see pictures. Choose another one in Settings.';
+export const picturesIn = (messages: readonly ModelMessage[]): ModelPicture[] =>
+  messages.flatMap((message) => message.images ?? []);
+/** Older pictures are left out for a model without sight. One just sent is worth an error. */
+export function withoutPictures(messages: readonly ModelMessage[]): ModelMessage[] {
+  if (messages.findLast((message) => message.role === 'user')?.images) throw new Error(cannotSee);
+  return messages.map(({ role, content }) => ({ role, content }));
 }
 
 export const efforts = ['minimal', 'low', 'medium', 'high'] as const;
@@ -67,8 +81,17 @@ function decodeMessage(value: unknown): ModelMessage {
   ) {
     throw new Error('Invalid message in conversation.');
   }
-  return { role: value.role, content: value.content };
+  if (value.images === undefined) return { role: value.role, content: value.content };
+  const images: unknown[] = Array.isArray(value.images) ? value.images : [];
+  if (!images.length || images.length > 8 || !images.every(picture))
+    throw new Error('Invalid message in conversation.');
+  return { role: value.role, content: value.content, images };
 }
+const picture = (value: unknown): value is ModelPicture =>
+  record(value) &&
+  typeof value.name === 'string' &&
+  typeof value.data === 'string' &&
+  value.data.length <= 6_000_000;
 
 export function validateTurn(value: unknown): ModelTurn {
   if (

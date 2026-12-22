@@ -4,14 +4,15 @@ import { renderMarkdown } from './markdown.js';
 
 const pollMs = 120;
 const frameMs = 32;
-const mark = '```maxelle-';
+const marks = ['```maxelle-', '~~~~maxelle-'];
 
 /** Blocks for the app come at the end of a reply. Not even their first characters may show. */
 export function visibleDraft(text: string): string {
-  const block = text.indexOf(mark);
-  if (block >= 0) return text.slice(0, block).trimEnd();
-  for (let size = Math.min(mark.length, text.length); size > 0; size--)
-    if (text.endsWith(mark.slice(0, size))) return text.slice(0, -size).trimEnd();
+  const found = marks.map((mark) => text.indexOf(mark)).filter((at) => at >= 0);
+  if (found.length) return text.slice(0, Math.min(...found)).trimEnd();
+  for (const mark of marks)
+    for (let size = Math.min(mark.length, text.length); size > 0; size--)
+      if (text.endsWith(mark.slice(0, size))) return text.slice(0, -size).trimEnd();
   return text;
 }
 

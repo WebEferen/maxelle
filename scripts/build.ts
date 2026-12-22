@@ -29,7 +29,20 @@ export async function buildFrontend() {
       target: 'es2022',
       tsconfig: join(project, 'tsconfig.json'),
       loader: { '.wasm': 'binary' },
+      // Reading and making documents loads only when somebody needs it.
+      splitting: true,
     });
+    const pdf = fileURLToPath(new URL('.', import.meta.resolve('pdfjs-dist/package.json')));
+    await mkdir(join(staged, 'pdf'));
+    await cp(join(pdf, 'legacy/build/pdf.worker.min.mjs'), join(staged, 'pdf/worker.js'));
+    for (const name of await readdir(join(pdf, 'wasm')))
+      if (!name.includes('quickjs')) await cp(join(pdf, 'wasm', name), join(staged, 'pdf', name));
+    await mkdir(join(staged, 'licenses'));
+    for (const name of ['pdfjs-dist', 'pdfmake', 'marked', 'fflate']) {
+      const source = join(project, 'node_modules', name);
+      const file = (await readdir(source)).find((entry) => /^licen[cs]e/i.test(entry));
+      if (file) await cp(join(source, file), join(staged, 'licenses', name + '.txt'));
+    }
     await rm(dist, { recursive: true, force: true });
     await rename(staged, dist);
   } finally {

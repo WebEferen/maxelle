@@ -64,6 +64,15 @@ export interface ServerOptions {
   /** 32 bytes from the system credential store. Without them secrets stay in memory. */
   vaultKey?: Buffer;
   account?: (parts: AccountParts) => PersonalAccount;
+  files?: FileStore;
+}
+interface FileStore {
+  save(input: JsonObject): Promise<object>;
+  read(id: string): Promise<object>;
+  look(id: string): Promise<object>;
+  show(id: string, how: 'open' | 'reveal'): Promise<void>;
+  remove(id: string): Promise<void>;
+  attach(input: JsonObject): Promise<JsonObject>;
 }
 export interface RunningServer {
   readonly server: Server;
@@ -157,6 +166,7 @@ export async function startServer({
   connectorManifests,
   vaultKey,
   account: openAccount,
+  files,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
@@ -175,6 +185,10 @@ export async function startServer({
   const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, string>();
+  const modelRequest = async (req: IncomingMessage) => {
+    const body = asObject(await readBody(req, 196608));
+    return files ? files.attach(body) : body;
+  };
   const server = createServer(
     { maxHeaderSize: 8192, requestTimeout: 12000, headersTimeout: 8000 },
     async (req, res) => {
@@ -241,14 +255,14 @@ export async function startServer({
         if (path === '/v1/models/reply' && req.method === 'POST') {
           if (typeof modelReply !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
-          const body = asObject(await readBody(req, 196608));
+          const body = await modelRequest(req);
           const result = await modelResult(() => modelReply(body));
           return send(res, 200, { text: result.text });
         }
         if (path === '/v1/assist' && req.method === 'POST') {
           if (typeof assist !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
-          const { draft, ...body } = asObject(await readBody(req, 196608));
+          const { draft, ...body } = await modelRequest(req);
           const id = typeof draft === 'string' && draftId.test(draft) ? draft : '';
           try {
             const reply = await modelResult(() =>
@@ -264,7 +278,7 @@ export async function startServer({
         const draft = /^\/v1\/drafts\/([0-9a-f-]{36})$/.exec(path)?.[1];
         if (draft && req.method === 'GET') return send(res, 200, { text: drafts.get(draft) ?? '' });
         if (path === '/v1/control' && req.method === 'POST' && control)
-          return send(res, 200, await control.start(asObject(await readBody(req, 196608))));
+          return send(res, 200, await control.start(await modelRequest(req)));
         const task = /^\/v1\/control\/([0-9a-f-]{36})(?:\/(answer|stop))?$/.exec(path);
         if (task?.[1] && control) {
           const [, id, operation] = task;
@@ -274,6 +288,20 @@ export async function startServer({
           if (operation === 'stop') control.stop(id);
           else control.answer(id, String(body.ask), body.allowed === true);
           return send(res, 200, control.status(id));
+        }
+        if (path === '/v1/files' && req.method === 'POST' && files)
+          return send(res, 200, await files.save(asObject(await readBody(req, maxWorkspace))));
+        const stored = /^\/v1\/files\/([0-9a-f-]{36})(?:\/(look|open|reveal))?$/.exec(path);
+        if (stored?.[1] && files) {
+          const [, id, operation] = stored;
+          if (req.method === 'GET' && operation === 'look')
+            return send(res, 200, await files.look(id));
+          if (req.method === 'GET' && !operation) return send(res, 200, await files.read(id));
+          if (req.method === 'DELETE' && !operation) await files.remove(id);
+          else if (req.method === 'POST' && (operation === 'open' || operation === 'reveal'))
+            await files.show(id, operation);
+          else throw new ApiError(405, 'Unsupported method.');
+          return send(res, 200, { ok: true });
         }
         if (path === '/v1/models/list' && req.method === 'POST' && listModels)
           return send(res, 200, await listModels(asObject(await readBody(req, 4096))));

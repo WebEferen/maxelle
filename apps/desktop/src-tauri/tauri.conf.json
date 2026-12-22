@@ -17,6 +17,7 @@
       "minWidth": 740,
       "minHeight": 530,
       "resizable": true,
+      "dragDropEnabled": false,
       "backgroundThrottling": "disabled"
     }],
     "security": {

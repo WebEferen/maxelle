@@ -3,6 +3,7 @@ import {
   connectInstruction,
   controlInstruction,
   controlTargets,
+  fileInstruction,
   learningOn,
   memoryInstruction,
   planInstruction,
@@ -18,12 +19,15 @@ import { selectRecall } from '@maxelle/emotion';
 import { searchesWeb } from '@maxelle/providers/catalog';
 import type { ModelMessage } from '@maxelle/providers/registry';
 
+/** The runtime puts the content of the files in, so it never passes through here. */
+export type ContextMessage = ModelMessage & { files?: { id: string; name: string }[] };
+
 /** Characters of conversation that go with one message. */
 const historyLimit = 18000;
 
 /** The newest messages that fit, oldest first. */
-function recentMessages(workspace: Workspace, room: Room): ModelMessage[] {
-  const history: ModelMessage[] = [];
+function recentMessages(workspace: Workspace, room: Room): ContextMessage[] {
+  const history: ContextMessage[] = [];
   let budget = historyLimit;
   for (const message of room.messages.slice(-32).reverse()) {
     const author =
@@ -33,7 +37,11 @@ function recentMessages(workspace: Workspace, room: Room): ModelMessage[] {
     const content = (author ? author + ': ' : '') + message.text;
     if (history.length && content.length > budget) break;
     const excerpt = content.slice(-budget);
-    history.unshift({ role: message.role, content: excerpt });
+    history.unshift({
+      role: message.role,
+      content: excerpt,
+      ...(message.files ? { files: message.files.map(({ id, name }) => ({ id, name })) } : {}),
+    });
     budget -= excerpt.length;
     if (!budget) break;
   }
@@ -120,7 +128,7 @@ export function conversationContext(
     unattended?: boolean;
     spoken?: boolean;
   } = {},
-): ModelMessage[] {
+): ContextMessage[] {
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
     .filter(Boolean);
@@ -135,6 +143,7 @@ export function conversationContext(
     // A reply that already has permission must not ask for more.
     ...(excerpts || task ? [] : [recallInstruction]),
     ...(excerpts || task || unattended ? [] : [automationInstruction, connectInstruction]),
+    ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(searches && !task && !excerpts ? [searchInstruction] : []),
     ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),

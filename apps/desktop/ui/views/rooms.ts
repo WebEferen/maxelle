@@ -4,8 +4,10 @@ import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
 import { controlCard, liveControl } from './control-card.js';
+import { fileCards } from './file-card.js';
 import { micButton } from './mic.js';
 import {
+  messageTitle,
   unreadCount,
   type Agent,
   type Message,
@@ -94,7 +96,7 @@ export function roomSummary(s: Workspace, room: Room): string {
     .join(', ');
   const last = room.messages.at(-1);
   if (!last) return names;
-  const text = flat(last.text);
+  const text = flat(messageTitle(last));
   const title = flat(room.title);
   if (text === title || (room.messages.length === 1 && text.startsWith(title))) return names;
   const author = last.role === 'user' ? 'You' : findAgent(s, last.agentId)?.name;
@@ -312,7 +314,7 @@ function messageTools(m: Message, saved: boolean) {
   );
 }
 
-function thread(s: Workspace, room: Room, connects: UIState['connects']) {
+function thread(s: Workspace, room: Room, { connects, look }: UIState) {
   const saved = new Set(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
@@ -348,9 +350,12 @@ function thread(s: Workspace, room: Room, connects: UIState['connects']) {
             clock(m.createdAt) +
             '</div>'
           : '<span class="sr-only">' + e(name) + '</span>') +
-        '<div class="msg-body">' +
-        (assistant ? renderMarkdown(m.text, m.id, names) : renderPlain(m.text, names)) +
-        '</div>' +
+        (m.text
+          ? '<div class="msg-body">' +
+            (assistant ? renderMarkdown(m.text, m.id, names) : renderPlain(m.text, names)) +
+            '</div>'
+          : '') +
+        fileCards(m.files, look) +
         planCard(s, m) +
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
@@ -439,7 +444,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     (ui.native ? iconButton('call-start', '', 'Start a voice call', 'phone') : '') +
     roomMenu(room) +
     '</header><div class="chat-thread" id="thread" role="log" aria-label="Messages">' +
-    (thread(s, room, ui.connects) || intro) +
+    (thread(s, room, ui) || intro) +
     (live
       ? liveControl(ownName(s, activeAgent), live)
       : busy
@@ -474,6 +479,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       model: modelLine(s),
       who: speakerControl(agents, speaker),
       members: room.agentIds,
+      tray: ui.tray?.(room.id) ?? '',
       mic: ui.native ? micButton('chat:' + room.id) : '',
       busy,
     }) +

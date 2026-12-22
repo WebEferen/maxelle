@@ -1,6 +1,7 @@
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
+import type { Look } from './files.js';
 
 export const routes = [
   'home',
@@ -31,6 +32,8 @@ export interface UIState {
   tools?: Map<string, string>;
   control?: { of(roomId: string): LiveControl | undefined };
   connects?: { of(messageId: string): ConnectProgress | undefined };
+  look?(fileId: string): Look | undefined;
+  tray?(roomId: string): string;
   hasKey: boolean;
   source: Source | null;
 }
