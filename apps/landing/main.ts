@@ -71,7 +71,7 @@ const seen = new IntersectionObserver(
   },
   { threshold: 0.55 },
 );
-for (const card of cards) {
+for (const card of document.querySelectorAll<HTMLElement>('.card, .tile')) {
   if (card.getBoundingClientRect().top < innerHeight / 2) continue;
   card.setAttribute('data-waiting', '');
   seen.observe(card);

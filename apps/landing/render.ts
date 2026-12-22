@@ -98,8 +98,8 @@ function download(release: Release | undefined): string {
 const answers = () =>
   questions
     .map(
-      ({ ask, answer }) =>
-        `<details name="question"><summary>${e(ask)}</summary><p>${e(answer)}</p></details>`,
+      ({ ask, answer }, index) =>
+        `<details name="question"${index ? '' : ' open'}><summary>${e(ask)}</summary><p>${e(answer)}</p></details>`,
     )
     .join('');
 

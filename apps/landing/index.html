@@ -63,7 +63,7 @@
         <a href="#privacy">Privacy</a>
         <a href="#questions">Questions</a>
       </nav>
-      <a class="jx-button jx-button--secondary pill" href="#download">Get Maxelle</a>
+      <a class="jx-button jx-button--primary pill" href="#download">Get Maxelle</a>
     </header>
 
     <main id="main">
@@ -185,76 +185,119 @@
             what turns a chat window into an assistant.
           </p>
         </header>
-        <ol class="growth">
-          <li>
-            <h3>At first, it listens</h3>
-            <p>
-              Ask in your own words. Tasks, events and automations land where they belong, and it
-              notes how you like things done.
-            </p>
+        <ul class="bento">
+          <li class="tile tile-less">
+            <h3>The same request, week by week</h3>
+            <ol class="asks">
+              <li>
+                <small>Week 1</small>
+                <q
+                  >Find the sprint notes, sum up what we agreed, list what is still open and have it
+                  ready before the review at four.</q
+                >
+              </li>
+              <li><small>Week 3</small><q>The usual brief, please.</q></li>
+              <li><small>Week 6</small><strong>Already there.</strong></li>
+            </ol>
           </li>
-          <li>
+          <li class="tile tile-listens">
+            <h3>At first, it listens</h3>
+            <p>Ask in your own words. Everything lands where it belongs.</p>
+            <div class="said">
+              <q>Dentist on Friday at nine, and I still owe Ola the photos.</q>
+              <p><small>Calendar</small>Dentist, Friday 9:00</p>
+              <p><small>Tasks</small>Send Ola the photos</p>
+            </div>
+          </li>
+          <li class="tile tile-pattern">
             <h3>Then it sees the pattern</h3>
+            <div class="times" aria-hidden="true"><i>1</i><i>2</i><i>3</i></div>
             <p>
               The same notes before the same meeting, three weeks in a row. It asks once whether you
               want them ready.
             </p>
           </li>
-          <li>
+          <li class="tile tile-ready">
             <h3>Then it is simply ready</h3>
-            <p>
-              The brief waits before the meeting. Each yes, no and not now shapes what it offers
-              next, and when.
-            </p>
+            <dl class="hours">
+              <div>
+                <dt>15:45</dt>
+                <dd>Brief ready</dd>
+              </div>
+              <div>
+                <dt>16:00</dt>
+                <dd>Sprint review</dd>
+              </div>
+            </dl>
+            <p>Each yes, no and not now shapes what it offers next, and when.</p>
           </li>
-        </ol>
-        <div class="learned">
-          <div class="learned-copy">
-            <h3>Nothing it learns is hidden</h3>
-            <p>
-              Every note is there to read, change or delete, for one agent or for all of them. The
-              part that learns your routines runs on your computer, and you choose what it may learn
-              from.
-            </p>
-          </div>
-          <figure class="shot">
-            <div class="glass">
-              <p class="glass-title">What Maxelle knows <small>4 notes</small></p>
-              <ul class="log">
-                <li><small>For every agent</small>Short answers first, details on request</li>
-                <li><small>Routine</small>Reads the sprint notes on Thursdays</li>
-                <li><small>For Mira</small>Prefers trains to flights</li>
-                <li><small>You said no</small>No suggestions after 18:00</li>
-              </ul>
+          <li class="tile tile-sources">
+            <h3>You choose what it learns from</h3>
+            <ul class="sources-list">
+              <li data-on>Calendar <span>On</span></li>
+              <li data-on>Tasks <span>On</span></li>
+              <li>Conversations <span>Off</span></li>
+            </ul>
+            <p>The part that learns your routines runs on your computer.</p>
+          </li>
+          <li class="tile tile-open">
+            <div>
+              <h3>Nothing it learns is hidden</h3>
+              <p>
+                Every note is there to read, change or delete, for one agent or for all of them.
+              </p>
             </div>
-          </figure>
-        </div>
+            <ul class="notes">
+              <li><small>For every agent</small>Short answers first, details on request</li>
+              <li><small>Routine</small>Reads the sprint notes on Thursdays</li>
+              <li><small>For Mira</small>Prefers trains to flights</li>
+              <li><small>You said no</small>No suggestions after 18:00</li>
+            </ul>
+          </li>
+        </ul>
         <p class="caption">An illustration of the interface, with made-up data.</p>
         <div class="fine"><!-- slot:roadmap --></div>
       </section>
 
       <section class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
         <h2 id="privacy-title">Your data stays on your device.</h2>
-        <dl>
-          <div>
-            <dt>Stored locally</dt>
-            <dd>
-              Rooms, profiles and the planner are kept on your computer. API keys saved in the app
-              go to the operating system’s credential store.
-            </dd>
+        <div class="border">
+          <fieldset class="who">
+            <legend>Who answers your agent?</legend>
+            <label><input type="radio" name="model" value="cloud" checked />A cloud model</label>
+            <label><input type="radio" name="model" value="local" />A local model</label>
+          </fieldset>
+          <div class="device">
+            <h3>Your computer</h3>
+            <ul class="kept">
+              <li>Rooms</li>
+              <li>Profiles</li>
+              <li>Planner</li>
+              <li>Memory notes</li>
+              <li>Routines</li>
+            </ul>
+            <p>
+              All of it is kept here. API keys saved in the app go to the operating system’s
+              credential store.
+            </p>
+            <p class="here">
+              <strong>The model runs here too</strong>
+              Use Ollama and conversations are answered by a model running on your machine.
+            </p>
           </div>
-          <div>
-            <dt>Cloud models get what you allow</dt>
-            <dd>
-              A cloud turn sends the selected agent’s instructions, your profile and recent room
-              history to the provider you picked. Recordings are uploaded only after you choose to.
-            </dd>
+          <div class="outside">
+            <h3>The provider you picked</h3>
+            <ul class="sent">
+              <li>The agent’s instructions</li>
+              <li>Your profile</li>
+              <li>Recent room history</li>
+            </ul>
+            <p class="gets">
+              A cloud reply sends these. Memory notes and recordings go only if you allow it.
+            </p>
+            <p class="nothing">No cloud model gets this conversation.</p>
           </div>
-          <div>
-            <dt>A local model is an option</dt>
-            <dd>Use Ollama and conversations are answered by a model running on your machine.</dd>
-          </div>
-        </dl>
+        </div>
       </section>
 
       <section class="questions wrap" id="questions" aria-labelledby="questions-title">
