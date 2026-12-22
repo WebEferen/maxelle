@@ -14,6 +14,7 @@ test('only a valid token of the app or the website signs someone in', async () =
       .sign(key);
   const user = (value: string) => userOf('Bearer ' + value, () => Promise.resolve(publicKey));
   assert.equal(await user(await token({ client_id: cloud.desktopClient })), 'user_1');
+  assert.equal(await user(await token({ client_id: cloud.mobileClient })), 'user_1');
   assert.equal(await user(await token({ azp: cloud.origin })), 'user_1');
   const refused = [
     token({}),
