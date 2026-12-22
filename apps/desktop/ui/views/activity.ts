@@ -347,7 +347,7 @@ export function homeNote(
           className: 'home-note-next',
         })
       : '';
-  return `<section class="home-note" aria-label="From Maxelle" data-key="note:${e(item.key)}"><ul>${body}</ul>${next}</section>`;
+  return `<section class="home-note" aria-label="From Maxelle" data-key="note:${e(item.key)}"><h2 class="sr-only">From Maxelle</h2><ul>${body}</ul>${next}</section>`;
 }
 
 function emptyState(state: Workspace): string {

@@ -41,7 +41,8 @@ function agentSection(
   const more = (page: string, label: string) =>
     btn('go', label, { id: page, className: 'text-button' });
   return `<article class="crew" data-key="crew:${e(agent.id)}" aria-label="${e(agent.name)}">
-    <header><button type="button" class="crew-who" data-action="team-profile" data-id="${e(agent.id)}" aria-label="About ${e(agent.name)}">${face(agent)}<span><strong>${e(agent.name)}</strong><small>${e(agent.role)}</small></span></button>
+    <h2 class="sr-only">${e(agent.name)}</h2>
+    <header><button type="button" class="crew-who" data-action="team-profile" data-id="${e(agent.id)}">${face(agent)}<span class="sr-only">About </span><span><strong>${e(agent.name)}</strong><small>${e(agent.role)}</small></span></button>
       <span class="crew-status"${job || room ? ' data-active' : ''}><i aria-hidden="true"></i>${e(status)}</span>
       <div class="crew-actions">${btn('start-with', 'Talk', { id: agent.id, className: 'soft' })}${btn('assign-task', 'Give a task', { id: agent.id, className: 'soft' })}</div></header>
     <div class="crew-work">${column(
