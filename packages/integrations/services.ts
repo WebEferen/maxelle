@@ -1,3 +1,4 @@
+import { hasGoogleApp } from './google-app.js';
 import type { Access, AppleApp, Category, McpDefinition } from './contracts.js';
 
 type Row = readonly [
@@ -172,7 +173,7 @@ const open: readonly Row[] = [
   ],
   ['exa', 'Exa', 'https://mcp.exa.ai/mcp', 'everyday', 'Search the web and read pages.'],
 ];
-/** Google lets only registered apps in, so the person brings one of their own. */
+/** Google lets only registered apps in: ours, or one the person registers. */
 const google = [
   [
     'gmail',
@@ -186,7 +187,7 @@ const google = [
     'Google Calendar',
     'https://calendarmcp.googleapis.com/mcp/v1',
     'Read your calendars and events.',
-    'calendar.readonly',
+    'calendar.calendarlist.readonly calendar.events.freebusy calendar.events.readonly',
   ],
   [
     'google-drive',
@@ -219,8 +220,11 @@ export const signInServices: readonly McpDefinition[] = [
   ...google.map(([id, name, url, description, scope]) =>
     define(
       [id, name, url, 'everyday', description],
-      'own-app',
-      'https://www.googleapis.com/auth/' + scope,
+      hasGoogleApp() ? 'sign-in' : 'own-app',
+      scope
+        .split(' ')
+        .map((name) => 'https://www.googleapis.com/auth/' + name)
+        .join(' '),
     ),
   ),
   ...signIn.map((row) => define(row, 'sign-in')),

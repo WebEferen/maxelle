@@ -16,6 +16,7 @@ import { openStore } from './store.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
 import { createGateway, mcpManifest } from './gateway.js';
 import { accessOf, createSignIns } from './sign-in.js';
+import { googleApp, hasGoogleApp } from './google-app.js';
 import { searchDirectory } from './directory.js';
 
 /** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
@@ -349,7 +350,9 @@ export async function startServer({
           const own =
             typeof clientId === 'string' && typeof clientSecret === 'string' && clientId
               ? { clientId: clientId.slice(0, 500), clientSecret: clientSecret.slice(0, 500) }
-              : undefined;
+              : new URL(source.url).hostname.endsWith('.googleapis.com') && hasGoogleApp()
+                ? googleApp
+                : undefined;
           await signIns.start(source, own, manifest?.scope);
           return send(res, 200, { started: true });
         }
