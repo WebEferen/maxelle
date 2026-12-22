@@ -19,7 +19,7 @@ const MAX_LINE: usize = 64 * 1024;
 
 /// Apps that guard secrets, change the system or run commands. Agents never act in them.
 const CLOSED: &[&str] = &[
-    "app.maxelle.desktop",
+    "ai.maxelle.maxelle",
     "com.apple.keychainaccess",
     "com.apple.passwords",
     "com.apple.systempreferences",
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn agents_stay_out_of_terminals_and_secret_stores() {
         for app in [
-            "app.maxelle.desktop",
+            "ai.maxelle.maxelle",
             "com.apple.Terminal",
             "com.1password.1password",
             "dev.warp.Warp-Stable",

@@ -1,7 +1,7 @@
 use keyring::{Entry, Error as KeyError};
 use serde::Serialize;
 
-const KEY_SERVICE: &str = "app.maxelle.desktop";
+const KEY_SERVICE: &str = "ai.maxelle.maxelle";
 const KEY_ACCOUNT: &str = "openai-api";
 const VAULT_ACCOUNT: &str = "connections-vault";
 const STORE_ERROR: &str = "Could not open the system credential store. Unlock it and try again.";
