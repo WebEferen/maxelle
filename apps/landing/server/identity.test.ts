@@ -17,6 +17,7 @@ test('only a valid token of the app or the website signs someone in', async () =
   assert.equal(await user(await token({ azp: cloud.origin })), 'user_1');
   const refused = [
     token({}),
+    token({ client_id: '' }),
     token({ client_id: 'another-app' }),
     token({ client_id: 'another-app', azp: cloud.origin }),
     token({ azp: 'https://evil.example' }),
