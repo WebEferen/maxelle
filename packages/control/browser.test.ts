@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -86,5 +86,47 @@ test(
     assert.match(second, /# Second/);
     assert.match(await act({ do: 'tab', index: 1 }), /# Tea shop|Shop/);
     assert.ok((await browser.screenshot()).length > 1000);
+  },
+);
+
+test(
+  'a browser that refuses the first connection is tried again',
+  { skip: process.platform === 'win32' && 'The stand-in browser is a script.' },
+  async (t) => {
+    const folder = await mkdtemp(join(tmpdir(), 'maxelle-slow-browser-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
+    const executable = join(folder, 'browser.cjs');
+    // Refuses twice, then leaves, so only a second attempt can end with "closed before".
+    await writeFile(
+      executable,
+      `#!${process.execPath}
+const profile = process.argv.find((a) => a.startsWith('--user-data-dir=')).split('=')[1];
+let attempts = 0;
+const server = require('node:http').createServer();
+server.on('upgrade', (_, socket) => {
+  socket.destroy();
+  if (++attempts === 2) process.exit();
+});
+server.listen(0, '127.0.0.1', () =>
+  require('node:fs').writeFileSync(profile + '/DevToolsActivePort', server.address().port + '\\n/x'),
+);
+`,
+      { mode: 0o700 },
+    );
+    const browser = new Browser({ profile: join(folder, 'profile'), executable });
+    t.after(() => browser.close());
+    const [tool] = browserTools(browser);
+    await assert.rejects(
+      tool.run(
+        { actions: [{ do: 'open', url: 'http://127.0.0.1:9/' }] },
+        {
+          signal: new AbortController().signal,
+          ask: () => Promise.resolve(false),
+          step: () => {},
+          clear: () => {},
+        },
+      ),
+      /closed before it was ready/,
+    );
   },
 );

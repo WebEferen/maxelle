@@ -145,7 +145,9 @@ export class Browser {
     child.once('exit', () => (failed ||= 'The browser closed before it was ready.'));
     for (let tries = 0; tries < 300; tries++) {
       const ready = await address();
-      if (ready) return this.#attach(await Cdp.connect(ready));
+      // On a slow computer the address is written before the browser answers on it.
+      const cdp = ready && (await Cdp.connect(ready).catch(() => undefined));
+      if (cdp) return this.#attach(cdp);
       if (failed) throw new ToolError(failed);
       await pause(50);
     }
