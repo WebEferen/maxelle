@@ -1,6 +1,8 @@
+import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
 import { useCloud, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Row } from './controls';
+import { Scanner } from './scanner';
 import { T } from './text';
 import { fonts } from './theme';
 import { useNow } from './use-now';
@@ -14,6 +16,8 @@ export function SyncPanel() {
   const [shown, setShown] = useState('');
   const [erasing, setErasing] = useState(false);
   const [error, setError] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [, allowCamera] = useCameraPermissions();
 
   const run = async (action: () => Promise<unknown>) => {
     setError('');
@@ -82,6 +86,31 @@ export function SyncPanel() {
           title="Enter your sync code"
           hint="On your computer, open Settings, Account and sync, and choose Show code. It is never sent to us."
         />
+        <Button
+          label="Scan the code"
+          onPress={() =>
+            void run(async () => {
+              if (!(await allowCamera()).granted)
+                throw new Error(
+                  'Maxelle may not use the camera. Allow it in the settings of your phone, or type the code.',
+                );
+              setScanning(true);
+            })
+          }
+        />
+        {scanning ? (
+          <Scanner
+            onClose={() => setScanning(false)}
+            onError={() => {
+              setScanning(false);
+              setError('The camera did not start. Type the code instead.');
+            }}
+            onCode={(scanned) => {
+              setScanning(false);
+              void run(() => services.cloud.enter(scanned));
+            }}
+          />
+        ) : null}
         <Field
           label="Sync code"
           value={code}
@@ -94,6 +123,7 @@ export function SyncPanel() {
         />
         <Button
           label="Continue"
+          kind="secondary"
           disabled={!code.trim()}
           onPress={() => void run(() => services.cloud.enter(code).then(() => setCode('')))}
         />

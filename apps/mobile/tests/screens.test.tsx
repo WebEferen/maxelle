@@ -1,7 +1,16 @@
 import { fireEvent, screen } from 'expo-router/testing-library';
 import { AccessibilityInfo } from 'react-native';
+import { createCode } from '../../../packages/sync/seal';
+import { pairText } from '../../../packages/sync/pair';
+import { createServices } from '../src/services/services';
 import { controls, heightOf, nameOf, open, settle } from './app';
 import { day, fakePlatform, sample } from './fake';
+
+const mockAllowed = jest.fn(async () => ({ granted: true }));
+jest.mock('expo-camera', () => ({
+  CameraView: jest.requireActual('react-native').View,
+  useCameraPermissions: () => [null, mockAllowed],
+}));
 
 const press = async (name: string | RegExp) => {
   await fireEvent.press(screen.getByRole('button', { name }));
@@ -146,5 +155,40 @@ describe('accessibility', () => {
     await open(fakePlatform().services);
     expect(reduced).toHaveBeenCalled();
     reduced.mockRestore();
+  });
+});
+
+describe('signed in on a second device', () => {
+  const signedIn = () => {
+    const { platform, secrets, fetch } = fakePlatform();
+    const session = { user: 'u', label: '', access: 'a', refresh: 'r', expires: Date.now() + 9e6 };
+    secrets.set('account.session', JSON.stringify(session));
+    return { services: createServices({ ...platform, clientId: 'phone' }), fetch };
+  };
+
+  test('scans the sync code once and ignores other QR codes', async () => {
+    const { services } = signedIn();
+    const enter = jest.spyOn(services.cloud, 'enter').mockResolvedValue();
+    await open(services, '/settings');
+    await press('Scan the code');
+    const camera = screen.getByTestId('camera');
+    const see = (data: string) => fireEvent(camera, 'barcodeScanned', { data });
+    await see('https://example.com');
+    expect(enter).not.toHaveBeenCalled();
+    const code = await createCode();
+    await see(pairText(code));
+    await settle();
+    expect(enter).toHaveBeenCalledTimes(1);
+    expect(enter).toHaveBeenCalledWith(code);
+    expect(screen.queryByTestId('camera')).toBeNull();
+  });
+
+  test('says how to go on without the camera', async () => {
+    mockAllowed.mockResolvedValueOnce({ granted: false });
+    await open(signedIn().services, '/settings');
+    await press('Scan the code');
+    expect(screen.queryByTestId('camera')).toBeNull();
+    expect(screen.getByText(/may not use the camera/)).toBeTruthy();
+    expect(screen.getByLabelText('Sync code')).toBeTruthy();
   });
 });
