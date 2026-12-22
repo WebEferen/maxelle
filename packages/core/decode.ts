@@ -13,6 +13,7 @@ import type {
   Agent,
   ModelChoice,
   Automation,
+  Device,
   CalendarEvent,
   Effort,
   IssueAutomation,
@@ -371,7 +372,12 @@ function scheduled(value: unknown, agents: Set<string>): Automation {
     roomId: optionalString(v.roomId, id),
     lastRun: optionalString(v.lastRun, civilDay),
     since: instant(v.since),
+    ...(v.runsOn === undefined ? {} : { runsOn: device(v.runsOn) }),
   };
+}
+function device(value: unknown): Device {
+  const v = object(value, 'automations.runsOn');
+  return { id: id(v.id), name: required(v.name, 'automations.runsOn.name', 80) };
 }
 export function parseWorkspace(value: unknown): Workspace {
   const v = object(value, 'workspace');

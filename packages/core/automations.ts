@@ -1,5 +1,5 @@
 import { addMessage, createRoom, inviteAgents } from './index.js';
-import type { Automation, Workspace } from './types.js';
+import type { Automation, Device, Workspace } from './types.js';
 
 export const automationLimit = 40;
 export type AutomationInput = Pick<
@@ -46,6 +46,7 @@ export function saveAutomation(
     roomId: previous?.roomId ?? '',
     lastRun: previous?.lastRun ?? '',
     since: now.toISOString(),
+    ...(previous?.runsOn ? { runsOn: previous.runsOn } : {}),
   };
   return {
     ...state,
@@ -71,12 +72,42 @@ export function enableAutomation(
   };
 }
 
+export const runsHere = (item: Automation, device: string | undefined) =>
+  !item.runsOn || item.runsOn.id === device;
+
+/** Takes the automations no computer does yet, such as one made on the phone. */
+export function claimAutomations(state: Workspace, device: Device): Workspace {
+  if (automationsOf(state).every((item) => item.runsOn)) return state;
+  return {
+    ...state,
+    automations: automationsOf(state).map((item) =>
+      item.runsOn ? item : { ...item, runsOn: device },
+    ),
+  };
+}
+
+/** From now on it runs on this computer instead. */
+export function moveAutomation(
+  state: Workspace,
+  id: string,
+  device: Device,
+  now = new Date(),
+): Workspace {
+  return {
+    ...state,
+    automations: automationsOf(state).map((item) =>
+      item.id === id ? { ...item, runsOn: device, since: now.toISOString() } : item,
+    ),
+  };
+}
+
 /** Today's runs whose time has come. One missed while the app was closed still counts that day. */
-export function dueAutomations(state: Workspace, now = new Date()): Automation[] {
+export function dueAutomations(state: Workspace, now = new Date(), device?: string): Automation[] {
   return automationsOf(state).filter((item) => {
     const planned = at(now, item.time);
     return (
       item.enabled &&
+      runsHere(item, device) &&
       item.days.includes(now.getDay()) &&
       item.lastRun !== dayKey(now) &&
       planned <= now &&

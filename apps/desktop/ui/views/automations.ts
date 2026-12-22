@@ -1,4 +1,4 @@
-import { modelStaysHere, nextRun, type Automation, type Workspace } from '@maxelle/core';
+import { modelStaysHere, nextRun, runsHere, type Automation, type Workspace } from '@maxelle/core';
 import { issueRule } from '@maxelle/core/rules';
 import {
   action as btn,
@@ -30,16 +30,23 @@ export function daysText(days: readonly number[]): string {
 const toggle = (id: string, name: string, on: boolean, disabled = false) =>
   `<label class="jx-toggle auto-toggle"><input type="checkbox" role="switch" class="jx-toggle__control" data-automation="${e(id)}" aria-label="${e(name)}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}><span class="jx-toggle__track" aria-hidden="true"></span></label>`;
 
-function automationRow(s: Workspace, item: Automation, now: Date, running: boolean): string {
+function automationRow(
+  s: Workspace,
+  item: Automation,
+  now: Date,
+  running: boolean,
+  device: string | undefined,
+): string {
   const agent = findAgent(s, item.agentId);
   const next = nextRun(item, now);
   const where = item.browser ? 'In the browser' : item.web ? 'Uses the web' : '';
+  const elsewhere = runsHere(item, device) ? '' : 'On ' + (item.runsOn?.name ?? '');
   const status = running
     ? 'Working on it now'
     : next
       ? 'Next ' + relativeTime(next.toISOString(), now)
       : 'Off';
-  return `<li class="auto-row${item.enabled ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([agent?.name ?? '', `${daysText(item.days)} at ${item.time}`, where, status].filter(Boolean).join(' · '))}</span></span></button>${toggle(item.id, item.title, item.enabled)}</li>`;
+  return `<li class="auto-row${item.enabled ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([agent?.name ?? '', `${daysText(item.days)} at ${item.time}`, where, elsewhere, status].filter(Boolean).join(' · '))}</span></span></button>${toggle(item.id, item.title, item.enabled)}</li>`;
 }
 
 function issueRow(s: Workspace, native: boolean, unavailable: boolean): string {
@@ -62,12 +69,15 @@ export function automationsView(
     unavailable = false,
     running = new Set<string>(),
     now = new Date(),
+    device,
   }: {
     native: boolean;
     connected?: ReadonlySet<string>;
     unavailable?: boolean;
     running?: ReadonlySet<string>;
     now?: Date;
+    /** This computer. */
+    device?: string | undefined;
   },
 ): string {
   const items = s.automations ?? [];
@@ -89,7 +99,7 @@ export function automationsView(
     (items.length
       ? section(
           'On a schedule',
-          items.map((item) => automationRow(s, item, now, running.has(item.id))).join(''),
+          items.map((item) => automationRow(s, item, now, running.has(item.id), device)).join(''),
         )
       : '') +
     // Nothing can happen there before GitHub is connected.
@@ -106,7 +116,12 @@ export function automationsView(
   );
 }
 
-export function automationForm(s: Workspace, item: Automation | undefined, idea?: Idea): string {
+export function automationForm(
+  s: Workspace,
+  item: Automation | undefined,
+  idea?: Idea,
+  device?: string,
+): string {
   const start = item ?? idea;
   const chosen: readonly number[] = start?.days ?? [1, 2, 3, 4, 5];
   const cloud = s.agents.some((agent) => !modelStaysHere(s, agent.id));
@@ -155,6 +170,9 @@ export function automationForm(s: Workspace, item: Automation | undefined, idea?
         attrs: { required: true },
       }),
     ) +
+    (item && !runsHere(item, device)
+      ? `<div class="auto-device"><p class="small muted">Runs on ${e(item.runsOn?.name)}.</p>${button('automation-move', 'Run on this computer', item.id, 'text-button')}</div>`
+      : '') +
     `<p class="small muted">If Maxelle is closed at that time, it runs when you open it later that day.${cloud ? ' Each run sends a message to your model provider.' : ''}</p>` +
     '<div class="actions form-actions">' +
     (item

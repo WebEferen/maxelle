@@ -9,6 +9,9 @@ import {
   addAgent,
   addEvent,
   addTask,
+  enableAutomation,
+  removeAutomation,
+  saveAutomation,
   type Workspace,
 } from '@maxelle/core';
 import { freshState, synchronize, type SyncRequest } from './engine.js';
@@ -370,4 +373,70 @@ test('a device that joins again keeps what another one deleted meanwhile', async
   await phone.sync();
   assert.equal(laptop.workspace.tasks[0]?.title, 'Rent');
   assert.equal(phone.workspace.tasks[0]?.title, 'Rent');
+});
+
+const news = {
+  id: 'news',
+  title: 'News',
+  agentId: 'maxelle',
+  instruction: 'Read the news',
+  days: [1, 2],
+  time: '08:00',
+};
+
+test('automations travel, combine edits and are deleted everywhere', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const phone = new Device(sql, keys, saveAutomation(createWorkspace(), news));
+  const computer = new Device(sql, keys);
+  await phone.sync();
+  await computer.sync();
+  assert.equal(computer.workspace.automations?.[0]?.instruction, 'Read the news');
+  phone.workspace = saveAutomation(phone.workspace, { ...news, time: '09:30' });
+  computer.workspace = enableAutomation(computer.workspace, 'news', false);
+  for (const device of [phone, computer, phone]) await device.sync();
+  assert.deepEqual(phone.workspace.automations, computer.workspace.automations);
+  assert.equal(phone.workspace.automations?.[0]?.time, '09:30');
+  assert.equal(phone.workspace.automations?.[0]?.enabled, false);
+  phone.workspace = removeAutomation(phone.workspace, 'news');
+  await phone.sync();
+  await computer.sync();
+  assert.deepEqual(computer.workspace.automations, []);
+});
+
+test('a device that skipped a kind of record reads it after an update', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const phone = new Device(sql, keys, saveAutomation(createWorkspace(), news));
+  const old = new Device(sql, keys);
+  await phone.sync();
+  await old.sync();
+  // As an older version left it: the place in the history moved on, the record is not here.
+  delete old.state.format;
+  for (const [id, { key }] of Object.entries(old.state.known))
+    if (key.startsWith('automation:')) delete old.state.known[id];
+  old.workspace = { ...old.workspace };
+  delete old.workspace.automations;
+  await old.sync();
+  await phone.sync();
+  for (const { workspace } of [old, phone]) assert.equal(workspace.automations?.length, 1);
+});
+
+test('records of a newer version are left alone', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const here = new Device(sql, keys);
+  await here.sync();
+  const id = await keys.name('dream:1');
+  const sealed = await keys.seal(id, { key: 'dream:1', value: { id: '1' } });
+  await synchronizeAccount(sql, 'user_1', {
+    proof: keys.proof,
+    cursor: here.state.cursor,
+    push: [{ id, base: 0, sealed }],
+  });
+  await here.sync();
+  here.workspace = addTask(here.workspace, { title: 'Still works' });
+  await here.sync();
+  const all = await synchronizeAccount(sql, 'user_1', { proof: keys.proof, cursor: 0, push: [] });
+  assert.equal(all.changes.find((change) => change.id === id)?.sealed, sealed);
 });

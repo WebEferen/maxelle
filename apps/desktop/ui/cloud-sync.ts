@@ -67,7 +67,7 @@ export class CloudSync {
   private set(patch: Partial<CloudView>): void {
     const next = { ...this.view, ...patch };
     const quiet = (Object.keys(next) as (keyof CloudView)[]).every(
-      (key) => next[key] === this.view[key],
+      (key) => JSON.stringify(next[key]) === JSON.stringify(this.view[key]),
     );
     this.view = next;
     if (!quiet) this.host.changed();

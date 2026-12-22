@@ -1,6 +1,15 @@
 import type { Workspace } from '../core/index.js';
 import type { Keys } from './seal.js';
-import { assemble, mergeRecord, same, split, type Fields, type Records } from './records.js';
+import {
+  assemble,
+  format,
+  mergeRecord,
+  same,
+  split,
+  understood,
+  type Fields,
+  type Records,
+} from './records.js';
 
 export interface Change {
   id: string;
@@ -39,6 +48,8 @@ export interface SyncState {
   known: Record<string, Known>;
   /** Whose API keys were exchanged so far. */
   vault?: string[];
+  /** Which kinds of records this device could read so far. */
+  format?: number;
 }
 /** The API keys this device holds, for the providers it can use. */
 export interface Vault {
@@ -87,14 +98,15 @@ export async function synchronize(
 ): Promise<{ workspace: Workspace; state: SyncState; vault: Record<string, string> }> {
   const names = [...(vault?.names ?? [])].sort();
   const mine = (key: string) => names.includes(key.slice(vaultKey.length));
-  // Keys that were left out before are only found by reading everything again.
-  const fresh = names.some((name) => !before.vault?.includes(name));
+  // What was left out before is only found by reading everything again.
+  const fresh = before.format !== format || names.some((name) => !before.vault?.includes(name));
   const state: SyncState = {
     cursor: fresh ? 0 : before.cursor,
     known: Object.fromEntries(
       Object.entries(before.known).filter(([, { key }]) => !key.startsWith(vaultKey) || mine(key)),
     ),
     vault: names,
+    format,
   };
   // Only a new device reads from the start, so first make sure the copy was not erased meanwhile.
   if (fresh && before.cursor) await send({ proof: keys.proof, cursor: before.cursor, push: [] });
@@ -140,7 +152,7 @@ export async function synchronize(
         }
         const { key, value } = envelope(await keys.open(id, sealed));
         if (key.startsWith(vaultKey)) await receive(id, key, seq, value);
-        else incoming.set(id, { key, seq, value });
+        else if (understood(key)) incoming.set(id, { key, seq, value });
       }
       state.cursor = answer.cursor;
       if (!answer.more) break;

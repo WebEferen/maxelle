@@ -1,5 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { parseWorkspace, reminders, type Workspace } from '../core/index.js';
+import { hostname } from 'node:os';
+import {
+  claimAutomations,
+  parseWorkspace,
+  reminders,
+  type Device,
+  type Workspace,
+} from '../core/index.js';
 import { cloud } from '../sync/cloud.js';
 import {
   freshState,
@@ -26,6 +33,8 @@ export interface AccountState {
   error: string;
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
+  /** Tells which computer runs a synced automation. Stays the same after signing out. */
+  device?: Device;
 }
 interface Session {
   user: string;
@@ -182,7 +191,20 @@ export function createAccount({
   }
   const send = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
+  function device(): Device | undefined {
+    if (!durable) return undefined;
+    let id = read<string>('device');
+    if (!id) write('device', (id = randomUUID()));
+    const name = hostname()
+      .replace(/\.(local|lan|home)$/i, '')
+      .replaceAll('-', ' ')
+      .trim()
+      .slice(0, 80);
+    return { id, name: name || 'Computer' };
+  }
+
   function status(): AccountState {
+    const here = device();
     const saved = read<Session>('session');
     if (attempt && attempt.ends < Date.now()) attempt = undefined;
     return {
@@ -190,6 +212,7 @@ export function createAccount({
       label: saved?.label ?? '',
       error,
       keys: read('keys') !== false,
+      ...(here ? { device: here } : {}),
     };
   }
 
@@ -276,7 +299,19 @@ export function createAccount({
         const keys = await openKeys(code);
         const before = read<SyncState>('state') ?? freshState();
         const held = read('keys') === false ? undefined : heldKeys(body.apiKeys);
-        const result = await synchronize(workspace, before, keys, send, held);
+        const here = device();
+        const claim = (next: Workspace) => (here ? claimAutomations(next, here) : next);
+        let result = await synchronize(claim(workspace), before, keys, send, held);
+        const claimed = claim(result.workspace);
+        // One made on the phone just arrived, and the other devices should know who runs it.
+        if (claimed !== result.workspace)
+          result = await synchronize(
+            claimed,
+            result.state,
+            keys,
+            send,
+            held && { names: held.names, values: result.vault },
+          );
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
         error = '';
         const ticket = randomUUID();

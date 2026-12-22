@@ -77,3 +77,25 @@ test('incomplete or foreign settings are refused', () => {
   saved.automations[0].agentId = 'nobody';
   assert.throws(() => core.parseWorkspace(saved));
 });
+
+test('an automation runs on one computer, and can move to another', () => {
+  const home = { id: 'home', name: 'Home' };
+  const work = { id: 'work', name: 'Work' };
+  const early = new Date(2026, 11, 21, 7);
+  const later = new Date(2026, 11, 21, 9);
+  let state = core.saveAutomation(
+    core.createWorkspace(),
+    { id: 'a', title: 'News', agentId: 'maxelle', instruction: 'Read', days: [1], time: '08:00' },
+    early,
+  );
+  assert.equal(core.dueAutomations(state, later, 'home').length, 1);
+  state = core.claimAutomations(state, home);
+  assert.equal(core.claimAutomations(state, work), state);
+  assert.equal(core.dueAutomations(state, later, 'work').length, 0);
+  assert.equal(core.dueAutomations(state, later).length, 0);
+  const edited = core.saveAutomation(state, { ...state.automations![0]!, title: 'Papers' }, early);
+  assert.deepEqual(edited.automations![0]!.runsOn, home);
+  state = core.moveAutomation(edited, 'a', work, early);
+  assert.equal(core.dueAutomations(state, later, 'work').length, 1);
+  assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(state))), state);
+});

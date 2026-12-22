@@ -12,7 +12,7 @@ const problem = (error: string) =>
   error ? `<p class="set-hint set-problem" role="alert">${e(error)}</p>` : '';
 
 const what =
-  '<p class="set-lead">Your conversations, tasks, calendar, agents and profile sync. They are encrypted on this device first, so nobody at Maxelle can read them. Memory, learned routines, automations and connections stay on this device.</p>';
+  '<p class="set-lead">Your conversations, tasks, calendar, agents, automations and profile sync. They are encrypted on this device first, so nobody at Maxelle can read them. Memory, learned routines and connections stay on this device.</p>';
 
 export function accountSection(view: CloudView | undefined, now: Date): string {
   if (!view) return '<p class="set-lead">Syncing between devices works in the desktop app.</p>';

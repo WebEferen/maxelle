@@ -87,7 +87,7 @@ Everything else is optional. You can turn on learning, connections and control o
 - **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
 - **Conversations stay apart.** An agent that needs something from another chat asks first and shows which ones. Your answer covers that one reply.
 - **Doing things for you is a permission of its own.** Agents start nothing by themselves. They never type passwords or card numbers, and stay out of password managers, terminals and system settings. Escape stops them.
-- **Syncing is optional and end-to-end encrypted.** Sign in and your conversations, tasks, calendar, agents and profile follow you to another computer. The key is a code only you have. API keys for models travel in the same encrypted copy, and a switch in Settings keeps them out. Memory, routines, automations and connections do not sync.
+- **Syncing is optional and end-to-end encrypted.** Sign in and your conversations, tasks, calendar, agents, automations and profile follow you to another computer. An automation runs on one computer, and you choose which. The key is a code only you have. API keys for models travel in the same encrypted copy, and a switch in Settings keeps them out. Memory, routines and connections do not sync.
 - **Everything it did is listed**, with the reason and the records it used.
 - **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
 

@@ -730,6 +730,7 @@ function render(background = false) {
       connected: connectedProviders(),
       unavailable: issueServiceUnavailable(),
       running: runningAutomations,
+      device: cloud.view.device?.id,
     });
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
@@ -1279,7 +1280,13 @@ async function checkAutomations() {
   if (!native || checkingAutomations || store.conflicted) return;
   checkingAutomations = true;
   try {
-    for (const item of core.dueAutomations(store.current)) await runAutomation(item.id, true);
+    // Without its own name this computer cannot tell which of them it should run.
+    if (!cloud.view.device) await cloud.start();
+    const due = () => core.dueAutomations(store.current, new Date(), cloud.view.device?.id);
+    if (!due().length) return;
+    // The phone may have changed or removed one since the last sync.
+    await cloud.run(false);
+    for (const item of due()) await runAutomation(item.id, true);
   } catch (err) {
     console.warn('Automations:', messageText(err));
   } finally {
@@ -1306,9 +1313,17 @@ async function automationAction(action: string, id: string) {
   if (action === 'automation-new')
     return modal('New automation', automationForm(store.current, undefined, findIdea(id)));
   if (!item) return;
-  if (action === 'automation-edit') return modal(item.title, automationForm(store.current, item));
+  if (action === 'automation-edit')
+    return modal(item.title, automationForm(store.current, item, undefined, cloud.view.device?.id));
   close();
   if (action === 'automation-run') return runAutomation(id, false);
+  if (action === 'automation-move') {
+    const { device } = cloud.view;
+    if (!device) return;
+    await commit((s) => core.moveAutomation(s, id, device));
+    render();
+    return notice(`${item.title} now runs on this computer.`);
+  }
   if (action === 'automation-delete') {
     await commit((s) => core.removeAutomation(s, id));
     render();

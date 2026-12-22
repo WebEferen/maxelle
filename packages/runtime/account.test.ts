@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { addTask, createWorkspace, type Workspace } from '../core/index.js';
+import { addTask, saveAutomation, createWorkspace, type Workspace } from '../core/index.js';
 import { cloud } from '../sync/cloud.js';
 import {
   accountExists,
@@ -115,7 +115,9 @@ test('the first device makes a code and the second one needs it', async () => {
   const laptop = device(request);
   assert.equal(laptop.account.status().state, 'off');
   assert.equal(await laptop.signIn('ann'), true);
-  assert.deepEqual(laptop.account.status(), {
+  const { device: named, ...shown } = laptop.account.status();
+  assert.ok(named?.id && named.name);
+  assert.deepEqual(shown, {
     state: 'on',
     label: 'ann@example.com',
     error: '',
@@ -229,7 +231,7 @@ test('erasing the copy leaves every device with its own data', async () => {
   await other.sync();
   await laptop.account.act('erase', {});
   assert.equal(laptop.account.status().state, 'off');
-  assert.equal([...laptop.secrets.keys()].length, 0);
+  assert.deepEqual([...laptop.secrets.keys()], ['account:device']);
   await assert.rejects(other.sync(), { status: 410 });
   assert.equal(other.account.status().state, 'off');
   assert.equal(other.workspace.tasks.length, 1);
@@ -246,4 +248,29 @@ test('someone else’s sign-in and a missing credential store are refused', asyn
   assert.equal(laptop.account.status().state, 'signing-in');
   await assert.rejects(device(request, false).account.act('sign-in', {}), { status: 503 });
   await assert.rejects(laptop.account.act('constructor', {}), { status: 404 });
+});
+
+test('one computer takes an automation, and the other one sees who runs it', async () => {
+  const { request } = await world();
+  const laptop = device(request);
+  const studio = device(request);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  await studio.signIn('ann');
+  await studio.account.act('code', { code: await laptop.code() });
+  laptop.workspace = saveAutomation(laptop.workspace, {
+    id: 'news',
+    title: 'News',
+    agentId: 'maxelle',
+    instruction: 'Read the news',
+    days: [1],
+    time: '08:00',
+  });
+  await laptop.sync();
+  await studio.sync();
+  const { id } = laptop.account.status().device!;
+  assert.equal(laptop.workspace.automations?.[0]?.runsOn?.id, id);
+  assert.equal(studio.workspace.automations?.[0]?.runsOn?.id, id);
+  await laptop.account.act('leave', {});
+  assert.equal(laptop.account.status().device?.id, id);
 });

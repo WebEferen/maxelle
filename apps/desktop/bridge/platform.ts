@@ -3,6 +3,7 @@ import {
   efforts,
   parseSteps,
   parseWorkspace,
+  type Device,
   type Effort,
   type MessageStep,
   type WorkItem,
@@ -222,11 +223,13 @@ export interface CloudAccount {
   error: string;
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
+  /** This computer, as synced automations know it. */
+  device?: Device;
 }
 export type CloudStep = 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off';
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
-  const { state, label, error, keys } = value;
+  const { state, label, error, keys, device } = value;
   if (state !== 'off' && state !== 'signing-in' && state !== 'code' && state !== 'on')
     return unexpected('account');
   return {
@@ -234,6 +237,7 @@ function cloudAccount(value: unknown): CloudAccount {
     label: String(label ?? ''),
     error: String(error ?? ''),
     keys: keys !== false,
+    ...(record(device) ? { device: { id: String(device.id), name: String(device.name) } } : {}),
   };
 }
 export const cloudStatus = async (): Promise<CloudAccount> =>

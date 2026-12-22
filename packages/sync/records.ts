@@ -4,7 +4,13 @@ export type Fields = Record<string, unknown>;
 /** Records by a readable key such as task:abc. A missing key means there is no such record. */
 export type Records = Map<string, Fields>;
 
-/** Model choice, learned routines, schedules and rules stay on the device they were made on. */
+const kinds = ['profile', 'agent', 'group', 'room', 'message', 'task', 'event', 'automation'];
+/** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
+export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
+/** Goes up with every new kind, so that devices read again what they skipped before. */
+export const format = 2;
+
+/** The default model, learned routines and rules stay on the device they were made on. */
 export function split(workspace: Workspace): Records {
   const records: Records = new Map();
   records.set('profile', { ...workspace.profile });
@@ -17,6 +23,7 @@ export function split(workspace: Workspace): Records {
   }
   for (const task of workspace.tasks) records.set('task:' + task.id, { ...task });
   for (const event of workspace.events) records.set('event:' + event.id, { ...event });
+  for (const item of workspace.automations ?? []) records.set('automation:' + item.id, { ...item });
   return records;
 }
 
@@ -124,7 +131,8 @@ export function assemble(current: Workspace, records: Records, known: Records): 
       messages: list,
     };
   });
-  for (const { agentId } of current.automations ?? []) need(agentId);
+  const automations = ordered(records, 'automation', current.automations ?? []);
+  for (const { agentId } of automations) need(String(agentId));
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
   // Each device removed a different one of the last agents.
   if (!agents.length && current.agents[0]) need(current.agents[0].id);
@@ -144,5 +152,6 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     tasks,
     events: ordered(records, 'event', current.events),
     ...(groups.length || current.roomGroups ? { roomGroups: groups } : {}),
+    ...(automations.length || current.automations ? { automations } : {}),
   });
 }

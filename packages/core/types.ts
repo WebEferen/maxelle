@@ -118,6 +118,11 @@ export interface Workspace {
   audit?: AuditEntry[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
+/** A computer of the person. */
+export interface Device {
+  id: string;
+  name: string;
+}
 export interface Automation {
   id: string;
   title: string;
@@ -136,6 +141,8 @@ export interface Automation {
   lastRun: string;
   /** Runs planned before this moment are skipped. */
   since: string;
+  /** Synced to every device, done by this one. Nothing means the first computer that sees it. */
+  runsOn?: Device;
 }
 export interface Reminder {
   id: string;

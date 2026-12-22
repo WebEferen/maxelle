@@ -538,3 +538,10 @@ dialog .form-actions {
       color 160ms ease;
   }
 }
+
+.auto-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
