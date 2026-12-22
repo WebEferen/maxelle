@@ -1,4 +1,6 @@
 import { escapeText as e, field, input } from '@maxelle/design-system';
+import { renderSVG } from 'uqr';
+import { pairText } from '../../../../packages/sync/pair.js';
 import type { CloudView } from '../cloud-sync.js';
 import { relativeTime } from '../relative-time.js';
 import { act } from './activity.js';
@@ -84,7 +86,10 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
 }
 
 export const codeDialog = (code: string): string =>
-  `<p class="set-hint">Keep it in your password manager. Anyone with this code and your sign-in can read your data.</p><p class="cloud-code" translate="no">${e(code)}</p>` +
+  '<p class="set-hint">On your phone, sign in to Maxelle and choose Scan the code. You can also type it.</p>' +
+  `<div class="cloud-qr" role="img" aria-label="QR code with your sync code">${renderSVG(pairText(code), { ecc: 'M', border: 4 })}</div>` +
+  `<p class="cloud-code" translate="no">${e(code)}</p>` +
+  '<p class="set-hint">Keep it in your password manager. Anyone with this code and your sign-in can read your data.</p>' +
   `<div class="form-actions">${act('cloud-code-copy', 'Copy code', { variant: 'primary' })}</div>`;
 
 export const eraseDialog = (): string =>

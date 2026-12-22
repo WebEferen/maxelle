@@ -13,6 +13,7 @@ import {
 } from '@maxelle/core';
 import { freshState, synchronize, type SyncRequest } from './engine.js';
 import { mergeRecord } from './records.js';
+import { pairCode, pairText } from './pair.js';
 import { createCode, openKeys, type Keys } from './seal.js';
 import {
   dispatchAlerts,
@@ -275,4 +276,10 @@ test('a malformed request changes nothing', async () => {
   ])
     await assert.rejects(async () => synchronizeAccount(sql, 'user_1', body), { status: 400 });
   assert.equal((await db.query('select * from accounts')).rows.length, 0);
+});
+
+test('a scanned code is the one that was shown, and other QR codes are ignored', async () => {
+  const code = await createCode();
+  assert.equal(pairCode(pairText(code)), code);
+  assert.equal(pairCode('https://example.com/' + code), undefined);
 });
