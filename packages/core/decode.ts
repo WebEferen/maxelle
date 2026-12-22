@@ -1,6 +1,7 @@
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
+import { decodeConnect, type MessageConnect } from './connect-offer.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
@@ -177,6 +178,13 @@ function offered(value: unknown): MessageAutomation {
     return invalid('message.automation');
   return { state: v.state, offer, id: optionalString(v.id, id) };
 }
+function connect(value: unknown): MessageConnect {
+  const v = object(value, 'message.connect');
+  const wanted = decodeConnect(v);
+  if (!wanted || (v.state !== 'offered' && v.state !== 'connected' && v.state !== 'dismissed'))
+    return invalid('message.connect');
+  return { state: v.state, ...wanted };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -193,6 +201,7 @@ function message(value: unknown): Message {
     ...(v.control === undefined ? {} : { control: control(v.control) }),
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
+    ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };
 }
@@ -329,6 +338,7 @@ function scheduled(value: unknown, agents: Set<string>): Automation {
     days,
     time: clock(v.time),
     ...(v.web === true ? { web: true } : {}),
+    ...(v.browser === true ? { browser: true } : {}),
     enabled: bool(v.enabled, 'automations.enabled'),
     roomId: optionalString(v.roomId, id),
     lastRun: optionalString(v.lastRun, civilDay),

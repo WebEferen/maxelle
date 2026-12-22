@@ -141,3 +141,75 @@
   color: #bdbdbd;
   font-size: 13px;
 }
+
+/* Connecting a service. What is typed here never joins the conversation. */
+.connect-form {
+  display: grid;
+  gap: 12px;
+  padding: 4px 14px 14px;
+}
+.connect-card .connector-guide {
+  font-size: 13px;
+}
+.connect-safe {
+  display: flex;
+  gap: 9px;
+  margin: 0;
+  color: #b4b4b4;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.connect-safe svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.connect-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.connect-lead,
+.connect-problem {
+  margin: 0;
+  padding: 12px 14px 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.connect-lead {
+  color: #bdbdbd;
+}
+.connect-problem {
+  padding-top: 0;
+  padding-bottom: 12px;
+  color: #fff;
+}
+.plan-card .connect-options {
+  padding: 4px 6px;
+}
+.plan-card .connect-options li {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.connect-option {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 9px 8px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.connect-option:hover {
+  background: #ffffff0f;
+}
+.connect-option span {
+  color: #d9d9d9;
+  font-size: 13px;
+}
+.connect-option small {
+  color: #a9a9a9;
+  font-size: 12.5px;
+}

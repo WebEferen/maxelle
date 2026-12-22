@@ -38,6 +38,18 @@ document.addEventListener('click', (event) => {
   if (button instanceof HTMLElement)
     void invoke?.('control_banner_answer', { answer: button.dataset.answer });
 });
+// Anywhere but a button carries the window.
+let pressed: { x: number; y: number } | undefined;
+addEventListener('pointerdown', (event) => {
+  const onButton = event.target instanceof Element && event.target.closest('button');
+  pressed = event.button || onButton ? undefined : { x: event.screenX, y: event.screenY };
+});
+addEventListener('pointermove', (event) => {
+  if (!pressed || Math.hypot(event.screenX - pressed.x, event.screenY - pressed.y) < 4) return;
+  pressed = undefined;
+  void invoke?.('plugin:window|start_dragging');
+});
+addEventListener('pointerup', () => (pressed = undefined));
 void host?.event?.listen?.('control-state', ({ payload }) => show(payload));
 void invoke?.('control_banner_state').then(show);
 

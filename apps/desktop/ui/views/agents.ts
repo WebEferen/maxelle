@@ -12,29 +12,40 @@ export function agentDialog(agent: Agent) {
     '</span><p>' +
     e(agent.instructions) +
     '</p></div></div>' +
-    button('start-with', 'Start conversation', agent.id, 'primary')
+    '<div class="actions">' +
+    button('edit-agent', 'Edit', agent.id) +
+    button('start-with', 'Start conversation', agent.id, 'primary') +
+    '</div>'
   );
 }
-export function newAgentDialog() {
+export function agentForm(agent?: Agent) {
   return (
-    '<form id="agent-form" class="stack">' +
+    '<form id="agent-form" class="stack" data-id="' +
+    e(agent?.id ?? '') +
+    '">' +
     field(
       'Name',
-      input({ name: 'name', attrs: { required: true, maxlength: 60, autocomplete: 'off' } }),
+      input({
+        name: 'name',
+        value: agent?.name ?? '',
+        attrs: { required: true, maxlength: 60, autocomplete: 'off' },
+      }),
     ) +
     field(
       'Role',
       input({
         name: 'role',
+        value: agent?.role ?? '',
         attrs: { required: true, maxlength: 100, placeholder: 'For example, project assistant' },
       }),
     ) +
     field(
       'What should this agent do?',
-      '<textarea name="instructions" rows="3" required maxlength="1600"></textarea>',
+      '<textarea name="instructions" rows="5" required maxlength="4000">' +
+        e(agent?.instructions ?? '') +
+        '</textarea>',
     ) +
-    '' +
-    submit('Add to team', 'primary') +
+    submit(agent ? 'Save' : 'Add to team', 'primary') +
     '</form>'
   );
 }

@@ -152,7 +152,7 @@ export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingCon
   await ctx.commit((state) => finishOnboardingState(state, current));
   draft = undefined;
   if (seed) await ctx.startRoom(seed);
-  else ctx.go(current.replay ? 'settings' : 'team');
+  else ctx.go(current.replay ? 'settings' : 'home');
 }
 
 export async function onboardingAction(action: string, ctx: OnboardingContext) {

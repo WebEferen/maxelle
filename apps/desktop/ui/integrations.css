@@ -407,3 +407,38 @@
     transition: none;
   }
 }
+.connector-search input {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 14px;
+  padding: 7px 14px;
+  border: 1px solid var(--jx-edge-soft);
+  border-radius: 999px;
+  background: #1a1a1a;
+  color: var(--jx-ink);
+  font-size: 14px;
+}
+.connector-group {
+  margin-top: 22px;
+}
+.connector-group h2 {
+  margin: 0;
+  color: #a4a4a4;
+  font-size: 12px;
+  line-height: 28px;
+  letter-spacing: 0;
+}
+.connector-group .connectors {
+  margin-top: 2px;
+}
+.connector-group[hidden],
+.connectors [hidden] {
+  display: none;
+}
+.integration-letter {
+  font-size: 20px;
+  font-weight: 700;
+}
+.connector .integration-letter {
+  font-size: 24px;
+}

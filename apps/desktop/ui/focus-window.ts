@@ -329,10 +329,23 @@ buttons.addEventListener('click', (event) => {
 // One press either opens the bar or carries the head to another place.
 let pressed: { x: number; y: number } | undefined;
 let carried = false;
-head.addEventListener('pointerdown', (event) => {
-  pressed = event.button === 0 ? { x: event.screenX, y: event.screenY } : undefined;
+// Everything but fields and small buttons carries it, the card with a result too.
+addEventListener('pointerdown', (event) => {
+  const own =
+    event.target instanceof Element && event.target.closest('input, textarea, [data-do], a');
+  pressed = event.button || own ? undefined : { x: event.screenX, y: event.screenY };
   carried = false;
 });
+addEventListener(
+  'click',
+  (event) => {
+    // A click made by the keyboard has no press before it.
+    if (!carried || !event.detail) return;
+    carried = false;
+    event.stopPropagation();
+  },
+  true,
+);
 addEventListener('pointermove', (event) => {
   if (!pressed || Math.hypot(event.screenX - pressed.x, event.screenY - pressed.y) < 4) return;
   pressed = undefined;
@@ -340,11 +353,7 @@ addEventListener('pointermove', (event) => {
   void call('plugin:window|start_dragging');
 });
 addEventListener('pointerup', () => (pressed = undefined));
-head.addEventListener('click', (event) => {
-  // A click made by the keyboard has no press before it.
-  if (carried && event.detail) return void (carried = false);
-  void setOpen(!open);
-});
+head.addEventListener('click', () => void setOpen(!open));
 addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (dictation.state.phase !== 'idle') void dictation.discard();

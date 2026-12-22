@@ -2,9 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
   "description": "Workspace, native reminders and user-configured models for the bundled Maxelle UI.",
-  "windows": [
-    "main"
-  ],
+  "windows": ["main"],
   "permissions": [
     "allow-load-workspace",
     "allow-save-workspace",
@@ -22,6 +20,7 @@
     "allow-permission-request",
     "allow-permission-open",
     "allow-app-reopen",
+    "allow-open-link",
     "allow-control-banner",
     "allow-focus-state",
     "allow-focus-veil",

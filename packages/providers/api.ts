@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import type { Message, Ollama } from 'ollama';
 import { reasons } from './models.js';
-import type { ModelAdapter } from './registry.js';
+import type { ModelAdapter, ModelContext, ModelTurn } from './registry.js';
 
 const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: 'error' });
 
@@ -35,10 +35,48 @@ function decodeArguments(text: string): Record<string, unknown> {
   return {};
 }
 
+async function searched(
+  client: OpenAI,
+  { model, messages, effort }: Pick<ModelTurn, 'model' | 'messages' | 'effort'>,
+  { signal, onText, onSearch }: Pick<ModelContext, 'signal' | 'onText' | 'onSearch'>,
+): Promise<string> {
+  const events = await client.responses.create(
+    {
+      model,
+      input: messages,
+      store: false,
+      stream: true,
+      max_output_tokens: 16_384,
+      tools: [{ type: 'web_search' }],
+      // Search does not work with the lowest level.
+      ...(effort && reasons(model)
+        ? { reasoning: { effort: effort === 'minimal' ? 'low' : effort } }
+        : {}),
+    },
+    { signal },
+  );
+  let text = '';
+  for await (const event of events) {
+    if (event.type === 'response.output_text.delta') {
+      text += event.delta;
+      onText?.(text);
+    } else if (
+      event.type === 'response.output_item.done' &&
+      event.item.type === 'web_search_call'
+    ) {
+      // The typings of this SDK version leave the query out.
+      const { action } = event.item as { action?: { query?: string } };
+      onSearch?.(action?.query || 'web');
+    } else if (event.type === 'response.failed' || event.type === 'error')
+      throw new Error('OpenAI did not finish this turn.');
+  }
+  return text;
+}
+
 export function openaiAdapter(load: OpenAILoader = () => import('openai')): ModelAdapter {
   return {
     id: 'openai',
-    async generate({ model, messages, effort }, { apiKey, signal, tools, onText }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools, onText, onSearch }) {
       const key = apiKey ?? process.env.OPENAI_API_KEY;
       if (!key) throw new Error('Add an OpenAI API key in Settings.');
       const { default: OpenAI } = await load();
@@ -90,6 +128,14 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
           dropOldViews(thread);
         }
         throw new Error('The task took too many steps.');
+      }
+      if (onSearch) {
+        try {
+          return await searched(client, { model, messages, effort }, { signal, onText, onSearch });
+        } catch (error) {
+          // Older models know no search. They still answer from what they know.
+          if (!(error instanceof OpenAI.BadRequestError)) throw error;
+        }
       }
       const request = {
         model,

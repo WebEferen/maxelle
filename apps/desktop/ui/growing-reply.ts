@@ -1,4 +1,5 @@
 import type { Agent } from '@maxelle/core';
+import type { ThreadFollow } from './thread-follow.js';
 import { renderMarkdown } from './markdown.js';
 
 const pollMs = 120;
@@ -28,10 +29,12 @@ export class GrowingReply {
   #replies = new Map<string, Growing>();
   #root: ParentNode | undefined;
   #names: string[] = [];
+  readonly #follow: ThreadFollow;
   readonly #read: (draft: string) => Promise<string>;
 
-  constructor(read: (draft: string) => Promise<string>) {
+  constructor(read: (draft: string) => Promise<string>, follow: ThreadFollow) {
     this.#read = read;
+    this.#follow = follow;
   }
 
   /** What can be shown now, for places outside the conversation. */
@@ -80,11 +83,9 @@ export class GrowingReply {
     const body = place?.querySelector('.msg-body');
     if (!place || !body || !reply?.shown || place.dataset.live !== roomId) return;
     const thread = place.closest('.chat-thread');
-    const atEnd = thread
-      ? thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80
-      : false;
+    if (thread) this.#follow.read(thread);
     place.hidden = false;
     body.innerHTML = renderMarkdown(reply.ready.slice(0, reply.shown), 'live', this.#names);
-    if (thread && atEnd) thread.scrollTop = thread.scrollHeight;
+    if (thread) this.#follow.settle(thread);
   }
 }

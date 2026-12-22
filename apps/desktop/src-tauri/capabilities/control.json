@@ -3,5 +3,10 @@
   "identifier": "control-window",
   "description": "The status window shown while an agent works in other apps.",
   "windows": ["control"],
-  "permissions": ["allow-control-banner-state", "allow-control-banner-answer", "core:event:allow-listen"]
+  "permissions": [
+    "allow-control-banner-state",
+    "allow-control-banner-answer",
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen"
+  ]
 }

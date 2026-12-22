@@ -2,6 +2,7 @@ import {
   isObject,
   type ConnectorGateway,
   type ConnectorRegistry,
+  type IntegrationRecord,
   type IntegrationStore,
   type McpManifest,
   type ReadTool,
@@ -10,7 +11,7 @@ import { ApiError } from './errors.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
 
 const CACHE_MS = 60_000;
-const MAX_CONNECTORS = 8;
+const MAX_CONNECTORS = 24;
 
 export function mcpManifest(
   registry: ConnectorRegistry,
@@ -25,6 +26,7 @@ export function mcpManifest(
 export function createGateway(
   store: IntegrationStore,
   registry: ConnectorRegistry,
+  credential: (source: IntegrationRecord) => Promise<string | undefined>,
   createClient?: McpFactory,
 ): ConnectorGateway {
   const cache = new Map<string, { key: string; at: number; tools: Promise<ReadTool[]> }>();
@@ -34,7 +36,7 @@ export function createGateway(
     if (source.kind !== 'mcp') throw new ApiError(400, 'This integration has no tools.');
     return mcpOperation(
       source,
-      store.token(id),
+      await credential(source),
       operation,
       input,
       createClient,
@@ -43,7 +45,8 @@ export function createGateway(
   }
 
   function list(id: string): Promise<ReadTool[]> {
-    const key = `${store.get(id).nonce}\n${store.token(id) ?? ''}`;
+    const source = store.get(id);
+    const key = `${source.nonce}\n${store.secret(source) ?? ''}`;
     const hit = cache.get(id);
     if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) return hit.tools;
     const tools = run(id, 'tools', {}).then((result) => ('tools' in result ? result.tools : []));

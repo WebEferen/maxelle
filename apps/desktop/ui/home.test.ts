@@ -22,17 +22,17 @@ test('the next line names the earliest timed thing still ahead today', () => {
   assert.equal(nextToday(state, at(18)), '');
 });
 
-test('home offers every agent, the team and a new agent from one menu, with names escaped', () => {
+test('home offers every agent and a new agent from one menu, with names escaped', () => {
   const state = core.addAgent(core.createWorkspace(), {
     name: '<Zoë>',
     role: 'Helper',
     instructions: 'Help.',
   });
-  const html = homeView(state, 'all');
+  const html = homeView(state, 'maxelle');
   for (const agent of state.agents) assert.ok(html.includes(`data-id="${agent.id}"`));
   assert.ok(html.includes('data-action="new-agent"'));
   assert.ok(html.includes('&lt;Zoë&gt;') && !html.includes('<Zoë>'));
-  assert.ok(!html.includes('team-roster'));
+  assert.ok(!html.includes('Whole team'));
   assert.ok(homeView(state, 'mira').includes('data-action="team-profile" data-id="mira"'));
 });
 

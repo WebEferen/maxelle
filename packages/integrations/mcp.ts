@@ -12,6 +12,7 @@ import {
 } from './contracts.js';
 import type { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import type { StreamableHTTPClientTransport as SdkTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { openAppleApp } from './apple.js';
 import { ApiError, checkUrl, readable } from './catalog.js';
 
 export type McpSource = Pick<IntegrationRecord, 'provider' | 'url'>;
@@ -104,13 +105,19 @@ function responseBody(response: IncomingMessage): ReadableStream<Uint8Array> {
   });
 }
 
-// Validate every DNS answer and connect to a checked address in the same request.
-// TLS still verifies the configured hostname. This fetch never follows a redirect.
 function endpointFetch(endpoint: string, deadline: AbortSignal): FetchLike {
-  return async (input, init = {}) => {
-    const url = new URL(input);
+  return publicFetch(deadline, (url) => {
     if (url.href !== endpoint)
       throw new ApiError(400, 'MCP tried to use an unconfigured endpoint.');
+  });
+}
+
+// Validate every DNS answer and connect to a checked address in the same request.
+// TLS still verifies the configured hostname. This fetch never follows a redirect.
+export function publicFetch(deadline: AbortSignal, check: (url: URL) => void): FetchLike {
+  return async (input, init = {}) => {
+    const url = new URL(input);
+    check(url);
     const signal = init.signal ? AbortSignal.any([deadline, init.signal]) : deadline;
     signal.throwIfAborted();
     const answers = await lookup(url.hostname, { all: true });
@@ -118,7 +125,7 @@ function endpointFetch(endpoint: string, deadline: AbortSignal): FetchLike {
       throw new ApiError(400, 'MCP endpoints must resolve only to public addresses.');
     const pin = answers.find((answer) => answer.family === 4) ?? answers[0];
     if (!pin) throw new ApiError(400, 'MCP domain has no usable address.');
-    const body = init.body;
+    const body = init.body instanceof URLSearchParams ? init.body.toString() : init.body;
     if (body != null && typeof body !== 'string' && !Buffer.isBuffer(body))
       throw new ApiError(400, 'Unsupported MCP request body.');
     return new Promise<Response>((resolve, reject) => {
@@ -166,6 +173,7 @@ export async function openMcpClient(
   manifest?: McpManifest,
   transportFetch: TransportFactory = endpointFetch,
 ): Promise<McpConnection> {
+  if (manifest?.app) return openAppleApp(manifest.app);
   let Client: typeof SdkClient, StreamableHTTPClientTransport: typeof SdkTransport;
   try {
     ({ Client } = await import('@modelcontextprotocol/sdk/client/index.js'));
@@ -234,6 +242,12 @@ async function toolsFrom(
   throw new ApiError(502, 'Remote server exceeded the tool catalog page limit.');
 }
 
+/** Only for our own scripts: a remote server could write anything here. */
+function spoken(result: JsonObject): string {
+  const first: unknown = Array.isArray(result.content) ? result.content[0] : undefined;
+  return isObject(first) && typeof first.text === 'string' ? first.text : 'Could not read the app.';
+}
+
 export async function mcpOperation(
   source: McpSource,
   token: unknown,
@@ -243,17 +257,27 @@ export async function mcpOperation(
   manifest?: McpManifest,
 ): Promise<OperationResult> {
   if (manifest?.requiresToken && !token)
-    throw new ApiError(400, 'Enter an access token for this integration.');
+    throw new ApiError(400, 'Enter an access token or sign in to this integration.');
   if (
     token !== undefined &&
-    (typeof token !== 'string' || token.length > 4096 || /[\s\x00-\x1f\x7f]/.test(token))
+    (typeof token !== 'string' || token.length > 16_384 || /[\s\x00-\x1f\x7f]/.test(token))
   )
     throw new ApiError(400, 'Invalid bearer token.');
-  const deadline = AbortSignal.timeout(18000);
+  // The first read on a Mac waits for the person to answer the system question.
+  const deadline = AbortSignal.timeout(manifest?.app ? 60_000 : 18_000);
   let client: McpConnection | undefined;
   try {
     client = await createClient(source, token, deadline, manifest);
     const tools = await toolsFrom(client, manifest, deadline);
+    // On a Mac only a real read shows whether the system allows it.
+    if (operation === 'test' && manifest?.app && tools[0]) {
+      const tried = await client.callTool(
+        { name: tools[0].name, arguments: { query: 'Maxelle', limit: 1 } },
+        undefined,
+        { signal: deadline, timeout: 60_000 },
+      );
+      if (isObject(tried) && tried.isError) throw new ApiError(502, spoken(tried));
+    }
     if (operation === 'test')
       return { ok: true, detail: `Connected. ${tools.length} available read tools.` };
     if (operation === 'tools') return { tools };
@@ -266,7 +290,11 @@ export async function mcpOperation(
       timeout: 10000,
     });
     if (!isObject(result)) throw new ApiError(502, 'Invalid MCP result.');
-    if (result.isError) throw new ApiError(502, 'The remote tool reported an error.');
+    if (result.isError)
+      throw new ApiError(
+        502,
+        manifest?.app ? spoken(result) : 'The remote tool reported an error.',
+      );
     if (JSON.stringify(result).length > 256 * 1024)
       throw new ApiError(502, 'Result is too large to display.');
     return { result };

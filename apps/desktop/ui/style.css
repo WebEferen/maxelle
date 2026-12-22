@@ -446,6 +446,13 @@ dialog .actions {
   background: #252525;
   color: var(--fg);
   box-shadow: 0 5px 25px #0008;
+  cursor: grab;
+  touch-action: none;
+  translate: var(--moved, 0 0);
+}
+.toast[data-moving] {
+  cursor: grabbing;
+  user-select: none;
 }
 .glass {
   background:

@@ -510,6 +510,12 @@ export const permissionOpen = (kind: string): Promise<void> =>
 /** Some permissions count only after the app starts again. */
 export const appReopen = (): Promise<void> => callVoid('app_reopen');
 
+/** Opens a web page in the person's own browser. */
+export async function openLink(url: string): Promise<void> {
+  if (native) return callVoid('open_link', { url });
+  window.open(url, '_blank', 'noopener');
+}
+
 export type VoiceEngine = 'device' | 'openai';
 /** Whether this computer can turn speech in the given language into text without the network. */
 export async function voiceOnDevice(language: string): Promise<boolean> {

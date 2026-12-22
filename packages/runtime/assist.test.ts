@@ -350,3 +350,39 @@ test('a result cannot carry its text into a connector the user did not name', as
     ['jira', 'github'],
   );
 });
+
+test('the web is open to the reply only while nothing private was read', async () => {
+  const offered: boolean[] = [];
+  const replies = [
+    '{"action":"call","connector":"n","tool":"read","arguments":{}}',
+    '{"action":"answer"}',
+    'Done.',
+    'Found.',
+  ];
+  const assist = createAssist(async (_, __, onSearch) => {
+    offered.push(!!onSearch);
+    onSearch?.('ferry times');
+    return { text: replies.shift() };
+  });
+  const input = {
+    provider: 'openai',
+    model: 'small',
+    search: true,
+    messages: [{ role: 'user', content: 'hi' }],
+  };
+  const tools = [{ name: 'read', description: '', readOnly: true as const }];
+  const call = async () => ({ content: [{ type: 'text', text: 'private' }] });
+  const read = await assist(input, {
+    tools: async () => [{ id: 'n', name: 'Notes', provider: 'n', tools }],
+    call,
+  });
+  assert.deepEqual(
+    read.steps.map((step) => step.connector),
+    ['n'],
+  );
+  const open = await assist(input, { tools: async () => [], call });
+  assert.deepEqual(open.steps, [
+    { connector: 'web', connectorName: 'Web', tool: 'search', status: 'ok', detail: 'ferry times' },
+  ]);
+  assert.deepEqual(offered, [false, false, false, true]);
+});

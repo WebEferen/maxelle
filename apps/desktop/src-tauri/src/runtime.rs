@@ -3,7 +3,7 @@ use reqwest::{redirect::Policy, Client, Method};
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Mutex};
@@ -36,7 +36,7 @@ impl IntegrationRuntime {
             .no_proxy()
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(120))
+            .timeout(Duration::from_secs(200))
             .build()?;
         Ok(Self {
             process: Mutex::new(Process::default()),
@@ -179,6 +179,11 @@ impl Process {
         let mut child = command
             .spawn()
             .map_err(|_| "Could not start the bundled Node runtime.")?;
+        // Over the pipe, because other processes can read arguments and the environment.
+        if let Some(input) = child.stdin.as_mut() {
+            let key = super::provider::vault_key().unwrap_or_default();
+            let _ = writeln!(input, "{key}");
+        }
         let output = child.stdout.take();
         self.child = Some(child);
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -233,6 +238,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "integrations" | "inbox" | "accounts"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
+        ("POST", ["", "v1", "integrations", "find" | "access"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
         (
             "POST",
@@ -243,7 +249,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
             Some(Method::POST)
         }
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
-        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call"]) if valid_id(id) => {
+        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call" | "sign-in"])
+            if valid_id(id) =>
+        {
             Some(Method::POST)
         }
         _ => None,
@@ -512,6 +520,9 @@ mod tests {
             ("POST", "/v1/integrations/a-1/test"),
             ("POST", "/v1/integrations/a-1/tools"),
             ("POST", "/v1/integrations/a-1/call"),
+            ("POST", "/v1/integrations/a-1/sign-in"),
+            ("POST", "/v1/integrations/find"),
+            ("POST", "/v1/integrations/access"),
             ("POST", "/v1/models/reply"),
             ("POST", "/v1/assist"),
             ("POST", "/v1/control"),

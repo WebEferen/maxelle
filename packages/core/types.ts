@@ -1,3 +1,4 @@
+import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { MessagePlan } from './plan.js';
 import type { MessageControl } from './control.js';
@@ -45,6 +46,7 @@ export interface Message {
   control?: MessageControl;
   memory?: MessageMemory;
   automation?: MessageAutomation;
+  connect?: MessageConnect;
   /** Written by a schedule, not by the person. */
   automated?: boolean;
 }
@@ -109,8 +111,10 @@ export interface Automation {
   /** 0 is Sunday, as in Date. */
   days: number[];
   time: string;
-  /** Runs in the browser, because it needs something from the web. */
+  /** Needs something from the web. The model searches first, a browser opens only if that fails. */
   web?: boolean;
+  /** The person wants it done in a browser from the start. */
+  browser?: boolean;
   enabled: boolean;
   roomId: string;
   /** Local day of the last scheduled run. */

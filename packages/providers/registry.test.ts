@@ -251,3 +251,56 @@ test('a growing reply is reported by every provider that can', async (t) => {
     else process.env.ANTHROPIC_API_KEY = previous;
   }
 });
+
+test('search is switched on only when asked for, and each search is reported', async () => {
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  const modes: unknown[] = [];
+  const query: ClaudeQuery = async function* ({ options }) {
+    modes.push(options?.tools);
+    if (options?.maxTurns !== 1)
+      yield {
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 't',
+              name: 'WebSearch',
+              input: { query: 'ferry' },
+              caller: { type: 'direct' },
+            },
+          ],
+        },
+      };
+    yield { type: 'result', subtype: 'success', is_error: false, result: 'At nine.' };
+  };
+  class SearchingCodex {
+    startThread(options: { webSearchMode?: string }) {
+      modes.push(options.webSearchMode);
+      return {
+        run: async () => ({
+          finalResponse: 'At nine.',
+          items: [{ id: 's', type: 'web_search' as const, query: 'ferry' }],
+        }),
+      };
+    }
+  }
+  try {
+    const registry = createRegistry([
+      claudeAdapter(async () => ({ query })),
+      codexAdapter(async () => ({ Codex: SearchingCodex })),
+    ]);
+    for (const provider of registry.ids()) {
+      const searches: string[] = [];
+      const context = { apiKey: 'fixture', onSearch: (text: string) => void searches.push(text) };
+      await registry.reply({ ...input, provider }, context);
+      assert.deepEqual(searches, ['ferry']);
+      await registry.reply({ ...input, provider }, { apiKey: 'fixture' });
+    }
+    assert.deepEqual(modes, [['WebSearch', 'WebFetch'], [], 'live', 'disabled']);
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
+});

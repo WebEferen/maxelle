@@ -1,6 +1,16 @@
 import type { IncomingHttpHeaders } from 'node:http';
 
 export type ConnectorKind = 'mcp' | 'github-webhook' | 'webhook';
+/** How a server lets people in: freely, on the vendor's page, with an app of one's own, or by key. */
+export type Access = 'open' | 'sign-in' | 'own-app' | 'key';
+export type Category = 'mac' | 'everyday' | 'work' | 'creative' | 'developer';
+/** A server found in the public directory. Nobody has checked who runs it. */
+export interface FoundServer {
+  url: string;
+  name: string;
+  description: string;
+}
+export type AppleApp = 'mail' | 'calendar' | 'reminders' | 'notes' | 'contacts';
 export type JsonObject = Record<string, unknown>;
 
 export function isObject(value: unknown): value is JsonObject {
@@ -19,6 +29,8 @@ export interface ConnectorCatalogEntry {
   description: string;
   requiresToken: boolean;
   tokenHelp?: string;
+  access: Access;
+  category: Category;
 }
 
 export interface EventDetails {
@@ -50,6 +62,12 @@ export interface McpDefinition extends ManifestMetadata {
   tokenHelp?: string;
   /** A token shaped like email:api_token is sent as Basic auth. */
   basicAuth?: boolean;
+  access?: Access;
+  category?: Category;
+  /** An app on this Mac, read by a script. It has no address. */
+  app?: AppleApp;
+  /** What to ask for when signing in. Only reading. */
+  scope?: string;
   /** Accept any tool the server marks readOnlyHint true, as for a custom server. */
   readOnlyHinted?: boolean;
 }
@@ -130,7 +148,8 @@ export interface IntegrationStore {
     details: EventDetails,
   ): boolean;
   inbox(): InboxEvent[];
-  token(id: string): string | undefined;
+  secret(source: Pick<IntegrationRecord, 'id' | 'url'>): string | undefined;
+  keepSecret(source: Pick<IntegrationRecord, 'id' | 'url'>, value: string): void;
   list(): InstalledIntegration[];
   close(): void;
 }

@@ -43,7 +43,10 @@ pub async fn control_banner(app: AppHandle, state: Value) -> Result<(), String> 
     if let Some(window) = window {
         let _ = app.emit_to(LABEL, "control-state", state);
         if !window.is_visible().unwrap_or(false) {
-            place(&window);
+            // It stays where the person left it, unless that screen is gone.
+            if !matches!(window.current_monitor(), Ok(Some(_))) {
+                place(&window);
+            }
             let _ = window.show();
         }
         return Ok(());

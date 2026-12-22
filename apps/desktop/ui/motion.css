@@ -42,9 +42,6 @@
       opacity 180ms ease,
       transform 180ms ease;
   }
-  .toast:empty {
-    transform: translateY(8px);
-  }
 }
 @keyframes motion-enter {
   from {

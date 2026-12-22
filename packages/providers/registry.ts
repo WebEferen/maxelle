@@ -35,6 +35,8 @@ export interface ModelContext {
   apiKey?: string;
   signal: AbortSignal;
   tools?: ToolAccess;
+  /** Lets the model search the web, where the provider can. Gets each search it makes. */
+  onSearch?: (query: string) => void;
   /** Gets the whole reply so far, each time it grows. Not every provider can report it. */
   onText?: (text: string) => void;
 }
@@ -109,7 +111,7 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
   }
   return {
     ids: () => [...available.keys()],
-    async reply(request, { apiKey, signal, tools, onText } = {}) {
+    async reply(request, { apiKey, signal, tools, onText, onSearch } = {}) {
       const turn = validateTurn(request);
       const adapter = available.get(turn.provider);
       if (!adapter) throw new Error('Unknown provider.');
@@ -117,6 +119,7 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
         ...(apiKey === undefined ? {} : { apiKey }),
         ...(tools === undefined ? {} : { tools }),
         ...(onText === undefined ? {} : { onText }),
+        ...(onSearch === undefined ? {} : { onSearch }),
         signal: signal ?? AbortSignal.timeout(90_000),
       });
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {

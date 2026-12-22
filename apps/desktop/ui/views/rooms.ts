@@ -1,4 +1,5 @@
 import { automationCard } from './automation-card.js';
+import { connectCard } from './connect-card.js';
 import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
@@ -27,7 +28,7 @@ import {
   type IconName,
 } from '@maxelle/design-system';
 import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
-import { button, submit, findAgent, face, studioHead } from './shared.js';
+import { button, submit, findAgent, aboutFace, face, studioHead } from './shared.js';
 import { composer } from '../composer.js';
 import { modelLine } from '../model-line.js';
 import { renderMarkdown, renderPlain } from '../markdown.js';
@@ -230,14 +231,14 @@ export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set(
       agentArt('mira') +
       '" alt=""></div>' +
       '<h2>Nothing here yet</h2><p>Say what you are working on and pick who should help.</p>' +
-      btn('go', 'Start a conversation', { id: 'team', className: 'studio-secondary' }) +
+      btn('go', 'Start a conversation', { id: 'home', className: 'studio-secondary' }) +
       '</article>';
   return (
     '<section class="page studio-page log-page">' +
     studioHead(
       'Conversations',
       '<div class="thread-head-actions">' +
-        btn('go', 'New conversation', { id: 'team', className: 'studio-cta', pictogram: 'plus' }) +
+        btn('go', 'New conversation', { id: 'home', className: 'studio-cta', pictogram: 'plus' }) +
         menu({
           label: '',
           icon: icon('more'),
@@ -311,7 +312,7 @@ function messageTools(m: Message, saved: boolean) {
   );
 }
 
-function thread(s: Workspace, room: Room) {
+function thread(s: Workspace, room: Room, connects: UIState['connects']) {
   const saved = new Set(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
@@ -340,7 +341,7 @@ function thread(s: Workspace, room: Room) {
         e(m.id) +
         '">' +
         (assistant && start
-          ? face(agent, true) +
+          ? aboutFace(agent) +
             '<div class="msg-head"><strong>' +
             e(name) +
             '</strong>' +
@@ -352,6 +353,7 @@ function thread(s: Workspace, room: Room) {
         '</div>' +
         planCard(s, m) +
         automationCard(s, m) +
+        connectCard(m, connects?.of(m.id)) +
         recallCard(s, m) +
         controlCard(s, m) +
         memoryCard(s, m) +
@@ -436,7 +438,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     agentsButton(agents) +
     roomMenu(room) +
     '</header><div class="chat-thread" id="thread" role="log" aria-label="Messages">' +
-    (thread(s, room) || intro) +
+    (thread(s, room, ui.connects) || intro) +
     (live
       ? liveControl(ownName(s, activeAgent), live)
       : busy
@@ -459,7 +461,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           '</div>'
         : '') +
     (error && !busy ? replyError(error) : '') +
-    '</div>' +
+    '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
+    icon('arrow') +
+    '</button></div>' +
     composer({
       id: 'chat-compose',
       inputId: 'chat-input',

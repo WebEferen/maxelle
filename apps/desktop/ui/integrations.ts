@@ -14,6 +14,7 @@ import {
   icon,
   input as controlInput,
   titleBlock,
+  type IconName,
   toggle,
 } from '@maxelle/design-system';
 import type { IntegrationContext } from './types.js';
@@ -39,6 +40,7 @@ import {
   type Service,
 } from './integration-catalog.js';
 import { describeParameters, renderResult } from './integration-results.js';
+import { linkService, stopped } from './link-service.js';
 import type { ChatConnector } from './slash-text.js';
 import { toolIdeas } from './automation-ideas.js';
 
@@ -60,6 +62,8 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     url: 'https://api.githubcopilot.com/mcp/',
     description: 'Read repository information and approved tools.',
     requiresToken: true,
+    access: 'key',
+    category: 'developer',
   },
   {
     id: 'github-webhook',
@@ -68,6 +72,8 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     url: '',
     description: 'Receive repository events.',
     requiresToken: false,
+    access: 'open',
+    category: 'developer',
   },
   {
     id: 'jira',
@@ -76,6 +82,8 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     url: 'https://mcp.atlassian.com/v2/mcp',
     description: 'Search and read Jira work items through the Atlassian MCP server.',
     requiresToken: true,
+    access: 'key',
+    category: 'developer',
   },
   {
     id: 'linear',
@@ -84,6 +92,8 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     url: 'https://mcp.linear.app/mcp/readonly',
     description: 'Read Linear issues and projects through the read-only Linear endpoint.',
     requiresToken: true,
+    access: 'key',
+    category: 'developer',
   },
   {
     id: 'microsoft-learn',
@@ -92,6 +102,8 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     url: 'https://learn.microsoft.com/api/mcp',
     description: 'Search and read Microsoft technical documentation.',
     requiresToken: false,
+    access: 'open',
+    category: 'developer',
   },
 ];
 let catalog = previewCatalog;
@@ -102,6 +114,8 @@ let problem = '';
 let inboxProblem = false;
 let generation = 0;
 const pending = new Set<string>();
+let query = '';
+let signing = 0;
 const toolsById = new Map<string, ReadTool[]>();
 const checks = new Map<string, Check>();
 const inFlight = new Map<string, Promise<Check>>();
@@ -208,7 +222,13 @@ function runCheck(ctx: IntegrationContext, record: InstalledIntegration): Promis
 
 function checkInstalled(ctx: IntegrationContext) {
   for (const part of services(catalog, installed).flatMap((service) => service.parts))
-    if (part.record?.kind === 'mcp' && !needsToken(part) && !checks.has(part.record.id))
+    // A test of an app on this Mac would open that app.
+    if (
+      part.entry?.category !== 'mac' &&
+      part.record?.kind === 'mcp' &&
+      !needsToken(part) &&
+      !checks.has(part.record.id)
+    )
       runCheck(ctx, part.record).catch((error: unknown) => console.warn('Connection:', error));
 }
 
@@ -227,14 +247,33 @@ const stateOf = (part: Part) =>
 const statusBody = (state: PartStatus) =>
   `<strong><i aria-hidden="true"></i>${e(state.label)}</strong>${state.detail ? `<small>${e(state.detail)}</small>` : ''}`;
 
+const marks: Readonly<Record<string, IconName | undefined>> = {
+  'apple-calendar': 'calendar',
+  'google-calendar': 'calendar',
+  'apple-mail': 'mail',
+  gmail: 'mail',
+  'apple-notes': 'note',
+  'apple-reminders': 'tasks',
+  'apple-contacts': 'user',
+};
 function mark(service: Service) {
   const glyph = (['github', 'jira', 'linear'] as const).find((name) => name === service.key);
+  const plain = marks[service.key];
+  if (plain) return `<span class="integration-mark" aria-hidden="true">${icon(plain)}</span>`;
+  const known = !glyph && service.key !== 'microsoft-learn' && service.parts[0].entry;
+  if (known && known.kind === 'mcp')
+    return `<span class="integration-mark integration-letter" aria-hidden="true">${e(
+      service.name
+        .replace(/^(?:Apple|Google) /, '')
+        .slice(0, 1)
+        .toUpperCase(),
+    )}</span>`;
   return `<span class="integration-mark" aria-hidden="true">${icon(glyph ?? (service.key === 'microsoft-learn' ? 'learn' : service.parts[0].role === 'tools' ? 'mcp' : 'webhook'))}</span>`;
 }
 
 function connectorTile(service: Service) {
   const state = serviceStatus(service.parts.map((part) => ({ part, state: stateOf(part) })));
-  return `<li data-motion="service:${e(service.key)}"><button type="button" class="connector" data-tone="${state.tone}" data-action="integration-open" data-id="${e(service.key)}" aria-haspopup="dialog">${mark(service)}<strong>${e(service.name)}</strong><span class="connector-state"><i aria-hidden="true"></i>${e(state.label)}</span></button></li>`;
+  return `<li data-motion="service:${e(service.key)}" data-name="${e((service.name + ' ' + service.description).toLowerCase())}"><button type="button" class="connector" data-tone="${state.tone}" data-action="integration-open" data-id="${e(service.key)}" aria-haspopup="dialog">${mark(service)}<strong>${e(service.name)}</strong><span class="connector-state"><i aria-hidden="true"></i>${e(state.label)}</span></button></li>`;
 }
 
 const customTile = () =>
@@ -247,6 +286,29 @@ function inboxView() {
   return `<ul class="list">${events.map((item) => `<li class="row integration-row" tabindex="-1" data-delivery-id="${e(item.id)}" data-motion="delivery:${e(item.id)}">${icon('bell')}<div class="row-body"><strong>${e(item.summary || item.type)}</strong><small>${e([item.repository, formatTime(item.receivedAt)].filter(Boolean).join(' · '))}</small></div></li>`).join('')}</ul>`;
 }
 
+const groupOf = {
+  mac: 'On this Mac',
+  everyday: 'Everyday',
+  work: 'Work',
+  creative: 'Creative',
+  developer: 'Developer',
+} as const;
+const groupNames = ['Connected', ...Object.values(groupOf)];
+
+/** Hides tiles in place, so the field keeps its focus and the page does not redraw. */
+export function filterIntegrations(root: ParentNode, typed = query): void {
+  query = typed;
+  const wanted = typed.trim().toLowerCase();
+  for (const group of root.querySelectorAll<HTMLElement>('.connector-group:not([data-always])')) {
+    let found = false;
+    for (const tile of group.querySelectorAll<HTMLElement>('[data-name]')) {
+      tile.hidden = !tile.dataset.name?.includes(wanted);
+      found ||= !tile.hidden;
+    }
+    group.hidden = !found;
+  }
+}
+
 export function integrationView() {
   const alerts =
     status === 'preview'
@@ -256,12 +318,26 @@ export function integrationView() {
         : status === 'loading'
           ? '<p class="integration-loading" role="status">Loading integrations…</p>'
           : '';
-  const list = services(catalog, installed);
-  const used = (service: Service) => Number(service.parts.some((part) => part.record));
-  list.sort((a, b) => used(b) - used(a));
+  const groups = new Map<string, Service[]>(groupNames.map((name) => [name, []]));
+  for (const service of services(catalog, installed))
+    groups
+      .get(
+        service.parts.some((part) => part.record)
+          ? 'Connected'
+          : groupOf[service.parts[0].entry?.category ?? 'work'],
+      )
+      ?.push(service);
   return `<section class="page integrations-page">${titleBlock('Integrations')}
-    <p class="page-lead">Pick a service to connect it, change its settings or test it.</p>${alerts}
-    <ul class="connectors">${list.map(connectorTile).join('')}${customTile()}</ul>
+    <p class="page-lead">Pick a service to connect it, or ask an agent to do it in a conversation.</p>${alerts}
+    <label class="connector-search"><input id="integration-search" type="search" autocomplete="off" placeholder="Find a service" aria-label="Find a service" value="${e(query)}"></label>
+    ${[...groups]
+      .filter(([, list]) => list.length)
+      .map(
+        ([name, list]) =>
+          `<section class="connector-group"><h2>${name}</h2><ul class="connectors">${list.map(connectorTile).join('')}</ul></section>`,
+      )
+      .join('')}
+    <section class="connector-group" data-always><h2>Your own</h2><ul class="connectors">${customTile()}</ul></section>
     ${
       status === 'ready'
         ? `<section class="integration-section" id="event-inbox" tabindex="-1"><div class="integration-section-head"><h2>Event inbox</h2>${button('reload', 'Refresh', '', 'integration-refresh')}</div>${inboxView()}</section>`
@@ -338,16 +414,53 @@ function connectorPart(service: Service, part: Part): string {
   const wrap = (body: string) => `<section class="connector-part">${heading}${body}</section>`;
   const tokenForm = (kind: 'install' | 'update', id: string, label: string, name = '') => {
     const guide = tokenGuide(entry?.id ?? '', entry?.tokenHelp);
-    return `<form class="stack" id="integration-${kind}" data-id="${e(id)}">${name ? `<input type="hidden" name="name" value="${e(name)}">` : ''}${passwordField(true, guide)}<p class="integration-field-help">Kept in memory on this device and cleared when Maxelle restarts.</p><details class="connector-guide"><summary>Where do I get this?</summary>${steps(guide.steps)}</details>${controlButton({ type: 'submit', variant: 'primary', label, className: 'primary', disabled: off })}</form>`;
+    return `<form class="stack" id="integration-${kind}" data-id="${e(id)}">${name ? `<input type="hidden" name="name" value="${e(name)}">` : ''}${passwordField(true, guide)}<p class="integration-field-help">Stored encrypted on this computer. It never reaches a model.</p><details class="connector-guide"><summary>Where do I get this?</summary>${steps(guide.steps)}</details>${controlButton({ type: 'submit', variant: 'primary', label, className: 'primary', disabled: off })}</form>`;
   };
+  const signIn = (id: string) => {
+    if (entry?.access === 'own-app') {
+      const guide = tokenGuide(id);
+      return `<form class="stack" id="integration-own-app" data-id="${e(id)}">${(
+        [
+          ['clientId', 'Client ID'],
+          ['clientSecret', 'Client secret'],
+        ] as const
+      )
+        .map(([name, label]) =>
+          field(
+            label,
+            controlInput({
+              type: 'password',
+              name,
+              attrs: { required: true, maxlength: 500, autocomplete: 'off', spellcheck: 'false' },
+            }),
+          ),
+        )
+        .join(
+          '',
+        )}<p class="integration-field-help">Google lets in only registered apps, so you make a free one of your own. Both values are stored encrypted on this computer.</p><details class="connector-guide"><summary>Where do I get this?</summary>${steps(guide.steps)}</details>${connect('Sign in')}</form>`;
+    }
+    return (
+      '<p class="small muted">You sign in on its own page. Maxelle never sees your password.</p>' +
+      `<div class="integration-detail-actions">${button('sign-in', 'Sign in', id, 'primary', off)}</div>`
+    );
+  };
+  const wayIn = (kind: 'install' | 'update', id: string, label: string, name = '') =>
+    entry?.access === 'sign-in' || entry?.access === 'own-app'
+      ? signIn(entry.id) +
+        (entry.tokenHelp
+          ? `<details class="connector-guide"><summary>Use a key instead</summary>${tokenForm(kind, id, label, name)}</details>`
+          : '')
+      : tokenForm(kind, id, label, name);
   if (!record) {
     const id = entry?.id ?? '';
     return wrap(
       entry?.requiresToken
-        ? tokenForm('install', id, 'Install and test')
+        ? wayIn('install', id, 'Install and test')
         : (part.role === 'events'
             ? '<p class="small muted">Signed deliveries arrive as they happen. You get a secret and a route to set up at the source.</p>'
-            : '<p class="small muted">No account or token needed.</p>') +
+            : entry?.category === 'mac'
+              ? '<p class="small muted">macOS asks for permission on the first read. Agents only read, they change nothing.</p>'
+              : '<p class="small muted">No account or token needed.</p>') +
             `<div class="integration-detail-actions">${button('install', part.role === 'events' ? 'Install' : 'Install and test', id, 'primary', off)}</div>`,
     );
   }
@@ -360,12 +473,12 @@ function connectorPart(service: Service, part: Part): string {
           ? ''
           : button('test', 'Test connection', record.id, 'primary', off) +
             button('tools', 'Browse tools', record.id, 'soft', off)) +
-        button('edit', 'Settings', record.id, 'soft', off)
+        (entry?.category === 'mac' ? '' : button('edit', 'Settings', record.id, 'soft', off))
       : '';
   return wrap(
     line +
-      (lost ? tokenForm('update', record.id, 'Save and test', record.name) : '') +
-      `<code>${e(part.role === 'tools' ? displayUrl(record.url) : record.webhookPath)}</code>` +
+      (lost ? wayIn('update', record.id, 'Save and test', record.name) : '') +
+      `<code>${e(part.role === 'tools' ? displayUrl(record.url) || 'On this Mac' : record.webhookPath)}</code>` +
       `<div class="integration-detail-actions">${actions}${button('remove', 'Remove', record.id, 'text-button', off)}</div>`,
   );
 }
@@ -448,6 +561,42 @@ async function createIntegration(
   if (result.webhookSecret) showWebhookSetup(ctx, result.integration, result.webhookSecret);
   else await openAndTest(ctx, result.integration.id);
 }
+
+/** Closing the window stops waiting for the browser. */
+async function signInTo(
+  ctx: IntegrationContext,
+  provider: string,
+  own: { clientId?: string; clientSecret?: string } = {},
+): Promise<void> {
+  const entry = catalog.find((item) => item.id === provider);
+  if (!entry) throw new Error('This integration is no longer available.');
+  const run = String(++signing);
+  ctx.modal(
+    entry.name,
+    `<div class="integration-detail" data-signing="${run}"><p>Finish signing in in your browser. This window continues by itself.</p><p class="muted small">${e(displayUrl(entry.url))}</p><div class="integration-detail-actions">${action('close', 'Cancel', { className: 'soft' })}</div></div>`,
+  );
+  const open = () => !!document.querySelector(`dialog[open] [data-signing="${run}"]`);
+  try {
+    const { record } = await linkService(
+      integrationRequest,
+      { provider, name: entry.name, url: entry.url },
+      { kind: 'sign-in', ...own },
+      { waiting() {}, cancelled: () => !open() },
+    );
+    forgetCheck(record.id);
+    const stay = open();
+    await loadIntegrations(ctx);
+    if (stay) await openAndTest(ctx, record.id);
+  } catch (error) {
+    if (error instanceof Error && error.message === stopped) return;
+    if (open()) openConnector(ctx, keyOfProvider(provider));
+    throw error;
+  }
+}
+const keyOfProvider = (provider: string) =>
+  services(catalog, installed).find((service) =>
+    service.parts.some((part) => part.entry?.id === provider),
+  )?.key ?? provider;
 
 function showWebhookSetup(ctx: IntegrationContext, record: InstalledIntegration, secret: string) {
   ctx.modal(
@@ -578,6 +727,7 @@ export async function integrationAction(
   if (actionName === 'integration-install') {
     return once('install:' + id, () => createIntegration(ctx, id));
   }
+  if (actionName === 'integration-sign-in') return once('install:' + id, () => signInTo(ctx, id));
   if (actionName === 'integration-tool') return openTool(ctx, id);
   const r = findRecord(id);
   if (!r) throw new Error('This integration is no longer installed.');
@@ -632,6 +782,14 @@ export async function integrationSubmit(
         token,
       }),
     );
+  }
+  if (form.id === 'integration-own-app') {
+    const own = {
+      clientId: String(data.get('clientId') || '').trim(),
+      clientSecret: String(data.get('clientSecret') || '').trim(),
+    };
+    form.reset();
+    return once('install:' + id, () => signInTo(ctx, id, own));
   }
   if (form.id === 'integration-update') {
     const r = findRecord(id);

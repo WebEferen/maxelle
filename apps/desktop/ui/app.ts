@@ -15,6 +15,8 @@ import {
   notifyReminder,
   requestNotifications,
   localReply,
+  integrationRequest,
+  openLink,
   onNotificationOpened,
   accountStatuses,
   accountLogin,
@@ -24,6 +26,7 @@ import {
   onControlAnswer,
 } from '@maxelle/desktop-platform';
 import {
+  filterIntegrations,
   integrationAction,
   integrationSubmit,
   integrationView,
@@ -61,7 +64,12 @@ import {
 } from './activity.js';
 import { waitingLine } from './activity-model.js';
 import { WaitingLine } from './waiting.js';
+import { searchesWeb } from '@maxelle/providers/catalog';
+import { movable } from './movable.js';
+import { ThreadFollow } from './thread-follow.js';
+import { teamView } from './views/team.js';
 import { GrowingReply } from './growing-reply.js';
+import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
 import {
   onboardingAction,
@@ -118,7 +126,7 @@ const toast = requiredElement<HTMLElement>('#toast');
 const paint = createPainter(app);
 const ui: UIState = {
   native,
-  page: 'team',
+  page: 'home',
   roomId: '',
   selected: 'maxelle',
   speaker: 'maxelle',
@@ -193,7 +201,19 @@ const modelPanel = createModelPanel({
   },
 });
 const waiting = new WaitingLine();
-const growing = new GrowingReply(draftText);
+const follow = new ThreadFollow();
+/** The person's last message in the open conversation. A new one means they want to see the end. */
+let lastSent = '';
+const growing = new GrowingReply(draftText, follow);
+const connects = new Connects({
+  request: integrationRequest,
+  commit,
+  changed: (roomId) => {
+    if (ui.roomId === roomId && ui.page === 'room') render(true);
+  },
+  installed: () => void loadIntegrations(integrationContext()).catch(fail),
+});
+ui.connects = connects;
 const focusMode = new FocusMode({
   current: () => store.current,
   busy: (id) => ui.busy.has(id),
@@ -224,6 +244,13 @@ function messageText(error: unknown) {
   );
   return nativeErrors[raw] || raw;
 }
+document.addEventListener('click', (event) => {
+  const link = event.target instanceof Element ? event.target.closest('a.md-link') : null;
+  if (!(link instanceof HTMLAnchorElement)) return;
+  event.preventDefault();
+  openLink(link.href).catch(fail);
+});
+movable(toast);
 function notice(text: string, openRoomId?: string) {
   toast.textContent = text;
   if (openRoomId)
@@ -283,7 +310,7 @@ async function runAssistant() {
   const stale =
     ui.page === 'activity' ||
     ui.page === 'memory' ||
-    (ui.page === 'team' &&
+    (ui.page === 'home' &&
       ((app.querySelector('.team-waiting span')?.textContent ?? '') !==
         waitingLine(store.current, assistant) ||
         (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
@@ -485,25 +512,37 @@ function render(background = false) {
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'settings')
     body = views.settingsView(store.current, settingsDraft(), chooserState(), permissions.state);
+  else if (ui.page === 'team')
+    body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
   else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant), native);
   const page = ui.page === 'room' ? 'room:' + ui.roomId : ui.page;
   const held = page === renderedPage ? focusSelector(document.activeElement) : '';
   renderedPage = page;
+  const reading = app.querySelector<HTMLElement>('#thread');
+  if (reading) follow.read(reading);
+  const readAt = reading?.scrollTop;
   paint(desktopShell(ui.page, expanded, body), background);
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
-  if (ui.page === 'team') {
+  if (ui.page === 'home') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
   }
+  if (ui.page === 'integrations') filterIntegrations(app);
   mentions.close();
+  if (ui.page === 'room') {
+    const thread = document.querySelector('#thread');
+    const sent = room?.id + ':' + room?.messages.findLast((item) => item.role === 'user')?.id;
+    if (thread) {
+      if (sent === lastSent && readAt !== undefined) follow.settle(thread, readAt);
+      else follow.toEnd(thread);
+    }
+    lastSent = sent;
+    showLatest();
+  }
   for (const form of app.querySelectorAll<HTMLFormElement>('form.composer')) fitComposer(form);
   dockGlass(app);
   homeArt(app.querySelector<HTMLElement>('.home-art'));
-  if (ui.page === 'room') {
-    const thread = document.querySelector('#thread');
-    if (thread) thread.scrollTop = thread.scrollHeight;
-  }
   if (!app.contains(document.activeElement)) restoreFocus(app, held);
   motion(app.querySelector('.workspace-content'), page);
   bubbleRedrawn();
@@ -512,6 +551,20 @@ function render(background = false) {
   permissions.rendered(app);
   rendered();
 }
+/** Offers the way down only while the person reads higher up. */
+function showLatest() {
+  const button = app.querySelector<HTMLButtonElement>('[data-action="to-latest"]');
+  if (button) button.hidden = follow.following;
+}
+document.addEventListener(
+  'scroll',
+  ({ target }) => {
+    if (!(target instanceof HTMLElement) || target.id !== 'thread') return;
+    follow.read(target);
+    showLatest();
+  },
+  { capture: true, passive: true },
+);
 const homeArt = createHomeArt();
 const dockGlass = createDockGlass();
 installSwitches();
@@ -525,10 +578,10 @@ function fitComposer(form: HTMLFormElement) {
   const send = form.querySelector<HTMLButtonElement>('.composer-send');
   if (!field || !send) return;
   const thread = app.querySelector('#thread');
-  const atEnd = thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4;
+  if (thread) follow.read(thread);
   field.style.height = 'auto';
   field.style.height = field.scrollHeight + 'px';
-  if (atEnd) thread.scrollTop = thread.scrollHeight;
+  if (thread) follow.settle(thread);
   send.disabled = form.hasAttribute('data-busy') || !field.value.trim();
 }
 const draftOf = (form: HTMLFormElement | null) =>
@@ -728,6 +781,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       provider,
       model,
       ...(effort ? { effort } : {}),
+      ...(!allowed && searchesWeb(provider) ? { search: true } : {}),
       messages: conversationContext(store.current, room, agent, { excerpts, unattended }),
     };
     const reply = allowed
@@ -741,7 +795,8 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       allowed ? [] : core.controlTargets(store.current),
     );
     const repeated = core.extractAutomation(offered.text);
-    const { text, items, invalid } = core.extractPlan(repeated.text);
+    const linked = core.extractConnect(repeated.text);
+    const { text, items, invalid } = core.extractPlan(linked.text);
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -753,6 +808,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
           text ||
           items.map((item) => item.title).join('\n') ||
           repeated.offer?.title ||
+          (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
       });
@@ -777,10 +833,12 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits) next = core.acceptAutomation(next, roomId, id);
       }
+      if (linked.connect && !unattended) next = core.setConnect(next, roomId, id, linked.connect);
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
+    if (linked.connect && !unattended) connects.start(roomId, id, linked.connect);
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
@@ -879,9 +937,18 @@ async function runAutomation(id: string, scheduled: boolean) {
     redraw();
     const roomId = store.current.automations?.find((entry) => entry.id === id)?.roomId ?? fresh;
     if (!scheduled) openRoom(roomId);
-    if (item.web)
-      await runControl(roomId, item.agentId, { target: 'browser', task: item.instruction });
-    else await requestReply(roomId, item.agentId, '', true);
+    // Always the person's own words, never a task that came out of a web page.
+    const task: ControlTask = { target: 'browser', task: item.instruction };
+    if (item.browser || (item.web && !searchesWeb(store.current.settings.provider)))
+      await runControl(roomId, item.agentId, task);
+    else {
+      await requestReply(roomId, item.agentId, '', true);
+      const last = store.current.rooms.find((entry) => entry.id === roomId)?.messages.at(-1);
+      const asked = last?.control?.state === 'asked' && last.control.target === 'browser';
+      if (item.web && core.controlTargets(store.current).includes('browser'))
+        if (asked) await runControl(roomId, item.agentId, task, last.id);
+        else if (ui.errors.has(roomId)) await runControl(roomId, item.agentId, task);
+    }
     if (scheduled)
       notice(
         ui.errors.has(roomId) ? `${item.title} could not finish.` : `${item.title} is ready.`,
@@ -1039,7 +1106,7 @@ async function checkReminders() {
 }
 function integrationContext(): IntegrationContext {
   const refreshPlanner = () => {
-    if (!dialog.open && ['team', 'calendar', 'tasks'].includes(ui.page)) render();
+    if (!dialog.open && ['home', 'team', 'calendar', 'tasks'].includes(ui.page)) render();
   };
   return {
     state: store.current,
@@ -1107,6 +1174,11 @@ async function handleAction(
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
   if (action.startsWith('offer-')) return offerAction(action, id);
+  if (action === 'connect-start') {
+    const wanted = messageById(id)?.connect;
+    return wanted && connects.start(ui.roomId, id, wanted);
+  }
+  if (action.startsWith('connect-')) return connects.action(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action === 'access-allow') return permissions.allow(id);
@@ -1160,8 +1232,24 @@ async function handleAction(
       await startRoom('', false, id);
       break;
     case 'new-agent':
-      modal('Create an agent', views.newAgentDialog());
+      modal('Create an agent', views.agentForm());
       break;
+    case 'edit-agent': {
+      const agent = agentById(id);
+      if (agent) modal('Edit ' + agent.name, views.agentForm(agent));
+      break;
+    }
+    case 'assign-task':
+      recordEditor('task', '', { agentId: id });
+      break;
+    case 'to-latest': {
+      const thread = app.querySelector<HTMLElement>('#thread');
+      if (!thread) break;
+      thread.focus({ preventScroll: true });
+      follow.toEnd(thread);
+      showLatest();
+      break;
+    }
     case 'room':
     case 'source':
       openRoom(id);
@@ -1351,7 +1439,8 @@ async function handleForm(form: HTMLFormElement) {
         instruction: text('instruction'),
         time: text('time'),
         days: data.getAll('days').map(Number),
-        web: data.has('web'),
+        web: text('web') !== '',
+        browser: text('web') === 'browser',
       }),
     );
     close();
@@ -1359,6 +1448,7 @@ async function handleForm(form: HTMLFormElement) {
     notice('Automation saved.');
     return;
   }
+  if (form.id === 'connect-form') return connects.submit(form);
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
   const data = new FormData(form);
@@ -1369,17 +1459,21 @@ async function handleForm(form: HTMLFormElement) {
       render();
       notice('Profile saved.');
       break;
-    case 'agent-form':
+    case 'agent-form': {
+      const agentInput = {
+        name: get('name'),
+        role: get('role'),
+        instructions: get('instructions'),
+      };
       await commit((s) =>
-        core.addAgent(s, {
-          name: get('name'),
-          role: get('role'),
-          instructions: get('instructions'),
-        }),
+        form.dataset.id
+          ? core.updateAgent(s, form.dataset.id, agentInput)
+          : core.addAgent(s, agentInput),
       );
       close();
       render();
       break;
+    }
     case 'home-compose': {
       const text = get('text');
       await startRoom(text, !!text);
@@ -1507,6 +1601,7 @@ document.addEventListener('input', (ev) => {
     return;
   }
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
+  if (input.id === 'integration-search') return filterIntegrations(app, input.value);
   if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);

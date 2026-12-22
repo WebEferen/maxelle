@@ -3,6 +3,7 @@ use serde::Serialize;
 
 const KEY_SERVICE: &str = "app.maxelle.desktop";
 const KEY_ACCOUNT: &str = "openai-api";
+const VAULT_ACCOUNT: &str = "connections-vault";
 const STORE_ERROR: &str = "Could not open the system credential store. Unlock it and try again.";
 const ABSENT_KEY: &str = "Add your OpenAI API key in Settings.";
 #[derive(Serialize)]
@@ -35,6 +36,22 @@ pub(crate) async fn read_key() -> Result<Option<String>, String> {
 
 pub(super) async fn required_openai_key() -> Result<String, String> {
     read_key().await?.ok_or_else(|| ABSENT_KEY.to_string())
+}
+
+/// The key that seals saved connections on disk. Made on first use and kept only in the system store.
+pub(super) fn vault_key() -> Option<String> {
+    let entry = Entry::new(KEY_SERVICE, VAULT_ACCOUNT).ok()?;
+    match entry.get_password() {
+        Ok(key) => Some(key),
+        Err(KeyError::NoEntry) => {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).ok()?;
+            let key: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            entry.set_password(&key).ok()?;
+            Some(key)
+        }
+        Err(_) => None,
+    }
 }
 
 #[tauri::command]

@@ -33,7 +33,7 @@ const toggle = (id: string, name: string, on: boolean, disabled = false) =>
 function automationRow(s: Workspace, item: Automation, now: Date, running: boolean): string {
   const agent = findAgent(s, item.agentId);
   const next = nextRun(item, now);
-  const where = item.web ? 'In the browser' : '';
+  const where = item.browser ? 'In the browser' : item.web ? 'Uses the web' : '';
   const status = running
     ? 'Working on it now'
     : next
@@ -129,7 +129,15 @@ export function automationForm(s: Workspace, item: Automation | undefined, idea?
       'What should they do?',
       `<textarea name="instruction" rows="4" maxlength="4000" required placeholder="Help me plan today.">${e(start?.instruction ?? '')}</textarea>`,
     ) +
-    `<label class="auto-web"><input type="checkbox" name="web"${item?.web ? ' checked' : ''}><span>Use the browser<small>For anything that comes from the web. You see the window while it works.</small></span></label>` +
+    selectField('Anything from the web?', {
+      name: 'web',
+      options: [
+        { id: '', name: 'Not needed' },
+        { id: 'search', name: 'Search, open a browser only if that fails' },
+        { id: 'browser', name: 'Always in a browser' },
+      ],
+      value: item?.browser ? 'browser' : item?.web ? 'search' : '',
+    }) +
     '<fieldset class="auto-days"><legend>Days</legend>' +
     week
       .map(

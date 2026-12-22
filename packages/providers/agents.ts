@@ -9,9 +9,11 @@ import type { ModelAdapter, ModelMessage } from './registry.js';
 // The adapter uses only result events and single-turn text. Keeping the ports
 // this narrow also lets tests supply protocol fixtures without running a CLI.
 type SdkResult = Extract<SDKMessage, { type: 'result' }>;
+type SdkSaid = Extract<SDKMessage, { type: 'assistant' }>;
 type SdkPart = Extract<SDKMessage, { type: 'stream_event' }>;
 type ClaudeEvent =
-  | Pick<Exclude<SDKMessage, SdkResult | SdkPart>, 'type'>
+  | Pick<Exclude<SDKMessage, SdkResult | SdkPart | SdkSaid>, 'type'>
+  | (Pick<SdkSaid, 'type'> & { message: { content: SdkSaid['message']['content'] } })
   | Pick<SdkPart, 'type' | 'event'>
   | Pick<Extract<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error' | 'result'>
   | Pick<Exclude<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error'>;
@@ -20,7 +22,10 @@ export type ClaudeQuery = (request: ClaudeRequest) => AsyncIterable<ClaudeEvent>
 type ClaudeLoader = () => Promise<{ query: ClaudeQuery }>;
 
 interface TextThread {
-  run(prompt: string, options: TurnOptions): Promise<Pick<RunResult, 'finalResponse'>>;
+  run(
+    prompt: string,
+    options: TurnOptions,
+  ): Promise<Pick<RunResult, 'finalResponse'> & Partial<Pick<RunResult, 'items'>>>;
 }
 type CodexLoader = () => Promise<{
   Codex: new (options: CodexOptions) => { startThread(options: ThreadOptions): TextThread };
@@ -88,6 +93,12 @@ export function limitError(message: string): Error | undefined {
 /** Longest wait for one tool, which includes the person's answer. */
 const toolSeconds = 900;
 const maxToolTurns = 80;
+const webTools = ['WebSearch', 'WebFetch'];
+function searchOf(input: unknown): string {
+  if (typeof input !== 'object' || input === null) return 'web';
+  if ('query' in input && typeof input.query === 'string') return input.query;
+  return 'url' in input && typeof input.url === 'string' ? input.url : 'web';
+}
 
 function transcript(messages: readonly ModelMessage[]): string {
   // SDK runs are stateless. The workspace holds the canonical speaker history.
@@ -100,7 +111,7 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages, effort }, { signal, tools, onText }) {
+    async generate({ model, messages, effort }, { signal, tools, onText, onSearch }) {
       const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
       if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
@@ -119,7 +130,7 @@ export function claudeAdapter(
               // Claude has no level below low.
               ...(effort ? { effort: effort === 'minimal' ? ('low' as const) : effort } : {}),
               cwd: work,
-              tools: [],
+              tools: onSearch ? webTools : [],
               settingSources: [],
               mcpServers: tools
                 ? {
@@ -133,14 +144,16 @@ export function claudeAdapter(
                 : {},
               ...(tools
                 ? { allowedTools: tools.list.map(({ name }) => 'mcp__maxelle__' + name) }
-                : {}),
+                : onSearch
+                  ? { allowedTools: webTools }
+                  : {}),
               strictMcpConfig: true,
               permissionMode: 'dontAsk',
               canUseTool: async () => ({
                 behavior: 'deny',
                 message: 'Tools are disabled for chat.',
               }),
-              maxTurns: tools ? maxToolTurns : 1,
+              maxTurns: tools ? maxToolTurns : onSearch ? 16 : 1,
               persistSession: false,
               ...(onText ? { includePartialMessages: true } : {}),
               abortController,
@@ -164,6 +177,12 @@ export function claudeAdapter(
               const part = event.event;
               if (part.type === 'content_block_delta' && part.delta.type === 'text_delta')
                 onText?.((text += part.delta.text));
+              continue;
+            }
+            if (event.type === 'assistant') {
+              for (const part of event.message.content)
+                if (part.type === 'tool_use' && webTools.includes(part.name))
+                  onSearch?.(searchOf(part.input));
               continue;
             }
             if (event.type === 'result') {
@@ -190,7 +209,7 @@ export function codexAdapter(
 ): ModelAdapter {
   return {
     id: 'codex-sdk',
-    async generate({ model, messages, effort }, { apiKey, signal, tools }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools, onSearch }) {
       const signedIn = await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
       if (!signedIn && !key)
@@ -225,7 +244,7 @@ export function codexAdapter(
                   },
                 }
               : {},
-            web_search: 'disabled',
+            web_search: onSearch ? 'live' : 'disabled',
           },
         });
         const thread = codex.startThread({
@@ -236,14 +255,18 @@ export function codexAdapter(
           sandboxMode: 'read-only',
           approvalPolicy: 'never',
           networkAccessEnabled: false,
-          webSearchMode: 'disabled',
+          webSearchMode: onSearch ? 'live' : 'disabled',
         });
         // Codex offers MCP tools only after a search, so naming them saves a wasted turn.
         const found = tools
           ? `\nYour tools are ${tools.list.map(({ name }) => name).join(', ')} from the server "maxelle". Find them with one tool_search call first. Use no other tools.`
           : '';
         try {
-          return (await thread.run(transcript(messages) + found, { signal })).finalResponse;
+          const { finalResponse, items = [] } = await thread.run(transcript(messages) + found, {
+            signal,
+          });
+          for (const item of items) if (item.type === 'web_search') onSearch?.(item.query || 'web');
+          return finalResponse;
         } catch (error) {
           throw limitError(error instanceof Error ? error.message : '') ?? error;
         }

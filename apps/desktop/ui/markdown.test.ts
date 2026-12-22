@@ -30,12 +30,27 @@ test('markup in model text stays text', () => {
   assert.ok(!html.includes('<img'));
 });
 
-test('links are never elements, only text with the address', () => {
+test('web links show where they lead, and nothing else becomes a link', () => {
   const html = renderMarkdown(
-    '[click](javascript:alert) [docs](https://example.com/a) [https://x.test](https://x.test)',
+    '[click](javascript:alert) [user](https://a@b.test) **[docs](https://www.example.com/a_(b)?x=1&y=2)**',
     'm',
   );
-  assert.equal(html, '<p>click (javascript:alert) docs (https://example.com/a) https://x.test</p>');
+  assert.ok(html.startsWith('<p>click (javascript:alert) user (https://a@b.test) <strong><a '));
+  assert.ok(html.includes('href="https://www.example.com/a_(b)?x=1&amp;y=2"'));
+  assert.ok(html.includes('>docs</a> <small class="md-host">example.com</small></strong>'));
+});
+
+test('a bare address ends before the punctuation around it', () => {
+  const html = renderMarkdown('See "https://x.test/@Mira", or **T (https://y.test/p)**.', 'm', [
+    'Mira',
+  ]);
+  assert.deepEqual(
+    [...html.matchAll(/href="([^"]*)"/g)].map(([, href]) => href),
+    ['https://x.test/@Mira', 'https://y.test/p'],
+  );
+  assert.ok(html.endsWith('</a>)</strong>.</p>'));
+  assert.ok(!html.includes('mention'));
+  assert.ok(!renderMarkdown('https://x.test/"onclick="a', 'm').includes(' onclick'));
 });
 
 test('emphasis marks inside code are left alone and an open fence still closes', () => {

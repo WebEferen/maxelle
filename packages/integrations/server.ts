@@ -14,6 +14,8 @@ export { ApiError };
 import { openStore } from './store.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
 import { createGateway, mcpManifest } from './gateway.js';
+import { accessOf, createSignIns } from './sign-in.js';
+import { searchDirectory } from './directory.js';
 
 /** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
 export interface AccountControl {
@@ -44,6 +46,8 @@ export interface ServerOptions {
   dataDir?: string;
   createMcpClient?: McpFactory;
   connectorManifests?: readonly ConnectorDefinition[];
+  /** 32 bytes from the system credential store. Without them secrets stay in memory. */
+  vaultKey?: Buffer;
 }
 export interface RunningServer {
   readonly server: Server;
@@ -59,6 +63,18 @@ function send(res: ServerResponse, status: number, value: unknown): void {
     'X-Content-Type-Options': 'nosniff',
   });
   res.end(JSON.stringify(value));
+}
+/** Only texts written in this file and in sign-in.ts get here. */
+function page(res: ServerResponse, text: string): void {
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+  });
+  res.end(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>Maxelle</title><body style="display:grid;place-items:center;min-height:90vh;margin:0 24px;background:#111;color:#ededed;font:500 20px system-ui;text-align:center"><p>${text}</p></body></html>`,
+  );
 }
 function eq(a: string, b: string): boolean {
   return timingSafeEqual(
@@ -122,12 +138,22 @@ export async function startServer({
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
   createMcpClient,
   connectorManifests,
+  vaultKey,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
   const registry = createConnectorRegistry(connectorManifests);
-  const store = openStore(dataDir, registry);
-  const gateway = createGateway(store, registry, createMcpClient);
+  const store = openStore(dataDir, registry, vaultKey);
+  const signIns = createSignIns(
+    { read: store.secret, write: store.keepSecret },
+    {
+      callback: () => {
+        const at = server.address();
+        return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
+      },
+    },
+  );
+  const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, string>();
   const server = createServer(
@@ -135,6 +161,16 @@ export async function startServer({
     async (req, res) => {
       const path = req.url ?? '';
       try {
+        // Comes from the browser, so it has no local token. The one-time state stands in for it.
+        if (path.startsWith('/oauth/callback?') && req.method === 'GET') {
+          let text = 'You are signed in. You can close this page and go back to Maxelle.';
+          try {
+            await signIns.finish(new URLSearchParams(path.slice(path.indexOf('?') + 1)));
+          } catch (error) {
+            text = error instanceof ApiError ? error.message : 'Signing in did not work.';
+          }
+          return page(res, text);
+        }
         const ingress = /^\/hooks\/([a-z0-9][a-z0-9_-]{0,62})$/.exec(path);
         if (ingress?.[1] && req.method === 'POST') {
           const source = store.get(ingress[1]);
@@ -242,8 +278,18 @@ export async function startServer({
           }
           return send(res, 200, { ok: true });
         }
+        if (path === '/v1/integrations/find' && req.method === 'POST') {
+          const { query } = asObject(await readBody(req, 4096));
+          return send(res, 200, { servers: await searchDirectory(String(query ?? '')) });
+        }
+        if (path === '/v1/integrations/access' && req.method === 'POST') {
+          const { url } = asObject(await readBody(req, 4096));
+          return send(res, 200, { access: await accessOf(String(url ?? '')) });
+        }
         const route =
-          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call))?$/.exec(path);
+          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|sign-in))?$/.exec(
+            path,
+          );
         if (!route?.[1]) throw new ApiError(404, 'Unknown local endpoint.');
         const [, id, operation] = route;
         if (req.method === 'DELETE' && !operation) {
@@ -252,7 +298,10 @@ export async function startServer({
         }
         if (
           req.method !== 'POST' ||
-          (operation !== 'test' && operation !== 'tools' && operation !== 'call')
+          (operation !== 'test' &&
+            operation !== 'tools' &&
+            operation !== 'call' &&
+            operation !== 'sign-in')
         )
           throw new ApiError(405, 'Unsupported method.');
         const source = store.get(id);
@@ -269,12 +318,21 @@ export async function startServer({
           });
         }
         const manifest = mcpManifest(registry, source.provider);
+        if (operation === 'sign-in') {
+          const { clientId, clientSecret } = body;
+          const own =
+            typeof clientId === 'string' && typeof clientSecret === 'string' && clientId
+              ? { clientId: clientId.slice(0, 500), clientSecret: clientSecret.slice(0, 500) }
+              : undefined;
+          await signIns.start(source, own, manifest?.scope);
+          return send(res, 200, { started: true });
+        }
         return send(
           res,
           200,
           await mcpOperation(
             source,
-            body.token ?? store.token(id),
+            body.token ?? (await signIns.credential(source)),
             operation,
             body,
             createMcpClient,

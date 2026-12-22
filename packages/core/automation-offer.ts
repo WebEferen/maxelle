@@ -5,6 +5,7 @@ import type { Automation, Workspace } from './types.js';
 /** A schedule an agent sets up because the person asked for it in a conversation. */
 export type AutomationOffer = Pick<Automation, 'title' | 'instruction' | 'days' | 'time'> & {
   web: boolean;
+  browser?: boolean;
 };
 /** Kept on the agent's message, like the plan. */
 export interface MessageAutomation {
@@ -21,7 +22,7 @@ export const automationInstruction = [
   '```maxelle-automation',
   '{"title":"Morning news","instruction":"Open news.ycombinator.com and list the ten top stories with links and one sentence about each.","days":[0,1,2,3,4,5,6],"time":"09:00","web":true}',
   '```',
-  'In "days" 0 is Sunday. "time" is local, 24 hours. "instruction" is everything you will know at that moment, so name the sources, the amount and the form of the result, in the language of the user. Set "web" to true when it needs anything from the internet: it then runs in the browser. Ask instead of guessing when the time is unclear, and leave the block out. A single reminder is a task, not an automation. Do not also add the repeated runs as tasks or events. You cannot change or delete existing automations: the user does that in Automations.',
+  'In "days" 0 is Sunday. "time" is local, 24 hours. "instruction" is everything you will know at that moment, so name the sources, the amount and the form of the result, in the language of the user. Set "web" to true when it needs anything from the internet: it is then searched for, and a browser opens only if that fails. Add "browser":true only when the user asks for the browser or something has to be done on a website. Ask instead of guessing when the time is unclear, and leave the block out. A single reminder is a task, not an automation. Do not also add the repeated runs as tasks or events. You cannot change or delete existing automations: the user does that in Automations.',
 ].join('\n');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -40,7 +41,14 @@ export function decodeAutomationOffer(value: unknown): AutomationOffer | undefin
   if (!title || !instruction || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return undefined;
   if (!days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6))
     return undefined;
-  return { title, instruction, days, time, web: value.web === true };
+  return {
+    title,
+    instruction,
+    days,
+    time,
+    web: value.web === true || value.browser === true,
+    ...(value.browser === true ? { browser: true } : {}),
+  };
 }
 
 /** Takes the block out of a reply. `invalid` means the agent tried, but nothing usable came out. */

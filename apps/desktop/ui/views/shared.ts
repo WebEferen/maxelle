@@ -27,6 +27,12 @@ export function face(agent: Agent | undefined, small = false) {
   );
 }
 
+/** The avatar beside a message. It opens the page about its agent. */
+export const aboutFace = (agent: Agent | undefined) =>
+  agent
+    ? `<button type="button" class="msg-about" data-action="team-profile" data-id="${e(agent.id)}" aria-label="About ${e(agent.name)}">${face(agent, true)}</button>`
+    : face(agent, true);
+
 export function studioHead(title: string, extra = '') {
   return '<header class="studio-head"><h1>' + e(title) + '</h1>' + extra + '</header>';
 }

@@ -1,11 +1,13 @@
 import {
   automationInstruction,
+  connectInstruction,
   controlInstruction,
   controlTargets,
   learningOn,
   memoryInstruction,
   planInstruction,
   recallInstruction,
+  searchInstruction,
   visibleMemory,
   type Agent,
   type MemoryNote,
@@ -13,6 +15,7 @@ import {
   type Workspace,
 } from '@maxelle/core';
 import { selectRecall } from '@maxelle/emotion';
+import { searchesWeb } from '@maxelle/providers/catalog';
 import type { ModelMessage } from '@maxelle/providers/registry';
 
 /** Characters of conversation that go with one message. */
@@ -116,6 +119,7 @@ export function conversationContext(
     .filter(Boolean);
   const notes = notesFor(workspace, room.id, agent);
   const targets = controlTargets(workspace);
+  const searches = searchesWeb(workspace.settings.provider);
   const instruction = [
     `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,
     `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,
@@ -123,8 +127,9 @@ export function conversationContext(
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
     ...(excerpts || task ? [] : [recallInstruction]),
-    ...(excerpts || task || unattended ? [] : [automationInstruction]),
-    ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets)]),
+    ...(excerpts || task || unattended ? [] : [automationInstruction, connectInstruction]),
+    ...(searches && !task && !excerpts ? [searchInstruction] : []),
+    ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
     'User-provided profile: ' + JSON.stringify(workspace.profile),
     ...(notes.length

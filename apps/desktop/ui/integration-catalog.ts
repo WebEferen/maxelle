@@ -71,7 +71,7 @@ export function services(
   return [...result.values()];
 }
 
-/** Tokens live in memory only, so a restart leaves a token connector without one. */
+/** Without the system key store, or when a sign-in ran out, a connector is left without access. */
 export function needsToken(part: Part): boolean {
   return part.role === 'tools' && !!part.entry?.requiresToken && part.record?.hasToken === false;
 }
@@ -92,13 +92,15 @@ export function partStatus(
   if (needsToken(part))
     return {
       tone: 'warn',
-      label: 'Needs token again',
-      detail: 'Tokens are cleared when Maxelle restarts.',
+      label: part.entry?.access === 'key' ? 'Needs a token' : 'Needs signing in',
+      detail: '',
     };
   if (check?.state === 'checking') return { tone: 'idle', label: 'Checking…', detail: '' };
   if (check?.state === 'ok') return { tone: 'ok', label: 'Connected', detail: check.detail };
   if (check?.state === 'failed') return { tone: 'failed', label: 'Failed', detail: check.detail };
-  return { tone: 'idle', label: 'Not checked', detail: '' };
+  return part.entry?.category === 'mac'
+    ? { tone: 'ok', label: 'Added', detail: 'Reads from this Mac when an agent needs it.' }
+    : { tone: 'idle', label: 'Not checked', detail: '' };
 }
 
 /** The tile shows what needs attention first, then what works. */
@@ -150,7 +152,25 @@ const guides: Readonly<Record<string, TokenGuide>> = {
   },
 };
 
+const googleApis: Readonly<Record<string, string>> = {
+  gmail: 'the Gmail API',
+  'google-calendar': 'the Google Calendar API',
+  'google-drive': 'the Google Drive API',
+};
+const googleSteps = (api: string): TokenGuide => ({
+  label: 'Client ID',
+  placeholder: '',
+  steps: [
+    `At console.cloud.google.com create a project, then enable ${api} and the MCP service next to it in the API Library.`,
+    'Open Google Auth Platform, fill in the consent screen and add yourself as a test user.',
+    'Under Clients create an OAuth client of the type Desktop app, and turn on the option for an AI-powered agent.',
+    'Copy the client ID and the client secret here, then sign in with your Google account.',
+  ],
+});
+
 export function tokenGuide(id: string, help = ''): TokenGuide {
+  const google = googleApis[id];
+  if (google) return googleSteps(google);
   return (
     guides[id] ?? {
       label: 'Access token',

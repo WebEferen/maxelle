@@ -11,13 +11,13 @@ export function automationCard(state: Workspace, message: Message): string {
   const added = automation.state === 'added';
   if (added && !state.automations?.some((item) => item.id === id)) return '';
   const when = `${daysText(offer.days)} at ${offer.time}`;
-  const blocked = offer.web && !controlTargets(state).includes('browser');
+  const blocked = offer.browser && !controlTargets(state).includes('browser');
   const note = blocked
     ? `<p class="plan-note">It needs the browser, which is switched off. ${btn('control-access', 'Open permissions', { className: 'text-button' })}</p>`
     : '';
   return `<section class="plan-card" data-state="${automation.state}" aria-label="Automation from this reply">
     <ul><li><span class="plan-icon">${icon('automations')}</span>
-    <span class="plan-copy"><strong>${e(offer.title)}</strong><small>${e([when, offer.web ? 'in the browser' : ''].filter(Boolean).join(', '))}</small></span></li></ul>${note}
+    <span class="plan-copy"><strong>${e(offer.title)}</strong><small>${e([when, offer.browser ? 'in the browser' : offer.web ? 'uses the web' : ''].filter(Boolean).join(', '))}</small></span></li></ul>${note}
     <div class="plan-foot"><span>${added ? 'Runs while Maxelle is open' : 'Add this automation?'}</span>${
       added
         ? btn('automation-edit', 'Change', { id }) + btn('offer-undo', 'Undo', { id: message.id })

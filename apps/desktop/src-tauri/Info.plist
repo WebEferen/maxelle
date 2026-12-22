@@ -6,5 +6,17 @@
 	<string>Maxelle uses the microphone when you start dictating a message.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Maxelle turns your dictation into text on this Mac.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Maxelle reads your mail and notes when you ask an agent to.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Maxelle reads your calendars when you ask an agent to.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Maxelle reads your calendars when you ask an agent to.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Maxelle reads your reminders when you ask an agent to.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Maxelle reads your reminders when you ask an agent to.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Maxelle reads your contacts when you ask an agent to.</string>
 </dict>
 </plist>

@@ -62,7 +62,9 @@
   flex-direction: column;
   flex: 1;
   min-height: 90px;
-  padding: 8px 4px 12px;
+  /* The scrollbar gets its own lane beside the messages. */
+  margin-right: -18px;
+  padding: 8px 22px 12px 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-color: #555 transparent;
@@ -118,7 +120,7 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.msg.is-agent > :not(.studio-face, .msg-head, .msg-tools, .sr-only) {
+.msg.is-agent > :not(.studio-face, .msg-about, .msg-head, .msg-tools, .sr-only) {
   grid-column: 2;
 }
 .msg.is-self {
@@ -665,4 +667,69 @@ i.talk,
     scale: 0.2;
     opacity: 0;
   }
+}
+.msg-about {
+  grid-area: 1 / 1 / span 2 / 2;
+  display: grid;
+  padding: 0;
+  border-radius: 50%;
+}
+.msg-about .studio-face {
+  width: 28px;
+  height: 28px;
+}
+/* Takes no room, so the thread does not move when it appears. */
+.to-latest {
+  position: relative;
+  z-index: 2;
+  height: 0;
+}
+.to-latest .jx-button {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border: 1px solid #555;
+  border-radius: 50%;
+  background: #262626ee;
+  box-shadow: 0 8px 20px -8px #000;
+  translate: -50%;
+}
+.to-latest [hidden] {
+  display: none;
+}
+.to-latest svg {
+  width: 18px;
+  height: 18px;
+  rotate: 90deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .to-latest .jx-button {
+    animation: latest-in 180ms ease-out;
+  }
+}
+@keyframes latest-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.md-link {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: #8a8a8a;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.md-link:hover {
+  text-decoration-color: currentcolor;
+}
+.md-host {
+  color: #a4a4a4;
+  font-size: 12px;
+  font-weight: 400;
 }

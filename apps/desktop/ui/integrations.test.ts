@@ -17,6 +17,8 @@ const entry = (id: string, kind: ConnectorCatalogEntry['kind'], requiresToken = 
   url: '',
   description: 'About ' + id,
   requiresToken,
+  access: requiresToken ? ('key' as const) : ('open' as const),
+  category: 'work' as const,
 });
 const record = (
   provider: string,

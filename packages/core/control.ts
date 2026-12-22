@@ -22,7 +22,10 @@ export function controlTargets(state: Workspace): ControlTarget[] {
   ];
 }
 
-export function controlInstruction(targets: readonly ControlTarget[]): string {
+export const searchInstruction =
+  'You can search the web while you write a reply, without opening a browser. Do it for anything current and anything you are not sure about, and give the pages you used as markdown links. When searching did not bring what was needed, say so plainly.';
+
+export function controlInstruction(targets: readonly ControlTarget[], searches = false): string {
   const abilities = {
     browser: '"browser" opens websites in a separate browser window, reads them and fills them in',
     computer:
@@ -33,6 +36,11 @@ export function controlInstruction(targets: readonly ControlTarget[]): string {
     '```maxelle-control',
     `{"target":"${targets[0]}","task":"Find the opening hours of the library in Ana's street"}`,
     '```',
+    ...(searches
+      ? [
+          'You search the web yourself, so use "browser" only when the user asks for the browser, when something has to be done on a website, or when searching did not bring what was needed.',
+        ]
+      : []),
     'Describe the whole task in "task", with every detail from the conversation it needs. The user starts it with one click. Never say it is done, and never use the block for anything your own knowledge already answers.',
   ].join('\n');
 }

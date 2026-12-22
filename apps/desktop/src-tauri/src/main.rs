@@ -3,6 +3,7 @@
 mod banner;
 mod control;
 mod focus;
+mod links;
 mod notifications;
 mod permissions;
 mod provider;
@@ -96,6 +97,7 @@ fn main() {
             permissions::permission_request,
             permissions::permission_open,
             permissions::app_reopen,
+            links::open_link,
             banner::control_banner,
             banner::control_banner_state,
             banner::control_banner_answer,

@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { ApiError } from './errors.js';
+import { appleServices, signInServices } from './services.js';
 import { verifyGitHubWebhook } from './github-webhook.js';
 import {
   isObject,
@@ -75,6 +76,8 @@ const jiraTools = new Set([
   'searchJiraIssuesUsingJql',
 ]);
 const presets: ConnectorDefinition[] = [
+  ...(process.platform === 'darwin' ? appleServices : []),
+  ...signInServices,
   {
     id: 'github',
     name: 'GitHub MCP',
@@ -82,6 +85,7 @@ const presets: ConnectorDefinition[] = [
     url: 'https://api.githubcopilot.com/mcp/',
     description: 'Read repository files, issues, and pull requests using a scoped GitHub token.',
     requiresToken: true,
+    category: 'developer',
     readOnlyTools: githubTools,
     headers: { 'X-MCP-Readonly': 'true' },
   },
@@ -92,6 +96,7 @@ const presets: ConnectorDefinition[] = [
     url: 'https://learn.microsoft.com/api/mcp',
     description: 'Search and read Microsoft technical documentation.',
     requiresToken: false,
+    category: 'developer',
     readOnlyTools: learnTools,
   },
   {
@@ -104,6 +109,7 @@ const presets: ConnectorDefinition[] = [
     tokenHelp:
       'Paste email:api_token for a personal token, or a service account API key. Give it only the read and search Jira scopes. Your Atlassian admin must allow API tokens.',
     basicAuth: true,
+    access: 'sign-in',
     readOnlyTools: jiraTools,
   },
   {
@@ -114,6 +120,7 @@ const presets: ConnectorDefinition[] = [
     description: 'Read Linear issues and projects through the read-only Linear endpoint.',
     requiresToken: true,
     tokenHelp: 'Use a Linear API key that has only the Read permission.',
+    access: 'sign-in',
     readOnlyTools: [],
     readOnlyHinted: true,
   },
@@ -180,7 +187,7 @@ export function createConnectorRegistry(
       manifests.set(value.id, {
         ...value,
         name,
-        url: checkUrl(value.url),
+        url: value.app ? '' : checkUrl(value.url),
         readOnlyTools: new Set(names),
       });
     } else if (value.kind === 'webhook' || value.kind === 'github-webhook') {
@@ -202,6 +209,7 @@ export function createConnectorRegistry(
     get: (id) => manifests.get(id),
     catalog: [...manifests.values()].map((manifest) => {
       const { id, name, kind, url, description, requiresToken } = manifest;
+      const mcp = kind === 'mcp' ? manifest : undefined;
       return {
         id,
         name,
@@ -209,6 +217,8 @@ export function createConnectorRegistry(
         url,
         description: (description ?? '').slice(0, 1024),
         requiresToken: !!requiresToken,
+        access: mcp?.access ?? (requiresToken ? 'key' : 'open'),
+        category: mcp?.category ?? 'work',
         ...('tokenHelp' in manifest && manifest.tokenHelp ? { tokenHelp: manifest.tokenHelp } : {}),
       };
     }),

@@ -3,21 +3,54 @@ import { highlightMentions } from './mention-text.js';
 
 /**
  * Model text is untrusted. Everything is escaped before any tag is added, only the tags
- * written here exist in the result, and no link ever becomes an element.
+ * written here exist in the result. A link shows where it leads and opens only on a click.
  */
+const bare = /https?:\/\/(?:\([^\s()\0]*\)|(?!&(?:quot|#39|#x27|lt|gt);)[^\s()*\0])+/g;
+
+function anchor(address: string, label = ''): string | undefined {
+  try {
+    const url = new URL(address.replaceAll('&amp;', '&'));
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return undefined;
+    const host = url.hostname.replace(/^www\./, '');
+    const path = (url.pathname + url.search).replace(/\/$/, '');
+    // A bare address is shortened, the whole of it is in the title.
+    const shown = label || escapeText(host + (path.length > 28 ? path.slice(0, 27) + '…' : path));
+    return `<a class="md-link" href="${escapeText(url.href)}" title="${escapeText(url.href)}" rel="noreferrer">${shown}</a>${label ? ` <small class="md-host">${escapeText(host)}</small>` : ''}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sets links aside, so nothing that formats the text can touch an address. */
+function withLinks(escaped: string, format: (text: string) => string): string {
+  const links: string[] = [];
+  const keep = (html: string) => `\0${links.push(html) - 1}\0`;
+  const text = escaped
+    .replaceAll('\0', '')
+    .replace(
+      /\[([^[\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)/g,
+      (_, label: string, address: string) => {
+        const same = !label || label === address;
+        const html = anchor(address, same ? '' : label.replaceAll('**', ''));
+        return html ? keep(html) : same ? address : `${label} (${address})`;
+      },
+    )
+    .replace(bare, (found) => {
+      const address = found.replace(/[.,;:!?_]+$/, '');
+      const html = anchor(address);
+      return html ? keep(html) + found.slice(address.length) : found;
+    });
+  return format(text).replace(/\0(\d+)\0/g, (_, index: string) => links[Number(index)] ?? '');
+}
+
 function inline(escaped: string, names: readonly string[]): string {
   return escaped
     .split(/(`[^`\n]+`)/)
     .map((part, index) =>
       index % 2
         ? '<code>' + part.slice(1, -1) + '</code>'
-        : highlightMentions(
-            part
-              .replace(/\[([^[\]\n]*)\]\(([^()\s]*)\)/g, (_, label: string, address: string) =>
-                !label || label === address ? address : label + ' (' + address + ')',
-              )
-              .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'),
-            names,
+        : withLinks(part, (text) =>
+            highlightMentions(text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>'), names),
           ),
     )
     .join('');
@@ -115,6 +148,9 @@ export function renderPlain(text: string, names: readonly string[] = []): string
   return text
     .trim()
     .split(/\n(?:[ \t\r]*\n)+/)
-    .map((part) => '<p>' + highlightMentions(escapeText(part), names) + '</p>')
+    .map(
+      (part) =>
+        '<p>' + withLinks(escapeText(part), (text) => highlightMentions(text, names)) + '</p>',
+    )
     .join('');
 }

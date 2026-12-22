@@ -360,7 +360,7 @@ textarea {
   right: auto;
   bottom: 132px;
   left: calc(50% + 40px);
-  translate: -50% 0;
+  transform: translateX(-50%);
 }
 .head-actions {
   display: flex;

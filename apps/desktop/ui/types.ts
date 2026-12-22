@@ -1,7 +1,9 @@
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
+import type { ConnectProgress } from './connects.js';
 
 export const routes = [
+  'home',
   'team',
   'activity',
   'chats',
@@ -28,6 +30,7 @@ export interface UIState {
   errors: Map<string, string>;
   tools?: Map<string, string>;
   control?: { of(roomId: string): LiveControl | undefined };
+  connects?: { of(messageId: string): ConnectProgress | undefined };
   hasKey: boolean;
   source: Source | null;
 }

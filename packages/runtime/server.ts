@@ -56,6 +56,7 @@ async function modelReply(
   input: unknown,
   task?: { tools: ToolAccess; signal: AbortSignal },
   onText?: (text: string) => void,
+  onSearch?: (query: string) => void,
 ): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
@@ -69,7 +70,11 @@ async function modelReply(
       ...(validKey === undefined ? {} : { apiKey: validKey }),
       ...(task ? { tools: task.tools } : {}),
       ...(onText ? { onText } : {}),
-      signal: AbortSignal.any([shutdown.signal, task?.signal ?? AbortSignal.timeout(90_000)]),
+      ...(onSearch ? { onSearch } : {}),
+      signal: AbortSignal.any([
+        shutdown.signal,
+        task?.signal ?? AbortSignal.timeout(onSearch ? 170_000 : 90_000),
+      ]),
     });
   } catch (error) {
     if (error instanceof Error && publicErrors.has(error.message))
@@ -131,13 +136,32 @@ const control = createControl(
   (input, tools, signal) => modelReply(input, { tools, signal }),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN),
 );
+/** The host writes the vault key as the first line, before anything else can reach this process. */
+async function readVaultKey(): Promise<Buffer | undefined> {
+  if (process.env.MAXELLE_NATIVE_CHILD !== '1') return undefined;
+  const line = await new Promise<string>((resolve) => {
+    let text = '';
+    const read = (chunk: Buffer) => {
+      text += chunk.toString('latin1');
+      if (!text.includes('\n') && text.length < 200) return;
+      process.stdin.off('data', read);
+      process.stdin.pause();
+      resolve(text.split('\n')[0].trim());
+    };
+    process.stdin.on('data', read);
+    process.stdin.once('end', () => resolve(''));
+  });
+  return /^[0-9a-f]{64}$/.test(line) ? Buffer.from(line, 'hex') : undefined;
+}
+const vaultKey = await readVaultKey();
 const server = await startServer({
   modelReply: (input) => modelReply(input),
-  assist: createAssist((input, onText) => modelReply(input, undefined, onText)),
+  assist: createAssist((input, onText, onSearch) => modelReply(input, undefined, onText, onSearch)),
   control,
   dataDir,
   listModels,
   accounts,
+  ...(vaultKey ? { vaultKey } : {}),
 });
 process.stdout.write('MAXELLE_RUNTIME_READY\n');
 let stopping = false;

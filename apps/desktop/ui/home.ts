@@ -22,29 +22,24 @@ function piece(agent: Agent): string {
   return `<span class="art-piece"><img src="${agentArt(art)}" alt="" draggable="false"></span>`;
 }
 
-function face(agent: Agent | undefined): string {
-  if (!agent) return icon('team');
+function face(agent: Agent): string {
   const art = artId(agent);
   return art ? `<img src="${agentArt(art)}" alt="">` : letter(agent);
 }
 
-function recipient(agents: Agent[], selected: Agent | undefined): string {
-  const choices = [...agents, { id: 'all', name: 'Whole team' }];
+function recipient(agents: Agent[], selected: Agent): string {
   return menu({
-    label: selected?.name ?? 'Whole team',
+    label: selected.name,
     icon: face(selected),
     className: 'team-target',
     attrs: { id: 'home-recipient', title: 'Who to talk to' },
     items: [
-      ...choices.map(({ id, name }) => ({
+      ...agents.map(({ id, name }) => ({
         label: name,
         action: 'select-agent',
         id,
-        checked: id === (selected?.id ?? 'all'),
+        checked: id === selected.id,
       })),
-      ...(selected
-        ? [{ label: `About ${selected.name}`, action: 'team-profile', id: selected.id }]
-        : []),
       { label: 'New agent…', action: 'new-agent' },
     ],
   });
@@ -80,20 +75,19 @@ export function homeView(
   dictation = false,
 ): string {
   const agents = state.agents;
-  const selected = agents.find((a) => a.id === selectedId);
-  const shown = selected ? [selected] : agents.slice(0, 3);
+  const selected = agents.find((a) => a.id === selectedId) ?? agents[0];
   return `<div class="team-workspace">
       <h1>Who are we talking to?</h1>
-      <div class="home-art" aria-hidden="true"><div class="art-body">${shown.map(piece).join('')}</div></div>
+      <div class="home-art"><div class="art-body" aria-hidden="true">${piece(selected)}</div><button type="button" class="home-about" data-action="team-profile" data-id="${e(selected.id)}" aria-label="About ${e(selected.name)}" title="About ${e(selected.name)}"></button></div>
       ${composer({
         id: 'home-compose',
         className: 'team-composer',
         mic: dictation ? micButton('home') : '',
-        placeholder: selected ? `Message ${selected.name}…` : 'Message your team…',
+        placeholder: `Message ${selected.name}…`,
         maxLength: 16000,
         model: modelLine(state),
         who: recipient(agents, selected),
-        members: selected ? [selected.id] : agents.map((a) => a.id),
+        members: [selected.id],
       })}
       <div class="team-below">${waitingLink(waiting)}${nextLink(nextToday(state))}</div>
     </div>`;

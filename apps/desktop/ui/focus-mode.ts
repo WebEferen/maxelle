@@ -8,9 +8,10 @@ const pushMs = 150;
 /** After a longer pause the next message starts a new conversation. */
 const freshMs = 30 * 60_000;
 
-const waits = ({ plan, automation, recall, control, memory }: Message) =>
+const waits = ({ plan, automation, connect, recall, control, memory }: Message) =>
   plan?.state === 'proposed' ||
   automation?.state === 'proposed' ||
+  connect?.state === 'offered' ||
   memory?.state === 'proposed' ||
   recall?.state === 'asked' ||
   control?.state === 'asked';

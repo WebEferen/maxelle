@@ -6,6 +6,7 @@ import type {
   RoomInput,
   MessageInput,
   Profile,
+  Room,
   Settings,
   Task,
   TaskInput,
@@ -24,6 +25,7 @@ export * from './assistant.js';
 export * from './overlaps.js';
 export * from './plan.js';
 export * from './automation-offer.js';
+export * from './connect-offer.js';
 export * from './mentions.js';
 export * from './recall.js';
 export * from './control.js';
@@ -159,6 +161,36 @@ export function addAgent(
       role: text(role, 'Role', 160),
       instructions: text(instructions, 'Instructions', 4000),
     }),
+  };
+}
+
+export function updateAgent(
+  state: Workspace,
+  id: string,
+  { name, role = '', instructions = '' }: Omit<AgentInput, 'id'>,
+): Workspace {
+  return {
+    ...state,
+    agents: edit(state.agents, id, (agent) => ({
+      ...agent,
+      name: text(name, 'Agent name', 80, true),
+      role: text(role, 'Role', 160),
+      instructions: text(instructions, 'Instructions', 4000),
+    })),
+  };
+}
+
+/** What an agent has on: open tasks by date, routines and conversations, newest first. */
+export function agentWork(state: Workspace, agentId: string) {
+  const last = (room: Room) => room.messages.at(-1)?.createdAt ?? room.createdAt;
+  return {
+    tasks: state.tasks
+      .filter((task) => !task.done && task.agentId === agentId)
+      .sort((a, b) => ((a.date || '9999') + a.time).localeCompare((b.date || '9999') + b.time)),
+    automations: (state.automations ?? []).filter((item) => item.agentId === agentId),
+    rooms: state.rooms
+      .filter((room) => room.agentIds.includes(agentId))
+      .sort((a, b) => last(b).localeCompare(last(a))),
   };
 }
 

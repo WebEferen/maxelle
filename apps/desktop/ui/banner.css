@@ -25,6 +25,7 @@ body {
   border-radius: 20px;
   background: linear-gradient(140deg, #ffffff14, transparent 45%), #171717f2;
   box-shadow: 0 6px 14px #0008;
+  cursor: grab;
 }
 #banner[hidden],
 .buttons [hidden] {
