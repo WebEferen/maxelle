@@ -18,6 +18,20 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+
+/** A virus scanner on Windows holds new files for a moment, and the folder cannot move until then. */
+async function moveWhenFree(from: string, to: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(from, to);
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? error.code : '';
+      if (attempt === 30 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES'))
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
 const desktop = join(root, 'apps', 'desktop');
 const runtime = join(desktop, '.runtime');
 const fullInstall = !process.argv.includes('--no-install');
@@ -254,7 +268,7 @@ try {
   const hadPrevious = await exists(runtime);
   if (hadPrevious) await rename(runtime, backup);
   try {
-    await rename(stage, runtime);
+    await moveWhenFree(stage, runtime);
   } catch (error) {
     if (hadPrevious) await rename(backup, runtime);
     throw error;
