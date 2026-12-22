@@ -2,6 +2,15 @@ import { createHomeArt } from '../desktop/ui/home-art.js';
 
 createHomeArt()(document.querySelector<HTMLElement>('.hero-art'));
 
+const system = /Windows/.test(navigator.userAgent)
+  ? 'windows'
+  : /Macintosh/.test(navigator.userAgent)
+    ? 'mac'
+    : /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+      ? 'linux'
+      : '';
+document.querySelector(`[data-system="${system}"]`)?.setAttribute('data-yours', '');
+
 const film = document.querySelector<HTMLVideoElement>('video#film-video');
 const toggle = document.querySelector<HTMLButtonElement>('#film-toggle');
 const dialog = document.querySelector<HTMLDialogElement>('#trailer');

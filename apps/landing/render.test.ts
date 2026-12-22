@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaFiles, renderLanding } from './render.js';
+import { mediaFiles, renderChangelog, renderLanding, siteFiles } from './render.js';
+import { readReleases } from './releases.js';
 
 const template =
   '<!-- slot:film-background --><!-- slot:film-controls --><!-- slot:trailer-dialog --><!-- slot:roadmap -->';
@@ -32,4 +33,37 @@ test('roadmap text is escaped and an unknown slot fails the build', () => {
   const html = renderLanding(template, new Set(), [{ title: '<b>', items: ['"x"', '&'] }]);
   assert.match(html, /<strong>&lt;b&gt;<\/strong> &quot;x&quot;, &amp;\.<\/p>/);
   assert.throws(() => renderLanding('<!-- slot:nope -->', new Set(), []), /Unknown slot/);
+});
+
+const published = {
+  tag_name: 'v1.2.0',
+  published_at: '2027-01-04T07:00:00Z',
+  body: '### New\n\n- Add <b>calls</b>\n\n[All](https://github.com/a/b) [x](javascript:1)',
+  assets: [{ name: 'Maxelle-macOS-arm64.dmg', size: 120_000_000 }],
+};
+
+test('only files that exist publicly get a download link', () => {
+  const slot = '<!-- slot:download --><!-- slot:foot-links -->';
+  const before = renderLanding(slot, new Set(), []);
+  assert.doesNotMatch(before, /href=/);
+  const [release] = readReleases([{ ...published, draft: true }, published]);
+  const after = renderLanding(slot, new Set(), [], release);
+  assert.match(after, /href="\/download\/mac">Download<\/a><small>120 MB/);
+  assert.doesNotMatch(after, /download\/windows/);
+  assert.match(after, /Version 1\.2\.0, January 4, 2027/);
+});
+
+test('the changelog escapes notes and links only to GitHub', () => {
+  const html = renderChangelog(readReleases([published]));
+  assert.match(html, /<li>Add &lt;b&gt;calls&lt;\/b&gt;<\/li>/);
+  assert.match(html, /<a href="https:\/\/github\.com\/a\/b">All<\/a>/);
+  assert.doesNotMatch(html, /href="javascript/);
+});
+
+test('structured data parses and the sitemap lists only pages that exist', () => {
+  const html = renderLanding('<!-- slot:structured-data -->', new Set(mediaFiles), []);
+  const data = JSON.parse(/<script[^>]*>(.*)<\/script>/.exec(html)![1]!);
+  assert.equal(data['@graph'].length, 5);
+  assert.doesNotMatch(siteFiles(false, '2027-01-04')['sitemap.xml']!, /changelog/);
+  assert.match(siteFiles(true, '2027-01-04')['sitemap.xml']!, /maxelle\.ai\/changelog/);
 });

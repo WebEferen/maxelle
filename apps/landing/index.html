@@ -7,26 +7,49 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>Maxelle: ready before you ask</title>
+    <title>Maxelle: the AI assistant that is ready before you ask</title>
     <meta
       name="description"
-      content="A local-first desktop workspace for a team of AI assistants. Maxelle notices a routine, asks once, and prepares a private brief. You decide what happens next."
+      content="Maxelle is a private AI assistant for Mac, Windows and Linux. It learns your routines on your computer, prepares what you need, and you decide what happens next."
     />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1" />
+    <link rel="canonical" href="https://maxelle.ai/" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#111111" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Maxelle" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:url" content="https://maxelle.ai/" />
     <meta property="og:title" content="Maxelle: ready before you ask" />
     <meta
       property="og:description"
-      content="A local-first desktop workspace for a team of AI assistants. You decide what happens next."
+      content="A private AI assistant for your desktop. It learns your routines, prepares what you need, and you decide what happens next."
     />
-    <meta property="og:image" content="./assets/maxelle-face.png" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="https://maxelle.ai/og.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Ready before you ask. The Maxelle logo shape drawn with dots on a dark background."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" href="./assets/maxelle-icon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link
+      rel="preload"
+      href="./assets/fonts/space-grotesk-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="./assets/fonts/fonts.css" />
     <link rel="stylesheet" href="./controls.css" />
     <link rel="stylesheet" href="./styles.css" />
     <script src="./main.js" defer></script>
+    <!-- slot:structured-data -->
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -38,10 +61,9 @@
         <a href="#decides">How it decides</a>
         <a href="#learns">How it learns</a>
         <a href="#privacy">Privacy</a>
+        <a href="#questions">Questions</a>
       </nav>
-      <a class="jx-button jx-button--secondary pill" href="https://github.com/WebEferen/jinx">
-        GitHub
-      </a>
+      <a class="jx-button jx-button--secondary pill" href="#download">Get Maxelle</a>
     </header>
 
     <main id="main">
@@ -56,9 +78,7 @@
             and calendar live on your computer, and help arrives prepared instead of noisy.
           </p>
           <div class="actions">
-            <a class="jx-button jx-button--primary pill" href="https://github.com/WebEferen/jinx">
-              Get the code on GitHub
-            </a>
+            <a class="jx-button jx-button--primary pill" id="get" href="#download">Get Maxelle</a>
             <a class="jx-button jx-button--ghost pill" href="#decides">See how it decides</a>
           </div>
         </div>
@@ -249,17 +269,20 @@
         </dl>
       </section>
 
-      <section class="outro wrap" aria-labelledby="outro-title">
-        <h2 id="outro-title">Read it, run it, change it.</h2>
-        <p>There are no public installers yet. The desktop app builds from source.</p>
-        <a class="jx-button jx-button--primary pill" href="https://github.com/WebEferen/jinx">
-          Open the repository
-        </a>
+      <section class="questions wrap" id="questions" aria-labelledby="questions-title">
+        <h2 id="questions-title">Fair questions</h2>
+        <div class="answers"><!-- slot:questions --></div>
+      </section>
+
+      <section class="outro wrap" id="download" aria-labelledby="outro-title">
+        <h2 id="outro-title">Get Maxelle.</h2>
+        <!-- slot:download -->
       </section>
     </main>
 
     <footer class="foot wrap">
       <span>Maxelle</span>
+      <!-- slot:foot-links -->
       <span>No analytics, no forms, no third-party requests on this page.</span>
     </footer>
   </body>

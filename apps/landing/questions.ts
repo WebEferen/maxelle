@@ -1,0 +1,38 @@
+export interface Question {
+  ask: string;
+  answer: string;
+}
+
+/** Shown on the page and in the structured data, so the two never disagree. */
+export const questions: readonly Question[] = [
+  {
+    ask: 'What is Maxelle?',
+    answer:
+      'Maxelle is a desktop app with your own team of AI assistants. It keeps conversations, tasks and your calendar in one place, learns your routines, and prepares what you will need before you ask.',
+  },
+  {
+    ask: 'Where does my data go?',
+    answer:
+      'Your workspace is stored on your computer and your routines are recognized there. If you choose a cloud model, the messages of that conversation go to its provider. With a local model from Ollama, replies are written on your machine.',
+  },
+  {
+    ask: 'Which AI models can I use?',
+    answer:
+      'You can sign in with ChatGPT or the Claude Console, use an OpenAI key, or run a local model with Ollama. You pick the model and can change it at any time.',
+  },
+  {
+    ask: 'Can it act without asking me?',
+    answer:
+      'It never starts a task in your browser or apps on its own, unless you set up an automation for it. You watch each step and can stop it. It asks before it buys, sends or deletes something, and it does not type passwords.',
+  },
+  {
+    ask: 'What does it connect to?',
+    answer:
+      'About 40 services, among them GitHub, Notion, Jira, Linear and the calendar, mail and notes on your Mac. Connections only read. Keys are kept encrypted on your computer and are never shown to a model.',
+  },
+  {
+    ask: 'Which computers does it run on?',
+    answer:
+      'Macs with Apple silicon and macOS 13.5 or newer, 64-bit Windows, and 64-bit Linux with Debian packages. Control of other apps works on Mac and Windows.',
+  },
+];

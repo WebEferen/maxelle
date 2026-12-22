@@ -2,7 +2,14 @@ import { build } from 'esbuild';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { mediaFiles, renderLanding } from '../apps/landing/render.ts';
+import {
+  mediaFiles,
+  renderChangelog,
+  renderLanding,
+  renderMissing,
+  siteFiles,
+} from '../apps/landing/render.ts';
+import { publicReleases } from '../apps/landing/releases.ts';
 import { roadmap } from '../apps/landing/roadmap.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -15,7 +22,10 @@ const copies = {
   'assets/maxelle.svg': join(desktopAssets, 'maxelle.svg'),
   'assets/mira.svg': join(desktopAssets, 'mira.svg'),
   'assets/maxelle-icon.png': join(desktopAssets, 'maxelle-avatar.png'),
-  'assets/maxelle-face.png': join(project, 'docs/brand/maxelle-avatar.png'),
+  'og.png': join(landing, 'og.png'),
+  'favicon.ico': join(project, 'apps/desktop/src-tauri/icons/icon.ico'),
+  'apple-touch-icon.png': join(landing, 'apple-touch-icon.png'),
+  'icon-512.png': join(project, 'apps/desktop/src-tauri/icons/icon.png'),
 };
 
 export async function buildLanding() {
@@ -36,7 +46,19 @@ export async function buildLanding() {
       }
     }
     const template = await readFile(join(landing, 'index.html'), 'utf8');
-    await writeFile(join(staged, 'index.html'), renderLanding(template, media, roadmap));
+    const releases = await publicReleases().catch((error: unknown) => {
+      // On Vercel the page would silently lose its downloads, so the old one stays up instead.
+      if (process.env.VERCEL) throw error;
+      console.warn('No releases:', error instanceof Error ? error.message : error);
+      return [];
+    });
+    const pages: Record<string, string> = {
+      'index.html': renderLanding(template, media, roadmap, releases[0]),
+      '404.html': renderMissing(),
+      ...(releases.length ? { 'changelog.html': renderChangelog(releases) } : {}),
+      ...siteFiles(releases.length > 0, new Date().toISOString().slice(0, 10)),
+    };
+    for (const [name, text] of Object.entries(pages)) await writeFile(join(staged, name), text);
     await build({
       entryPoints: [join(landing, 'main.ts')],
       outfile: join(staged, 'main.js'),
