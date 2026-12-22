@@ -30,8 +30,8 @@ interface App {
   pkce_required?: boolean;
   redirect_uris: string[];
 }
-async function clerk(method: string, body?: object): Promise<unknown> {
-  const response = await fetch('https://api.clerk.com/v1/oauth_applications', {
+async function clerk(method: string, body?: object, path = 'oauth_applications'): Promise<unknown> {
+  const response = await fetch('https://api.clerk.com/v1/' + path, {
     method,
     headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -40,6 +40,8 @@ async function clerk(method: string, body?: object): Promise<unknown> {
   if (!response.ok) throw new Error(`Clerk ${response.status}: ${JSON.stringify(answer)}`);
   return answer;
 }
+// The service checks the signature of a token itself, and only a JWT has one.
+await clerk('PATCH', { oauth_jwt_access_tokens: true }, 'instance/oauth_application_settings');
 const { data } = (await clerk('GET')) as { data: App[] };
 for (const [name, back] of Object.entries(apps)) {
   const app =
