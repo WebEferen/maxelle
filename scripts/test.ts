@@ -46,6 +46,8 @@ for (const directory of ['packages', 'apps/desktop/ui', 'apps/landing']) {
   await discover(join(root, directory), join(root, '.build', directory));
 }
 assert.ok(tests.length, 'No TypeScript tests found.');
-const result = spawnSync(process.execPath, ['--test', ...tests.sort()], { stdio: 'inherit' });
+const result = spawnSync(process.execPath, ['--test', '--test-timeout=120000', ...tests.sort()], {
+  stdio: 'inherit',
+});
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

@@ -20,6 +20,9 @@ const models: ModelOption[] = [
 ];
 const out = { state: 'signed-out', label: '', error: '' } as const;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+async function until(done: () => boolean) {
+  while (!done()) await tick();
+}
 
 function fake(overrides: Partial<AccountBridge> = {}) {
   const calls: string[] = [];
@@ -55,17 +58,17 @@ test('the default is preselected and an unlisted saved model stays as custom', (
   assert.deepEqual(draft, { provider: 'codex-sdk', model: '', local: false, custom: false });
 });
 
-test('sign-in is polled only while it waits and the screen is visible', async () => {
+test('sign-in is polled only while it waits and the screen is visible', async (t) => {
   const { bridge, calls, signIn } = fake();
   const accounts = new Accounts(bridge, () => {}, 2);
   const screen = { chooser: true, provider: '', visible: true };
+  t.after(() => accounts.show({ ...screen, chooser: false }));
   accounts.show(screen);
   await tick();
   assert.equal(calls.length, 1, 'nothing waits, so no polling');
 
   await accounts.login('codex-sdk');
-  await tick();
-  assert.ok(calls.length > 2);
+  await until(() => calls.length > 2);
   accounts.show({ ...screen, visible: false });
   const hidden = calls.length;
   await tick();
@@ -73,8 +76,7 @@ test('sign-in is polled only while it waits and the screen is visible', async ()
 
   accounts.show(screen);
   signIn();
-  await tick();
-  assert.equal(accountPhase(accounts.statuses?.['codex-sdk']), 'signed-in');
+  await until(() => accountPhase(accounts.statuses?.['codex-sdk']) === 'signed-in');
   const done = calls.length;
   await tick();
   assert.equal(calls.length, done);
