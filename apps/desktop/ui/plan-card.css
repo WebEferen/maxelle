@@ -22,6 +22,10 @@
 .plan-icon {
   display: grid;
   flex: none;
+  align-self: flex-start;
+  align-content: center;
+  /* One line of the title, so the icon sits beside its first line when it wraps. */
+  height: 1.4em;
   color: #c9c9c9;
 }
 .plan-copy {
@@ -32,6 +36,7 @@
 .plan-copy strong {
   overflow-wrap: anywhere;
   font-weight: 600;
+  line-height: 1.4;
 }
 .plan-copy small,
 .plan-foot {

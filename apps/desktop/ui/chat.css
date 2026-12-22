@@ -16,8 +16,8 @@
   align-items: center;
   gap: 8px;
   padding: 12px 0 10px;
-  border-bottom: 1px solid #2e2e2e;
-  background: #121212f2;
+  border-bottom: 1px solid;
+  border-image: linear-gradient(90deg, transparent, #333 12%, #333 88%, transparent) 1;
 }
 .chat-head h1 {
   flex: 1;
@@ -83,14 +83,14 @@
   font-size: 15px;
   line-height: 1.55;
 }
-.msg-body p,
-.msg-body ul,
-.msg-body ol,
-.msg-body .md-code {
+.msg-body > * {
   margin: 0;
 }
 .msg-body > * + * {
-  margin-top: 8px;
+  margin-top: 10px;
+}
+.msg-body li + li {
+  margin-top: 4px;
 }
 .msg.is-agent {
   display: grid;
@@ -238,19 +238,31 @@
   border-radius: 11px;
   background: #0d0d0d;
 }
+/* Over the corner instead of above the code, and only while the block is in use. */
 .md-code > .jx-button {
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 6px;
+  right: 6px;
   min-height: 26px;
   padding: 2px 9px;
+  border-color: var(--jx-edge-soft);
   background: #1c1c1c;
   font-size: 11px;
+  opacity: 0;
+}
+.md-code:hover > .jx-button,
+.md-code:focus-within > .jx-button {
+  opacity: 1;
+}
+@media (hover: none) {
+  .md-code > .jx-button {
+    opacity: 1;
+  }
 }
 .md-code pre {
   max-height: 260px;
   margin: 0;
-  padding: 34px 13px 11px;
+  padding: 11px 13px;
   overflow: auto;
   border-radius: inherit;
   font-size: 12.5px;
@@ -457,6 +469,10 @@
   }
 }
 @media (max-width: 630px) {
+  /* Only here does the page scroll under the header. */
+  .chat-head {
+    background: #121212f2;
+  }
   .composer textarea {
     font-size: 16px;
   }
