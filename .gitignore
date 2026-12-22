@@ -5,6 +5,7 @@ apps/desktop/src-tauri/gen/schemas/
 .DS_Store
 *.log
 apps/desktop/.runtime/
+apps/desktop/.voice-models/
 apps/desktop/.ui-build-*/
 target-desktop/
 .build/

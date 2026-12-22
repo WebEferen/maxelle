@@ -3,6 +3,7 @@ import test from 'node:test';
 import { addAgent, createWorkspace } from '@maxelle/core';
 import {
   answerers,
+  bundledVoice,
   chooseVoices,
   sentences,
   Silence,
@@ -124,6 +125,16 @@ test('every agent gets its own local voice of the language, the best first', () 
   assert.equal(chooseVoices([voices[3]!], 'en-US', ['mira']).size, 0);
 });
 
+test('Maxelle keeps her bundled voice and the other agents get different ones', () => {
+  const ids = ['maxelle', 'mira', 'niko', 'ola'];
+  assert.deepEqual(
+    ids.map((id) => bundledVoice(id, ids)),
+    [1, 0, 2, 3],
+  );
+  const many = Array.from({ length: 30 }, (_, index) => 'agent' + index);
+  assert.ok(many.every((id) => bundledVoice(id, many) !== 1 && bundledVoice(id, many) < 10));
+});
+
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 function harness({ local = true, key = false, voiced = true } = {}) {
@@ -131,6 +142,7 @@ function harness({ local = true, key = false, voiced = true } = {}) {
   let now = 0;
   const script = { levels: [] as number[], heard: 'Mira, hello', fail: '', draft: '' };
   const holds: (() => void)[] = [];
+  const ahead: string[] = [];
   let hold = false;
   const call: VoiceCall = new VoiceCall(
     {
@@ -144,6 +156,8 @@ function harness({ local = true, key = false, voiced = true } = {}) {
     { now: () => now, sleep: (ms) => ((now += ms), tick()) },
     {
       prepare: async () => voiced,
+      ahead: (text) => void ahead.push(text),
+      close: () => {},
       speak: (text, agentId) => {
         log.push(`speak ${agentId} ${text}`);
         return new Promise<void>((resolve) => (hold ? holds.push(resolve) : resolve()));
@@ -175,7 +189,7 @@ function harness({ local = true, key = false, voiced = true } = {}) {
     assert.ok(done(), log.join('\n'));
   };
   const count = (entry: string) => log.filter((line) => line === entry).length;
-  return { call, log, script, phases, talk, wait, count, holdSpeech: () => (hold = true) };
+  return { call, log, ahead, script, phases, talk, wait, count, holdSpeech: () => (hold = true) };
 }
 
 test('a turn is heard, posted, answered aloud and then the call listens again', async () => {
@@ -196,6 +210,16 @@ test('a turn is heard, posted, answered aloud and then the call listens again', 
   assert.equal(call.state.reply.text, 'Sure. Done.');
   call.end();
   assert.equal(call.state.phase, 'ended');
+});
+
+test('one sentence at a time is made ready ahead of its turn', async () => {
+  const { call, ahead, talk, wait, count, holdSpeech } = harness();
+  holdSpeech();
+  talk();
+  void call.start();
+  await wait(() => count('speak mira Sure.') === 1);
+  assert.deepEqual(ahead, ['Sure.', 'Done.']);
+  call.end();
 });
 
 test('the microphone stays off while an agent speaks, and stop talking cuts it short', async () => {

@@ -42,6 +42,8 @@ import {
   voiceTranscribe,
   voiceOnDevice,
   voiceLevel,
+  voiceSay,
+  voiceSpeaks,
 } from '@maxelle/desktop-platform';
 import {
   filterIntegrations,
@@ -398,6 +400,7 @@ const calls = createCalls({
     transcribe: voiceTranscribe,
     level: voiceLevel,
   },
+  voice: { wake: voiceSpeaks, say: voiceSay },
   state: () => store.current,
   host: {
     language: () => store.current.settings.dictation || navigator.language,

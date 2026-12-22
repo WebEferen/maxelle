@@ -21,6 +21,7 @@ import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
 import { createFiles } from './files.js';
+import { createVoice } from './voice.js';
 import { Browser } from '../control/browser.js';
 import { Chromium } from '../control/chromium.js';
 import { hostChannel, WebView } from '../control/web-view.js';
@@ -173,6 +174,7 @@ async function readVaultKey(): Promise<Buffer | undefined> {
   return /^[0-9a-f]{64}$/.test(line) ? Buffer.from(line, 'hex') : undefined;
 }
 const vaultKey = await readVaultKey();
+const voice = createVoice();
 const server = await startServer({
   modelReply: (input) => modelReply(input),
   assist: createAssist((input, onText, onSearch, onThought) =>
@@ -184,6 +186,7 @@ const server = await startServer({
   accounts,
   account: createAccount,
   files: createFiles(join(dataDir, 'files')),
+  voice,
   ...(vaultKey ? { vaultKey } : {}),
 });
 process.stdout.write('MAXELLE_RUNTIME_READY\n');
@@ -193,6 +196,7 @@ async function stop(): Promise<void> {
   stopping = true;
   shutdown.abort();
   accounts.close();
+  voice.close();
   // The host waits a moment only, so nothing here waits for another.
   await Promise.allSettled([control.close(), browser.close(), server.close()]);
   process.exitCode = 0;

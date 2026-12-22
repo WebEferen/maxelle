@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stageVoiceModels } from './voice-models.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -188,6 +189,23 @@ async function checkVendors(target: string): Promise<void> {
       windows ? 'claude.exe' : 'claude',
     );
     run(claude, ['--version'], target, env);
+    // What the voice says must come back as the same words.
+    run(
+      node,
+      [
+        '--input-type=module',
+        '--eval',
+        `const { createVoice } = await import('./packages/runtime/voice.js');
+        const voice = createVoice();
+        const said = await voice.say({ text: 'Good morning, the meeting starts at noon.', language: 'en', voice: 1 });
+        const { text } = await voice.hear(said);
+        voice.close();
+        console.log('Voice check:', text);
+        if (!/good morning.*meeting/i.test(text)) throw new Error('The bundled voice does not work.');`,
+      ],
+      target,
+      env,
+    );
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -249,6 +267,8 @@ try {
     await installVendors(stage);
     const modules = await realpath(join(stage, 'node_modules'));
     await materializeLinks(modules, modules);
+    await stageVoiceModels(stage);
+    await copyFile(join(source, 'voice-notices.txt'), join(stage, 'voice', 'NOTICES.txt'));
     await checkVendors(stage);
   }
   await writeFile(

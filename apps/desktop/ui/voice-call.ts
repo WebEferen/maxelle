@@ -12,9 +12,13 @@ export interface CallBridge {
 export interface CallSpeaker {
   /** False when the computer has no local voice for the language. */
   prepare(language: string): Promise<boolean>;
+  /** Gets the sentence that comes next ready, so there is no gap before it. */
+  ahead(text: string, agentId: string): void;
   /** Settles when the sentence was said or cut off. */
   speak(text: string, agentId: string): Promise<void>;
   stop(): void;
+  /** Lets go of the sound output when the call is over. */
+  close(): void;
 }
 export interface CallClock {
   now(): number;
@@ -233,6 +237,16 @@ export function chooseVoices<V extends Voice>(
   );
 }
 
+const bundledVoices = 10;
+/** One of the bundled voices for every agent. Maxelle keeps hers. */
+export function bundledVoice(agentId: string, agentIds: readonly string[]): number {
+  const hers = 1;
+  if (agentId === 'maxelle') return hers;
+  const others = agentIds.filter((id) => id !== 'maxelle');
+  const place = Math.max(0, others.indexOf(agentId)) % (bundledVoices - 1);
+  return place < hers ? place : place + 1;
+}
+
 const messageOf = (error: unknown) =>
   String(error instanceof Error ? error.message : error).slice(0, 200);
 
@@ -395,20 +409,32 @@ export class VoiceCall {
     await this.listen();
   }
 
+  private prepare(sentence: string, agentId: string): void {
+    if (this.state.voiced) this.speaker.ahead(sentence, agentId);
+  }
+
   /** Says one reply, sentence by sentence while it is still being written. */
   private async hear(turn: number, agentId: string): Promise<void> {
     const said = new Set<string>();
+    const waiting: string[] = [];
     let speech = Promise.resolve();
     let written = false;
     const say = (all: string[]) => {
       for (const sentence of all) {
         if (said.has(sentence)) continue;
         said.add(sentence);
+        waiting.push(sentence);
+        // Only the next one: the rest would hold the voice back after a cut.
+        if (waiting.length === 1) this.prepare(sentence, agentId);
         speech = speech.then(async () => {
           if (turn !== this.turn) return;
+          waiting.shift();
           const before = this.state.reply.agentId === agentId ? this.state.reply.text + ' ' : '';
           this.set({ phase: 'speaking', reply: { agentId, text: before + sentence } });
-          if (this.state.voiced) await this.speaker.speak(sentence, agentId).catch(() => {});
+          if (!this.state.voiced) return;
+          const spoken = this.speaker.speak(sentence, agentId).catch(() => {});
+          if (waiting[0]) this.prepare(waiting[0], agentId);
+          await spoken;
         });
       }
     };
@@ -463,6 +489,7 @@ export class VoiceCall {
     if (this.state.phase === 'ended') return;
     this.turn++;
     this.speaker.stop();
+    this.speaker.close();
     // At once, and again after a start that is still on its way.
     this.bridge.discard().catch(() => {});
     this.drop();

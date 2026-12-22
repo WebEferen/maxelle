@@ -71,7 +71,7 @@ Everything else is optional. You can turn on learning, connections and control o
 ### In the app
 
 - **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
-- **Voice.** Talk with one agent or the whole team, or dictate a message.
+- **Voice.** Talk with one agent or the whole team, or dictate a message. In 25 European languages Maxelle listens and speaks on your computer, without the network.
 - **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.

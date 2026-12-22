@@ -687,6 +687,24 @@ export async function voiceOnDevice(language: string): Promise<boolean> {
   return typeof value === 'boolean' ? value : unexpected('voice_on_device');
 }
 
+/** Loads the bundled voice. False when it does not speak the language. */
+export async function voiceSpeaks(language: string): Promise<boolean> {
+  if (!native) return false;
+  const value = await integrationRequest('POST', '/v1/voice/wake', { task: 'say', language });
+  return record(value) && value.ready === true;
+}
+
+/** A WAV file with the text spoken on this computer. */
+export async function voiceSay(
+  text: string,
+  language: string,
+  voice: number,
+): Promise<ArrayBuffer> {
+  const value = await integrationRequest('POST', '/v1/voice/say', { text, language, voice });
+  if (!record(value) || typeof value.audio !== 'string') return unexpected('voice');
+  return Uint8Array.from(atob(value.audio), (char) => char.charCodeAt(0)).buffer;
+}
+
 export async function voiceTranscribe(
   engine: VoiceEngine = 'openai',
   language = '',

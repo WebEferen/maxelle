@@ -67,6 +67,13 @@ export interface ServerOptions {
   vaultKey?: Buffer;
   account?: (parts: AccountParts) => PersonalAccount;
   files?: FileStore;
+  voice?: LocalVoice;
+}
+/** Speech on this computer. */
+interface LocalVoice {
+  wake(input: JsonObject): Promise<object>;
+  hear(input: JsonObject): Promise<object>;
+  say(input: JsonObject): Promise<object>;
 }
 interface FileStore {
   save(input: JsonObject): Promise<object>;
@@ -169,6 +176,7 @@ export async function startServer({
   vaultKey,
   account: openAccount,
   files,
+  voice,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
@@ -310,6 +318,12 @@ export async function startServer({
             await files.show(id, operation);
           else throw new ApiError(405, 'Unsupported method.');
           return send(res, 200, { ok: true });
+        }
+        const speech = /^\/v1\/voice\/(wake|hear|say)$/.exec(path)?.[1];
+        if (speech && req.method === 'POST' && voice) {
+          const body = asObject(await readBody(req, speech === 'hear' ? maxWorkspace : 8192));
+          const work = speech === 'hear' ? voice.hear : speech === 'say' ? voice.say : voice.wake;
+          return send(res, 200, await work(body));
         }
         if (path === '/v1/models/list' && req.method === 'POST' && listModels)
           return send(res, 200, await listModels(asObject(await readBody(req, 4096))));

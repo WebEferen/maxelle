@@ -93,6 +93,12 @@ jobs:
           npm run check
           npm run build:web
           npm test
+      - name: Keep the speech models between builds
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/.voice-models
+          key: voice-models-${{ hashFiles('scripts/voice-models.ts') }}
+          enableCrossOsArchive: true
       - name: Stage Node, dependency tree and vendor CLIs
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
@@ -135,6 +141,24 @@ jobs:
               echo "APPLE_TEAM_ID=$NOTARY_TEAM"
             fi
           } >> "$GITHUB_ENV"
+      # Tauri signs its own programs only, and Apple refuses an app with an unsigned library inside.
+      - name: Sign the speech library
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$APPLE_SIGNING_IDENTITY" = "-" ]; then exit 0; fi
+          keychain="$RUNNER_TEMP/speech.keychain-db"
+          password=$(uuidgen)
+          trap 'security delete-keychain "$keychain"; rm -f "$RUNNER_TEMP/speech.p12"' EXIT
+          security create-keychain -p "$password" "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/speech.p12"
+          security import "$RUNNER_TEMP/speech.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" apps/desktop/.runtime/node_modules/sherpa-onnx-darwin-arm64/*.{dylib,node}
+          security list-keychains -d user -s login.keychain-db
       - name: Build installer
         if: ${{ !inputs.version }}
         working-directory: apps/desktop

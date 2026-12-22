@@ -73,7 +73,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Cloud models',
-          'When a cloud model answers, the app sends the agent’s instructions, your profile and recent messages from that conversation directly to the provider you picked. Memory notes are included only if you allow it. Recordings are sent for transcription only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
+          'When a cloud model answers, the app sends the agent’s instructions, your profile and recent messages from that conversation directly to the provider you picked. Memory notes are included only if you allow it. The app turns most European languages into text on your computer. For other languages a recording can be sent for transcription, only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
         ],
         [
           'Browser and computer tasks',
@@ -131,6 +131,10 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         [
           'Other services',
           'Models and connected services belong to their providers. Their terms and prices apply to your use of them.',
+        ],
+        [
+          'The voice',
+          'Maxelle speaks with Supertonic 3 and understands speech with Parakeet Redux, both on your computer. Do not use the voice in ways that the [license of Supertonic 3](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) rules out, such as impersonating someone without their consent. The licenses come with the app.',
         ],
         [
           'No promises we cannot keep',

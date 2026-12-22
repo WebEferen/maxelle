@@ -2,6 +2,7 @@ import type { Agent, Workspace } from '@maxelle/core';
 import { escapeText as e, icon, type IconName } from '@maxelle/design-system';
 import { face } from './shared.js';
 import {
+  bundledVoice,
   chooseVoices,
   VoiceCall,
   type CallBridge,
@@ -11,7 +12,78 @@ import {
   type ChosenVoice,
 } from '../voice-call.js';
 
-function createSpeaker(agentIds: () => string[]): CallSpeaker {
+export interface BundledVoice {
+  /** False when it does not speak the language. */
+  wake(language: string): Promise<boolean>;
+  say(text: string, language: string, voice: number): Promise<ArrayBuffer>;
+}
+
+/** The voice that comes with Maxelle, or the ones of the system for other languages. */
+function createSpeaker(voice: BundledVoice, agentIds: () => string[]): CallSpeaker {
+  const system = systemSpeaker(agentIds);
+  let language = '';
+  let bundled = false;
+  let context: AudioContext | undefined;
+  let cut: () => void = () => {};
+  let ready: { key: string; sound: Promise<AudioBuffer> } | undefined;
+  const load = (text: string, agentId: string) => {
+    const key = agentId + ' ' + text;
+    if (ready?.key === key) return ready.sound;
+    const sound = voice
+      .say(text, language, bundledVoice(agentId, agentIds()))
+      .then((wav) => context!.decodeAudioData(wav));
+    sound.catch(() => {});
+    ready = { key, sound };
+    return sound;
+  };
+  return {
+    async prepare(wanted) {
+      language = wanted;
+      bundled = await voice.wake(wanted).catch(() => false);
+      if (!bundled) return system.prepare(wanted);
+      context ??= new AudioContext();
+      return true;
+    },
+    ahead(text, agentId) {
+      if (bundled) void load(text, agentId);
+    },
+    async speak(text, agentId) {
+      if (!bundled) return system.speak(text, agentId);
+      let stopped = false;
+      const stop = new Promise<void>((resolve) => {
+        cut = () => {
+          stopped = true;
+          resolve();
+        };
+      });
+      const sound = await Promise.race([load(text, agentId), stop]);
+      if (stopped || !sound || !context) return;
+      await context.resume();
+      const source = context.createBufferSource();
+      source.buffer = sound;
+      source.connect(context.destination);
+      const ended = new Promise<void>((resolve) => {
+        source.onended = () => resolve();
+        // An end event that never comes must not hold the call.
+        setTimeout(resolve, sound.duration * 1000 + 2000);
+      });
+      source.start();
+      await Promise.race([ended, stop]);
+      if (stopped) source.stop();
+    },
+    stop() {
+      cut();
+      ready = undefined;
+      system.stop();
+    },
+    close() {
+      void context?.close();
+      context = undefined;
+    },
+  };
+}
+
+function systemSpeaker(agentIds: () => string[]): CallSpeaker {
   const synth: SpeechSynthesis | undefined = window.speechSynthesis;
   let voices = new Map<string, ChosenVoice<SpeechSynthesisVoice>>();
   // Held here: WebKit drops the events of an utterance that was collected.
@@ -27,6 +99,7 @@ function createSpeaker(agentIds: () => string[]): CallSpeaker {
       voices = chooseVoices(synth.getVoices(), language, agentIds());
       return voices.size > 0;
     },
+    ahead() {},
     speak(text, agentId) {
       const chosen = voices.get(agentId) ?? voices.values().next().value;
       // Without a chosen local voice the default one could send the text away.
@@ -52,6 +125,7 @@ function createSpeaker(agentIds: () => string[]): CallSpeaker {
       speaking?.done();
       speaking = undefined;
     },
+    close() {},
   };
 }
 
@@ -149,6 +223,7 @@ export function paintCall(root: HTMLElement, state: CallState, agents: readonly 
 
 export interface CallsDeps {
   bridge: CallBridge;
+  voice: BundledVoice;
   state(): Workspace;
   host: {
     language(): string;
@@ -215,7 +290,7 @@ export function createCalls(deps: CallsDeps) {
         now: () => performance.now(),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       },
-      createSpeaker(() => deps.state().agents.map((agent) => agent.id)),
+      createSpeaker(deps.voice, () => deps.state().agents.map((agent) => agent.id)),
       host,
       room.messages.findLast((message) => message.role === 'assistant')?.agentId ?? speakerId,
     );

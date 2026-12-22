@@ -92,7 +92,7 @@ function dictationSection(s: Workspace): string {
             attrs: { id: 'dictation-language' },
           }),
         ) +
-        '<p class="set-hint">If this computer can transcribe the language, the recording stays here. Otherwise Maxelle asks before sending it to OpenAI with your saved key.</p></div>',
+        '<p class="set-hint">Maxelle turns most European languages into text on this computer and the recording stays here. If it cannot do that for your language, it asks before sending the recording to OpenAI with your saved key.</p></div>',
     ),
   );
 }

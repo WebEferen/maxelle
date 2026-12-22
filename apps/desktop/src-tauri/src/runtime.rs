@@ -1,4 +1,5 @@
 //! The renderer can access only the bundled Maxelle service and the routes below.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{redirect::Policy, Client, Method};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -17,6 +18,7 @@ const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SYNC: &str = "/v1/account/sync";
 const FILES: &str = "/v1/files";
+const HEAR: &str = "/v1/voice/hear";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -292,6 +294,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("POST", ["", "v1", "integrations", "find" | "access"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
         ("POST", ["", "v1", "files"]) => Some(Method::POST),
+        ("POST", ["", "v1", "voice", "wake" | "say"]) => Some(Method::POST),
         ("GET", ["", "v1", "files", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "files", id, "look"]) if valid_id(id) => Some(Method::GET),
         ("DELETE", ["", "v1", "files", id]) if valid_id(id) => Some(Method::DELETE),
@@ -427,7 +430,38 @@ pub async fn runtime_request(
     if method == Method::POST && body.is_none() {
         body = Some(serde_json::json!({}));
     }
-    let (max_request, max_response) = if path == SYNC || path.starts_with(FILES) {
+    send(app, method, path, body, model_key).await
+}
+
+/// Whether this installation carries the model that turns speech into text.
+pub fn can_hear(app: &AppHandle) -> bool {
+    runtime_assets(app).is_ok_and(|folder| folder.join("voice/hear/ready").is_file())
+}
+
+/// Loads the model while the person is still speaking.
+pub async fn wake_hearing(app: AppHandle) {
+    let body = serde_json::json!({ "task": "hear" });
+    let _ = send(app, Method::POST, "/v1/voice/wake".into(), Some(body), None).await;
+}
+
+/// Recordings come from the host only, so the renderer has no route to this.
+pub async fn hear(app: AppHandle, wav: Vec<u8>) -> Result<String, String> {
+    let body = serde_json::json!({ "audio": STANDARD.encode(wav) });
+    let reply = send(app, Method::POST, HEAR.into(), Some(body), None).await?;
+    match reply["text"].as_str().map(str::trim) {
+        Some(text) if !text.is_empty() => Ok(text.to_owned()),
+        _ => Err("No speech was detected.".into()),
+    }
+}
+
+async fn send(
+    app: AppHandle,
+    method: Method,
+    path: String,
+    body: Option<Value>,
+    model_key: Option<String>,
+) -> Result<Value, String> {
+    let (max_request, max_response) = if path == SYNC || path == HEAR || path.starts_with(FILES) {
         (MAX_WORKSPACE, MAX_WORKSPACE)
     } else {
         (MAX_REQUEST, MAX_RESPONSE)
@@ -554,6 +588,8 @@ mod tests {
         assert!(route("GET", "/v1/accounts").is_some());
         assert!(route("GET", "/v1/accounts/limits").is_some());
         assert!(route("POST", "/v1/accounts/limits").is_none());
+        assert!(route("POST", "/v1/voice/say").is_some());
+        assert!(route("POST", "/v1/voice/hear").is_none());
         for provider in ["codex-sdk", "claude-sdk"] {
             for operation in ["login", "cancel", "logout"] {
                 assert!(route("POST", &format!("/v1/accounts/{provider}/{operation}")).is_some());

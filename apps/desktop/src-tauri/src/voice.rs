@@ -16,7 +16,7 @@ use cpal::{Device, SampleFormat, SizedSample, Stream, StreamConfig};
 use reqwest::{multipart, redirect::Policy, Client};
 use serde::Serialize;
 
-use crate::speech;
+use crate::{runtime, speech};
 
 const LIMIT: u64 = 45;
 const RETENTION: Duration = Duration::from_secs(300);
@@ -436,21 +436,43 @@ async fn upload(clip: Arc<Clip>, key: String) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
+/// The languages of the bundled model, Parakeet Redux.
+fn bundled(language: &str) -> bool {
+    let base = language.split(['-', '_']).next().unwrap_or_default();
+    [
+        "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv",
+        "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk",
+    ]
+    .iter()
+    .any(|known| base.eq_ignore_ascii_case(known))
+}
+
 #[tauri::command]
-pub async fn voice_on_device(language: String) -> bool {
+pub async fn voice_on_device(app: tauri::AppHandle, language: String) -> bool {
+    if bundled(&language) && runtime::can_hear(&app) {
+        tauri::async_runtime::spawn(runtime::wake_hearing(app));
+        return true;
+    }
     tauri::async_runtime::spawn_blocking(move || speech::available(&language))
         .await
         .unwrap_or(false)
 }
 
 #[tauri::command]
-pub async fn voice_transcribe(engine: String, language: String) -> Result<String, String> {
+pub async fn voice_transcribe(
+    app: tauri::AppHandle,
+    engine: String,
+    language: String,
+) -> Result<String, String> {
     if !matches!(engine.as_str(), "device" | "openai") {
         return Err("Unknown dictation service.".into());
     }
     let (id, clip) = ask(Command::Acquire).await?;
     let result = async {
         // On-device dictation never falls back to the network.
+        if engine == "device" && bundled(&language) && runtime::can_hear(&app) {
+            return runtime::hear(app, clip.wav()).await;
+        }
         if engine == "device" {
             return tauri::async_runtime::spawn_blocking(move || {
                 speech::transcribe(&clip.wav(), &language)
@@ -502,6 +524,12 @@ mod tests {
         assert_eq!(measure(&samples[..1600], 16000).level, 1.0);
         assert_eq!(measure(&[], 16000).level, 0.0);
         assert!(State::Idle.level().is_err());
+    }
+
+    #[test]
+    fn the_bundled_model_is_chosen_by_language_and_not_by_region() {
+        assert!(bundled("pl") && bundled("pl-PL") && bundled("PT_br"));
+        assert!(!bundled("ja-JP") && !bundled("tr") && !bundled(""));
     }
 
     #[test]
