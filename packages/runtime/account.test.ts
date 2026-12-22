@@ -133,6 +133,18 @@ test('the first device makes a code and the second one needs it', async () => {
   assert.equal(other.workspace.tasks[0]?.title, 'Pay rent');
 });
 
+test('the window waits until the sign-in is complete', async () => {
+  const { request } = await world();
+  const during: string[] = [];
+  const laptop = device((input, init) => {
+    during.push(laptop.account.status().state);
+    return request(input, init);
+  });
+  await laptop.signIn('ann');
+  assert.deepEqual(during, ['signing-in', 'signing-in']);
+  assert.equal(laptop.account.status().state, 'on');
+});
+
 test('a merge that was never saved here does not delete anything elsewhere', async () => {
   const { request } = await world();
   const laptop = device(request);
