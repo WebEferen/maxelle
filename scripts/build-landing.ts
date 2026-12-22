@@ -66,7 +66,17 @@ export async function buildLanding() {
       ),
       ...siteFiles(releases.length > 0, new Date().toISOString().slice(0, 10)),
     };
-    for (const [name, text] of Object.entries(pages)) await writeFile(join(staged, name), text);
+    // Vercel serves these two, so they exist only on the site itself.
+    const visits = process.env.VERCEL
+      ? ['insights', 'speed-insights']
+          .map((name) => `<script defer src="/_vercel/${name}/script.js"></script>`)
+          .join('')
+      : '';
+    for (const [name, text] of Object.entries(pages))
+      await writeFile(
+        join(staged, name),
+        name.endsWith('.html') ? text.replace('</head>', visits + '</head>') : text,
+      );
     await build({
       entryPoints: [join(landing, 'main.ts')],
       outfile: join(staged, 'main.js'),
