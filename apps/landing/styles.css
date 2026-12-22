@@ -481,6 +481,35 @@ a.jx-button {
   background: none;
   color: #a3a3a3;
 }
+.card-clash {
+  background: #1d1d1d;
+  border-color: #3c3c3c;
+}
+.clash {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+}
+.clash li {
+  display: grid;
+  gap: 4px;
+  padding: 20px 24px;
+  border: 1px solid #5a5a5a;
+  border-radius: 22px;
+  font: 600 clamp(1.15rem, 1.9vw, 1.5rem) / 1.3 var(--jx-font-display);
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+.clash li + li {
+  margin-inline-start: clamp(20px, 5vw, 72px);
+  border-color: #fff;
+  background: #3a3a3a;
+}
+.clash small {
+  font: 600 0.9rem var(--jx-font-body);
+  letter-spacing: 0;
+  color: #cfcfcf;
+}
 .answer {
   justify-self: end;
   background: #2a2a2a;
@@ -553,6 +582,8 @@ a.jx-button {
     transition-delay: 1.2s !important;
   }
   .card-ask[data-waiting] .scene > *,
+  .card-clash[data-waiting] .replies,
+  .card-clash[data-waiting] .clash li + li,
   .card-quiet[data-waiting] .answer,
   .card-quiet[data-waiting] figcaption {
     opacity: 0;
