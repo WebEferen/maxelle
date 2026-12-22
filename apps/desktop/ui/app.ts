@@ -7,6 +7,7 @@ import {
   assist,
   plainReply,
   connectedToolNames,
+  appReopen,
   notifyReminder,
   requestNotifications,
   localReply,
@@ -53,6 +54,7 @@ import {
   type ActivityContext,
 } from './activity.js';
 import { waitingLine } from './activity-model.js';
+import { WaitingLine } from './waiting.js';
 import {
   onboardingAction,
   onboardingActive,
@@ -182,6 +184,7 @@ const modelPanel = createModelPanel({
     render();
   },
 });
+const waiting = new WaitingLine();
 let renderedPage = '';
 let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
@@ -465,6 +468,7 @@ function render(background = false) {
   const held = page === renderedPage ? focusSelector(document.activeElement) : '';
   renderedPage = page;
   paint(desktopShell(ui.page, expanded, body), background);
+  waiting.rendered(app, ui.busy);
   if (ui.page === 'team') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
@@ -1030,6 +1034,7 @@ async function handleAction(
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action === 'access-allow') return permissions.allow(id);
   if (action === 'access-open') return permissions.open(id);
+  if (action === 'access-reopen') return appReopen();
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('automation-')) return automationAction(action, id);

@@ -104,3 +104,16 @@
     opacity: 0;
   }
 }
+.access-help {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+.access-help p {
+  margin: 0;
+}
+.access-help .jx-button {
+  flex: none;
+}

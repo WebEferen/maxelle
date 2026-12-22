@@ -310,6 +310,8 @@
 
 .composer {
   position: relative;
+  /* Its menus open over the messages and their floating actions. */
+  z-index: 3;
   padding: 10px 10px 9px;
   border: 1px solid #505050;
   border-top-color: #6c6c6c;

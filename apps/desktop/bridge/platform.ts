@@ -458,6 +458,8 @@ export const permissionRequest = (kind: string): Promise<void> =>
   callVoid('permission_request', { kind });
 export const permissionOpen = (kind: string): Promise<void> =>
   callVoid('permission_open', { kind });
+/** Some permissions count only after the app starts again. */
+export const appReopen = (): Promise<void> => callVoid('app_reopen');
 
 export type VoiceEngine = 'device' | 'openai';
 /** Whether this computer can turn speech in the given language into text without the network. */

@@ -54,6 +54,7 @@ mod system {
             ("screen", given(unsafe { CGPreflightScreenCaptureAccess() })),
             ("microphone", microphone()),
             ("speech", speech()),
+            ("notifications", crate::notifications::state()),
         ]
     }
     /// Shows the system question. False means the answer is only possible in system settings.
@@ -75,6 +76,9 @@ mod system {
             "speech" if speech() == "ask" => {
                 let done = RcBlock::new(|_: SFSpeechRecognizerAuthorizationStatus| {});
                 unsafe { SFSpeechRecognizer::requestAuthorization(&done) };
+            }
+            "notifications" if crate::notifications::state() == "ask" => {
+                return crate::notifications::request();
             }
             _ => return false,
         }
@@ -180,4 +184,29 @@ pub async fn permission_open(kind: String) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|_| "Could not open system settings.".into())
+}
+
+/// Some permissions count only for a process started after they were given.
+#[tauri::command]
+pub async fn app_reopen(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = std::env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.ancestors().nth(3)?.to_path_buf()))
+        .filter(|path| path.extension().is_some_and(|end| end == "app"))
+    {
+        let waiting = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"",
+                "sh",
+            ])
+            .arg(std::process::id().to_string())
+            .arg(bundle)
+            .spawn();
+        if waiting.is_ok() {
+            return app.exit(0);
+        }
+    }
+    app.request_restart();
 }

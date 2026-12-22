@@ -16,6 +16,7 @@ fn main() {
         "permission_status",
         "permission_request",
         "permission_open",
+        "app_reopen",
         "control_banner",
         "control_banner_state",
         "control_banner_answer",

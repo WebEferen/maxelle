@@ -2,6 +2,7 @@
 
 mod banner;
 mod control;
+mod notifications;
 mod permissions;
 mod provider;
 mod runtime;
@@ -11,8 +12,7 @@ mod voice;
 
 use serde_json::Value;
 use store::{Saved, Snapshot, Store};
-use tauri::{plugin::PermissionState, AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
+use tauri::{AppHandle, Manager};
 
 async fn with_store<T, F>(app: AppHandle, operation: F) -> Result<T, String>
 where
@@ -39,19 +39,6 @@ async fn save_workspace(
 }
 
 #[tauri::command]
-fn request_notifications(app: AppHandle) -> Result<&'static str, String> {
-    let permission = app
-        .notification()
-        .request_permission()
-        .map_err(|_| "notification_unavailable")?;
-    Ok(match permission {
-        PermissionState::Granted => "granted",
-        PermissionState::Denied => "denied",
-        _ => "prompt",
-    })
-}
-
-#[tauri::command]
 async fn notify_reminder(
     app: AppHandle,
     reminder_id: String,
@@ -63,44 +50,22 @@ async fn notify_reminder(
     }
     with_store(app.clone(), move |store| {
         store.deliver(&reminder_id, || {
-            app.notification()
-                .builder()
-                .title(title)
-                .body(body)
-                .extra("reminderId", &reminder_id)
-                .show()
-                .map_err(|_| "notification_unavailable".into())
+            notifications::show(&app, &reminder_id, &title, &body)
         })
     })
     .await
-}
-
-fn open_from_notification(app: &AppHandle, reminder_id: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-    let _ = app.emit("notification-opened", reminder_id);
 }
 
 fn main() {
     if control::is_helper() {
         return control::serve();
     }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
+    let builder = tauri::Builder::default();
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .setup(|app| {
-            let handle = app.handle().clone();
-            app.notification().on_action(move |performed| {
-                let id = performed
-                    .notification()
-                    .and_then(|shown| shown.extra().get("reminderId"))
-                    .and_then(Value::as_str);
-                if let Some(id) = id {
-                    open_from_notification(&handle, id);
-                }
-            })?;
+            notifications::setup(app.handle());
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
@@ -115,7 +80,7 @@ fn main() {
             load_workspace,
             save_workspace,
             notify_reminder,
-            request_notifications,
+            notifications::request_notifications,
             provider::provider_status,
             provider::set_api_key,
             provider::forget_api_key,
@@ -127,6 +92,7 @@ fn main() {
             permissions::permission_status,
             permissions::permission_request,
             permissions::permission_open,
+            permissions::app_reopen,
             banner::control_banner,
             banner::control_banner_state,
             banner::control_banner_answer,

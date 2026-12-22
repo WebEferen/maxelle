@@ -440,10 +440,14 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       : busy
         ? '<div class="turn-wait" role="status"><img class="speaking-art" src="' +
           agentArt(activeAgent) +
-          '" alt="">' +
+          '" alt=""><span class="sr-only">' +
           e(ownName(s, activeAgent)) +
-          ' is responding…' +
-          (ui.tools?.has(room.id) ? ' Connected tools: ' + e(ui.tools.get(room.id)) : '') +
+          ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
+          e(room.id) +
+          '"></span>' +
+          (ui.tools?.has(room.id)
+            ? '<small>Connected tools: ' + e(ui.tools.get(room.id)) + '</small>'
+            : '') +
           '</div>'
         : '') +
     (error && !busy ? replyError(error) : '') +

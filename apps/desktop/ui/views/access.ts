@@ -8,6 +8,7 @@ const uses: Record<string, readonly [string, string]> = {
   screen: ['Screen Recording', 'Only for things without text, such as maps and charts.'],
   microphone: ['Microphone', 'For dictating messages.'],
   speech: ['Speech recognition', 'Turns dictation into text on this Mac.'],
+  notifications: ['Notifications', 'For reminders and suggestions.'],
 };
 
 export interface AccessChoices {
@@ -65,6 +66,15 @@ export function systemAccess(system: SystemPermissions): string {
       return `<li class="set-row" data-state="${e(state)}"><span class="set-copy"><span class="set-title">${title}</span><span class="set-hint">${use}</span></span>${control}</li>`;
     })
     .join('');
+  // macOS may count these two only after a restart, or for the copy of the app it was given to.
+  const stuck = known.some(
+    ({ id, state }) => (id === 'accessibility' || id === 'screen') && state !== 'granted',
+  );
+  const help = stuck
+    ? `<div class="access-help"><p class="set-hint">Turned it on in System Settings and still see Allow? Reopen Maxelle. If that does not help, remove Maxelle from the list there with the minus button, then choose Allow again.</p>${act('access-reopen', 'Reopen Maxelle')}</div>`
+    : '';
+  if (known.some(({ id }) => id === 'notifications'))
+    return `<ul class="set-panel access-list" aria-label="System permissions">${rows}</ul>${help}`;
   return (
     `<ul class="set-panel access-list" aria-label="System permissions">${rows}` +
     `<li class="set-row"><span class="set-copy"><span class="set-title">Notifications</span><span class="set-hint">For reminders. The system decides how they look.</span></span>${act('access-open', 'Open settings', { id: 'notifications', aria: 'Open system settings for Notifications' })}</li></ul>`
