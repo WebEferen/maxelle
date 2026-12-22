@@ -11,6 +11,7 @@ export const roadmap: RoadmapColumn[] = [
       'Reminders',
       'Routine learning and private briefs',
       'Activity view',
+      'Calendar clashes, moved only when you approve',
       'Read-only MCP connections',
       'Signed GitHub webhook',
       'Dictation',

@@ -1,25 +1,62 @@
-<img src="docs/brand/maxelle-avatar.png" alt="Maxelle" width="104">
+<p align="center">
+  <img src="docs/brand/maxelle-avatar.png" alt="Maxelle" width="132">
+</p>
 
-# Maxelle
+<h1 align="center">Maxelle</h1>
 
-Maxelle 0.1.1 is a desktop app for a personal team of AI assistants. Start a conversation with Mira, invite Maxelle or Niko into the same room, and turn a message into a task. Give the task a date and it appears on the calendar with a link back to its source. Rooms, profiles and the planner are stored on your computer.
+<p align="center">
+  <strong>Ready before you ask. You decide what happens next.</strong><br>
+  A desktop workspace for your own team of AI assistants. It learns when you need something,<br>
+  gets it ready, and stays quiet until you want it.
+</p>
 
-![Maxelle desktop workspace and agent, conversation, planner and integration controls](docs/media/maxelle-desktop.gif)
+<p align="center">
+  <img src="docs/media/maxelle-demo.gif" alt="Maxelle asks once whether to prepare a brief before the Monday product sync, prepares it, then proposes a new time for two overlapping meetings and waits for approval" width="860">
+</p>
 
-## Try the workspace
+<p align="center"><sub>Recorded in the app with sample data.</sub></p>
 
-From the repository root, use Node.js 24 and npm.
+## What it feels like
+
+**Monday, 8:52.** You prepared notes before the last four product syncs. Maxelle noticed, and asks one question: *want a private brief ready next time?* Say no and it never asks about that meeting again.
+
+**You say yes.** The brief is waiting before the meeting: what was agreed, what is still open, and the next decision. Every line links to the message or task it came from. If the meeting moves or a source changes, the old brief is thrown away.
+
+**Two meetings collide.** Maxelle finds a free slot and shows you before and after. Nothing moves until you press **Approve reschedule**. Then the linked reminder moves too.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/brief.png" alt="A brief with agreed, still open and next decision sections, each with a source link"></td>
+    <td width="50%"><img src="docs/media/reschedule.png" alt="Product sync overlaps with Client call, with the current and the proposed time and an Approve reschedule button"></td>
+  </tr>
+  <tr>
+    <td>A brief with its sources</td>
+    <td>A proposal, and the button that decides</td>
+  </tr>
+</table>
+
+## You hold the leash
+
+- **Learning is off until you turn it on**, source by source. Turning a source off deletes what was learned from it.
+- **Your activity stays on your computer.** Routines are recognized by a compiled engine that runs inside the app, with no network access. A local Ollama model can help pick the facts for a brief. A cloud model never does.
+- **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
+- **Everything it did is listed**, with the reason and the records it used.
+- **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
+
+## Try it
+
+You need Node.js 24 or newer.
 
 ```sh
 npm ci
 npm run preview
 ```
 
-Open [the local preview](http://127.0.0.1:4173). Enter your name, open Mira’s profile and start a conversation. Type an idea and choose **Save note**. Choose **Create task** under that message, give it a due date and open **Calendar**. The browser keeps this workspace in IndexedDB. Native model access, microphone capture and live integrations are available in the desktop app.
+Open <http://127.0.0.1:4173>, enter your name and look around. The browser preview keeps its data in IndexedDB. Models, dictation, notifications and live integrations need the desktop app.
 
-## Run the desktop app
+### Run the desktop app
 
-Install Rust, the Tauri v2 CLI and the native build prerequisites for your platform. Linux also requires ALSA and D-Bus development headers. The CI workflow lists the packages used on Ubuntu. [Platform prerequisites](https://v2.tauri.app/start/prerequisites/) · [Build workflow](.github/workflows/desktop.yml)
+Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
@@ -28,49 +65,52 @@ npm run runtime:prepare
 npm run desktop
 ```
 
-Prepare the runtime on the target OS and architecture. This step stages Node, the SDK dependencies and the vendor agent CLIs. Run `npm run bundle` to produce the installer for the current machine. GitHub Actions defines DMG builds for Apple silicon, NSIS installers for Windows x64 and DEB packages for Linux x64. The workflow uploads artifacts to its run. Public distribution signing and notarization require publisher credentials.
+`npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
 
-## Use the team
+## What works today
 
-| Feature | How it works |
+| | |
 | --- | --- |
-| Conversations | Create an agent with a name, role and instructions. Invite agents into an existing room and select one speaker per turn. Messages keep their author and shared history. |
-| Dictation | Choose **Dictate** with an OpenAI key configured. Record up to 45 seconds. After you stop, choose whether to send the recording to OpenAI for transcription. The transcript opens as an editable draft. |
-| Tasks and calendar | Create tasks directly or from messages. Assign an owner, deadline and reminder. Add events with start and end times. Notifications require permission and an open app. |
-| Integrations | Connect GitHub or Microsoft Learn through MCP, register a custom HTTPS MCP endpoint, or install a signed GitHub webhook. Inspect a read tool and its arguments before invoking it. |
-| Agent automation | Install the GitHub webhook and subscribe it to Issues events. Under **Settings → Agent automation → Configure**, choose the source and owner. Each eligible new `issues.opened` delivery produces a local review task. Open the task to see its source. |
+| **Team and conversations** | Agents with their own role and instructions, several in one room. Group, mute and pick up threads where you left them. |
+| **Activity** | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason. |
+| **Calendar and tasks** | Day, week and month. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves. |
+| **Models** | Ollama on your computer, or OpenAI, Claude and Codex with your own key. |
+| **Connections** | MCP tools in chat for GitHub, Jira, Linear, Microsoft Learn or your own server. Read only. Signed GitHub webhooks can turn a new issue into a task. |
+| **Dictation** | Record, review, then choose whether to send the audio for transcription. |
 
-The webhook receiver listens on loopback. GitHub needs an HTTPS ingress that forwards only the selected hook path while the desktop is reachable. MCP bearer tokens supplied in the UI live in the service’s memory for the session. [Integration setup and API](packages/integrations/README.md)
+**Not built yet:** a mobile app and handoff between devices, live voice calls, browser and computer use, and rescheduling with other people.
 
-### Select a conversation provider
+## Choose a model
 
-| Settings option | Configuration |
+| Provider | Setup |
 | --- | --- |
-| **Ollama** | Start Ollama locally and download a model, such as `ollama pull llama3.2`. Maxelle verifies that the local daemon reports model weights. |
-| **OpenAI API** | Save an OpenAI key in Settings and select a Chat Completions–compatible model. The desktop stores the key in the OS credential store. |
-| **Claude Agent SDK** | Set `ANTHROPIC_API_KEY` in the environment that launches Maxelle. Select an available Claude model or alias. |
-| **Codex SDK** | Use the saved OpenAI key or supply `CODEX_API_KEY` to the process. Select a model available to that API account. |
+| **Ollama** | Start Ollama and download a model, for example `ollama pull llama3.2`. Only models stored on your computer are accepted. |
+| **OpenAI** | Save your key in Settings. It goes to the system credential store. |
+| **Claude** | Set `ANTHROPIC_API_KEY` in the environment that starts Maxelle. |
+| **Codex** | Uses the saved OpenAI key, or `CODEX_API_KEY`. |
 
-When you send a cloud turn, the service receives the profile, instructions for the selected agent and recent room history. Saving a note makes no immediate model request. The note becomes part of the room history for subsequent turns.
+A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result.
 
-## Development
+## For developers
 
 ```sh
-npm ci
-npm run check
+npm run check          # types, lint, formatting
 npm test
 npm run build:web
+npm run build:landing
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after runtime:prepare
 ```
 
-The workspace uses strict TypeScript for application code, shared packages and their contracts. The Tauri host is Rust. Run native tests after preparing the runtime with `cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml`.
-
-| Code | Responsibility |
+| Path | What lives there |
 | --- | --- |
-| [Desktop UI](apps/desktop/ui) and [platform bridge](apps/desktop/bridge) | Screens, device-local application state and typed entry points to the host. |
-| [Design system](packages/design-system) | Glass surfaces, shared buttons, native inputs and selects, menus, icons and keyboard interaction. |
-| [Core](packages/core) | Serializable workspace, room membership, task and event records, reminder receipts and issue automation. |
-| [Providers](packages/providers) | Provider descriptors, validated turn contract and adapters for the four supported providers. |
-| [Integrations](packages/integrations) and [runtime](packages/runtime) | MCP discovery and calls, signed webhooks, local event storage and runtime composition. |
-| [Native host](apps/desktop/src-tauri) | Window, SQLite, OS credentials, audio capture, notifications and child-process lifecycle. |
+| [`apps/desktop`](apps/desktop) | The Tauri app: TypeScript interface, typed bridge and Rust host |
+| [`apps/landing`](apps/landing) | The website (`npm run preview:landing`) |
+| [`packages/core`](packages/core) | Workspace data and pure state changes |
+| [`packages/design-system`](packages/design-system) | Glass surfaces, controls and icons |
+| [`packages/providers`](packages/providers) | Model adapters |
+| [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service |
+| [`vendor`](vendor) | The routine engine as a versioned WebAssembly package |
 
-[Engineering architecture](docs/architecture.md) covers persistence, ongoing event decisions, the mobile boundary and the proposed handoff protocol. The 0.1.1 release implements one opt-in event rule. Mobile pairing, continuous voice conferences, subscription billing and passive habit learning remain on the roadmap.
+Every build, including one from a fork, uses the engine package in `vendor`. Its source is private and there is no substitute for it, so the app does not build without that file.
+
+[Architecture](docs/architecture.md) explains storage, trust boundaries and how the app decides to act.
