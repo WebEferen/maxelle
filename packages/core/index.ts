@@ -117,6 +117,11 @@ export function setProfile(state: Workspace, patch: Partial<Profile>): Workspace
   };
 }
 
+function dictationLanguage(value: string): string {
+  if (!/^[a-z]{2,3}-[A-Z]{2}$/.test(value)) throw new Error('Choose a dictation language.');
+  return value;
+}
+
 export function setSettings(state: Workspace, patch: Partial<Settings>): Workspace {
   const values = { ...state.settings, ...patch };
   if (typeof values.provider !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(values.provider))
@@ -127,6 +132,7 @@ export function setSettings(state: Workspace, patch: Partial<Settings>): Workspa
       provider: values.provider,
       model: text(values.model, 'Model', 160, true),
       notifications: boolean(values.notifications),
+      ...(values.dictation ? { dictation: dictationLanguage(values.dictation) } : {}),
     },
   };
 }

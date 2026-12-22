@@ -65,7 +65,7 @@ function machine(context: VoiceContext): Dictation {
       transcribe: voiceTranscribe,
     },
     {
-      language: () => navigator.language,
+      language: () => ctx.language || navigator.language,
       hasKey: () => ctx.hasKey,
       changed,
       insert,

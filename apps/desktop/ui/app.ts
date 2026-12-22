@@ -966,6 +966,7 @@ async function handleForm(form: HTMLFormElement) {
 }
 function voiceContext(): VoiceContext {
   return {
+    language: store.current.settings.dictation ?? '',
     native,
     hasKey: ui.hasKey,
     modal,
@@ -1034,6 +1035,13 @@ document.addEventListener('change', (ev) => {
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist)
     return switchChanged(ev.target);
   if (!(ev.target instanceof HTMLSelectElement)) return;
+  if (ev.target.id === 'dictation-language') {
+    const dictation = ev.target.value;
+    commit((s) => core.setSettings(s, { dictation }))
+      .then(() => notice('Dictation language saved.'))
+      .catch(fail);
+    return;
+  }
   if (ev.target.name === 'speaker') {
     ui.speaker = ev.target.value;
     render();

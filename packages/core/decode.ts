@@ -82,6 +82,7 @@ function settings(value: unknown): Settings {
     provider,
     model: required(v.model, 'model', 160),
     notifications: bool(v.notifications, 'notifications'),
+    ...(v.dictation === undefined ? {} : { dictation: required(v.dictation, 'dictation', 10) }),
   };
 }
 function agent(value: unknown): Agent {

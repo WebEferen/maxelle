@@ -11,6 +11,7 @@ import {
   mentionedAgents,
   parseWorkspace,
   recallExcerpts,
+  setSettings,
 } from './index.js';
 
 function workspace() {
@@ -76,4 +77,11 @@ test('mentions find agents by name, not addresses or parts of words', () => {
   assert.deepEqual(mentionedAgents(named, 'Hi @ana maria, and @Maxelle!'), ['b', first.id]);
   assert.deepEqual(mentionedAgents(named, '@Ana?'), ['a']);
   assert.deepEqual(mentionedAgents(named, 'me@ana.com @anastasia @nobody'), []);
+});
+
+test('the dictation language is optional and can go back to the system one', () => {
+  const chosen = setSettings(createWorkspace(), { dictation: 'pl-PL' });
+  assert.equal(parseWorkspace(structuredClone(chosen)).settings.dictation, 'pl-PL');
+  assert.ok(!('dictation' in setSettings(chosen, { dictation: '' }).settings));
+  assert.throws(() => setSettings(chosen, { dictation: '../x' }));
 });

@@ -10,6 +10,7 @@ import type { ModelDraft } from '../accounts.js';
 export const settingsSections = [
   ['profile', 'Profile'],
   ['model', 'Model'],
+  ['dictation', 'Dictation'],
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
   ['notifications', 'Notifications'],
@@ -55,6 +56,43 @@ function modelSection(draft: ModelDraft, chooser: ChooserState): string {
       save('Save model') +
       '</form>' +
       (draft.provider === 'openai' && !draft.local ? key : ''),
+  );
+}
+
+const languages = [
+  ['', 'System language'],
+  ['cs-CZ', 'Čeština'],
+  ['de-DE', 'Deutsch'],
+  ['en-GB', 'English (UK)'],
+  ['en-US', 'English (US)'],
+  ['es-ES', 'Español'],
+  ['fr-FR', 'Français'],
+  ['it-IT', 'Italiano'],
+  ['ja-JP', '日本語'],
+  ['ko-KR', '한국어'],
+  ['nl-NL', 'Nederlands'],
+  ['pl-PL', 'Polski'],
+  ['pt-BR', 'Português (Brasil)'],
+  ['tr-TR', 'Türkçe'],
+  ['uk-UA', 'Українська'],
+] as const;
+
+function dictationSection(s: Workspace): string {
+  const chosen = s.settings.dictation ?? '';
+  const options = languages
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === chosen ? ' selected' : ''}>${label}</option>`,
+    )
+    .join('');
+  return section(
+    'dictation',
+    'Dictation',
+    panel(
+      '<div class="set-form">' +
+        field('Language you speak', `<select id="dictation-language">${options}</select>`) +
+        '<p class="set-hint">If this computer can transcribe the language, the recording stays here. Otherwise Maxelle asks before sending it to OpenAI with your saved key.</p></div>',
+    ),
   );
 }
 
@@ -239,6 +277,7 @@ export function settingsView(
       ),
     ) +
     modelSection(draft, chooser) +
+    dictationSection(s) +
     learningSection(s) +
     permissionSection(s, now) +
     notificationSection(s, now) +

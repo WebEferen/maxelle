@@ -10,6 +10,8 @@ export interface Settings {
   provider: string;
   model: string;
   notifications: boolean;
+  /** Language spoken when dictating, such as pl-PL. Missing means the system language. */
+  dictation?: string;
 }
 export interface Agent {
   id: string;

@@ -44,6 +44,8 @@ export interface IntegrationContext extends DialogContext {
   refreshPlanner(): void;
 }
 export interface VoiceContext extends DialogContext {
+  /** Chosen in Settings, empty for the system language. */
+  language: string;
   hasKey: boolean;
   announce(message: string): void;
 }
