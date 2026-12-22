@@ -241,8 +241,12 @@ const modelPanel = createModelPanel({
       : { room: undefined, agentId: ui.selected },
   hasKey: () => ui.hasKey,
   modal,
-  async save(patch) {
-    await commit((s) => core.setSettings(s, patch));
+  async save(agentId, choice) {
+    await commit((s) => core.setAgentModel(s, agentId, choice));
+    render();
+  },
+  async saveDefaultEffort(effort) {
+    await commit((s) => core.setSettings(s, { effort }));
     render();
   },
 });
@@ -1060,7 +1064,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       ui.tools?.set(roomId, names.join(', '));
       refresh();
     }
-    const { provider, model, effort } = store.current.settings;
+    const { provider, model, effort } = core.modelFor(store.current, agentId);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     // The notes the instruction numbers, so a correction finds the right one.
@@ -1169,7 +1173,7 @@ async function runControl(
       );
     if (messageId) await commit((s) => core.answerControl(s, roomId, messageId, 'allowed'));
     refresh();
-    const { provider, model, effort } = store.current.settings;
+    const { provider, model, effort } = core.modelFor(store.current, agentId);
     const started = Date.now();
     const {
       state,
@@ -1247,7 +1251,10 @@ async function runAutomation(id: string, scheduled: boolean) {
     if (!scheduled) openRoom(roomId);
     // Always the person's own words, never a task that came out of a web page.
     const task: ControlTask = { target: 'browser', task: item.instruction };
-    if (item.browser || (item.web && !searchesWeb(store.current.settings.provider)))
+    if (
+      item.browser ||
+      (item.web && !searchesWeb(core.modelFor(store.current, item.agentId).provider))
+    )
       await runControl(roomId, item.agentId, task);
     else {
       await requestReply(roomId, item.agentId, '', true);
@@ -1606,11 +1613,14 @@ async function handleAction(
       await startRoom('', false, id);
       break;
     case 'new-agent':
-      modal('Create an agent', views.agentForm());
+      modal('Create an agent', views.agentForm(modelPanel.field('')));
+      await modelPanel.fill();
       break;
     case 'edit-agent': {
       const agent = agentById(id);
-      if (agent) modal('Edit ' + agent.name, views.agentForm(agent));
+      if (!agent) break;
+      modal('Edit ' + agent.name, views.agentForm(modelPanel.field(id), agent));
+      await modelPanel.fill();
       break;
     }
     case 'team-show':
@@ -1880,10 +1890,12 @@ async function handleForm(form: HTMLFormElement) {
         role: get('role'),
         instructions: get('instructions'),
       };
+      const { id } = form.dataset;
+      const model = modelPanel.chosen();
       await commit((s) =>
-        form.dataset.id
-          ? core.updateAgent(s, form.dataset.id, agentInput)
-          : core.addAgent(s, agentInput),
+        id
+          ? core.setAgentModel(core.updateAgent(s, id, agentInput), id, model)
+          : core.addAgent(s, { ...agentInput, ...(model ? { model } : {}) }),
       );
       if (!form.dataset.id) ui.crew = store.current.agents.at(-1)?.id ?? ui.crew;
       close();

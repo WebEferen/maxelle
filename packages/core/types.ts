@@ -24,11 +24,18 @@ export interface Settings {
   dictation?: string;
   effort?: Effort;
 }
+export interface ModelChoice {
+  provider: string;
+  model: string;
+  effort?: Effort;
+}
 export interface Agent {
   id: string;
   name: string;
   role: string;
   instructions: string;
+  /** Missing means the default from the settings. */
+  model?: ModelChoice;
 }
 export interface MessageStep {
   connector: string;
@@ -153,6 +160,7 @@ export interface AgentInput {
   name: string;
   role?: string;
   instructions?: string;
+  model?: ModelChoice;
 }
 export interface RoomInput {
   id?: string;

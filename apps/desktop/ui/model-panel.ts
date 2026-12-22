@@ -1,4 +1,4 @@
-import type { Effort, Room, Workspace } from '@maxelle/core';
+import type { Effort, ModelChoice, Room, Workspace } from '@maxelle/core';
 import { button, escapeText as e, field, select } from '@maxelle/design-system';
 import {
   accountLimits,
@@ -10,7 +10,7 @@ import {
   type ModelOption,
 } from '@maxelle/desktop-platform';
 import { pickModel, type ModelList } from './accounts.js';
-import { effortNames, nameOf } from './model-line.js';
+import { effortNames, modelLine, nameOf } from './model-line.js';
 import { limitsView } from './views/limits.js';
 import { contextUsage, type ContextUsage } from './conversation-context.js';
 
@@ -88,9 +88,18 @@ export interface ModelPanelContext {
   room(): { room: Room | undefined; agentId: string };
   hasKey(): boolean;
   modal(title: string, body: string): void;
-  save(patch: { provider?: string; model?: string; effort?: Effort | undefined }): Promise<void>;
+  /** Without a choice the agent goes back to the default. */
+  save(agentId: string, choice?: ModelChoice): Promise<void>;
+  saveDefaultEffort(effort: Effort | undefined): Promise<void>;
+}
+/** Whose model the open dialog changes: an agent's, or a form's before it is saved. */
+interface Target {
+  own(): ModelChoice | undefined;
+  save(choice?: ModelChoice): Promise<void>;
+  form: boolean;
 }
 
+const useDefault = 'default';
 const providers = ['codex-sdk', 'claude-sdk', 'openai', 'ollama'] as const;
 
 export function createModelPanel(ctx: ModelPanelContext) {
@@ -100,6 +109,8 @@ export function createModelPanel(ctx: ModelPanelContext) {
   let statuses: AccountStatuses | undefined;
   let limits: AccountLimits | undefined;
   let provider = '';
+  let target: Target = { own: () => undefined, save: async () => {}, form: false };
+  let draft: ModelChoice | undefined;
   const root = () => document.getElementById('model-panel');
 
   function reason(id: string): string {
@@ -111,8 +122,10 @@ export function createModelPanel(ctx: ModelPanelContext) {
     return '';
   }
 
+  const shared = (): ModelChoice => ctx.getState().settings;
   function modelPart(): string {
-    const { settings } = ctx.getState();
+    if (provider === useDefault)
+      return `<p class="hint">Uses the default from Settings, now ${e(modelLine(ctx.getState(), ''))}.</p>`;
     const why = reason(provider);
     if (why)
       return `<p class="hint">${e(why)}</p>${native ? button({ label: 'Open Settings', attrs: { 'data-action': 'go', 'data-id': 'settings' } }) : ''}`;
@@ -121,36 +134,38 @@ export function createModelPanel(ctx: ModelPanelContext) {
       return '<p class="hint" role="status">Loading models…</p>';
     if (list.state === 'failed')
       return `<p class="hint" role="alert">Could not load models: ${e(list.error)}</p>${button({ label: 'Retry', attrs: { 'data-action': 'panel-retry', 'data-id': provider } })}`;
-    const own = provider === settings.provider;
+    const choice = target.own();
+    const own = provider === choice?.provider;
     const options = list.models.map((model) => ({ value: model.id, label: model.name }));
-    if (own && !options.some((option) => option.value === settings.model))
-      options.unshift({ value: settings.model, label: settings.model });
+    if (own && !options.some((option) => option.value === choice.model))
+      options.unshift({ value: choice.model, label: choice.model });
     if (!own) options.unshift({ value: '', label: 'Choose a model' });
     return field(
       'Model',
-      select({ options, value: own ? settings.model : '', attrs: { id: 'panel-model' } }),
+      select({ options, value: own ? choice.model : '', attrs: { id: 'panel-model' } }),
     );
   }
 
   function effortPart(): string {
-    const { settings } = ctx.getState();
-    if (provider !== settings.provider) return '';
-    const list = lists.get(provider);
+    const choice = provider === useDefault && !target.form ? shared() : target.own();
+    if (!choice || (provider !== useDefault && provider !== choice.provider)) return '';
+    const list = lists.get(choice.provider);
     if (list?.state !== 'ready') return '';
     return (
-      `<section><div class="panel-title"><h3 id="effort-title">Effort</h3><output for="effort">${effortNames[settings.effort ?? '']}</output></div>` +
+      `<section><div class="panel-title"><h3 id="effort-title">Effort</h3><output for="effort">${effortNames[choice.effort ?? '']}</output></div>` +
       effortControl(
-        list.models.find((model) => model.id === settings.model),
-        settings.effort ?? '',
+        list.models.find((model) => model.id === choice.model),
+        choice.effort ?? '',
       ) +
       '</section>'
     );
   }
 
   function limitPart(): string {
-    if (!native || reason(provider)) return '';
-    if (provider === 'codex-sdk') return limitsView(limits);
-    return provider === 'ollama'
+    const paid = provider === useDefault ? shared().provider : provider;
+    if (!native || target.form || reason(paid)) return '';
+    if (paid === 'codex-sdk') return limitsView(limits);
+    return paid === 'ollama'
       ? ''
       : '<p class="hint">You pay for what you use, so there is no plan limit to show.</p>';
   }
@@ -162,8 +177,8 @@ export function createModelPanel(ctx: ModelPanelContext) {
       tab.setAttribute('aria-pressed', String(tab.dataset.id === provider));
     // Moving the slider changes the page but must not replace the slider itself.
     const focused = document.activeElement?.id;
-    const target = box.querySelector('.panel-model');
-    if (target) target.innerHTML = modelPart() + effortPart() + limitPart();
+    const part = box.querySelector('.panel-model');
+    if (part) part.innerHTML = modelPart() + effortPart() + limitPart();
     if (focused === 'effort' || focused === 'panel-model')
       document.getElementById(focused)?.focus();
   }
@@ -183,30 +198,37 @@ export function createModelPanel(ctx: ModelPanelContext) {
     draw();
   }
 
+  function chooser(): string {
+    provider = target.own()?.provider ?? useDefault;
+    last.clear();
+    for (const [id, list] of lists) if (list.state !== 'ready') lists.delete(id);
+    const tabs = [useDefault, ...providers].map((id) =>
+      button({
+        label: id === useDefault ? 'Default' : nameOf(id),
+        variant: 'ghost',
+        attrs: { 'data-action': 'panel-provider', 'data-id': id, 'aria-pressed': id === provider },
+      }),
+    );
+    return `<div class="segmented-control panel-providers" role="group" aria-label="Provider">${tabs.join('')}</div><div class="panel-model">${modelPart()}${effortPart()}${limitPart()}</div>`;
+  }
+
   async function open() {
     const state = ctx.getState();
-    provider = state.settings.provider;
     const { room, agentId } = ctx.room();
     const agent = state.agents.find((item) => item.id === agentId) ?? state.agents[0];
-    for (const [id, list] of lists) if (list.state !== 'ready') lists.delete(id);
+    target = {
+      own: () => ctx.getState().agents.find(({ id }) => id === agent.id)?.model,
+      save: (choice) => ctx.save(agent.id, choice),
+      form: false,
+    };
     ctx.modal(
       'Model and context',
-      `<div id="model-panel"><section><div class="segmented-control panel-providers" role="group" aria-label="Provider">${providers
-        .map((id) =>
-          button({
-            label: nameOf(id),
-            variant: 'ghost',
-            attrs: {
-              'data-action': 'panel-provider',
-              'data-id': id,
-              'aria-pressed': id === provider,
-            },
-          }),
-        )
-        .join(
-          '',
-        )}</div><div class="panel-model">${modelPart()}${effortPart()}${limitPart()}</div></section><section><div class="panel-title"><h3>What ${e(agent.name)} gets</h3></div>${contextView(contextUsage(state, room, agent))}</section></div>`,
+      `<div id="model-panel"><section><div class="panel-title"><h3>Model for ${e(agent.name)}</h3></div>${chooser()}</section><section><div class="panel-title"><h3>What ${e(agent.name)} gets</h3></div>${contextView(contextUsage(state, room, agent))}</section></div>`,
     );
+    await fill();
+  }
+
+  async function fill() {
     if (!native) return;
     accountLimits()
       .catch(() => undefined)
@@ -216,26 +238,45 @@ export function createModelPanel(ctx: ModelPanelContext) {
       });
     // Until this answers, an account counts as signed in and its list says otherwise.
     statuses = await accountStatuses().catch(() => statuses);
-    await load(provider);
+    await load(provider === useDefault ? shared().provider : provider);
   }
 
   return {
     open,
+    /** The same choice inside a form. It counts once the form is saved. */
+    field(agentId: string): string {
+      draft = ctx.getState().agents.find(({ id }) => id === agentId)?.model;
+      target = {
+        own: () => draft,
+        save: async (choice) => void (draft = choice),
+        form: true,
+      };
+      return `<fieldset id="model-panel"><legend>Provider</legend>${chooser()}</fieldset>`;
+    },
+    fill,
+    chosen: () => draft,
     async action(name: string, id: string): Promise<void> {
       if (name === 'panel-open') return open();
       if (name === 'panel-retry') return load(id, true);
       if (name === 'panel-provider') {
+        const before = target.own();
+        if (before) last.set(before.provider, before.model);
         provider = id;
+        if (id === useDefault) {
+          if (before) await target.save();
+          draw();
+          return load(shared().provider);
+        }
         draw();
         await load(id);
         const list = lists.get(id);
         // The tab reads as chosen, so messages must really go there.
-        if (provider !== id || id === ctx.getState().settings.provider) return;
+        if (provider !== id || id === target.own()?.provider) return;
         if (reason(id) || list?.state !== 'ready' || !list.models.length) return;
-        const { settings } = ctx.getState();
-        last.set(settings.provider, settings.model);
-        const model = last.get(id) ?? pickModel(list.models, '', false).value;
-        await ctx.save({ provider: id, model });
+        const model =
+          last.get(id) ??
+          (id === shared().provider ? shared().model : pickModel(list.models, '', false).value);
+        await target.save({ provider: id, model });
         draw();
       }
     },
@@ -252,10 +293,17 @@ export function createModelPanel(ctx: ModelPanelContext) {
     async changed(input: HTMLInputElement | HTMLSelectElement): Promise<void> {
       if (input.id === 'effort' && input instanceof HTMLInputElement) {
         const level = (input.dataset.levels ?? '').split(',')[Number(input.value)] as Effort | '';
-        return ctx.save({ effort: level || undefined });
+        if (provider === useDefault) return ctx.saveDefaultEffort(level || undefined);
+        const choice = target.own();
+        if (!choice) return;
+        return target.save({
+          provider: choice.provider,
+          model: choice.model,
+          ...(level ? { effort: level } : {}),
+        });
       }
       if (input.id !== 'panel-model' || !input.value) return;
-      await ctx.save({ provider, model: input.value });
+      await target.save({ provider, model: input.value });
       draw();
     },
   };

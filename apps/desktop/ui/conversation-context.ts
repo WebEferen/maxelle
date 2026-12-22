@@ -6,6 +6,8 @@ import {
   fileInstruction,
   learningOn,
   memoryInstruction,
+  modelFor,
+  modelStaysHere,
   planInstruction,
   recallInstruction,
   searchInstruction,
@@ -54,7 +56,7 @@ export function notesFor(workspace: Workspace, roomId: string, agent: Agent): Me
   const notes = visibleMemory(workspace, {
     agentId: agent.id,
     roomId,
-    cloud: workspace.settings.provider !== 'ollama',
+    cloud: !modelStaysHere(workspace, agent.id),
   });
   if (notes.length <= maxNotes) return notes;
   const question = workspace.rooms
@@ -134,7 +136,7 @@ export function conversationContext(
     .filter(Boolean);
   const notes = notesFor(workspace, room.id, agent);
   const targets = controlTargets(workspace);
-  const searches = searchesWeb(workspace.settings.provider);
+  const searches = searchesWeb(modelFor(workspace, agent.id).provider);
   const instruction = [
     `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,
     `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,

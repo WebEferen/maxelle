@@ -1,4 +1,4 @@
-import type { Message, Workspace } from '@maxelle/core';
+import { modelStaysHere, type Message, type Workspace } from '@maxelle/core';
 import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e, prettyDate } from '../view-helpers.js';
 
@@ -16,8 +16,9 @@ export function recallCard(state: Workspace, message: Message): string {
   }
   if (!rooms.length) return '<p class="recall-done">No other conversation matches.</p>';
   const agent = state.agents.find((entry) => entry.id === message.agentId)?.name ?? 'This agent';
-  const provider =
-    state.settings.provider === 'ollama' ? '' : ' Excerpts go to your model provider.';
+  const provider = modelStaysHere(state, message.agentId)
+    ? ''
+    : ' Excerpts go to your model provider.';
   const rows = rooms
     .map((room) => {
       const last = room.messages.at(-1)?.createdAt ?? room.createdAt;

@@ -300,6 +300,10 @@
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
+.crew-about .crew-model {
+  color: #989898;
+  font-size: 13px;
+}
 .crew-about p {
   display: -webkit-box;
   max-width: 58ch;

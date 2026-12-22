@@ -3,6 +3,7 @@ import type {
   Workspace,
   Agent,
   AgentInput,
+  ModelChoice,
   RoomInput,
   MessageInput,
   Profile,
@@ -134,29 +135,51 @@ function dictationLanguage(value: string): string {
   return value;
 }
 
+function modelChoice({ provider, model, effort }: ModelChoice): ModelChoice {
+  if (typeof provider !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(provider))
+    throw new Error('Invalid model provider ID.');
+  return { provider, model: text(model, 'Model', 160, true), ...(effort ? { effort } : {}) };
+}
+
 export function setSettings(state: Workspace, patch: Partial<Settings>): Workspace {
-  const values = { ...state.settings, ...patch };
+  const { effort, ...values } = { ...state.settings, ...patch };
   const sameModel =
     values.provider === state.settings.provider && values.model === state.settings.model;
-  // Another model may not know the level that was chosen for this one.
-  const effort = sameModel || 'effort' in patch ? values.effort : undefined;
-  if (typeof values.provider !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(values.provider))
-    throw new Error('Invalid model provider ID.');
   return {
     ...state,
     settings: {
-      provider: values.provider,
-      model: text(values.model, 'Model', 160, true),
+      // Another model may not know the level that was chosen for this one.
+      ...modelChoice({ ...values, ...(sameModel || 'effort' in patch ? { effort } : {}) }),
       notifications: boolean(values.notifications),
       ...(values.dictation ? { dictation: dictationLanguage(values.dictation) } : {}),
-      ...(effort ? { effort } : {}),
     },
+  };
+}
+
+/** The agent's own model, or the default from the settings. */
+export function modelFor(state: Workspace, agentId: string): ModelChoice {
+  const own = state.agents.find((agent) => agent.id === agentId)?.model;
+  if (own) return own;
+  const { provider, model, effort } = state.settings;
+  return { provider, model, ...(effort ? { effort } : {}) };
+}
+export const modelStaysHere = (state: Workspace, agentId: string): boolean =>
+  modelFor(state, agentId).provider === 'ollama';
+
+/** Without a choice the agent goes back to the default. */
+export function setAgentModel(state: Workspace, id: string, choice?: ModelChoice): Workspace {
+  return {
+    ...state,
+    agents: edit(state.agents, id, ({ model: _, ...agent }) => ({
+      ...agent,
+      ...(choice ? { model: modelChoice(choice) } : {}),
+    })),
   };
 }
 
 export function addAgent(
   state: Workspace,
-  { id, name, role = '', instructions = '' }: AgentInput,
+  { id, name, role = '', instructions = '', model }: AgentInput,
 ): Workspace {
   return {
     ...state,
@@ -165,6 +188,7 @@ export function addAgent(
       name: text(name, 'Agent name', 80, true),
       role: text(role, 'Role', 160),
       instructions: text(instructions, 'Instructions', 4000),
+      ...(model ? { model: modelChoice(model) } : {}),
     }),
   };
 }

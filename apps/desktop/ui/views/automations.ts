@@ -1,4 +1,4 @@
-import { nextRun, type Automation, type Workspace } from '@maxelle/core';
+import { modelStaysHere, nextRun, type Automation, type Workspace } from '@maxelle/core';
 import { issueRule } from '@maxelle/core/rules';
 import {
   action as btn,
@@ -109,7 +109,7 @@ export function automationsView(
 export function automationForm(s: Workspace, item: Automation | undefined, idea?: Idea): string {
   const start = item ?? idea;
   const chosen: readonly number[] = start?.days ?? [1, 2, 3, 4, 5];
-  const cloud = s.settings.provider !== 'ollama';
+  const cloud = s.agents.some((agent) => !modelStaysHere(s, agent.id));
   return (
     `<form id="automation-form" class="stack" data-id="${e(item?.id ?? '')}">` +
     field(

@@ -11,6 +11,7 @@ import { decodeAssistant } from './decode-assistant.js';
 import { efforts } from './types.js';
 import type {
   Agent,
+  ModelChoice,
   Automation,
   CalendarEvent,
   Effort,
@@ -99,6 +100,16 @@ function settings(value: unknown): Settings {
     ...(v.effort === undefined ? {} : { effort: effort(v.effort) }),
   };
 }
+function modelChoice(value: unknown): ModelChoice {
+  const v = object(value, 'agent.model');
+  const provider = required(v.provider, 'agent.model.provider', 63);
+  if (!/^[a-z][a-z0-9-]*$/.test(provider)) return invalid('agent.model.provider');
+  return {
+    provider,
+    model: required(v.model, 'agent.model.model', 160),
+    ...(v.effort === undefined ? {} : { effort: effort(v.effort) }),
+  };
+}
 function agent(value: unknown): Agent {
   const v = object(value, 'agent');
   return {
@@ -106,6 +117,7 @@ function agent(value: unknown): Agent {
     name: required(v.name, 'agent.name', 80),
     role: string(v.role, 'agent.role', 160),
     instructions: string(v.instructions, 'agent.instructions', 4000),
+    ...(v.model === undefined ? {} : { model: modelChoice(v.model) }),
   };
 }
 function step(value: unknown): MessageStep {
