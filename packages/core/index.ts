@@ -19,6 +19,7 @@ import type {
 export type * from './types.js';
 export { parseWorkspace } from './decode.js';
 export * from './assistant.js';
+export * from './threads.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
@@ -211,7 +212,12 @@ export function addMessage(
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');
-      return { ...room, messages: [...room.messages, message] };
+      // A room saved before unread tracking has no baseline: start one just before this reply.
+      const baseline =
+        role === 'assistant' && !room.readAt
+          ? { readAt: new Date(Date.parse(message.createdAt) - 1).toISOString() }
+          : {};
+      return { ...room, ...baseline, messages: [...room.messages, message] };
     }),
   };
 }

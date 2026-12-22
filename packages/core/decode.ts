@@ -7,6 +7,7 @@ import type {
   Message,
   Profile,
   Room,
+  RoomGroup,
   Settings,
   Task,
   TaskEvidence,
@@ -101,7 +102,15 @@ function message(value: unknown): Message {
     createdAt: instant(v.createdAt),
   };
 }
-function room(value: unknown, agents: Set<string>): Room {
+function roomGroup(value: unknown): RoomGroup {
+  const v = object(value, 'roomGroup');
+  return {
+    id: id(v.id),
+    name: required(v.name, 'roomGroup.name', 80),
+    createdAt: instant(v.createdAt),
+  };
+}
+function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
   const v = object(value, 'room');
   const agentIds = distinct(list(v.agentIds, 'room.agentIds', id), (v) => v, 'room.agentIds');
   const members = new Set(agentIds);
@@ -114,6 +123,8 @@ function room(value: unknown, agents: Set<string>): Room {
   );
   if (messages.some((item) => item.role === 'assistant' && !members.has(item.agentId)))
     return invalid('room.messages.author');
+  const groupId = v.groupId === undefined ? undefined : id(v.groupId);
+  if (groupId !== undefined && !groups.has(groupId)) return invalid('room.groupId');
   // Automatic room titles can include all invited agents and exceed the manual title limit.
   return {
     id: id(v.id),
@@ -121,6 +132,9 @@ function room(value: unknown, agents: Set<string>): Room {
     agentIds,
     messages,
     createdAt: instant(v.createdAt),
+    ...(groupId === undefined ? {} : { groupId }),
+    ...(v.readAt === undefined ? {} : { readAt: instant(v.readAt) }),
+    ...(v.muted === undefined ? {} : { muted: bool(v.muted, 'room.muted') }),
   };
 }
 function task(
@@ -210,8 +224,13 @@ export function parseWorkspace(value: unknown): Workspace {
   const agents = distinct(list(v.agents, 'agents', agent), (v) => v.id, 'agents');
   if (!agents.length) return invalid('agents');
   const agentIds = new Set(agents.map((a) => a.id));
+  const roomGroups =
+    v.roomGroups === undefined
+      ? undefined
+      : distinct(list(v.roomGroups, 'roomGroups', roomGroup), (g) => g.id, 'roomGroups');
+  const groupIds = new Set(roomGroups?.map((g) => g.id));
   const rooms = distinct(
-    list(v.rooms, 'rooms', (r) => room(r, agentIds)),
+    list(v.rooms, 'rooms', (r) => room(r, agentIds, groupIds)),
     (r) => r.id,
     'rooms',
   );
@@ -238,5 +257,6 @@ export function parseWorkspace(value: unknown): Workspace {
       ? {}
       : { issueAutomation: automation(v.issueAutomation, agentIds) }),
     ...(v.assistant === undefined ? {} : { assistant: decodeAssistant(v.assistant) }),
+    ...(roomGroups === undefined ? {} : { roomGroups }),
   };
 }

@@ -7,7 +7,7 @@ mod voice;
 
 use serde_json::Value;
 use store::{Saved, Snapshot, Store};
-use tauri::{plugin::PermissionState, AppHandle, Manager};
+use tauri::{plugin::PermissionState, AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 async fn with_store<T, F>(app: AppHandle, operation: F) -> Result<T, String>
@@ -63,6 +63,7 @@ async fn notify_reminder(
                 .builder()
                 .title(title)
                 .body(body)
+                .extra("reminderId", &reminder_id)
                 .show()
                 .map_err(|_| "notification_unavailable".into())
         })
@@ -70,10 +71,29 @@ async fn notify_reminder(
     .await
 }
 
+fn open_from_notification(app: &AppHandle, reminder_id: &str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let _ = app.emit("notification-opened", reminder_id);
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            let handle = app.handle().clone();
+            app.notification().on_action(move |performed| {
+                let id = performed
+                    .notification()
+                    .and_then(|shown| shown.extra().get("reminderId"))
+                    .and_then(Value::as_str);
+                if let Some(id) = id {
+                    open_from_notification(&handle, id);
+                }
+            })?;
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
             let store = Store::open(&directory.join("workspace.sqlite3"))?;

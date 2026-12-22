@@ -28,6 +28,14 @@ export interface Room {
   agentIds: string[];
   messages: Message[];
   createdAt: string;
+  groupId?: string;
+  readAt?: string;
+  muted?: boolean;
+}
+export interface RoomGroup {
+  id: string;
+  name: string;
+  createdAt: string;
 }
 export interface Source {
   roomId: string;
@@ -63,6 +71,7 @@ export interface Workspace {
   deliveredReminders: string[];
   issueAutomation?: IssueAutomation;
   assistant?: AssistantState;
+  roomGroups?: RoomGroup[];
 }
 export interface Reminder {
   id: string;

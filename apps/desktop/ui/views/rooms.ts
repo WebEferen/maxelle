@@ -1,11 +1,15 @@
-import type { Agent, Room, Workspace } from '@maxelle/core';
+import { unreadCount, type Agent, type Room, type RoomGroup, type Workspace } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
   escapeText as e,
   icon,
   action as btn,
   button as controlButton,
+  field,
+  input,
+  menu,
   select,
+  selectField,
 } from '@maxelle/design-system';
 import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
@@ -71,58 +75,128 @@ function quickStart(s: Workspace) {
   );
 }
 
-export function roomList(s: Workspace) {
-  const rooms = s.rooms
-    .map((room) => {
-      const last = room.messages.at(-1);
-      return { room, last, instant: last?.createdAt || room.createdAt };
-    })
-    .sort((a, b) => Date.parse(b.instant) - Date.parse(a.instant));
-  const groups = new Map<string, typeof rooms>();
-  for (const entry of rooms) {
-    const key = dateKey(new Date(entry.instant));
-    const group = groups.get(key);
-    if (group) group.push(entry);
-    else groups.set(key, [entry]);
+function roomMenu(room: Room) {
+  return menu({
+    label: '⋯',
+    className: 'thread-menu',
+    attrs: { id: 'thread-menu-' + room.id, 'aria-label': 'Options for ' + room.title },
+    items: [
+      { label: 'Rename', action: 'thread-rename', id: room.id },
+      { label: 'Move to group', action: 'thread-move', id: room.id },
+      { label: room.muted ? 'Unmute' : 'Mute', action: 'thread-mute', id: room.id },
+      { label: 'Delete', action: 'thread-delete', id: room.id },
+    ],
+  });
+}
+
+function unreadBadge(count: number) {
+  return count
+    ? '<span class="thread-unread">' + count + '<span class="sr-only"> unread</span></span>'
+    : '';
+}
+
+const latest = (room: Room) => room.messages.at(-1)?.createdAt || room.createdAt;
+
+function roomRow(s: Workspace, room: Room) {
+  const last = room.messages.at(-1);
+  const instant = latest(room);
+  const members = peopleFor(s, room);
+  const author = last?.role === 'user' ? 'You' : findAgent(s, last?.agentId ?? '')?.name;
+  const names = members.map((a) => a.name).join(' · ');
+  const preview = last
+    ? ((author ? author + ': ' : '') + last.text).replace(/\s+/gu, ' ').slice(0, 240)
+    : 'No messages yet';
+  return (
+    '<div class="thread-row"><button type="button" class="log-entry" data-action="room" data-id="' +
+    e(room.id) +
+    '">' +
+    faceStack(members) +
+    '<span class="log-copy"><strong>' +
+    e(room.title) +
+    '</strong><small>' +
+    e(names) +
+    '</small><span>' +
+    e(preview) +
+    '</span></span>' +
+    '<span class="thread-meta"><time datetime="' +
+    e(instant) +
+    '">' +
+    e(timeOf(instant)) +
+    '</time>' +
+    (room.muted ? '<small>Muted</small>' : '') +
+    unreadBadge(unreadCount(room)) +
+    '</span></button>' +
+    roomMenu(room) +
+    '</div>'
+  );
+}
+
+function groupSection(s: Workspace, group: RoomGroup, rooms: Room[], collapsed: boolean) {
+  const unread = rooms.reduce((sum, room) => sum + (room.muted ? 0 : unreadCount(room)), 0);
+  return (
+    '<section class="log-group thread-group"><header class="thread-group-head"><h2>' +
+    '<button type="button" class="thread-group-toggle" data-action="thread-toggle-group" data-id="' +
+    e(group.id) +
+    '" aria-expanded="' +
+    !collapsed +
+    '">' +
+    icon('right') +
+    '<span>' +
+    e(group.name) +
+    '</span><small>' +
+    rooms.length +
+    '</small>' +
+    (collapsed ? unreadBadge(unread) : '') +
+    '</button></h2>' +
+    menu({
+      label: '⋯',
+      className: 'thread-menu',
+      attrs: { id: 'thread-group-menu-' + group.id, 'aria-label': 'Options for ' + group.name },
+      items: [
+        { label: 'Rename group', action: 'thread-rename-group', id: group.id },
+        { label: 'Delete group', action: 'thread-delete-group', id: group.id },
+      ],
+    }) +
+    '</header>' +
+    (collapsed
+      ? ''
+      : rooms.map((room) => roomRow(s, room)).join('') ||
+        empty('No conversations here. Use a conversation menu to move one in.')) +
+    '</section>'
+  );
+}
+
+export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set()) {
+  const rooms = [...s.rooms].sort((a, b) => Date.parse(latest(b)) - Date.parse(latest(a)));
+  const grouped = (s.roomGroups ?? [])
+    .map((group) =>
+      groupSection(
+        s,
+        group,
+        rooms.filter((room) => room.groupId === group.id),
+        collapsed.has(group.id),
+      ),
+    )
+    .join('');
+  const days = new Map<string, Room[]>();
+  for (const room of rooms) {
+    if (room.groupId) continue;
+    const key = dateKey(new Date(latest(room)));
+    const day = days.get(key);
+    if (day) day.push(room);
+    else days.set(key, [room]);
   }
-  const lines = Array.from(
-    groups,
-    ([key, records]) =>
-      '<section class="log-group"><h2>' +
-      e(dateGroup(key)) +
-      '</h2>' +
-      records
-        .map(({ room, last, instant }) => {
-          const members = peopleFor(s, room);
-          const author = last?.role === 'user' ? 'You' : findAgent(s, last?.agentId ?? '')?.name;
-          const names = members.map((a) => a.name).join(' · ');
-          const preview = last
-            ? ((author ? author + ': ' : '') + last.text).replace(/\s+/gu, ' ').slice(0, 240)
-            : 'No messages yet';
-          return (
-            '<button type="button" class="log-entry" data-action="room" data-id="' +
-            e(room.id) +
-            '">' +
-            faceStack(members) +
-            '<span class="log-copy"><strong>' +
-            e(room.title) +
-            '</strong><small>' +
-            e(names) +
-            '</small><span>' +
-            e(preview) +
-            '</span></span>' +
-            '<time datetime="' +
-            e(instant) +
-            '">' +
-            e(timeOf(instant)) +
-            '</time>' +
-            icon('right') +
-            '</button>'
-          );
-        })
-        .join('') +
-      '</section>',
-  ).join('');
+  const lines =
+    grouped +
+    Array.from(
+      days,
+      ([key, records]) =>
+        '<section class="log-group"><h2>' +
+        e(dateGroup(key)) +
+        '</h2>' +
+        records.map((room) => roomRow(s, room)).join('') +
+        '</section>',
+    ).join('');
   const first =
     '<article class="studio-empty conversation-empty"><div class="empty-art" aria-hidden="true"><img src="' +
     agentArt('maxelle') +
@@ -140,7 +214,10 @@ export function roomList(s: Workspace) {
     '<section class="page studio-page log-page">' +
     studioHead(
       'Conversations',
-      btn('go', 'New conversation', { id: 'team', className: 'studio-cta', pictogram: 'plus' }),
+      '<div class="thread-head-actions">' +
+        btn('thread-new-group', 'New group', { className: 'studio-secondary' }) +
+        btn('go', 'New conversation', { id: 'team', className: 'studio-cta', pictogram: 'plus' }) +
+        '</div>',
     ) +
     '<div class="studio-split"><div class="log-list">' +
     (lines || first) +
@@ -227,7 +304,10 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     '</div>' +
     studioHead(
       room.title,
-      btn('invite', 'Invite agents', { className: 'studio-secondary', pictogram: 'plus' }),
+      '<div class="thread-head-actions">' +
+        btn('invite', 'Invite agents', { className: 'studio-secondary', pictogram: 'plus' }) +
+        roomMenu(room) +
+        '</div>',
     ) +
     '<div class="room-people" aria-label="Participants">' +
     presence +
@@ -301,4 +381,79 @@ export function inviteDialog(s: Workspace, room: Room) {
         submit('Invite selected', 'primary') +
         '</div></form>'
     : empty('Every agent has already joined.');
+}
+
+const nameField = (label: string, name: string, value: string, max: number, required = true) =>
+  field(label, input({ name, value, attrs: { maxlength: max, required, autocomplete: 'off' } }));
+
+const dialogActions = (label: string) =>
+  '<div class="actions">' + button('close', 'Cancel') + submit(label) + '</div>';
+
+export function renameDialog(room: Room) {
+  return (
+    '<form id="thread-rename-form" class="stack" data-id="' +
+    e(room.id) +
+    '">' +
+    nameField('Conversation name', 'title', room.title.slice(0, 180), 180) +
+    dialogActions('Save') +
+    '</form>'
+  );
+}
+
+export function groupDialog(group?: RoomGroup) {
+  return (
+    '<form id="thread-group-form" class="stack" data-id="' +
+    e(group?.id ?? '') +
+    '">' +
+    nameField('Group name', 'name', group?.name ?? '', 80) +
+    dialogActions(group ? 'Save' : 'Create group') +
+    '</form>'
+  );
+}
+
+export function moveDialog(s: Workspace, room: Room) {
+  return (
+    '<form id="thread-move-form" class="stack" data-id="' +
+    e(room.id) +
+    '">' +
+    selectField('Group', {
+      name: 'groupId',
+      value: room.groupId ?? '',
+      options: [{ id: '', name: 'No group' }, ...(s.roomGroups ?? [])],
+    }) +
+    nameField('Or create a new group', 'name', '', 80, false) +
+    dialogActions('Move') +
+    '</form>'
+  );
+}
+
+export function deleteRoomDialog(room: Room) {
+  return (
+    '<p>“' +
+    e(room.title.slice(0, 180)) +
+    '” and its messages will be deleted. Tasks created from it are kept.</p><div class="actions">' +
+    button('close', 'Cancel') +
+    button('thread-confirm-delete', 'Delete', room.id, 'primary') +
+    '</div>'
+  );
+}
+
+export function deleteGroupDialog(s: Workspace, group: RoomGroup) {
+  const count = s.rooms.filter((room) => room.groupId === group.id).length;
+  return (
+    '<form id="thread-delete-group-form" class="stack" data-id="' +
+    e(group.id) +
+    '"><p>Delete the group “' +
+    e(group.name) +
+    '”?' +
+    (count ? ' Its conversations are kept and become ungrouped.' : '') +
+    '</p>' +
+    (count
+      ? '<label class="thread-check"><input type="checkbox" name="deleteRooms"><span>Also delete ' +
+        (count === 1 ? 'the 1 conversation' : 'all ' + count + ' conversations') +
+        ' in this group</span></label>'
+      : '') +
+    dialogActions('Delete group') +
+    '</form>'
+  );
 }

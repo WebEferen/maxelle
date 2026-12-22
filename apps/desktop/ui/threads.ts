@@ -1,0 +1,214 @@
+import * as core from '@maxelle/core';
+import type { Message, Room, Workspace } from '@maxelle/core';
+import type { NotificationContent } from '../bridge/platform.js';
+import type { Page, UIState } from './types.js';
+import {
+  deleteGroupDialog,
+  deleteRoomDialog,
+  groupDialog,
+  moveDialog,
+  renameDialog,
+} from './views/rooms.js';
+
+export interface ThreadContext {
+  ui: UIState;
+  getState(): Workspace;
+  commit(reduce: (state: Workspace) => Workspace): Promise<void>;
+  modal(title: string, body: string): void;
+  close(): void;
+  notice(message: string, openRoomId?: string): void;
+  notify(content: NotificationContent): Promise<unknown>;
+  render(): void;
+  go(page: Page): void;
+  openRoom(id: string): void;
+}
+
+export const collapsedGroups = new Set<string>();
+
+const roomById = (state: Workspace, id: string) => state.rooms.find((room) => room.id === id);
+const inView = (ctx: ThreadContext, roomId: string) =>
+  ctx.ui.page === 'room' && ctx.ui.roomId === roomId && document.hasFocus();
+
+function syncUnreadDot(state: Workspace) {
+  const link = document.querySelector('.dock-link[data-id="chats"]');
+  if (!link) return;
+  const unread = state.rooms.some((room) => !room.muted && core.unreadCount(room) > 0);
+  link.toggleAttribute('data-unread', unread);
+  link.setAttribute('aria-label', unread ? 'Conversations, unread replies' : 'Conversations');
+}
+
+function markVisibleRoomRead(ctx: ThreadContext) {
+  const room = roomById(ctx.getState(), ctx.ui.roomId);
+  if (!room || !inView(ctx, room.id) || !core.unreadCount(room)) return;
+  ctx
+    .commit((state) => (roomById(state, room.id) ? core.markRoomRead(state, room.id) : state))
+    .catch((error: unknown) => console.warn('Read state:', error));
+}
+
+export function threadsRendered(ctx: ThreadContext) {
+  syncUnreadDot(ctx.getState());
+  markVisibleRoomRead(ctx);
+}
+
+function newReplies(before: Workspace, after: Workspace): { room: Room; message: Message }[] {
+  return after.rooms.flatMap((room) => {
+    const previous = roomById(before, room.id);
+    if (previous?.messages === room.messages) return [];
+    const known = new Set(previous?.messages.map((message) => message.id));
+    return room.messages
+      .filter((message) => message.role === 'assistant' && !known.has(message.id))
+      .map((message) => ({ room, message }));
+  });
+}
+
+function announce(ctx: ThreadContext, room: Room, message: Message) {
+  const state = ctx.getState();
+  const agent = state.agents.find((item) => item.id === message.agentId)?.name ?? 'Agent';
+  const title = room.title.slice(0, 120);
+  ctx.notice(`${agent} replied in ${title}`, room.id);
+  if (!state.settings.notifications) return;
+  ctx
+    .notify({ reminderId: `room:${room.id}:${message.id}`, title: agent, body: title })
+    .catch((error: unknown) => console.warn('Notification:', error));
+}
+
+/** Runs after every saved change, so replies from any source are reported the same way. */
+export function threadsCommitted(ctx: ThreadContext, before: Workspace, after: Workspace) {
+  const unseen = newReplies(before, after).filter(({ room }) => !inView(ctx, room.id));
+  for (const { room, message } of unseen) if (!room.muted) announce(ctx, room, message);
+  if (unseen.length && ctx.ui.page === 'chats') ctx.render();
+  syncUnreadDot(after);
+  markVisibleRoomRead(ctx);
+}
+
+export function openFromNotification(ctx: ThreadContext, reminderId: string) {
+  const [kind, roomId] = reminderId.split(':');
+  if (kind === 'room' && roomId && roomById(ctx.getState(), roomId)) ctx.openRoom(roomId);
+}
+
+export async function installThreads(
+  ctx: ThreadContext,
+  listen: (handler: (reminderId: string) => void) => Promise<void>,
+) {
+  window.addEventListener('focus', () => markVisibleRoomRead(ctx));
+  try {
+    await listen((id) => openFromNotification(ctx, id));
+  } catch (error) {
+    console.warn('Notification clicks:', error);
+  }
+}
+
+const focusElement = (id: string) => document.getElementById(id)?.focus();
+
+function requireRoom(ctx: ThreadContext, id: string) {
+  const room = roomById(ctx.getState(), id);
+  if (!room) throw new Error('Conversation not found.');
+  return room;
+}
+
+function requireGroup(ctx: ThreadContext, id: string) {
+  const group = ctx.getState().roomGroups?.find((item) => item.id === id);
+  if (!group) throw new Error('Group not found.');
+  return group;
+}
+
+/** Leaves a conversation that no longer exists and drops what was typed there. */
+function forgetRemovedRooms(ctx: ThreadContext) {
+  const state = ctx.getState();
+  for (const map of [ctx.ui.drafts, ctx.ui.errors])
+    for (const id of map.keys()) if (!roomById(state, id)) map.delete(id);
+  ctx.close();
+  if (ctx.ui.page === 'room' && !roomById(state, ctx.ui.roomId)) ctx.go('chats');
+  else ctx.render();
+}
+
+export async function threadAction(action: string, id: string, ctx: ThreadContext) {
+  switch (action) {
+    case 'thread-open':
+      ctx.openRoom(id);
+      break;
+    case 'thread-new-group':
+      ctx.modal('New group', groupDialog());
+      break;
+    case 'thread-rename-group':
+      ctx.modal('Rename group', groupDialog(requireGroup(ctx, id)));
+      break;
+    case 'thread-delete-group':
+      ctx.modal('Delete group', deleteGroupDialog(ctx.getState(), requireGroup(ctx, id)));
+      break;
+    case 'thread-toggle-group':
+      if (!collapsedGroups.delete(id)) collapsedGroups.add(id);
+      ctx.render();
+      document
+        .querySelector<HTMLElement>(
+          `[data-action="thread-toggle-group"][data-id="${CSS.escape(id)}"]`,
+        )
+        ?.focus();
+      break;
+    case 'thread-rename':
+      ctx.modal('Rename conversation', renameDialog(requireRoom(ctx, id)));
+      break;
+    case 'thread-move':
+      ctx.modal('Move to group', moveDialog(ctx.getState(), requireRoom(ctx, id)));
+      break;
+    case 'thread-mute': {
+      const muted = !requireRoom(ctx, id).muted;
+      await ctx.commit((s) => core.setRoomMuted(s, id, muted));
+      ctx.render();
+      focusElement('thread-menu-' + id);
+      ctx.notice(muted ? 'Conversation muted.' : 'Conversation unmuted.');
+      break;
+    }
+    case 'thread-delete':
+      ctx.modal('Delete this conversation?', deleteRoomDialog(requireRoom(ctx, id)));
+      break;
+    case 'thread-confirm-delete':
+      await ctx.commit((s) => core.deleteRoom(s, id));
+      forgetRemovedRooms(ctx);
+      break;
+  }
+}
+
+export async function threadSubmit(form: HTMLFormElement, ctx: ThreadContext) {
+  const data = new FormData(form);
+  const get = (key: string) => String(data.get(key) ?? '').trim();
+  const id = form.dataset.id ?? '';
+  switch (form.id) {
+    case 'thread-group-form':
+      await ctx.commit((s) =>
+        id
+          ? core.renameRoomGroup(s, id, get('name'))
+          : core.createRoomGroup(s, { id: core.newId(), name: get('name') }),
+      );
+      ctx.close();
+      ctx.render();
+      if (id) focusElement('thread-group-menu-' + id);
+      break;
+    case 'thread-rename-form':
+      await ctx.commit((s) => core.renameRoom(s, id, get('title')));
+      ctx.close();
+      ctx.render();
+      focusElement('thread-menu-' + id);
+      break;
+    case 'thread-move-form': {
+      const name = get('name');
+      const groupId = name ? core.newId() : get('groupId');
+      await ctx.commit((s) => {
+        const next = name ? core.createRoomGroup(s, { id: groupId, name }) : s;
+        return core.moveRoom(next, id, groupId);
+      });
+      collapsedGroups.delete(groupId);
+      ctx.close();
+      ctx.render();
+      focusElement('thread-menu-' + id);
+      break;
+    }
+    case 'thread-delete-group-form':
+      await ctx.commit((s) =>
+        core.deleteRoomGroup(s, id, { deleteRooms: data.has('deleteRooms') }),
+      );
+      collapsedGroups.delete(id);
+      forgetRemovedRooms(ctx);
+      break;
+  }
+}
