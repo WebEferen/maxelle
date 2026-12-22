@@ -6,7 +6,7 @@ Jinx is a desktop workspace for your personal team of AI assistants. Start a con
 
 ![Jinx desktop interface. A conversation with Mira becomes a task and appears on the calendar, followed by the integrations catalog.](docs/media/jinx-desktop.gif)
 
-*Recorded in the working desktop frontend using its local browser preview. The sequence uses a saved note and does not require a model account.*
+*Recorded in the native Linux desktop app. A walking-tour note becomes a dated task, with the original conversation one click away. The flow works offline.*
 
 ## Try it in a minute
 
