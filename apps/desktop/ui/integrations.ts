@@ -40,6 +40,7 @@ import {
 } from './integration-catalog.js';
 import { describeParameters, renderResult } from './integration-results.js';
 import type { ChatConnector } from './slash-text.js';
+import { toolIdeas } from './automation-ideas.js';
 
 type InstallInput = { name?: string; url?: string; token?: string };
 type SourcePayload = {
@@ -110,6 +111,11 @@ const button = (cmd: string, label: string, id = '', css = 'soft', disabled = fa
 const apiPath = (record: InstalledIntegration, suffix = '') =>
   '/v1/integrations/' + encodeURIComponent(record.id) + suffix;
 const installFor = (provider: string) => installed.find((item) => item.provider === provider);
+/** What agents can use right now. A connector that lost its token is not on the list. */
+export const connectedProviders = (): ReadonlySet<string> =>
+  new Set(
+    allParts().flatMap((part) => (part.record && !needsToken(part) ? [part.record.provider] : [])),
+  );
 const findRecord = (id: string) => installed.find((item) => item.id === id);
 const formatTime = (iso: string) => {
   const d = new Date(iso);
@@ -364,13 +370,27 @@ function connectorPart(service: Service, part: Part): string {
   );
 }
 
+/** What the connected service is good for, one click away. */
+function connectorIdeas(service: Service): string {
+  const connected = connectedProviders();
+  const own = new Set(service.parts.map((part) => part.entry?.id ?? ''));
+  const rows = toolIdeas(connected)
+    .filter((idea) => own.has(idea.provider))
+    .map((idea) => action('automation-new', idea.title, { id: idea.title, className: 'soft' }));
+  if (own.has('github-webhook') && connected.has('github-webhook'))
+    rows.push(action('rule-configure', 'New issues become tasks', { className: 'soft' }));
+  return rows.length
+    ? `<section class="connector-part"><h3>Automations to try</h3><div class="integration-detail-actions">${rows.join('')}</div></section>`
+    : '';
+}
+
 /** Everything about one service in one window: install, settings and test. */
 function openConnector(ctx: IntegrationContext, key: string) {
   const service = services(catalog, installed).find((item) => item.key === key);
   if (!service) throw new Error('This integration is no longer available.');
   ctx.modal(
     service.name,
-    `<div class="connector-window"><div class="connector-intro">${mark(service)}<p>${e(service.description)}</p></div>${ctx.native ? '' : '<p class="notice">Open the desktop app to install this.</p>'}${service.parts.map((part) => connectorPart(service, part)).join('')}</div>`,
+    `<div class="connector-window"><div class="connector-intro">${mark(service)}<p>${e(service.description)}</p></div>${ctx.native ? '' : '<p class="notice">Open the desktop app to install this.</p>'}${service.parts.map((part) => connectorPart(service, part)).join('')}${connectorIdeas(service)}</div>`,
   );
 }
 

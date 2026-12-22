@@ -7,8 +7,10 @@ import {
   icon,
   input,
   selectField,
+  type IconName,
 } from '@maxelle/design-system';
 import { relativeTime } from '../relative-time.js';
+import { generalIdeas, toolIdeas, type Idea } from '../automation-ideas.js';
 import { button, face, findAgent, studioHead, submit } from './shared.js';
 
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -24,30 +26,6 @@ export function daysText(days: readonly number[]): string {
     .map((day) => dayNames[day])
     .join(', ');
 }
-
-export const ideas = [
-  {
-    title: 'Morning plan',
-    hint: 'Weekdays at 08:00',
-    days: [1, 2, 3, 4, 5],
-    time: '08:00',
-    instruction: 'Help me plan today. Ask what matters most and suggest an order for the day.',
-  },
-  {
-    title: 'End of day',
-    hint: 'Weekdays at 17:00',
-    days: [1, 2, 3, 4, 5],
-    time: '17:00',
-    instruction: 'Ask me what got done today and what should move to tomorrow. Keep it short.',
-  },
-  {
-    title: 'Weekly review',
-    hint: 'Fridays at 15:00',
-    days: [5],
-    time: '15:00',
-    instruction: 'Guide me through a short review of this week and help me pick next week’s goals.',
-  },
-] as const;
 
 const toggle = (id: string, name: string, on: boolean, disabled = false) =>
   `<label class="jx-toggle auto-toggle"><input type="checkbox" role="switch" class="jx-toggle__control" data-automation="${e(id)}" aria-label="${e(name)}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}><span class="jx-toggle__track" aria-hidden="true"></span></label>`;
@@ -80,14 +58,25 @@ export function automationsView(
   s: Workspace,
   {
     native,
+    connected = new Set<string>(),
     unavailable = false,
     running = new Set<string>(),
     now = new Date(),
-  }: { native: boolean; unavailable?: boolean; running?: ReadonlySet<string>; now?: Date },
+  }: {
+    native: boolean;
+    connected?: ReadonlySet<string>;
+    unavailable?: boolean;
+    running?: ReadonlySet<string>;
+    now?: Date;
+  },
 ): string {
   const items = s.automations ?? [];
   const used = new Set(items.map((item) => item.title));
-  const left = ideas.filter((idea) => !used.has(idea.title));
+  const unused = (idea: Idea) => !used.has(idea.title);
+  const suggested = toolIdeas(connected).filter(unused);
+  const left = generalIdeas.filter(unused);
+  const ideaRow = (idea: Idea, mark: IconName) =>
+    `<li class="auto-row"><button type="button" class="auto-open" data-action="automation-new" data-id="${e(idea.title)}"><span class="studio-face auto-mark">${icon(mark)}</span><span class="auto-copy"><strong>${e(idea.title)}</strong><span>${e(idea.hint)}</span></span></button></li>`;
   const section = (title: string, rows: string) =>
     `<section class="auto-group"><h2>${title}</h2><ul>${rows}</ul></section>`;
   return (
@@ -103,27 +92,21 @@ export function automationsView(
           items.map((item) => automationRow(s, item, now, running.has(item.id))).join(''),
         )
       : '') +
-    section('When something happens', issueRow(s, native, unavailable)) +
+    // Nothing can happen there before GitHub is connected.
+    (connected.has('github-webhook') || issueRule(s)
+      ? section('When something happens', issueRow(s, native, unavailable))
+      : '') +
+    (suggested.length
+      ? section('Ideas from your tools', suggested.map((idea) => ideaRow(idea, idea.icon)).join(''))
+      : '') +
     (left.length
-      ? section(
-          'Ideas to start from',
-          left
-            .map(
-              (idea) =>
-                `<li class="auto-row"><button type="button" class="auto-open" data-action="automation-new" data-id="${e(idea.title)}"><span class="studio-face auto-mark">${icon('plus')}</span><span class="auto-copy"><strong>${e(idea.title)}</strong><span>${e(idea.hint)}</span></span></button></li>`,
-            )
-            .join(''),
-        )
+      ? section('Ideas to start from', left.map((idea) => ideaRow(idea, 'plus')).join(''))
       : '') +
     '</section>'
   );
 }
 
-export function automationForm(
-  s: Workspace,
-  item: Automation | undefined,
-  idea?: (typeof ideas)[number],
-): string {
+export function automationForm(s: Workspace, item: Automation | undefined, idea?: Idea): string {
   const start = item ?? idea;
   const chosen: readonly number[] = start?.days ?? [1, 2, 3, 4, 5];
   const cloud = s.settings.provider !== 'ollama';

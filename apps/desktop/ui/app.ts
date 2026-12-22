@@ -27,6 +27,7 @@ import {
   integrationAction,
   integrationSubmit,
   integrationView,
+  connectedProviders,
   loadIntegrations,
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
@@ -39,7 +40,8 @@ import {
   ruleAction,
   saveIssueRule,
 } from './issue-automation.js';
-import { automationForm, automationsView, ideas } from './views/automations.js';
+import { findIdea } from './automation-ideas.js';
+import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
 import { createMentions } from './mentions.js';
@@ -474,6 +476,7 @@ function render(background = false) {
   else if (ui.page === 'automations')
     body = automationsView(store.current, {
       native,
+      connected: connectedProviders(),
       unavailable: issueServiceUnavailable(),
       running: runningAutomations,
     });
@@ -602,7 +605,8 @@ function go(page: Page, from?: DOMRect) {
   };
   if (from && changed) bubbleTo(from, draw);
   else draw();
-  if (page === 'integrations') return loadIntegrations(integrationContext()).catch(fail);
+  if (page === 'integrations' || page === 'automations')
+    return loadIntegrations(integrationContext()).catch(fail);
 }
 function openRoom(id: string) {
   const room = store.current.rooms.find((r) => r.id === id);
@@ -903,14 +907,7 @@ async function checkAutomations() {
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
   if (action === 'automation-new')
-    return modal(
-      'New automation',
-      automationForm(
-        store.current,
-        undefined,
-        ideas.find((idea) => idea.title === id),
-      ),
-    );
+    return modal('New automation', automationForm(store.current, undefined, findIdea(id)));
   if (!item) return;
   if (action === 'automation-edit') return modal(item.title, automationForm(store.current, item));
   close();
