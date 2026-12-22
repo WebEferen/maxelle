@@ -15,6 +15,7 @@ export interface UIState {
   drafts: Map<string, string>;
   busy: Map<string, string>;
   errors: Map<string, string>;
+  tools?: Map<string, string>;
   hasKey: boolean;
   source: Source | null;
 }

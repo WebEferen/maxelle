@@ -4,7 +4,8 @@ import {
   providerStatus,
   setApiKey,
   forgetApiKey,
-  reply,
+  assist,
+  connectedToolNames,
   notifyReminder,
   requestNotifications,
 } from '@maxelle/desktop-platform';
@@ -49,6 +50,7 @@ const ui: UIState = {
   drafts: new Map<string, string>(),
   busy: new Map<string, string>(),
   errors: new Map<string, string>(),
+  tools: new Map<string, string>(),
   hasKey: false,
   source: null,
 };
@@ -189,18 +191,23 @@ async function requestReply(roomId: string, agentId: string) {
   ui.errors.delete(roomId);
   refresh();
   try {
-    const text = await reply({
+    // Only drives the waiting line, so a failure here must not block the reply.
+    const names = await connectedToolNames().catch(() => []);
+    if (names.length) {
+      ui.tools?.set(roomId, names.join(', '));
+      refresh();
+    }
+    const { text, steps } = await assist({
       provider: store.current.settings.provider,
       model: store.current.settings.model,
       messages: conversationContext(store.current, room, agent),
     });
-    if (typeof text !== 'string' || !text.trim())
-      throw new Error('The model returned an empty reply.');
-    await commit((s) => core.addMessage(s, roomId, { role: 'assistant', agentId, text }));
+    await commit((s) => core.addMessage(s, roomId, { role: 'assistant', agentId, text, steps }));
   } catch (err) {
     ui.errors.set(roomId, 'Message saved. ' + messageText(err));
   } finally {
     ui.busy.delete(roomId);
+    ui.tools?.delete(roomId);
     refresh();
   }
 }

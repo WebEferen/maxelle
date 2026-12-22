@@ -66,6 +66,14 @@ const learnTools = new Set([
   'microsoft_docs_fetch',
   'microsoft_code_sample_search',
 ]);
+// Jira tools the v2 endpoint exposes directly. The generic executeRead router is left out
+// because its target tool cannot be checked here.
+const jiraTools = new Set([
+  'atlassianUserInfo',
+  'getAccessibleAtlassianResources',
+  'getJiraIssue',
+  'searchJiraIssuesUsingJql',
+]);
 const presets: ConnectorDefinition[] = [
   {
     id: 'github',
@@ -85,6 +93,29 @@ const presets: ConnectorDefinition[] = [
     description: 'Search and read Microsoft technical documentation.',
     requiresToken: false,
     readOnlyTools: learnTools,
+  },
+  {
+    id: 'jira',
+    name: 'Jira MCP',
+    kind: 'mcp',
+    url: 'https://mcp.atlassian.com/v2/mcp',
+    description: 'Search and read Jira work items through the Atlassian MCP server.',
+    requiresToken: true,
+    tokenHelp:
+      'Paste email:api_token for a personal token, or a service account API key. Give it only the read and search Jira scopes. Your Atlassian admin must allow API tokens.',
+    basicAuth: true,
+    readOnlyTools: jiraTools,
+  },
+  {
+    id: 'linear',
+    name: 'Linear MCP',
+    kind: 'mcp',
+    url: 'https://mcp.linear.app/mcp/readonly',
+    description: 'Read Linear issues and projects through the read-only Linear endpoint.',
+    requiresToken: true,
+    tokenHelp: 'Use a Linear API key that has only the Read permission.',
+    readOnlyTools: [],
+    readOnlyHinted: true,
   },
   {
     id: 'github-webhook',
@@ -169,14 +200,18 @@ export function createConnectorRegistry(
   }
   return {
     get: (id) => manifests.get(id),
-    catalog: [...manifests.values()].map(({ id, name, kind, url, description, requiresToken }) => ({
-      id,
-      name,
-      kind,
-      url,
-      description: (description ?? '').slice(0, 1024),
-      requiresToken: !!requiresToken,
-    })),
+    catalog: [...manifests.values()].map((manifest) => {
+      const { id, name, kind, url, description, requiresToken } = manifest;
+      return {
+        id,
+        name,
+        kind,
+        url,
+        description: (description ?? '').slice(0, 1024),
+        requiresToken: !!requiresToken,
+        ...('tokenHelp' in manifest && manifest.tokenHelp ? { tokenHelp: manifest.tokenHelp } : {}),
+      };
+    }),
   };
 }
 
@@ -190,7 +225,7 @@ export function readable(tool: unknown, manifest?: McpManifest): boolean {
   if (flags?.readOnlyHint !== undefined && typeof flags.readOnlyHint !== 'boolean') return false;
   if (tool.inputSchema !== undefined && !isObject(tool.inputSchema)) return false;
   if (flags?.destructiveHint === true) return false;
-  return manifest
+  return manifest && !manifest.readOnlyHinted
     ? manifest.readOnlyTools.has(tool.name) && flags?.readOnlyHint !== false
     : flags?.readOnlyHint === true;
 }

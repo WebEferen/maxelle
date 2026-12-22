@@ -55,6 +55,22 @@ const previewCatalog: ConnectorCatalogEntry[] = [
     requiresToken: false,
   },
   {
+    id: 'jira',
+    name: 'Jira MCP',
+    kind: 'mcp',
+    url: 'https://mcp.atlassian.com/v2/mcp',
+    description: 'Search and read Jira work items through the Atlassian MCP server.',
+    requiresToken: true,
+  },
+  {
+    id: 'linear',
+    name: 'Linear MCP',
+    kind: 'mcp',
+    url: 'https://mcp.linear.app/mcp/readonly',
+    description: 'Read Linear issues and projects through the read-only Linear endpoint.',
+    requiresToken: true,
+  },
+  {
     id: 'microsoft-learn',
     name: 'Microsoft Learn',
     kind: 'mcp',
@@ -274,7 +290,7 @@ function openInstall(ctx: IntegrationContext, provider: string, record?: Connect
   ctx.modal(
     custom ? 'Add a custom MCP server' : 'Connect ' + (record?.name || provider),
     `<form class="stack" id="integration-install" data-id="${e(provider)}">${content}${custom || record?.requiresToken ? passwordField(!custom) : ''}
-      <p class="integration-field-help">${custom ? 'Use a trusted HTTPS endpoint. Tools marked read-only by a custom server still run on that server.' : 'Use a token with only the permissions this integration needs.'}</p>
+      <p class="integration-field-help">${custom ? 'Use a trusted HTTPS endpoint. Tools marked read-only by a custom server still run on that server.' : e(record?.tokenHelp || 'Use a token with only the permissions this integration needs.')}</p>
       ${controlButton({ type: 'submit', variant: 'primary', label: mcp ? 'Install MCP' : 'Set up webhook' })}</form>`,
   );
 }

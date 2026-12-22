@@ -16,7 +16,7 @@ The standalone service and the desktop runtime use the same port. Stop the stand
 
 ## Add an MCP service
 
-**GitHub MCP** accepts a scoped GitHub bearer token. **Microsoft Learn** supports anonymous documentation queries. Choose **Custom MCP** for a server with its own public HTTPS endpoint. Maxelle uses Streamable HTTP, requires port 443, pins each connection to a validated public DNS answer and rejects redirects, URL credentials, query strings and fragments. The bearer for an installed source stays in runtime memory and can be re-entered after restart. OAuth flows and local stdio transports require a new adapter.
+**GitHub MCP** accepts a scoped GitHub bearer token. **Jira MCP** connects to the Atlassian v2 endpoint with `email:api_token` (sent as Basic auth) or a service account API key; an Atlassian admin must allow API tokens. **Linear MCP** uses Linear's read-only endpoint with an API key. **Microsoft Learn** supports anonymous documentation queries. Choose **Custom MCP** for a server with its own public HTTPS endpoint. Maxelle uses Streamable HTTP, requires port 443, pins each connection to a validated public DNS answer and rejects redirects, URL credentials, query strings and fragments. The bearer for an installed source stays in runtime memory and can be re-entered after restart. OAuth flows and local stdio transports require a new adapter.
 
 For a reusable preset, point `MAXELLE_CONNECTORS_FILE` to an absolute JSON file and restart the process that launches the runtime. Replace the illustrative host and tool name with values supplied by the service operator.
 
@@ -58,6 +58,7 @@ The desktop bridge reads `control-token` from the `integrations` directory insid
 | `POST /v1/integrations/:id/test` | Send `{}` to discover available MCP tools or check the most recent signed webhook delivery. |
 | `POST /v1/integrations/:id/tools` | Send `{}` to list permitted tools and their input schemas when supplied. |
 | `POST /v1/integrations/:id/call` | `{name, arguments}` invokes one permitted MCP tool. |
+| `POST /v1/assist` | `{provider, model, messages}` returns `{text, steps, question?}`. The model may call up to three read tools from installed MCP sources first. |
 | `GET /v1/inbox` | Newest normalized deliveries, with source and delivery IDs. |
 
 [HTTP implementation](./server.ts) · [Protocol tests](./integrations.test.ts) · [GitHub MCP configuration](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) · [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)

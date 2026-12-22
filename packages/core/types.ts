@@ -13,12 +13,20 @@ export interface Agent {
   role: string;
   instructions: string;
 }
+export interface MessageStep {
+  connector: string;
+  connectorName: string;
+  tool: string;
+  status: 'ok' | 'error';
+  detail: string;
+}
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   agentId: string;
   text: string;
   createdAt: string;
+  steps?: MessageStep[];
 }
 export interface Room {
   id: string;
@@ -96,6 +104,7 @@ export interface MessageInput {
   agentId?: string;
   text: string;
   createdAt?: string | Date;
+  steps?: MessageStep[];
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {

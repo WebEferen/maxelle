@@ -2,6 +2,7 @@ import { startServer, ApiError } from '../integrations/server.js';
 import { createRegistry, type ModelReply } from '../providers/registry.js';
 import { openaiAdapter, ollamaAdapter } from '../providers/api.js';
 import { claudeAdapter, codexAdapter } from '../providers/agents.js';
+import { createAssist } from './assist.js';
 
 const registry = createRegistry([
   openaiAdapter(),
@@ -59,7 +60,7 @@ async function modelReply(input: unknown): Promise<ModelReply> {
   }
 }
 
-const server = await startServer({ modelReply });
+const server = await startServer({ modelReply, assist: createAssist(modelReply) });
 process.stdout.write('MAXELLE_RUNTIME_READY\n');
 let stopping = false;
 async function stop(): Promise<void> {

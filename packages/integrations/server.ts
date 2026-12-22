@@ -1,6 +1,11 @@
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { isObject, type JsonObject, type ConnectorDefinition } from './contracts.js';
+import {
+  isObject,
+  type JsonObject,
+  type ConnectorDefinition,
+  type ConnectorGateway,
+} from './contracts.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -8,9 +13,11 @@ import { ApiError, createConnectorRegistry } from './catalog.js';
 export { ApiError };
 import { openStore } from './store.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
+import { createGateway, mcpManifest } from './gateway.js';
 
 export interface ServerOptions {
   modelReply?: (input: JsonObject) => Promise<unknown>;
+  assist?: (input: JsonObject, connectors: ConnectorGateway) => Promise<unknown>;
   host?: string;
   port?: number;
   dataDir?: string;
@@ -48,6 +55,22 @@ function asObject(raw: Buffer): JsonObject {
   if (!isObject(value)) throw new ApiError(400, 'Expected a JSON object.');
   return value;
 }
+async function modelResult(work: () => Promise<unknown>): Promise<JsonObject> {
+  let result: unknown;
+  try {
+    result = await work();
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    const status = Number(isObject(error) ? error.status : undefined);
+    throw new ApiError(
+      [400, 401, 403, 429, 503, 504].includes(status) ? status : 502,
+      'Model request failed. Check the selected model and runtime configuration.',
+    );
+  }
+  if (!isObject(result) || typeof result.text !== 'string' || !result.text.trim())
+    throw new ApiError(502, 'The model returned an empty reply.');
+  return result;
+}
 async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
     throw new ApiError(415, 'Use application/json.');
@@ -67,6 +90,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
 
 export async function startServer({
   modelReply,
+  assist,
   host = '127.0.0.1',
   port = 47831,
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
@@ -77,6 +101,7 @@ export async function startServer({
     throw new Error('The local control service only binds to loopback.');
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry);
+  const gateway = createGateway(store, registry, createMcpClient);
   const server = createServer(
     { maxHeaderSize: 8192, requestTimeout: 12000, headersTimeout: 8000 },
     async (req, res) => {
@@ -133,20 +158,14 @@ export async function startServer({
           if (typeof modelReply !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
           const body = asObject(await readBody(req, 196608));
-          let result: unknown;
-          try {
-            result = await modelReply(body);
-          } catch (error) {
-            if (error instanceof ApiError) throw error;
-            const status = Number(isObject(error) ? error.status : undefined);
-            throw new ApiError(
-              [400, 401, 403, 429, 503, 504].includes(status) ? status : 502,
-              'Model request failed. Check the selected model and runtime configuration.',
-            );
-          }
-          if (!isObject(result) || typeof result.text !== 'string' || !result.text.trim())
-            throw new ApiError(502, 'The model returned an empty reply.');
+          const result = await modelResult(() => modelReply(body));
           return send(res, 200, { text: result.text });
+        }
+        if (path === '/v1/assist' && req.method === 'POST') {
+          if (typeof assist !== 'function')
+            throw new ApiError(503, 'The model runtime is not available in this process.');
+          const body = asObject(await readBody(req, 196608));
+          return send(res, 200, await modelResult(() => assist(body, gateway)));
         }
         const route =
           /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call))?$/.exec(path);
@@ -174,10 +193,7 @@ export async function startServer({
               : 'Waiting for a signed delivery. Configure your HTTPS ingress and send a test event.',
           });
         }
-        const manifest = registry.get(source.provider);
-        if ((manifest && manifest.kind !== 'mcp') || (source.provider !== 'custom' && !manifest)) {
-          throw new ApiError(409, 'Restore the connector manifest before using this integration.');
-        }
+        const manifest = mcpManifest(registry, source.provider);
         return send(
           res,
           200,

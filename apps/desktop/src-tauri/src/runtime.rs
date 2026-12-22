@@ -227,13 +227,18 @@ fn route(method: &str, path: &str) -> Option<Method> {
     };
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "integrations"] | ["", "v1", "inbox"]) => Some(Method::GET),
-        ("POST", ["", "v1", "integrations"] | ["", "v1", "models", "reply"]) => Some(Method::POST),
+        ("POST", ["", "v1", "integrations"] | ["", "v1", "assist"]) => Some(Method::POST),
+        ("POST", ["", "v1", "models", "reply"]) => Some(Method::POST),
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
         ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call"]) if valid_id(id) => {
             Some(Method::POST)
         }
         _ => None,
     }
+}
+
+fn is_model_route(path: &str) -> bool {
+    matches!(path, "/v1/models/reply" | "/v1/assist")
 }
 
 fn validate_model_request(body: &Value) -> Result<&str, String> {
@@ -292,7 +297,7 @@ pub async fn runtime_request(
     if method != Method::POST && body.is_some() {
         return Err("This route does not accept a request body.".into());
     }
-    let model_key = if path == "/v1/models/reply" {
+    let model_key = if is_model_route(&path) {
         attach_model_credential(body.as_mut().ok_or("Expected a model request.")?).await?
     } else {
         None
@@ -400,6 +405,19 @@ mod tests {
     }
 
     #[test]
+    fn only_model_routes_receive_the_provider_credential() {
+        assert!(is_model_route("/v1/models/reply"));
+        assert!(is_model_route("/v1/assist"));
+        for path in [
+            "/v1/integrations",
+            "/v1/integrations/a/call",
+            "/v1/assist/x",
+        ] {
+            assert!(!is_model_route(path));
+        }
+    }
+
+    #[test]
     fn only_known_operations_can_reach_the_daemon() {
         for (verb, path) in [
             ("GET", "/v1/integrations"),
@@ -410,11 +428,14 @@ mod tests {
             ("POST", "/v1/integrations/a-1/tools"),
             ("POST", "/v1/integrations/a-1/call"),
             ("POST", "/v1/models/reply"),
+            ("POST", "/v1/assist"),
         ] {
             assert!(route(verb, path).is_some());
         }
         for (verb, path) in [
             ("GET", "/v1/models/reply"),
+            ("GET", "/v1/assist"),
+            ("POST", "/v1/assist/x"),
             ("POST", "/v1/integrations/a/secrets"),
             ("GET", "http://other.example/v1/inbox"),
             ("DELETE", "/v1/integrations/../a"),

@@ -16,7 +16,8 @@ function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
     isConnectorKind(value.kind) &&
     typeof value.url === 'string' &&
     typeof value.description === 'string' &&
-    typeof value.requiresToken === 'boolean'
+    typeof value.requiresToken === 'boolean' &&
+    (value.tokenHelp === undefined || typeof value.tokenHelp === 'string')
   );
 }
 
