@@ -1,3 +1,5 @@
+import type { AssistantState } from './assistant.js';
+
 export interface Profile {
   name: string;
   about: string;
@@ -40,6 +42,7 @@ export interface Task {
   reminderAt: string;
   done: boolean;
   source: Source | null;
+  eventId?: string;
 }
 export interface CalendarEvent {
   id: string;
@@ -59,6 +62,7 @@ export interface Workspace {
   events: CalendarEvent[];
   deliveredReminders: string[];
   issueAutomation?: IssueAutomation;
+  assistant?: AssistantState;
 }
 export interface Reminder {
   id: string;

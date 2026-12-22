@@ -22,6 +22,7 @@ export default defineConfig([
             {
               group: [
                 '@maxelle/*',
+                '!@maxelle/emotion',
                 'node:*',
                 '../*',
                 'openai',

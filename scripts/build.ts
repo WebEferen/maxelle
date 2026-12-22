@@ -28,6 +28,7 @@ export async function buildFrontend() {
       platform: 'browser',
       target: 'es2022',
       tsconfig: join(project, 'tsconfig.json'),
+      loader: { '.wasm': 'binary' },
     });
     await rm(dist, { recursive: true, force: true });
     await rename(staged, dist);

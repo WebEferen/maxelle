@@ -1,3 +1,4 @@
+import { decodeAssistant } from './decode-assistant.js';
 import type {
   Agent,
   CalendarEvent,
@@ -122,7 +123,12 @@ function room(value: unknown, agents: Set<string>): Room {
     createdAt: instant(v.createdAt),
   };
 }
-function task(value: unknown, agents: Set<string>, rooms: Map<string, Set<string>>): Task {
+function task(
+  value: unknown,
+  agents: Set<string>,
+  rooms: Map<string, Set<string>>,
+  events: Set<string>,
+): Task {
   const v = object(value, 'task');
   const agentId = optionalString(v.agentId, id);
   if (agentId && !agents.has(agentId)) return invalid('task.agentId');
@@ -146,6 +152,7 @@ function task(value: unknown, agents: Set<string>, rooms: Map<string, Set<string
     reminderAt: optionalString(v.reminderAt, instant),
     done: bool(v.done, 'task.done'),
     source,
+    ...(typeof v.eventId === 'string' && events.has(v.eventId) ? { eventId: v.eventId } : {}),
   };
 }
 function event(value: unknown): CalendarEvent {
@@ -209,12 +216,13 @@ export function parseWorkspace(value: unknown): Workspace {
     'rooms',
   );
   const messages = new Map(rooms.map((r) => [r.id, new Set(r.messages.map((m) => m.id))]));
+  const events = distinct(list(v.events, 'events', event), (v) => v.id, 'events');
+  const eventIds = new Set(events.map((item) => item.id));
   const tasks = distinct(
-    list(v.tasks, 'tasks', (t) => task(t, agentIds, messages)),
+    list(v.tasks, 'tasks', (t) => task(t, agentIds, messages, eventIds)),
     (t) => t.id,
     'tasks',
   );
-  const events = distinct(list(v.events, 'events', event), (v) => v.id, 'events');
   return {
     version: 1,
     profile: profile(v.profile),
@@ -229,5 +237,6 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(v.issueAutomation === undefined
       ? {}
       : { issueAutomation: automation(v.issueAutomation, agentIds) }),
+    ...(v.assistant === undefined ? {} : { assistant: decodeAssistant(v.assistant) }),
   };
 }

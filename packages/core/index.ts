@@ -18,6 +18,7 @@ import type {
 } from './types.js';
 export type * from './types.js';
 export { parseWorkspace } from './decode.js';
+export * from './assistant.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
@@ -255,6 +256,7 @@ function taskValues(state: Workspace, input: TaskInput): Omit<Task, 'id'> {
     reminderAt: reminder(input.reminderAt),
     done: boolean(input.done ?? false),
     source: sourceRef(state, input.source),
+    ...(input.eventId ? { eventId: requireRecord(state.events, input.eventId).id } : {}),
   };
 }
 
@@ -285,11 +287,18 @@ export function updateTask(state: Workspace, id: string, patch: TaskPatch): Work
   };
 }
 
+function unlinked({ eventId: _eventId, ...task }: Task): Task {
+  return task;
+}
+
 function removeRecord(state: Workspace, key: 'tasks' | 'events', id: string): Workspace {
   requireRecord<{ id: string }>(state[key], id);
   const kind = key === 'tasks' ? 'task' : 'event';
   return {
     ...state,
+    ...(key === 'events' && state.tasks.some((task) => task.eventId === id)
+      ? { tasks: state.tasks.map((task) => (task.eventId === id ? unlinked(task) : task)) }
+      : {}),
     [key]: state[key].filter((record) => record.id !== id),
     deliveredReminders: (state.deliveredReminders ?? []).filter(
       (receipt) => !receipt.startsWith(`${kind}:${id}:`),

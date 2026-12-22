@@ -21,5 +21,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist"
-  ]
+  ],
+  "dependencies": {
+    "@maxelle/emotion": "file:../../vendor/maxelle-emotion-0.2.0.tgz"
+  }
 }
