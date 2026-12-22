@@ -27,7 +27,7 @@ test('the name of a page and the words of an agent never become markup', () => {
     forward: true,
   };
   assert.doesNotMatch(webTabs({ tabs: [tab], shown: 1, agent: 1 }), /<img/);
-  const status = { id: 'r', state: 'waiting' as const, steps: [], text: '' };
+  const status = { id: 'r', state: 'waiting' as const, steps: [], work: [], text: '' };
   const ask = { id: 'q', kind: 'approve' as const, text: evil };
   const line = webStatus({ target: 'browser', status: { ...status, ask } }, '');
   assert.doesNotMatch(line, /<img/);

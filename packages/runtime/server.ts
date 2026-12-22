@@ -67,6 +67,7 @@ async function modelReply(
   task?: { tools: ToolAccess; signal: AbortSignal },
   onText?: (text: string) => void,
   onSearch?: (query: string) => void,
+  onThought?: (text: string) => void,
 ): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
@@ -81,6 +82,7 @@ async function modelReply(
       ...(task ? { tools: task.tools } : {}),
       ...(onText ? { onText } : {}),
       ...(onSearch ? { onSearch } : {}),
+      ...(onThought ? { onThought } : {}),
       signal: AbortSignal.any([
         shutdown.signal,
         task?.signal ?? AbortSignal.timeout(onSearch ? 170_000 : 90_000),
@@ -149,7 +151,8 @@ const browser = new Browser(
       }),
 );
 const control = createControl(
-  (input, tools, signal) => modelReply(input, { tools, signal }),
+  (input, tools, signal, onThought) =>
+    modelReply(input, { tools, signal }, undefined, undefined, onThought),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN),
 );
 /** The host writes the vault key as the first line, before anything else can reach this process. */
@@ -172,7 +175,9 @@ async function readVaultKey(): Promise<Buffer | undefined> {
 const vaultKey = await readVaultKey();
 const server = await startServer({
   modelReply: (input) => modelReply(input),
-  assist: createAssist((input, onText, onSearch) => modelReply(input, undefined, onText, onSearch)),
+  assist: createAssist((input, onText, onSearch, onThought) =>
+    modelReply(input, undefined, onText, onSearch, onThought),
+  ),
   control,
   dataDir,
   listModels,

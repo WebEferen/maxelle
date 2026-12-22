@@ -579,3 +579,101 @@
     outline: 2px solid currentColor;
   }
 }
+
+/* What agents did */
+.log-day {
+  margin-top: 26px;
+}
+.log-day h2 {
+  font-size: 17px;
+}
+.log-day ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.log-row {
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #2e2e2e;
+}
+.log-glyph svg {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: var(--jx-ink-muted);
+}
+.log-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.log-text > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.log-text strong {
+  font-weight: 550;
+}
+.log-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--jx-ink-muted);
+}
+.log-room {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.log-room:hover {
+  color: #fff;
+}
+.log-detail {
+  margin-top: 5px;
+  font-size: 13px;
+  color: #c4c4c4;
+}
+.log-more {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.log-more summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--jx-ink-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.log-more summary::-webkit-details-marker {
+  display: none;
+}
+.log-more summary svg {
+  width: 12px;
+  height: 12px;
+}
+.log-more[open] summary svg {
+  transform: rotate(90deg);
+}
+.log-more pre {
+  max-height: 260px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: #ffffff0a;
+  color: #c4c4c4;
+  font: inherit;
+  white-space: pre-wrap;
+}

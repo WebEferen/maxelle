@@ -24,6 +24,14 @@ export interface MessageFile {
   id: string;
   name: string;
   size: number;
+  /** Set when an agent wrote a new version of a file from the same conversation. */
+  change?: FileChange;
+}
+export interface FileChange {
+  /** The version before. */
+  from: string;
+  added: number;
+  removed: number;
 }
 /** A document an agent wrote. The app turns it into a file. */
 export interface WrittenFile {
@@ -93,14 +101,36 @@ export function extractFiles(reply: string): {
   return { text: files.length || cut ? text.trim() : reply, files, cut };
 }
 
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value);
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
 export function decodeFile(value: unknown): MessageFile | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { id, name, size } = value as Record<string, unknown>;
-  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return undefined;
+  const { id, name, size, change } = value as Record<string, unknown>;
+  if (!isId(id)) return undefined;
   if (typeof name !== 'string' || !name || fileName(name) !== name || !fileKind(name))
     return undefined;
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < 0) return undefined;
-  return { id, name, size };
+  if (!isCount(size)) return undefined;
+  if (change === undefined) return { id, name, size };
+  if (typeof change !== 'object' || change === null) return undefined;
+  const { from, added, removed } = change as Record<string, unknown>;
+  if (!isId(from) || !isCount(added) || !isCount(removed)) return undefined;
+  return { id, name, size, change: { from, added, removed } };
+}
+
+const comparable = ['md', 'txt', 'csv'];
+/** The newest file with this name, when its text can be compared with what an agent writes. */
+export function earlierFile(messages: readonly Message[], name: string): MessageFile | undefined {
+  const wanted = name.toLowerCase();
+  for (const { role, files } of [...messages].reverse()) {
+    const file = files?.findLast((entry) => entry.name.toLowerCase() === wanted);
+    // The text kept for a PDF is its source only when an agent made it.
+    if (file)
+      return role === 'assistant' || comparable.includes(fileKind(name) ?? '') ? file : undefined;
+  }
+  return undefined;
 }
 
 const filesOf = (state: Workspace): MessageFile[] =>

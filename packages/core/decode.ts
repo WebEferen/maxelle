@@ -3,6 +3,8 @@ import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeConnect, type MessageConnect } from './connect-offer.js';
 import { decodeFile, fileLimits, type MessageFile } from './files.js';
+import { decodeWork, type MessageWork } from './work.js';
+import { decodeAudit } from './audit.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
@@ -194,6 +196,8 @@ export function parseFiles(value: unknown): MessageFile[] {
   );
   return files.length <= fileLimits.perMessage ? files : invalid('message.files');
 }
+export const parseWork = (value: unknown): MessageWork =>
+  decodeWork(value) ?? invalid('message.work');
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -212,6 +216,7 @@ function message(value: unknown): Message {
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
+    ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };
 }
@@ -395,6 +400,7 @@ export function parseWorkspace(value: unknown): Workspace {
       : { issueAutomation: automation(v.issueAutomation, agentIds) }),
     ...(v.assistant === undefined ? {} : { assistant: decodeAssistant(v.assistant) }),
     ...(roomGroups === undefined ? {} : { roomGroups }),
+    ...(v.audit === undefined ? {} : { audit: decodeAudit(v.audit) }),
     ...(v.automations === undefined
       ? {}
       : {

@@ -1,6 +1,14 @@
-import { controlNames, type Message, type Workspace } from '@maxelle/core';
+import {
+  controlNames,
+  duration,
+  type MessageWork,
+  type Message,
+  type Workspace,
+} from '@maxelle/core';
 import { icon } from '@maxelle/design-system';
 import type { LiveControl } from '../control.js';
+import { lastThought } from '../growing-reply.js';
+import { renderMarkdown } from '../markdown.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
 const provider = (state: Workspace) =>
@@ -25,17 +33,17 @@ export function controlCard(state: Workspace, message: Message): string {
 const shownSteps = 4;
 /** What the running task is doing now. */
 export function liveControl(agent: string, live: LiveControl): string {
-  const { ask, steps } = live.status;
-  const recent = steps.slice(-shownSteps);
+  const { ask, work } = live.status;
+  const recent = work.slice(-shownSteps);
   const head = ask
     ? ask.kind === 'hand-over'
       ? 'Your turn'
       : 'May I?'
     : `${agent} is using ${controlNames[live.target]}`;
   const list = recent
-    .map((step, index) => {
+    .map(({ kind, text }, index) => {
       const now = !ask && index === recent.length - 1;
-      return `<li${now ? ' data-now' : ''}><i aria-hidden="true"></i><span>${e(step)}</span></li>`;
+      return `<li data-kind="${kind}"${now ? ' data-now' : ''}><i aria-hidden="true"></i><span>${e(kind === 'thought' ? lastThought(text) : text)}</span></li>`;
     })
     .join('');
   const answers = ask
@@ -55,4 +63,21 @@ export function liveControl(agent: string, live: LiveControl): string {
       : `<ol>${list || '<li data-now><i aria-hidden="true"></i><span>Thinking</span></li>'}</ol>`) +
     '</section>'
   );
+}
+
+/** How a reply came to be: closed until someone wants to know. */
+export function workStrip(work: MessageWork | undefined, id: string): string {
+  if (!work) return '';
+  const { seconds, items, target } = work;
+  const steps = items.filter((item) => item.kind === 'step').length;
+  const label = target
+    ? `Used ${controlNames[target]} for ${duration(seconds)}, ${steps} ${steps === 1 ? 'step' : 'steps'}`
+    : `Thought for ${duration(seconds)}`;
+  const rows = items
+    .map(
+      ({ kind, text }, index) =>
+        `<li data-kind="${kind}">${kind === 'thought' ? `<div class="msg-body">${renderMarkdown(text, `${id}-work-${index}`)}</div>` : `<span>${e(text)}</span>`}</li>`,
+    )
+    .join('');
+  return `<details class="turn-step turn-work"><summary>${icon(target ?? 'activity')}<span>${e(label)}</span>${icon('right')}</summary><ol tabindex="0" aria-label="${e(label)}">${rows}</ol></details>`;
 }

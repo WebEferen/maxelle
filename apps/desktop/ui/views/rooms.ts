@@ -3,7 +3,7 @@ import { connectCard } from './connect-card.js';
 import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
-import { controlCard, liveControl } from './control-card.js';
+import { controlCard, liveControl, workStrip } from './control-card.js';
 import { fileCards } from './file-card.js';
 import { micButton } from './mic.js';
 import {
@@ -362,6 +362,7 @@ function thread(s: Workspace, room: Room, { connects, look }: UIState) {
         recallCard(s, m) +
         controlCard(s, m) +
         memoryCard(s, m) +
+        workStrip(m.work, m.id) +
         stepStrip(m.steps) +
         messageTools(m, saved.has(m.id)) +
         '</article>'
@@ -454,7 +455,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           face(findAgent(s, activeAgent), true) +
           '<div class="msg-head"><strong>' +
           e(ownName(s, activeAgent)) +
-          '</strong></div><div class="msg-body"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
+          '</strong></div><p class="live-thought"></p><div class="msg-body"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
           agentArt(activeAgent) +
           '" alt=""><span class="sr-only">' +
           e(ownName(s, activeAgent)) +

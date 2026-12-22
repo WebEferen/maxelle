@@ -1,4 +1,4 @@
-import { parseFiles, parseSteps } from './decode.js';
+import { parseFiles, parseSteps, parseWork } from './decode.js';
 import type {
   Workspace,
   Agent,
@@ -28,6 +28,9 @@ export * from './plan.js';
 export * from './automation-offer.js';
 export * from './connect-offer.js';
 export * from './files.js';
+export * from './diff.js';
+export * from './work.js';
+export * from './audit.js';
 export * from './mentions.js';
 export * from './recall.js';
 export * from './control.js';
@@ -250,7 +253,7 @@ export function inviteAgents(state: Workspace, roomId: string, ids: string[]): W
 export function addMessage(
   state: Workspace,
   roomId: string,
-  { id, role, agentId = '', text: content, createdAt, steps, automated, files }: MessageInput,
+  { id, role, agentId = '', text: content, createdAt, steps, automated, files, work }: MessageInput,
 ): Workspace {
   return {
     ...state,
@@ -267,6 +270,7 @@ export function addMessage(
         ...(steps?.length && role === 'assistant' ? { steps: parseSteps(steps) } : {}),
         ...(automated && role === 'user' ? { automated } : {}),
         ...(files?.length ? { files: parseFiles(files) } : {}),
+        ...(work && role === 'assistant' ? { work: parseWork(work) } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

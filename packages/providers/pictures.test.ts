@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import type { Input } from '@openai/codex-sdk';
+import type { Input, ThreadEvent, ThreadItem } from '@openai/codex-sdk';
 import { claudeAdapter, codexAdapter, type ClaudeQuery } from './agents.js';
 import { ollamaAdapter, openaiAdapter } from './api.js';
 import { createRegistry } from './registry.js';
@@ -12,6 +12,14 @@ const messages = [
 ];
 const reply = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+/** What the Codex SDK streams for finished items. */
+function codexSays(...items: ThreadItem[]) {
+  async function* events(): AsyncGenerator<ThreadEvent> {
+    for (const item of items) yield { type: 'item.completed', item };
+  }
+  return { events: events() };
+}
 
 test('OpenAI and a local model with sight get the picture', async (t) => {
   const sent: Record<string, string> = {};
@@ -70,14 +78,14 @@ test('Claude gets the picture in the message, Codex as a file that is removed la
   class FixtureCodex {
     startThread() {
       return {
-        async run(prompt: Input) {
+        async runStreamed(prompt: Input) {
           assert.ok(typeof prompt !== 'string');
           const [text, picture] = prompt;
           assert.ok(text.type === 'text' && !text.text.includes(data));
           assert.ok(picture.type === 'local_image');
           path = picture.path;
           assert.equal(await readFile(path, 'utf8'), 'JPEG');
-          return { finalResponse: 'A cat' };
+          return codexSays({ id: '1', type: 'agent_message', text: 'A cat' });
         },
       };
     }

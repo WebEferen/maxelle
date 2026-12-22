@@ -31,12 +31,12 @@ import {
 } from '../activity-model.js';
 import { capitalize, relativeTime } from '../relative-time.js';
 import { dateKey, prettyDate, shiftDay } from '../view-helpers.js';
+import { logOf } from './log.js';
 
 export interface ActivityViewOptions {
   now?: Date;
   /** Item keys whose "Why this" is expanded. */
   open?: ReadonlySet<string>;
-  logOpen?: boolean;
   moved?: readonly MovedMeeting[];
 }
 
@@ -370,22 +370,17 @@ const readableMove = (title: string) =>
       ` to ${prettyDate(date, { month: 'short', day: 'numeric' })}, ${time}`,
   );
 
-function aside(state: Workspace, now: Date, logOpen: boolean): string {
-  const { routines, memory, actions } = assistantOf(state);
+function aside(state: Workspace, now: Date): string {
+  const { routines, memory } = assistantOf(state);
+  const recent = logOf(state).slice(0, 3);
   const guesses = memory.filter((note) => note.status === 'inferred').length;
   const sources = routines.enabled
     ? routines.sources.map((source) => sourceNames[source]).join(', ')
     : 'Off';
-  const log = actions
-    .slice(-12)
-    .reverse()
+  const log = recent
     .map(
       (entry) =>
-        `<li><strong>${e(entry.kind === 'moved' ? readableMove(entry.title) : entry.title)}</strong><time datetime="${e(entry.at)}">${e(capitalize(relativeTime(entry.at, now)))}</time><p>${e(entry.reason)}</p>` +
-        (entry.data.length
-          ? `<p class="log-data"><span>Used:</span> ${entry.data.map(e).join(' · ')}</p>`
-          : '') +
-        '</li>',
+        `<li><strong>${e(readableMove(entry.text))}</strong><time datetime="${e(entry.at)}">${e(capitalize(relativeTime(entry.at, now)))}</time></li>`,
     )
     .join('');
   return (
@@ -394,13 +389,9 @@ function aside(state: Workspace, now: Date, logOpen: boolean): string {
     `<button type="button" class="side-link" data-action="assist-memory" data-id=""><span>${memory.length ? plural(memory.length, 'note') : 'No notes yet'}${guesses ? `<small>${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to confirm</small>` : ''}</span>${icon('right')}</button></section>` +
     '<section><h2>Learning from</h2>' +
     `<button type="button" class="side-link" data-action="assist-sources" data-id=""><span>${e(sources)}</span>${icon('right')}</button></section>` +
-    '<section><h2 class="sr-only">Activity log</h2>' +
-    disclosure(
-      'log',
-      'What Maxelle did',
-      logOpen,
-      log ? `<ol class="action-log">${log}</ol>` : '<p>Nothing yet.</p>',
-    ) +
+    '<section><h2>What agents did</h2>' +
+    `<button type="button" class="side-link" data-action="assist-log" data-id=""><span>${log ? 'See everything' : 'Nothing yet'}</span>${icon('right')}</button>` +
+    (log ? `<ol class="action-log">${log}</ol>` : '') +
     '</section></aside>'
   );
 }
@@ -408,7 +399,7 @@ function aside(state: Workspace, now: Date, logOpen: boolean): string {
 export function activityPage(
   state: Workspace,
   assistant: Assistant,
-  { now = new Date(), open = new Set<string>(), logOpen = false, moved }: ActivityViewOptions = {},
+  { now = new Date(), open = new Set<string>(), moved }: ActivityViewOptions = {},
 ): string {
   const items = forYouItems(state, assistant, now, moved);
   const list = (entries: ForYouItem[]) =>
@@ -432,7 +423,7 @@ export function activityPage(
         '</section>'
       : '') +
     '</div>' +
-    aside(state, now, logOpen) +
+    aside(state, now) +
     '</div></section>'
   );
 }

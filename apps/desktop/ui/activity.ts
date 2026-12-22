@@ -6,6 +6,7 @@ import type { DialogContext, Page } from './types.js';
 import { forYouItems, itemHeadline, newsKeys, type MovedMeeting } from './activity-model.js';
 import { settingAction, settingSubmit } from './settings-actions.js';
 import { activityPage, briefDialog } from './views/activity.js';
+import { logFilters, logPage, logView, type LogFilter } from './views/log.js';
 import {
   memoryFilters,
   memoryPage,
@@ -28,16 +29,18 @@ export interface ActivityContext extends DialogContext {
 
 const expanded = new Set<string>();
 let filter: MemoryFilter = 'all';
+let logFilter: LogFilter = 'all';
+let logShown = logPage;
 let movedMeetings: MovedMeeting[] = [];
 
 export function activityView(state: Workspace, assistant: Assistant, now = new Date()): string {
   return activityPage(state, assistant, {
     now,
     open: expanded,
-    logOpen: expanded.has('log'),
     moved: movedMeetings,
   });
 }
+export const auditView = (state: Workspace) => logView(state, logFilter, logShown);
 export const memoryView = (state: Workspace) => memoryPage(state, filter);
 
 const find = (selector: string) => globalThis.document?.querySelector<HTMLElement>(selector);
@@ -242,10 +245,42 @@ export async function activityAction(action: string, id: string, ctx: ActivityCo
       find('.memory-page h1')?.setAttribute('tabindex', '-1');
       find('.memory-page h1')?.focus({ preventScroll: true });
       break;
-    case 'assist-back':
-      ctx.go('activity');
-      find('[data-action="assist-memory"]')?.focus({ preventScroll: true });
+    case 'assist-log':
+      logFilter = 'all';
+      logShown = logPage;
+      ctx.go('log');
+      find('.log-page h1')?.setAttribute('tabindex', '-1');
+      find('.log-page h1')?.focus({ preventScroll: true });
       break;
+    case 'assist-log-filter':
+      logFilter = logFilters.find((entry) => entry === id) ?? 'all';
+      logShown = logPage;
+      ctx.render();
+      break;
+    case 'assist-log-more':
+      logShown += logPage;
+      ctx.render();
+      break;
+    case 'assist-log-clear':
+      ctx.modal(
+        'Clear the log?',
+        '<p>This removes every record of what agents did on this computer. It cannot be undone.</p>' +
+          '<div class="actions"><button type="button" class="jx-button jx-button--ghost act" data-action="close" data-id="">Cancel</button>' +
+          '<button type="button" class="jx-button jx-button--primary act" data-action="assist-log-clear-confirm" data-id="">Clear</button></div>',
+      );
+      break;
+    case 'assist-log-clear-confirm':
+      await ctx.commit(core.clearAudit);
+      ctx.close();
+      ctx.render();
+      find('[data-action="assist-back"]')?.focus();
+      break;
+    case 'assist-back': {
+      const from = find('.log-page') ? 'assist-log' : 'assist-memory';
+      ctx.go('activity');
+      find(`[data-action="${from}"]`)?.focus({ preventScroll: true });
+      break;
+    }
     case 'assist-sources':
       ctx.go('settings');
       showSection('permissions');

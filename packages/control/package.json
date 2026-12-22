@@ -6,6 +6,7 @@
   "description": "Browser and computer control for Maxelle agents",
   "exports": {},
   "dependencies": {
+    "@maxelle/core": "0.1.0",
     "@maxelle/integrations": "0.1.0"
   }
 }

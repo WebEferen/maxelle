@@ -386,3 +386,25 @@ test('the web is open to the reply only while nothing private was read', async (
   ]);
   assert.deepEqual(offered, [false, false, false, true]);
 });
+
+test('the reasoning behind the reply comes with it, but not the one behind the choice of tools', async () => {
+  const replies = ['{"action":"answer"}', 'Done.'];
+  const heard: string[] = [];
+  const assist = createAssist(async (_input, _onText, _onSearch, onThought) => {
+    onThought?.('Why: ' + replies[0]);
+    return { text: replies.shift() };
+  });
+  const tools = [{ name: 'read', description: '', readOnly: true as const }];
+  const reply = await assist(
+    { provider: 'openai', model: 'small', messages: [{ role: 'user', content: 'hi' }] },
+    {
+      tools: async () => [{ id: 'n', name: 'Notes', provider: 'n', tools }],
+      call: async () => ({}),
+    },
+    undefined,
+    (text) => heard.push(text),
+  );
+  assert.deepEqual(heard, ['Why: Done.']);
+  assert.equal(reply.thought, 'Why: Done.');
+  assert.equal(reply.thoughtSeconds, 0);
+});

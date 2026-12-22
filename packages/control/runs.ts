@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../integrations/errors.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import type { ToolAccess, ToolResult } from '../providers/registry.js';
+import { workLimits, type WorkItem } from '../core/work.js';
 import type { ControlAsk, ControlTool } from './contracts.js';
 import { hostTools } from './mcp-host.js';
 
@@ -10,6 +11,8 @@ export interface ControlStatus {
   id: string;
   state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
   steps: string[];
+  /** Steps, thoughts and answers in the order they came. */
+  work: WorkItem[];
   ask?: ControlAsk & { id: string };
   text: string;
   /** The screen should show nothing of Maxelle now. */
@@ -36,6 +39,7 @@ type Reply = (
   input: JsonObject,
   tools: ToolAccess,
   signal: AbortSignal,
+  onThought: (text: string) => void,
 ) => Promise<{ text: string }>;
 
 export interface ControlService {
@@ -78,6 +82,10 @@ export function createControl(
     delete run.ask;
     run.abort.abort();
   };
+  const note = (run: Run, kind: WorkItem['kind'], text: string) => {
+    run.work.push({ kind, text: text.slice(0, workLimits.text) });
+    if (run.work.length > workLimits.items) run.work.shift();
+  };
   const active = () => current?.state === 'running' || current?.state === 'waiting';
 
   function ask(run: Run, question: ControlAsk): Promise<boolean> {
@@ -92,6 +100,15 @@ export function createControl(
         delete run.ask;
         delete run.answer;
         run.state = 'running';
+        const said =
+          question.kind === 'hand-over'
+            ? allowed
+              ? 'You did it.'
+              : 'You did not do it.'
+            : allowed
+              ? 'You allowed it.'
+              : 'You said no.';
+        note(run, 'answer', `${question.text} ${said}`);
         resolve(allowed);
       };
     });
@@ -102,6 +119,17 @@ export function createControl(
     const step = (label: string) => {
       run.steps.push(label.slice(0, 200));
       if (run.steps.length > maxSteps) run.steps.shift();
+      note(run, 'step', label.slice(0, 200));
+    };
+    let thought = '';
+    let begun = 0;
+    const think = (whole: string) => {
+      const last = run.work.at(-1);
+      if (last?.kind !== 'thought') begun = thought.length;
+      thought = whole;
+      const text = whole.slice(begun).trim();
+      if (last?.kind === 'thought') last.text = text.slice(0, workLimits.text);
+      else if (text) note(run, 'thought', text);
     };
     const { signal } = run.abort;
     const context = {
@@ -168,6 +196,7 @@ export function createControl(
         { ...input, messages: [head, ...rest] },
         { url: host.url, token: host.token, list: tools, call },
         signal,
+        think,
       );
       if (!signal.aborted) Object.assign(run, { state: 'done', text: result.text });
     } catch (error) {
@@ -194,6 +223,7 @@ export function createControl(
         id: randomUUID(),
         state: 'running',
         steps: [],
+        work: [],
         text: '',
         target,
         abort: new AbortController(),
@@ -225,11 +255,12 @@ export function createControl(
     status(id) {
       const run = find(id);
       run.seen = Date.now();
-      const { state, steps, ask: question, text, clear } = run;
+      const { state, steps, work: done, ask: question, text, clear } = run;
       return {
         id,
         state,
         steps,
+        work: done,
         text,
         ...(question ? { ask: question } : {}),
         ...(clear ? { clear } : {}),

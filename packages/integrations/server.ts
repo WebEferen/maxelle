@@ -55,6 +55,7 @@ export interface ServerOptions {
     input: JsonObject,
     connectors: ConnectorGateway,
     onText: (text: string) => void,
+    onThought: (text: string) => void,
   ) => Promise<unknown>;
   host?: string;
   port?: number;
@@ -184,7 +185,7 @@ export async function startServer({
   });
   const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.
-  const drafts = new Map<string, string>();
+  const drafts = new Map<string, { text: string; thought: string }>();
   const modelRequest = async (req: IncomingMessage) => {
     const body = asObject(await readBody(req, 196608));
     return files ? files.attach(body) : body;
@@ -265,10 +266,15 @@ export async function startServer({
           const { draft, ...body } = await modelRequest(req);
           const id = typeof draft === 'string' && draftId.test(draft) ? draft : '';
           try {
+            const grown = { text: '', thought: '' };
+            if (id) drafts.set(id, grown);
             const reply = await modelResult(() =>
-              assist(body, gateway, (text) => {
-                if (id) drafts.set(id, text);
-              }),
+              assist(
+                body,
+                gateway,
+                (text) => (grown.text = text),
+                (thought) => (grown.thought = thought),
+              ),
             );
             return send(res, 200, reply);
           } finally {
@@ -276,7 +282,8 @@ export async function startServer({
           }
         }
         const draft = /^\/v1\/drafts\/([0-9a-f-]{36})$/.exec(path)?.[1];
-        if (draft && req.method === 'GET') return send(res, 200, { text: drafts.get(draft) ?? '' });
+        if (draft && req.method === 'GET')
+          return send(res, 200, drafts.get(draft) ?? { text: '', thought: '' });
         if (path === '/v1/control' && req.method === 'POST' && control)
           return send(res, 200, await control.start(await modelRequest(req)));
         const task = /^\/v1\/control\/([0-9a-f-]{36})(?:\/(answer|stop))?$/.exec(path);

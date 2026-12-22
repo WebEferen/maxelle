@@ -51,8 +51,26 @@ export interface ModelContext {
   tools?: ToolAccess;
   /** Lets the model search the web, where the provider can. Gets each search it makes. */
   onSearch?: (query: string) => void;
+  /** Gets the whole reasoning so far, as far as the provider shows it. OpenAI's API does not. */
+  onThought?: (text: string) => void;
   /** Gets the whole reply so far, each time it grows. Not every provider can report it. */
   onText?: (text: string) => void;
+}
+
+/** Joins separate pieces of reasoning and reports the whole each time. */
+export function thinkingAloud(report: ModelContext['onThought']) {
+  let whole = '';
+  return {
+    grow: (more: string) => {
+      if (more) report?.((whole += more));
+    },
+    add: (piece: string) => {
+      if (piece.trim()) report?.((whole += (whole ? '\n\n' : '') + piece.trim()));
+    },
+    part: () => {
+      if (whole) whole += '\n\n';
+    },
+  };
 }
 
 export interface ModelAdapter {
@@ -134,7 +152,7 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
   }
   return {
     ids: () => [...available.keys()],
-    async reply(request, { apiKey, signal, tools, onText, onSearch } = {}) {
+    async reply(request, { apiKey, signal, tools, onText, onSearch, onThought } = {}) {
       const turn = validateTurn(request);
       const adapter = available.get(turn.provider);
       if (!adapter) throw new Error('Unknown provider.');
@@ -143,6 +161,7 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
         ...(tools === undefined ? {} : { tools }),
         ...(onText === undefined ? {} : { onText }),
         ...(onSearch === undefined ? {} : { onSearch }),
+        ...(onThought === undefined ? {} : { onThought }),
         signal: signal ?? AbortSignal.timeout(90_000),
       });
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {

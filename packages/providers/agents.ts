@@ -2,9 +2,15 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join, delimiter, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { SDKMessage, SDKUserMessage, query } from '@anthropic-ai/claude-agent-sdk';
-import type { CodexOptions, Input, ThreadOptions, TurnOptions, RunResult } from '@openai/codex-sdk';
+import type {
+  CodexOptions,
+  Input,
+  ThreadEvent,
+  ThreadOptions,
+  TurnOptions,
+} from '@openai/codex-sdk';
 
-import { picturesIn, type ModelAdapter, type ModelMessage } from './registry.js';
+import { picturesIn, thinkingAloud, type ModelAdapter, type ModelMessage } from './registry.js';
 
 // The adapter uses only result events and single-turn text. Keeping the ports
 // this narrow also lets tests supply protocol fixtures without running a CLI.
@@ -22,10 +28,7 @@ export type ClaudeQuery = (request: ClaudeRequest) => AsyncIterable<ClaudeEvent>
 type ClaudeLoader = () => Promise<{ query: ClaudeQuery }>;
 
 interface TextThread {
-  run(
-    prompt: Input,
-    options: TurnOptions,
-  ): Promise<Pick<RunResult, 'finalResponse'> & Partial<Pick<RunResult, 'items'>>>;
+  runStreamed(prompt: Input, options: TurnOptions): Promise<{ events: AsyncIterable<ThreadEvent> }>;
 }
 type CodexLoader = () => Promise<{
   Codex: new (options: CodexOptions) => { startThread(options: ThreadOptions): TextThread };
@@ -130,7 +133,7 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages, effort }, { signal, tools, onText, onSearch }) {
+    async generate({ model, messages, effort }, { signal, tools, onText, onSearch, onThought }) {
       const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
       if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
@@ -176,6 +179,8 @@ export function claudeAdapter(
               maxTurns: tools ? maxToolTurns : onSearch ? 16 : 1,
               persistSession: false,
               ...(onText ? { includePartialMessages: true } : {}),
+              // Only asks for the summary. Whether the model thinks stays its own choice.
+              ...(onThought ? { extraArgs: { 'thinking-display': 'summarized' } } : {}),
               abortController,
               env: {
                 ...(profiles && signedIn
@@ -192,17 +197,32 @@ export function claudeAdapter(
             },
           });
           let said = '';
+          let aside = '';
+          const thoughts = thinkingAloud(onThought);
           for await (const event of session) {
             if (event.type === 'stream_event') {
               const part = event.event;
               if (part.type === 'content_block_delta' && part.delta.type === 'text_delta')
                 onText?.((said += part.delta.text));
+              else if (part.type === 'content_block_delta' && part.delta.type === 'thinking_delta')
+                thoughts.grow(part.delta.thinking);
+              else if (
+                part.type === 'content_block_start' &&
+                part.content_block.type === 'thinking'
+              )
+                thoughts.part();
               continue;
             }
             if (event.type === 'assistant') {
-              for (const part of event.message.content)
-                if (part.type === 'tool_use' && webTools.includes(part.name))
-                  onSearch?.(searchOf(part.input));
+              for (const part of event.message.content) {
+                if (part.type === 'thinking' && !onText) thoughts.add(part.thinking);
+                if (part.type === 'text') aside = part.text;
+                if (part.type !== 'tool_use') continue;
+                if (webTools.includes(part.name)) onSearch?.(searchOf(part.input));
+                // Words before a tool are a remark on the way. The last ones are the reply.
+                if (tools) thoughts.add(aside);
+                aside = '';
+              }
               continue;
             }
             if (event.type === 'result') {
@@ -229,7 +249,7 @@ export function codexAdapter(
 ): ModelAdapter {
   return {
     id: 'codex-sdk',
-    async generate({ model, messages, effort }, { apiKey, signal, tools, onSearch }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools, onSearch, onThought }) {
       const signedIn = await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
       if (!signedIn && !key)
@@ -290,12 +310,23 @@ export function codexAdapter(
           }),
         );
         try {
-          const { finalResponse, items = [] } = await thread.run(
+          const { events } = await thread.runStreamed(
             pictures.length ? [{ type: 'text', text }, ...pictures] : text,
             { signal },
           );
-          for (const item of items) if (item.type === 'web_search') onSearch?.(item.query || 'web');
-          return finalResponse;
+          const thoughts = thinkingAloud(onThought);
+          let last = '';
+          for await (const event of events) {
+            if (event.type === 'turn.failed') throw new Error(event.error.message);
+            if (event.type !== 'item.completed') continue;
+            const { item } = event;
+            if (item.type === 'web_search') onSearch?.(item.query || 'web');
+            if (item.type === 'reasoning') thoughts.add(item.text);
+            if (item.type !== 'agent_message') continue;
+            thoughts.add(last);
+            last = item.text;
+          }
+          return last;
         } catch (error) {
           throw limitError(error instanceof Error ? error.message : '') ?? error;
         }

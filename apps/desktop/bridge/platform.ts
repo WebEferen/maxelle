@@ -1,9 +1,11 @@
 import {
+  decodeItems,
   efforts,
   parseSteps,
   parseWorkspace,
   type Effort,
   type MessageStep,
+  type WorkItem,
   type Workspace,
 } from '@maxelle/core';
 import type { ModelTurn } from '@maxelle/providers/registry';
@@ -180,7 +182,7 @@ export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
 export async function assist(
   { provider, model, messages, effort, search }: ModelTurn & { search?: boolean },
   draft: string,
-): Promise<{ text: string; steps: MessageStep[] }> {
+): Promise<{ text: string; steps: MessageStep[]; thought: string; thoughtSeconds: number }> {
   const value = await integrationRequest('POST', '/v1/assist', {
     draft,
     provider,
@@ -191,13 +193,26 @@ export async function assist(
   });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
-  return { text: value.text, steps: parseSteps(value.steps) };
+  return {
+    text: value.text,
+    steps: parseSteps(value.steps),
+    thought: typeof value.thought === 'string' ? value.thought : '',
+    thoughtSeconds: typeof value.thoughtSeconds === 'number' ? value.thoughtSeconds : 0,
+  };
 }
 
+export interface Draft {
+  text: string;
+  thought: string;
+}
 /** The reply as far as the model got. Empty when it has not begun or cannot report it. */
-export async function draftText(draft: string): Promise<string> {
+export async function replyDraft(draft: string): Promise<Draft> {
   const value = await integrationRequest('GET', '/v1/drafts/' + draft);
-  return record(value) && typeof value.text === 'string' ? value.text : '';
+  const { text, thought } = record(value) ? value : {};
+  return {
+    text: typeof text === 'string' ? text : '',
+    thought: typeof thought === 'string' ? thought : '',
+  };
 }
 
 export interface CloudAccount {
@@ -458,6 +473,7 @@ export interface ControlStatus {
   id: string;
   state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
   steps: string[];
+  work: WorkItem[];
   ask?: ControlAsk | undefined;
   text: string;
   clear?: boolean;
@@ -474,6 +490,7 @@ function decodeControl(value: unknown): ControlStatus {
     state,
     text: value.text,
     steps: value.steps.filter((step: unknown) => typeof step === 'string'),
+    work: decodeItems(value.work),
     ...(value.clear === true ? { clear: true } : {}),
     ...(record(ask) && typeof ask.id === 'string' && typeof ask.text === 'string'
       ? {

@@ -117,3 +117,9 @@
 .access-help .jx-button {
   flex: none;
 }
+.control-live li[data-kind='thought'] span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+}

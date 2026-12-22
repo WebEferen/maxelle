@@ -5,6 +5,8 @@ import type { MessageControl } from './control.js';
 import type { MessageFile } from './files.js';
 import type { MessageRecall } from './recall.js';
 import type { MessageMemory } from './learning.js';
+import type { MessageWork } from './work.js';
+import type { AuditEntry } from './audit.js';
 import type { AssistantState } from './assistant.js';
 
 export interface Profile {
@@ -49,6 +51,7 @@ export interface Message {
   automation?: MessageAutomation;
   connect?: MessageConnect;
   files?: MessageFile[];
+  work?: MessageWork;
   /** Written by a schedule, not by the person. */
   automated?: boolean;
 }
@@ -103,6 +106,8 @@ export interface Workspace {
   assistant?: AssistantState;
   roomGroups?: RoomGroup[];
   automations?: Automation[];
+  /** What agents did on this computer. It does not travel to other ones. */
+  audit?: AuditEntry[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
 export interface Automation {
@@ -163,6 +168,7 @@ export interface MessageInput {
   automated?: boolean;
   steps?: MessageStep[];
   files?: MessageFile[];
+  work?: MessageWork;
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {

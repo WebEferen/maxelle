@@ -775,3 +775,73 @@
   background: #fafafa;
   box-shadow: 0 0 0 2px #1a1a1a;
 }
+
+/* How a reply came to be. */
+.turn-work {
+  width: fit-content;
+  margin: 8px 0 4px;
+}
+.turn-work[open] {
+  width: 100%;
+}
+.turn-work ol {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-top: 1px solid var(--jx-edge-soft);
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.turn-work ol:focus-visible {
+  outline: 2px solid var(--jx-focus);
+  outline-offset: -2px;
+}
+.turn-work li {
+  position: relative;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+.turn-work li::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #8a8a8a;
+}
+.turn-work li[data-kind='answer'] {
+  color: var(--jx-ink);
+}
+.turn-work li[data-kind='answer']::before {
+  background: #fff;
+}
+.turn-work li[data-kind='thought']::before {
+  background: none;
+  box-shadow: inset 0 0 0 1px #8a8a8a;
+}
+.turn-work .msg-body {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.live-thought {
+  margin: 0;
+  color: var(--jx-ink-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.live-thought::before {
+  content: 'Thinking';
+  display: block;
+  color: var(--jx-ink);
+  font-weight: 600;
+}
+.live-thought:empty {
+  display: none;
+}

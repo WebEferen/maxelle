@@ -3,6 +3,7 @@ import type { Message, Ollama } from 'ollama';
 import { reasons } from './models.js';
 import {
   picturesIn,
+  thinkingAloud,
   withoutPictures,
   type ModelAdapter,
   type ModelContext,
@@ -112,7 +113,10 @@ async function searched(
 export function openaiAdapter(load: OpenAILoader = () => import('openai')): ModelAdapter {
   return {
     id: 'openai',
-    async generate({ model, messages, effort }, { apiKey, signal, tools, onText, onSearch }) {
+    async generate(
+      { model, messages, effort },
+      { apiKey, signal, tools, onText, onSearch, onThought },
+    ) {
       const key = apiKey ?? process.env.OPENAI_API_KEY;
       if (!key) throw new Error('Add an OpenAI API key in Settings.');
       const { default: OpenAI } = await load();
@@ -123,6 +127,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
         maxRetries: 0,
       });
       if (tools) {
+        const thoughts = thinkingAloud(onThought);
         const thread: OpenAI.Chat.ChatCompletionMessageParam[] = messages.map(seen);
         for (let round = 0; round < maxToolRounds; round++) {
           const { choices } = await client.chat.completions.create(
@@ -143,6 +148,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
           const message = choices[0]?.message;
           const calls = message?.tool_calls ?? [];
           if (!message || !calls.length) return message?.content || message?.refusal || '';
+          thoughts.add(message.content ?? '');
           thread.push(message);
           const images: string[] = [];
           for (const call of calls) {
@@ -202,7 +208,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
 export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): ModelAdapter {
   return {
     id: 'ollama',
-    async generate({ model, messages: given }, { signal, tools, onText }) {
+    async generate({ model, messages: given }, { signal, tools, onText, onThought }) {
       if (/[-:]cloud(?:$|:)/i.test(model))
         throw new Error('Choose a model downloaded to this computer.');
       const { Ollama } = await load();
@@ -238,6 +244,7 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
           ? { num_ctx: Math.min(32_768, 8192 * Math.ceil((size / 3 + 4096) / 8192)) }
           : {}),
       };
+      const thoughts = thinkingAloud(onThought);
       if (tools) {
         const thread: Message[] = [...messages];
         for (let round = 0; round < maxToolRounds; round++) {
@@ -251,7 +258,9 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
               function: { name, description, parameters: inputSchema },
             })),
           });
+          thoughts.add(message.thinking ?? '');
           if (!message.tool_calls?.length) return message.content;
+          thoughts.add(message.content);
           thread.push(message);
           for (const { function: made } of message.tool_calls) {
             const result = await tools.call(made.name, made.arguments);
@@ -274,8 +283,10 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
           stream: true,
           options,
         });
-        for await (const { message } of parts)
+        for await (const { message } of parts) {
+          thoughts.grow(message.thinking ?? '');
           if (message.content) onText((text += message.content));
+        }
         return text;
       }
       const result = await local.chat({

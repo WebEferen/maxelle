@@ -1,4 +1,5 @@
 import type { Agent } from '@maxelle/core';
+import type { Draft } from '@maxelle/desktop-platform';
 import type { ThreadFollow } from './thread-follow.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -16,6 +17,16 @@ export function visibleDraft(text: string): string {
   return text;
 }
 
+const plain = (text: string) => text.replace(/[*_`#]+/g, '');
+/** The end of the reasoning, from the start of a sentence where there is one. */
+export function lastThought(text: string): string {
+  const whole = plain(text).trim();
+  if (whole.length <= 280) return whole;
+  const end = whole.slice(-280);
+  const start = /[.!?\n]\s+/.exec(end);
+  return start && start.index < 200 ? end.slice(start.index + start[0].length) : '…' + end;
+}
+
 /** How much more to show in one frame: steady for a trickle, faster when far behind. */
 export const nextLength = (shown: number, ready: number): number =>
   Math.min(ready, shown + Math.max(2, Math.ceil((ready - shown) / 12)));
@@ -23,6 +34,9 @@ export const nextLength = (shown: number, ready: number): number =>
 interface Growing {
   ready: string;
   shown: number;
+  thought: string;
+  /** What the page shows of it now. */
+  told: string;
 }
 
 /** Shows a reply while it is being written. The finished message replaces it. */
@@ -31,9 +45,9 @@ export class GrowingReply {
   #root: ParentNode | undefined;
   #names: string[] = [];
   readonly #follow: ThreadFollow;
-  readonly #read: (draft: string) => Promise<string>;
+  readonly #read: (draft: string) => Promise<Draft>;
 
-  constructor(read: (draft: string) => Promise<string>, follow: ThreadFollow) {
+  constructor(read: (draft: string) => Promise<Draft>, follow: ThreadFollow) {
     this.#read = read;
     this.#follow = follow;
   }
@@ -44,7 +58,7 @@ export class GrowingReply {
   }
 
   async follow<T>(roomId: string, draft: string, write: (draft: string) => Promise<T>): Promise<T> {
-    const reply: Growing = { ready: '', shown: 0 };
+    const reply: Growing = { ready: '', shown: 0, thought: '', told: '' };
     this.#replies.set(roomId, reply);
     let reading = false;
     const poll = setInterval(() => {
@@ -52,14 +66,15 @@ export class GrowingReply {
       reading = true;
       // Only a preview: the whole reply still arrives when this fails.
       this.#read(draft)
-        .then((text) => {
+        .then(({ text, thought }) => {
           if (text) reply.ready = visibleDraft(text);
+          if (thought) reply.thought = thought;
         })
         .catch(() => {})
         .finally(() => (reading = false));
     }, pollMs);
     const paint = setInterval(() => {
-      if (reply.shown >= reply.ready.length) return;
+      if (reply.shown >= reply.ready.length && reply.told === reply.thought) return;
       reply.shown = nextLength(reply.shown, reply.ready.length);
       this.#paint(roomId);
     }, frameMs);
@@ -82,10 +97,15 @@ export class GrowingReply {
     const place = this.#root?.querySelector<HTMLElement>('[data-live]');
     const reply = this.#replies.get(roomId);
     const body = place?.querySelector('.msg-body');
-    if (!place || !body || !reply?.shown || place.dataset.live !== roomId) return;
+    const mind = place?.querySelector('.live-thought');
+    if (!place || !body || !mind || !reply || place.dataset.live !== roomId) return;
+    if (!reply.shown && !reply.thought) return;
     const thread = place.closest('.chat-thread');
     if (thread) this.#follow.read(thread);
     place.hidden = false;
+    reply.told = reply.thought;
+    // The words of the reply take over once they come.
+    mind.textContent = reply.shown ? '' : lastThought(reply.thought);
     body.innerHTML = renderMarkdown(reply.ready.slice(0, reply.shown), 'live', this.#names);
     if (thread) this.#follow.settle(thread);
   }

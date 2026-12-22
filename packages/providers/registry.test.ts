@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
-import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
+import type { ThreadEvent, ThreadItem, CodexOptions, ThreadOptions } from '@openai/codex-sdk';
 import { createRegistry, type ModelAdapter, type ModelTurn } from './registry.js';
 import { ollamaAdapter, openaiAdapter } from './api.js';
 import {
@@ -17,6 +17,14 @@ const input: ModelTurn = {
   model: 'test',
   messages: [{ role: 'user', content: 'Plan a walking tour.' }],
 };
+
+/** What the Codex SDK streams for finished items. */
+function codexSays(...items: ThreadItem[]) {
+  async function* events(): AsyncGenerator<ThreadEvent> {
+    for (const item of items) yield { type: 'item.completed', item };
+  }
+  return { events: events() };
+}
 
 test('independent adapters share a validated contract and host credentials stay out of the turn', async () => {
   const provider: ModelAdapter = {
@@ -109,10 +117,10 @@ test('agent SDK adapters isolate working directories and normalize final text', 
         workdirs.push(options.workingDirectory);
         assert.equal(options.sandboxMode, 'read-only');
         return {
-          async run(prompt: string) {
+          async runStreamed(prompt: string) {
             const value: unknown = JSON.parse(prompt);
             assert.deepEqual(value, input.messages);
-            return { finalResponse: 'Codex answer' };
+            return codexSays({ id: '1', type: 'agent_message', text: 'Codex answer' });
           },
         };
       }
@@ -165,7 +173,10 @@ test('a signed-in account is used instead of a saved key', async () => {
         assert.equal(config?.cli_auth_credentials_store, 'keyring');
       }
       startThread() {
-        return { run: async () => ({ finalResponse: 'Codex answer' }) };
+        return {
+          runStreamed: async () =>
+            codexSays({ id: '1', type: 'agent_message', text: 'Codex answer' }),
+        };
       }
     }
     const registry = createRegistry([
@@ -279,10 +290,11 @@ test('search is switched on only when asked for, and each search is reported', a
     startThread(options: { webSearchMode?: string }) {
       modes.push(options.webSearchMode);
       return {
-        run: async () => ({
-          finalResponse: 'At nine.',
-          items: [{ id: 's', type: 'web_search' as const, query: 'ferry' }],
-        }),
+        runStreamed: async () =>
+          codexSays(
+            { id: 's', type: 'web_search', query: 'ferry' },
+            { id: 'm', type: 'agent_message', text: 'At nine.' },
+          ),
       };
     }
   }
@@ -299,6 +311,69 @@ test('search is switched on only when asked for, and each search is reported', a
       await registry.reply({ ...input, provider }, { apiKey: 'fixture' });
     }
     assert.deepEqual(modes, [['WebSearch', 'WebFetch'], [], 'live', 'disabled']);
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
+});
+
+test('reasoning is reported by the providers that show it, and the reply is not repeated in it', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (target: RequestInfo | URL, options?: RequestInit) => {
+    const { pathname } = new URL(new Request(target, options).url);
+    if (pathname === '/api/show') return response({ model_info: { architecture: 'llama' } });
+    const parts = [{ thinking: 'Boats ' }, { thinking: 'first.' }, { content: 'At nine.' }];
+    return new Response(
+      parts
+        .map((part, index) => {
+          const message = { role: 'assistant', content: '', ...part };
+          return JSON.stringify({ message, done: index === 2 }) + '\n';
+        })
+        .join(''),
+      { headers: { 'content-type': 'application/x-ndjson' } },
+    );
+  });
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  const query: ClaudeQuery = async function* ({ options }) {
+    assert.deepEqual(options?.extraArgs, { 'thinking-display': 'summarized' });
+    const delta = (thinking: string) =>
+      ({
+        type: 'stream_event',
+        event: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking, estimated_tokens: null },
+        },
+      }) as const;
+    yield delta('Boats ');
+    yield delta('first.');
+    yield { type: 'result', subtype: 'success', is_error: false, result: 'At nine.' };
+  };
+  class ThinkingCodex {
+    startThread() {
+      return {
+        runStreamed: async () =>
+          codexSays(
+            { id: 'r', type: 'reasoning', text: 'Boats first.' },
+            { id: 'm', type: 'agent_message', text: 'At nine.' },
+          ),
+      };
+    }
+  }
+  try {
+    const registry = createRegistry([
+      claudeAdapter(async () => ({ query })),
+      codexAdapter(async () => ({ Codex: ThinkingCodex })),
+      ollamaAdapter(),
+    ]);
+    for (const provider of registry.ids()) {
+      let thought = '';
+      const { text } = await registry.reply(
+        { ...input, provider },
+        { apiKey: 'fixture', onText: () => {}, onThought: (whole) => (thought = whole) },
+      );
+      assert.deepEqual([provider, text, thought], [provider, 'At nine.', 'Boats first.']);
+    }
   } finally {
     if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = previous;

@@ -124,3 +124,27 @@ test('vendor programs reach the tools over MCP with the key of the task only', a
   assert.match(text, /refused/);
   assert.match(text, /image\/jpeg/);
 });
+
+test('thoughts, steps and answers are kept in the order they came', async () => {
+  const surface: ControlSurface = { tools: [buy], guidance: '', finish: () => {} };
+  const control = createControl(
+    async (_input, tools, _signal, onThought) => {
+      onThought('Tea is');
+      onThought('Tea is low.');
+      await tools.call('buy', {});
+      onThought('Tea is low.\n\nPaid now.');
+      return { text: 'Done.' };
+    },
+    { browser: () => surface, computer: () => surface },
+  );
+  const { id } = await control.start(turn);
+  while (control.status(id).state !== 'waiting') await pause(5);
+  control.answer(id, control.status(id).ask?.id ?? '', true);
+  while (control.status(id).state !== 'done') await pause(5);
+  assert.deepEqual(control.status(id).work, [
+    { kind: 'thought', text: 'Tea is low.' },
+    { kind: 'step', text: 'Buying' },
+    { kind: 'answer', text: 'Buy it? You allowed it.' },
+    { kind: 'thought', text: 'Paid now.' },
+  ]);
+});

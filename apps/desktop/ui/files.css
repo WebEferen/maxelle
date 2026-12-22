@@ -254,3 +254,55 @@ dialog:has(.file-view) {
     opacity: 0.45;
   }
 }
+
+.file-sides {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.file-sides .muted {
+  margin-left: 6px;
+}
+.file-diff {
+  align-self: start;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.file-diff li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  padding: 2px 10px 2px 4px;
+  color: #b0b0b0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.file-diff i {
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
+}
+.file-diff [data-kind='added'] {
+  color: #fff;
+  background: #ffffff21;
+}
+.file-diff [data-kind='removed'] > span {
+  color: #a6a6a6;
+  text-decoration: line-through;
+  text-decoration-color: #8a8a8a;
+}
+.file-diff .diff-gap {
+  display: block;
+  margin: 6px 0;
+  padding: 4px 26px;
+  border-block: 1px dashed #ffffff24;
+  color: #a0a0a0;
+  font-size: 12px;
+}
+
+.file-sides ~ .file-pages {
+  height: min(calc(66dvh - 44px), 860px);
+}

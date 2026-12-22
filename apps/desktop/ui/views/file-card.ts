@@ -1,4 +1,11 @@
-import { fileKind, fileTypes, isPicture, type MessageFile } from '@maxelle/core';
+import {
+  fileKind,
+  fileTypes,
+  isPicture,
+  type DiffLine,
+  type FileChange,
+  type MessageFile,
+} from '@maxelle/core';
 import { button, icon } from '@maxelle/design-system';
 import type { Attached, Look } from '../files.js';
 import { renderMarkdown } from '../markdown.js';
@@ -32,7 +39,15 @@ export const revealLabel = /Mac/.test(system)
 const cover = (name: string, thumb: string) =>
   thumb
     ? `<img src="data:image/jpeg;base64,${e(thumb)}" alt="" draggable="false">`
-    : `<span class="file-kind">${e(kindName(name))}</span>`;
+    : `<span class="file-kind">${e((fileKind(name) ?? '').toUpperCase())}</span>`;
+
+export function changeText({ added, removed }: FileChange): string {
+  if (!added && !removed) return 'No changes';
+  return [added && `${added} added`, removed && `${removed} removed`]
+    .filter(Boolean)
+    .join(', ')
+    .replace(/ /, added + removed === 1 ? ' line ' : ' lines ');
+}
 
 const small = (
   command: string,
@@ -53,12 +68,12 @@ const small = (
   });
 
 function card(file: MessageFile, look: Look | undefined): string {
-  const { id, name, size } = file;
+  const { id, name, size, change } = file;
   if (look?.missing)
     return `<li class="file-card is-missing"><span class="file-open"><span class="file-cover">${cover(name, '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>On another computer</small></span></span></li>`;
   if (isPicture(name))
     return `<li class="file-shot"><button type="button" data-action="file-preview" data-id="${e(id)}" aria-haspopup="dialog" aria-label="Preview ${e(name)}">${look ? cover(name, look.thumb) : ''}</button></li>`;
-  return `<li class="file-card"><button type="button" class="file-open" data-action="file-preview" data-id="${e(id)}" aria-haspopup="dialog" title="Preview"><span class="file-cover">${cover(name, look?.thumb ?? '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>${e(`${kindName(name)}, ${sizeText(size)}`)}</small></span></button>${small('file-add', id, 'Add to chat', name, 'plus')}${small('file-reveal', id, revealLabel, name, 'open')}</li>`;
+  return `<li class="file-card"><button type="button" class="file-open" data-action="${change ? 'file-changes' : 'file-preview'}" data-id="${e(id)}" aria-haspopup="dialog" title="${change ? 'See what changed' : 'Preview'}"><span class="file-cover">${cover(name, look?.thumb ?? '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>${e(change ? changeText(change) : `${kindName(name)}, ${sizeText(size)}`)}</small></span></button>${small('file-add', id, 'Add to chat', name, 'plus')}${small('file-reveal', id, revealLabel, name, 'open')}</li>`;
 }
 
 export const fileCards = (
@@ -94,8 +109,54 @@ export function fileTray(
   return `<ul class="file-tray" aria-label="Attached files">${items.map(row).join('')}</ul>`;
 }
 
-export const fileWindow = ({ id, name, size }: MessageFile): string =>
-  `<div class="file-view" data-id="${e(id)}"><p class="small muted">${e(`${kindName(name)}, ${sizeText(size)}`)}</p><div class="file-pages" tabindex="0" role="group" aria-label="Content of ${e(name)}"><p class="file-wait" role="status">Opening…</p></div><div class="actions">${btn('file-add', 'Add to chat', { id })}${btn('file-reveal', revealLabel, { id })}${btn('file-open', 'Open', { id, className: 'primary' })}</div></div>`;
+export type FileSide = 'preview' | 'changes';
+export const fileWindow = (
+  { id, name, size, change }: MessageFile,
+  side: FileSide = 'preview',
+): string =>
+  `<div class="file-view" data-id="${e(id)}"><p class="small muted">${e(`${kindName(name)}, ${sizeText(size)}`)}</p>${change ? `<div class="file-sides" role="group" aria-label="What to show">${sideButton(id, 'preview', 'Document', side)}${sideButton(id, 'changes', 'Changes', side)}<span class="small muted">${e(changeText(change))}</span></div>` : ''}<div class="file-pages" tabindex="0" role="group" aria-label="Content of ${e(name)}"><p class="file-wait" role="status">Opening…</p></div><div class="actions">${btn('file-add', 'Add to chat', { id })}${btn('file-reveal', revealLabel, { id })}${btn('file-open', 'Open', { id, className: 'primary' })}</div></div>`;
+
+const sideButton = (id: string, side: FileSide, label: string, shown: FileSide) =>
+  button({
+    label,
+    variant: 'ghost',
+    className: 'choice',
+    attrs: {
+      'data-action': 'file-' + side,
+      'data-id': id,
+      'aria-pressed': String(side === shown),
+    },
+  });
+
+const around = 3;
+const marks = { same: '', added: '+', removed: '−' } as const;
+const spoken = { same: '', added: 'Added: ', removed: 'Removed: ' } as const;
+/** Changed lines with a few around them. Longer stretches in between are only counted. */
+export function changeView(lines: readonly DiffLine[]): string {
+  if (lines.every((line) => line.kind === 'same'))
+    return '<p class="file-wait">This version says the same as the one before.</p>';
+  const near = new Set<number>();
+  lines.forEach((line, index) => {
+    if (line.kind !== 'same')
+      for (let at = index - around; at <= index + around; at++) near.add(at);
+  });
+  const rows: string[] = [];
+  let hidden = 0;
+  const gap = () => {
+    if (hidden)
+      rows.push(`<li class="diff-gap">${hidden} unchanged ${hidden === 1 ? 'line' : 'lines'}</li>`);
+    hidden = 0;
+  };
+  lines.forEach(({ kind, text }, index) => {
+    if (!near.has(index)) return hidden++;
+    gap();
+    rows.push(
+      `<li data-kind="${kind}"><i aria-hidden="true">${marks[kind]}</i><span>${kind === 'same' ? '' : `<span class="sr-only">${spoken[kind]}</span>`}${e(text) || '&nbsp;'}</span></li>`,
+    );
+  });
+  gap();
+  return `<ol class="file-diff">${rows.join('')}</ol>`;
+}
 
 const maxRows = 300;
 /** Rows of a CSV file, with quoted cells. Commas, semicolons or tabs, whichever comes first most. */

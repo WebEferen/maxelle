@@ -5,7 +5,7 @@ import {
   setApiKey,
   forgetApiKey,
   assist,
-  draftText,
+  replyDraft,
   focusState,
   onFocus,
   plainReply,
@@ -78,6 +78,7 @@ import {
   activitySubmit,
   activityView,
   memoryView,
+  auditView,
   type ActivityContext,
 } from './activity.js';
 import { homeNote } from './views/activity.js';
@@ -136,7 +137,7 @@ import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
 import { previewReply, replyProblem } from './reply-error.js';
 import { FileShelf, pastedFiles } from './files.js';
-import { fileTray, fileWindow } from './views/file-card.js';
+import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
 
@@ -286,7 +287,7 @@ let shownNote = '';
 let noteAfter = '';
 /** The person's last message in the open conversation. A new one means they want to see the end. */
 let lastSent = '';
-const growing = new GrowingReply(draftText, follow);
+const growing = new GrowingReply(replyDraft, follow);
 const connects = new Connects({
   request: integrationRequest,
   commit,
@@ -335,12 +336,18 @@ async function fileAction(action: string, id: string) {
     shelf.reuse(ui.roomId, file);
     return app.querySelector<HTMLTextAreaElement>('#chat-compose textarea')?.focus();
   }
-  modal(file.name, fileWindow(file));
+  const side = action === 'file-changes' ? 'changes' : 'preview';
+  modal(file.name, fileWindow(file, side));
   const pages = dialogBody.querySelector<HTMLElement>('.file-pages');
   if (!pages) return;
   pages.focus();
   try {
-    await shelf.fill(file, pages);
+    if (side === 'preview') return await shelf.fill(file, pages);
+    shelf.closed();
+    const lines = await shelf.changes(file);
+    pages.innerHTML = lines
+      ? changeView(lines)
+      : '<p class="file-wait">The version before is no longer on this computer.</p>';
   } catch (error) {
     pages.innerHTML = `<p class="file-wait" role="alert">${e(messageText(error))}</p>`;
   }
@@ -352,11 +359,16 @@ async function dropFiles(work: () => Promise<void>) {
   shelf.remove(core.droppedFiles(before, store.current));
 }
 /** Makes the files an agent wrote. The reply is kept even when one of them fails. */
-async function makeFiles(reply: string): Promise<{ text: string; files: core.MessageFile[] }> {
+async function makeFiles(
+  roomId: string,
+  reply: string,
+): Promise<{ text: string; files: core.MessageFile[] }> {
   const { text, files, cut } = core.extractFiles(reply);
   const made: core.MessageFile[] = [];
   try {
-    for (const file of files) made.push(await shelf.create(file));
+    const messages = store.current.rooms.find((room) => room.id === roomId)?.messages ?? [];
+    for (const file of files)
+      made.push(await shelf.create(file, core.earlierFile(messages, file.name)));
     if (cut) notice('The document was cut short. Ask for a shorter one.');
   } catch (error) {
     fail(error);
@@ -455,7 +467,10 @@ function notice(text: string, openRoomId?: string) {
 async function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
   let before = store.current;
   await store.update(
-    (workspace) => core.observeActivity((before = workspace), reducer(workspace)),
+    (workspace) => {
+      const after = reducer((before = workspace));
+      return core.observeActivity(before, core.observeAudit(before, after));
+    },
     () => {
       document.querySelectorAll('.conflict-bar').forEach((el) => el.remove());
       const banner = document.createElement('div');
@@ -501,6 +516,7 @@ async function runAssistant() {
   const stale =
     ui.page === 'activity' ||
     ui.page === 'memory' ||
+    ui.page === 'log' ||
     (ui.page === 'home' &&
       (shownNote !== homeNote(store.current, assistant, noteAfter) ||
         (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
@@ -700,6 +716,7 @@ function render(background = false) {
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
+  else if (ui.page === 'log') body = auditView(store.current);
   else if (ui.page === 'settings')
     body = views.settingsView(
       store.current,
@@ -1003,10 +1020,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       }),
     };
     const reply = allowed
-      ? { text: await plainReply(turn), steps: [] }
+      ? { text: await plainReply(turn), steps: [], thought: '', thoughtSeconds: 0 }
       : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
-    const written = await makeFiles(reply.text);
+    const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
+    const written = await makeFiles(roomId, reply.text);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
     const offered = core.extractControl(
@@ -1031,6 +1049,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
         files: written.files,
+        ...(work ? { work } : {}),
       });
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
@@ -1094,31 +1113,41 @@ async function runControl(
     if (messageId) await commit((s) => core.answerControl(s, roomId, messageId, 'allowed'));
     refresh();
     const { provider, model, effort } = store.current.settings;
-    const { state, steps, text } = await control.run(roomId, target, {
+    const started = Date.now();
+    const {
+      state,
+      work: done,
+      text,
+    } = await control.run(roomId, target, {
       provider,
       model,
       ...(effort ? { effort } : {}),
       messages: conversationContext(store.current, room, agent, { task }),
     });
-    if (state === 'failed') throw new Error(text);
-    const written = await makeFiles(text);
+    const work = core.workOf(done, (Date.now() - started) / 1000, target);
+    if (state === 'failed') {
+      // No message comes out of it, but what was done must not disappear.
+      const detail = [...done.map((item) => item.text), text].join('\n');
+      await commit((s) =>
+        core.addAudit(s, { agentId, roomId }, [
+          {
+            kind: 'action',
+            text: `Used ${core.controlNames[target]}: ${task}`,
+            detail,
+            failed: true,
+          },
+        ]),
+      );
+      throw new Error(text);
+    }
+    const written = await makeFiles(roomId, text);
     await commit((s) =>
       core.addMessage(s, roomId, {
         role: 'assistant',
         agentId,
         text: state === 'stopped' ? 'Stopped. Nothing more happens.' : written.text,
         files: written.files,
-        steps: steps.length
-          ? [
-              {
-                connector: target,
-                connectorName: target === 'browser' ? 'Browser' : 'This computer',
-                tool: steps.length === 1 ? '1 step' : steps.length + ' steps',
-                status: 'ok',
-                detail: steps.join('\n').slice(-600),
-              },
-            ]
-          : [],
+        ...(work ? { work } : {}),
       }),
     );
     if (state === 'done' && (document.hidden || ui.roomId !== roomId || ui.page !== 'room'))

@@ -18,6 +18,9 @@ export interface AssistStep {
 export interface AssistReply {
   text: string;
   steps: AssistStep[];
+  /** The reasoning behind the reply, when the provider shows it. */
+  thought?: string;
+  thoughtSeconds?: number;
   question?: boolean;
 }
 export interface AssistLimits {
@@ -28,6 +31,7 @@ type Model = (
   input: JsonObject,
   onText?: (text: string) => void,
   onSearch?: (query: string) => void,
+  onThought?: (text: string) => void,
 ) => Promise<unknown>;
 type Decision =
   | { action: 'answer' }
@@ -214,9 +218,13 @@ export function createAssist(
   input: JsonObject,
   connectors: ConnectorGateway,
   onText?: (text: string) => void,
+  onThought?: (text: string) => void,
 ) => Promise<AssistReply> {
-  return async (input, connectors, onText) => {
+  return async (input, connectors, onText, onThought) => {
     let turn: ModelTurn;
+    let thought = '';
+    let thoughtSeconds = 0;
+    const mind = () => (thought ? { thought, thoughtSeconds } : {});
     try {
       turn = validateTurn(input);
     } catch (error) {
@@ -248,6 +256,7 @@ export function createAssist(
       final = false,
     ): Promise<string> {
       signal.throwIfAborted();
+      const began = Date.now();
       const reply = await within(
         model(
           {
@@ -260,6 +269,13 @@ export function createAssist(
           shown,
           // What came from a private tool never meets the open web in one turn.
           final && search && !steps.length ? onSearch : undefined,
+          final
+            ? (text) => {
+                thought = text;
+                thoughtSeconds = Math.round((Date.now() - began) / 1000);
+                onThought?.(text);
+              }
+            : undefined,
         ),
         signal,
       );
@@ -271,7 +287,7 @@ export function createAssist(
     const sources = await within(connectors.tools(), total);
     if (!sources.length) {
       const text = await ask(turn.messages, total, onText, true);
-      return { text, steps: web() };
+      return { text, steps: web(), ...mind() };
     }
 
     const system = turn.messages[0]?.role === 'system' ? turn.messages[0].content : '';
@@ -387,6 +403,6 @@ export function createAssist(
       content: [system, note].filter(Boolean).join('\n'),
     };
     const text = await ask(fit(head, history, data()), total, onText, true);
-    return { text, steps: [...steps, ...web()] };
+    return { text, steps: [...steps, ...web()], ...mind() };
   };
 }

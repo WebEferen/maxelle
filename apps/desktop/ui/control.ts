@@ -37,7 +37,7 @@ export class ControlRunner {
 
   async run(roomId: string, target: ControlTarget, turn: ModelTurn): Promise<ControlStatus> {
     const { id } = await controlStart(target, turn);
-    let status: ControlStatus = { id, state: 'running', steps: [], text: '' };
+    let status: ControlStatus = { id, state: 'running', steps: [], work: [], text: '' };
     let shown = '';
     let veiled = false;
     try {
@@ -47,7 +47,7 @@ export class ControlRunner {
           shown = '';
           await Promise.allSettled([focusVeil(veiled), ...(veiled ? [controlBanner(null)] : [])]);
         }
-        const next = JSON.stringify([status.state, status.steps.at(-1), status.ask?.id]);
+        const next = JSON.stringify([status.state, status.work.at(-1), status.ask?.id]);
         if (next !== shown && !veiled) {
           shown = next;
           this.#live.set(roomId, { target, status });

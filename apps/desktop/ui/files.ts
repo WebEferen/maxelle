@@ -1,9 +1,12 @@
 import {
+  diffCount,
+  diffLines,
   fileKind,
   fileLimits,
   fileName,
   fileTypes,
   isPicture,
+  type DiffLine,
   type FileKind,
   type MessageFile,
   type WrittenFile,
@@ -225,7 +228,31 @@ export class FileShelf {
   }
 
   /** Turns what an agent wrote into a file. */
-  async create({ name, content }: WrittenFile): Promise<MessageFile> {
+  async create(written: WrittenFile, earlier?: MessageFile): Promise<MessageFile> {
+    const before = earlier && (await this.#text(earlier.id));
+    const file = await this.#make(written);
+    if (!earlier || before === undefined) return file;
+    const { added, removed } = diffCount(diffLines(before, written.content));
+    return { ...file, change: { from: earlier.id, added, removed } };
+  }
+  /** Undefined when the file is on another computer or gone. */
+  async #text(id: string): Promise<string | undefined> {
+    const known = this.#looks.get(id);
+    const look =
+      known && known !== 'loading'
+        ? known
+        : ((await this.#host.request('GET', route(id) + '/look').catch(() => ({
+            missing: true,
+          }))) as Look);
+    return look.missing ? undefined : look.text;
+  }
+  /** What is different from the version before. */
+  async changes({ id, change }: MessageFile): Promise<DiffLine[] | undefined> {
+    const [before, after] = await Promise.all([this.#text(change?.from ?? ''), this.#text(id)]);
+    return before === undefined || after === undefined ? undefined : diffLines(before, after);
+  }
+
+  async #make({ name, content }: WrittenFile): Promise<MessageFile> {
     if (fileKind(name) === 'pdf') {
       const { makePdf, readPdf } = await import('./documents.js');
       const pdf = await makePdf(content, name.replace(/\.pdf$/i, ''));
