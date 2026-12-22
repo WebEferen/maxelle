@@ -67,7 +67,7 @@ export function pages({ name, email }: typeof operator): Page[] {
         ],
         [
           'Cloud models',
-          'When a cloud model answers, the app sends the agent’s instructions, your profile, recent messages from that conversation and files you attach directly to the provider you picked. Memory notes are included only if you allow it. Recordings are sent for transcription only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
+          'When a cloud model answers, the app sends the agent’s instructions, your profile and recent messages from that conversation directly to the provider you picked. Memory notes are included only if you allow it. Recordings are sent for transcription only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
         ],
         [
           'Browser and computer tasks',
