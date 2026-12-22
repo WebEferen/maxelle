@@ -1,6 +1,8 @@
 import { availableParallelism } from 'node:os';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { clearest, readWav, toModelRate, withLead, type Heard } from './sound.js';
 
 interface Sound {
   samples: Float32Array;
@@ -13,7 +15,7 @@ interface Sherpa {
   OfflineRecognizer: new (config: object) => {
     createStream(): Stream;
     decode(stream: Stream): void;
-    getResult(stream: Stream): { text: string };
+    getResult(stream: Stream): Heard;
   };
   OfflineTts: new (config: object) => { generate(input: object): Sound };
   GenerationConfig: new (config: object) => object;
@@ -45,14 +47,31 @@ function hearing() {
       ...cpu,
     },
   });
-  return ({ samples, rate }: Request) => {
+  const decode = (samples: Float32Array) => {
     const stream = model.createStream();
-    stream.acceptWaveform({
-      samples: Float32Array.from(samples, (value) => value / 32768),
-      sampleRate: rate,
-    });
+    stream.acceptWaveform({ samples, sampleRate: 16000 });
     model.decode(stream);
-    return model.getResult(stream).text;
+    return model.getResult(stream);
+  };
+  const lead = (lang: string) => {
+    try {
+      const { samples, rate } = readWav(readFileSync(join(folder, 'leads', lang + '.wav')));
+      return toModelRate(samples, rate);
+    } catch {
+      return undefined;
+    }
+  };
+  return ({ samples, rate, lang }: Request) => {
+    const clip = toModelRate(samples, rate);
+    const read = [{ ...decode(clip), from: 0, expected: false }];
+    // English is worth a try next to the person's own language: many mix the two.
+    for (const known of new Set([lang, ...(clip.length < 160_000 ? ['en'] : [])])) {
+      const before = lead(known);
+      if (!before) continue;
+      const { sound, from } = withLead(clip, before);
+      read.push({ ...decode(sound), from, expected: known === lang });
+    }
+    return clearest(read);
   };
 }
 

@@ -57,7 +57,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
       sections: [
         [
           'The short version',
-          'Your workspace is stored on your computer. You need no account, we run no analytics, and we cannot read your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, turn on syncing, or when the app looks for a new version.',
+          'Your workspace is stored on your computer. You need no account, the app has no analytics, and we cannot read your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, turn on syncing, or when the app looks for a new version.',
         ],
         [
           'Who is responsible',
@@ -65,7 +65,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'This website',
-          'It sets no cookies and has no analytics or forms. Vercel hosts it and handles technical data such as your IP address and browser type to deliver the page and keep it secure. Downloads come from GitHub, which receives the same kind of data. Our legal basis is our interest in running a working, secure website.',
+          'It sets no cookies and has no forms. Vercel hosts it and handles technical data such as your IP address and browser type to deliver the page and keep it secure. Vercel Web Analytics and Speed Insights also count visits and measure how fast pages load. They record the page, the site you came from, your country, browser and type of device, without cookies and without following you to other sites. Downloads come from GitHub, which receives the same kind of data. Our legal basis is our interest in running a working, secure website and knowing how it is used.',
         ],
         [
           'What the app keeps on your computer',
