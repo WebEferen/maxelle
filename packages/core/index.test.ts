@@ -238,3 +238,23 @@ test('a weekly event rejects counts outside 2 to 12 and invalid times', () => {
   assert.throws(() => core.addWeeklyEvents(state, { ...input, end: '08:00' }, 4), /end after/);
   assert.equal(core.addWeeklyEvents(state, input, 12).events.length, 12);
 });
+
+test('an agent keeps its own model and goes back to the default', () => {
+  let state = core.setSettings(core.createWorkspace(), { provider: 'openai', model: 'shared' });
+  state = core.addAgent(state, {
+    id: 'a',
+    name: 'Ada',
+    model: { provider: 'ollama', model: 'own' },
+  });
+  const other = state.agents[0]!.id;
+  assert.deepEqual(core.modelFor(state, 'a'), { provider: 'ollama', model: 'own' });
+  assert.deepEqual(core.modelFor(state, other), { provider: 'openai', model: 'shared' });
+  assert.ok(core.modelStaysHere(state, 'a') && !core.modelStaysHere(state, other));
+  state = core.updateAgent(state, 'a', { name: 'Ada', role: 'Writer' });
+  assert.equal(
+    core.parseWorkspace(JSON.parse(JSON.stringify(state))).agents.at(-1)?.model?.model,
+    'own',
+  );
+  assert.throws(() => core.setAgentModel(state, 'a', { provider: 'bad:id', model: 'x' }));
+  assert.equal(core.modelFor(core.setAgentModel(state, 'a'), 'a').model, 'shared');
+});

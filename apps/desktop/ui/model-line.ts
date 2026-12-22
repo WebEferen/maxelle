@@ -1,4 +1,4 @@
-import type { Effort, Workspace } from '@maxelle/core';
+import { modelFor, type Effort, type Workspace } from '@maxelle/core';
 import { providerNames } from './views/models.js';
 
 export const effortNames: Record<Effort | '', string> = {
@@ -13,10 +13,9 @@ export const nameOf = (provider: string) =>
   shortNames[provider] ?? providerNames[provider] ?? provider;
 
 /** One line under the menu entry, so the current choice is visible without opening the panel. */
-export function modelLine({ settings }: Workspace): string {
-  return [
-    nameOf(settings.provider),
-    settings.model,
-    ...(settings.effort ? [effortNames[settings.effort] + ' effort'] : []),
-  ].join(' · ');
+export function modelLine(state: Workspace, agentId: string): string {
+  const { provider, model, effort } = modelFor(state, agentId);
+  return [nameOf(provider), model, ...(effort ? [effortNames[effort] + ' effort'] : [])].join(
+    ' · ',
+  );
 }

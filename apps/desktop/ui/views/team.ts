@@ -1,5 +1,6 @@
 import { nextRun, agentWork, type Agent, type Workspace } from '@maxelle/core';
 import { action as btn, escapeText as e, icon, type IconName } from '@maxelle/design-system';
+import { modelLine } from '../model-line.js';
 import { capitalize, relativeTime } from '../relative-time.js';
 import { agentArt, dateKey, prettyDate } from '../view-helpers.js';
 import { plural } from './activity.js';
@@ -104,7 +105,7 @@ function agentPanel(s: Workspace, agent: Agent, live: Live, now: Date): string {
     return `<li><button type="button" class="crew-room" data-action="room" data-id="${e(room.id)}"${writing ? ' data-live' : ''}><strong>${e(room.title)}</strong><span>${writing ? 'Writing now' : e(capitalize(relativeTime(last, now)))}</span></button></li>`;
   });
   return `<article class="crew-panel" data-key="crew:${e(agent.id)}" aria-labelledby="crew-name">
-    <header><div class="crew-about"><h2 id="crew-name">${e(agent.name)}</h2><p>${e(agent.instructions || agent.role)}</p></div>
+    <header><div class="crew-about"><h2 id="crew-name">${e(agent.name)}</h2><p>${e(agent.instructions || agent.role)}</p><p class="crew-model">${e((agent.model ? '' : 'Default model: ') + modelLine(s, agent.id))}</p></div>
       <div class="crew-actions">${btn('start-with', 'Talk', { id: agent.id, className: 'studio-secondary', pictogram: 'chats' })}${btn('edit-agent', 'Edit', { id: agent.id, className: 'studio-secondary', pictogram: 'edit', aria: 'Edit ' + agent.name })}</div></header>
     <div class="crew-grid"><section aria-labelledby="crew-work"><h3 id="crew-work">Working on</h3>${
       list

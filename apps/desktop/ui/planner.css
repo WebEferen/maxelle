@@ -495,7 +495,8 @@ dialog .form-actions {
   padding: 0;
   border: 0;
 }
-.auto-days legend {
+.auto-days legend,
+#agent-form legend {
   margin-bottom: 7px;
   padding: 0;
   font-size: 13px;
@@ -536,4 +537,11 @@ dialog .form-actions {
       background-color 160ms ease,
       color 160ms ease;
   }
+}
+
+.auto-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }

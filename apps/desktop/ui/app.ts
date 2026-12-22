@@ -241,8 +241,12 @@ const modelPanel = createModelPanel({
       : { room: undefined, agentId: ui.selected },
   hasKey: () => ui.hasKey,
   modal,
-  async save(patch) {
-    await commit((s) => core.setSettings(s, patch));
+  async save(agentId, choice) {
+    await commit((s) => core.setAgentModel(s, agentId, choice));
+    render();
+  },
+  async saveDefaultEffort(effort) {
+    await commit((s) => core.setSettings(s, { effort }));
     render();
   },
 });
@@ -268,7 +272,11 @@ const cloud = new CloudSync({
   status: cloudStatus,
   step: cloudStep,
   enter: cloudEnterCode,
-  sync: cloudSync,
+  sync: async (workspace) => {
+    const answer = await cloudSync(workspace);
+    if (answer.keysChanged) ui.hasKey = (await providerStatus()).hasKey;
+    return answer;
+  },
   keep: cloudKeep,
   current: () => store.current,
   visible: () => document.hasFocus(),
@@ -552,6 +560,7 @@ async function saveKey(key: string) {
   if (!native) throw new Error('API keys can only be saved in the desktop app.');
   await setApiKey(key);
   ui.hasKey = true;
+  cloud.soon();
   accounts.forget('openai');
 }
 const chooserState = (): ChooserState => ({
@@ -721,6 +730,7 @@ function render(background = false) {
       connected: connectedProviders(),
       unavailable: issueServiceUnavailable(),
       running: runningAutomations,
+      device: cloud.view.device?.id,
     });
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
@@ -1055,7 +1065,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       ui.tools?.set(roomId, names.join(', '));
       refresh();
     }
-    const { provider, model, effort } = store.current.settings;
+    const { provider, model, effort } = core.modelFor(store.current, agentId);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     // The notes the instruction numbers, so a correction finds the right one.
@@ -1164,7 +1174,7 @@ async function runControl(
       );
     if (messageId) await commit((s) => core.answerControl(s, roomId, messageId, 'allowed'));
     refresh();
-    const { provider, model, effort } = store.current.settings;
+    const { provider, model, effort } = core.modelFor(store.current, agentId);
     const started = Date.now();
     const {
       state,
@@ -1242,7 +1252,10 @@ async function runAutomation(id: string, scheduled: boolean) {
     if (!scheduled) openRoom(roomId);
     // Always the person's own words, never a task that came out of a web page.
     const task: ControlTask = { target: 'browser', task: item.instruction };
-    if (item.browser || (item.web && !searchesWeb(store.current.settings.provider)))
+    if (
+      item.browser ||
+      (item.web && !searchesWeb(core.modelFor(store.current, item.agentId).provider))
+    )
       await runControl(roomId, item.agentId, task);
     else {
       await requestReply(roomId, item.agentId, '', true);
@@ -1267,7 +1280,13 @@ async function checkAutomations() {
   if (!native || checkingAutomations || store.conflicted) return;
   checkingAutomations = true;
   try {
-    for (const item of core.dueAutomations(store.current)) await runAutomation(item.id, true);
+    // Without its own name this computer cannot tell which of them it should run.
+    if (!cloud.view.device) await cloud.start();
+    const due = () => core.dueAutomations(store.current, new Date(), cloud.view.device?.id);
+    if (!due().length) return;
+    // The phone may have changed or removed one since the last sync.
+    await cloud.run(false);
+    for (const item of due()) await runAutomation(item.id, true);
   } catch (err) {
     console.warn('Automations:', messageText(err));
   } finally {
@@ -1294,9 +1313,17 @@ async function automationAction(action: string, id: string) {
   if (action === 'automation-new')
     return modal('New automation', automationForm(store.current, undefined, findIdea(id)));
   if (!item) return;
-  if (action === 'automation-edit') return modal(item.title, automationForm(store.current, item));
+  if (action === 'automation-edit')
+    return modal(item.title, automationForm(store.current, item, undefined, cloud.view.device?.id));
   close();
   if (action === 'automation-run') return runAutomation(id, false);
+  if (action === 'automation-move') {
+    const { device } = cloud.view;
+    if (!device) return;
+    await commit((s) => core.moveAutomation(s, id, device));
+    render();
+    return notice(`${item.title} now runs on this computer.`);
+  }
   if (action === 'automation-delete') {
     await commit((s) => core.removeAutomation(s, id));
     render();
@@ -1601,11 +1628,14 @@ async function handleAction(
       await startRoom('', false, id);
       break;
     case 'new-agent':
-      modal('Create an agent', views.agentForm());
+      modal('Create an agent', views.agentForm(modelPanel.field('')));
+      await modelPanel.fill();
       break;
     case 'edit-agent': {
       const agent = agentById(id);
-      if (agent) modal('Edit ' + agent.name, views.agentForm(agent));
+      if (!agent) break;
+      modal('Edit ' + agent.name, views.agentForm(modelPanel.field(id), agent));
+      await modelPanel.fill();
       break;
     }
     case 'team-show':
@@ -1818,6 +1848,7 @@ async function handleAction(
     case 'forget-key':
       await forgetApiKey();
       ui.hasKey = false;
+      cloud.soon();
       render();
       notice('API key removed.');
       break;
@@ -1874,10 +1905,12 @@ async function handleForm(form: HTMLFormElement) {
         role: get('role'),
         instructions: get('instructions'),
       };
+      const { id } = form.dataset;
+      const model = modelPanel.chosen();
       await commit((s) =>
-        form.dataset.id
-          ? core.updateAgent(s, form.dataset.id, agentInput)
-          : core.addAgent(s, agentInput),
+        id
+          ? core.setAgentModel(core.updateAgent(s, id, agentInput), id, model)
+          : core.addAgent(s, { ...agentInput, ...(model ? { model } : {}) }),
       );
       if (!form.dataset.id) ui.crew = store.current.agents.at(-1)?.id ?? ui.crew;
       close();
@@ -2048,10 +2081,12 @@ function switchChanged(input: HTMLInputElement) {
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
       : key === 'reminders'
         ? handleAction('notifications', '', document.createElement('button'), false)
-        : settingChange(key, input.checked, {
-            ...activityContext(),
-            render: () => void switchesSettled().then(() => render()),
-          });
+        : key === 'cloud-keys'
+          ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
+          : settingChange(key, input.checked, {
+              ...activityContext(),
+              render: () => void switchesSettled().then(() => render()),
+            });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();

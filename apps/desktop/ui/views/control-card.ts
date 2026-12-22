@@ -1,6 +1,7 @@
 import {
   controlNames,
   duration,
+  modelStaysHere,
   type MessageWork,
   type Message,
   type Workspace,
@@ -11,8 +12,8 @@ import { lastThought } from '../growing-reply.js';
 import { renderMarkdown } from '../markdown.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
-const provider = (state: Workspace) =>
-  state.settings.provider === 'ollama' ? '' : ' What it sees there goes to your model provider.';
+const provider = (state: Workspace, agentId: string) =>
+  modelStaysHere(state, agentId) ? '' : ' What it sees there goes to your model provider.';
 
 /** A task the agent proposes. It starts only after a click. */
 export function controlCard(state: Workspace, message: Message): string {
@@ -25,7 +26,7 @@ export function controlCard(state: Workspace, message: Message): string {
   const agent = state.agents.find((entry) => entry.id === message.agentId)?.name ?? 'This agent';
   return `<section class="plan-card" data-state="proposed" aria-label="Task to start">
     <p class="recall-ask"><strong>${e(agent)} wants to use ${controlNames[control.target]}</strong>
-    <small>You can watch and stop it at any time. It asks before it buys, sends or deletes.${provider(state)}</small></p>
+    <small>You can watch and stop it at any time. It asks before it buys, sends or deletes.${provider(state, message.agentId)}</small></p>
     <ul><li><span class="plan-icon">${icon(control.target)}</span><span class="plan-copy"><strong>${e(control.task)}</strong></span></li></ul>
     <div class="plan-foot">${btn('control-decline', 'Not now', { id: message.id })}${btn('control-start', 'Start', { id: message.id, className: 'primary' })}</div></section>`;
 }

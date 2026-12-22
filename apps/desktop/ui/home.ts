@@ -81,7 +81,7 @@ export function homeView(
         mic: dictation ? micButton('home') : '',
         placeholder: `Message ${selected.name}…`,
         maxLength: 16000,
-        model: modelLine(state),
+        model: modelLine(state, selected.id),
         who: recipient(agents, selected),
         members: [selected.id],
         tray,

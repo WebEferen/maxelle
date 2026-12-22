@@ -51,10 +51,10 @@ function modelSection(draft: ModelDraft, chooser: ChooserState): string {
   // The key has its own form, so it sits beside the model form instead of inside it.
   return section(
     'model',
-    'Model',
-    `<form id="provider-form" class="set-model"><input type="hidden" name="provider" value="${e(draft.provider)}">` +
+    'Default model',
+    `<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p><form id="provider-form" class="set-model"><input type="hidden" name="provider" value="${e(draft.provider)}">` +
       modelChooser(draft, chooser, { settings: true }) +
-      save('Save model') +
+      save('Save default model') +
       '</form>' +
       (draft.provider === 'openai' && !draft.local ? key : ''),
   );

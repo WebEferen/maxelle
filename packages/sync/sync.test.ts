@@ -9,6 +9,9 @@ import {
   addAgent,
   addEvent,
   addTask,
+  enableAutomation,
+  removeAutomation,
+  saveAutomation,
   type Workspace,
 } from '@maxelle/core';
 import { freshState, synchronize, type SyncRequest } from './engine.js';
@@ -282,4 +285,158 @@ test('a scanned code is the one that was shown, and other QR codes are ignored',
   const code = await createCode();
   assert.equal(pairCode(pairText(code)), code);
   assert.equal(pairCode('https://example.com/' + code), undefined);
+});
+
+test('API keys follow the person, and a device that cannot use one leaves it alone', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const device = (names: string[], values: Record<string, string> = {}) => {
+    let state = freshState();
+    let workspace = createWorkspace();
+    const self = {
+      values,
+      state: () => state,
+      async sync(on = true) {
+        const result = await synchronize(
+          workspace,
+          state,
+          keys,
+          (body) => synchronizeAccount(sql, 'user_1', JSON.parse(JSON.stringify(body))),
+          on ? { names, values: self.values } : undefined,
+        );
+        ({ state, workspace } = result);
+        if (on) self.values = result.vault;
+      },
+    };
+    return self;
+  };
+  const phone = device(['openai', 'anthropic'], { openai: 'one', anthropic: 'two' });
+  const laptop = device(['openai']);
+  const tablet = device(['openai', 'anthropic']);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.values, { openai: 'one' });
+  await laptop.sync();
+  await tablet.sync();
+  assert.deepEqual(tablet.values, { openai: 'one', anthropic: 'two' });
+  assert.ok(!JSON.stringify(tablet.state()).includes('"two"'));
+
+  // Turning it off on one device removes nothing anywhere.
+  await laptop.sync(false);
+  await phone.sync();
+  assert.deepEqual(phone.values, { openai: 'one', anthropic: 'two' });
+
+  await laptop.sync();
+
+  // A removed key goes everywhere, unless another device replaced it in the meantime.
+  phone.values = {};
+  tablet.values = { openai: 'one', anthropic: 'three' };
+  await phone.sync();
+  await tablet.sync();
+  assert.deepEqual(tablet.values, { anthropic: 'three' });
+  await laptop.sync();
+  assert.deepEqual(laptop.values, {});
+  await phone.sync();
+  assert.deepEqual(phone.values, { anthropic: 'three' });
+});
+
+test('starting to sync API keys does not bring back an erased copy', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  const laptop = new Device(sql, keys);
+  await laptop.sync();
+  await removeAccount(sql, 'user_1');
+  await assert.rejects(
+    synchronize(
+      laptop.workspace,
+      laptop.state,
+      keys,
+      (body) => synchronizeAccount(sql, 'user_1', body),
+      { names: ['openai'], values: { openai: 'one' } },
+    ),
+    { status: 410 },
+  );
+  assert.equal((await db.query('select 1 from accounts')).rows.length, 0);
+});
+
+test('a device that joins again keeps what another one deleted meanwhile', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const laptop = new Device(sql, keys, addTask(createWorkspace(), { id: 't', title: 'Rent' }));
+  await laptop.sync();
+  const phone = new Device(sql, keys);
+  await phone.sync();
+  phone.workspace = { ...phone.workspace, tasks: [] };
+  await phone.sync();
+  laptop.state = freshState();
+  await laptop.sync();
+  await phone.sync();
+  assert.equal(laptop.workspace.tasks[0]?.title, 'Rent');
+  assert.equal(phone.workspace.tasks[0]?.title, 'Rent');
+});
+
+const news = {
+  id: 'news',
+  title: 'News',
+  agentId: 'maxelle',
+  instruction: 'Read the news',
+  days: [1, 2],
+  time: '08:00',
+};
+
+test('automations travel, combine edits and are deleted everywhere', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const phone = new Device(sql, keys, saveAutomation(createWorkspace(), news));
+  const computer = new Device(sql, keys);
+  await phone.sync();
+  await computer.sync();
+  assert.equal(computer.workspace.automations?.[0]?.instruction, 'Read the news');
+  phone.workspace = saveAutomation(phone.workspace, { ...news, time: '09:30' });
+  computer.workspace = enableAutomation(computer.workspace, 'news', false);
+  for (const device of [phone, computer, phone]) await device.sync();
+  assert.deepEqual(phone.workspace.automations, computer.workspace.automations);
+  assert.equal(phone.workspace.automations?.[0]?.time, '09:30');
+  assert.equal(phone.workspace.automations?.[0]?.enabled, false);
+  phone.workspace = removeAutomation(phone.workspace, 'news');
+  await phone.sync();
+  await computer.sync();
+  assert.deepEqual(computer.workspace.automations, []);
+});
+
+test('a device that skipped a kind of record reads it after an update', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const phone = new Device(sql, keys, saveAutomation(createWorkspace(), news));
+  const old = new Device(sql, keys);
+  await phone.sync();
+  await old.sync();
+  // As an older version left it: the place in the history moved on, the record is not here.
+  delete old.state.format;
+  for (const [id, { key }] of Object.entries(old.state.known))
+    if (key.startsWith('automation:')) delete old.state.known[id];
+  old.workspace = { ...old.workspace };
+  delete old.workspace.automations;
+  await old.sync();
+  await phone.sync();
+  for (const { workspace } of [old, phone]) assert.equal(workspace.automations?.length, 1);
+});
+
+test('records of a newer version are left alone', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const here = new Device(sql, keys);
+  await here.sync();
+  const id = await keys.name('dream:1');
+  const sealed = await keys.seal(id, { key: 'dream:1', value: { id: '1' } });
+  await synchronizeAccount(sql, 'user_1', {
+    proof: keys.proof,
+    cursor: here.state.cursor,
+    push: [{ id, base: 0, sealed }],
+  });
+  await here.sync();
+  here.workspace = addTask(here.workspace, { title: 'Still works' });
+  await here.sync();
+  const all = await synchronizeAccount(sql, 'user_1', { proof: keys.proof, cursor: 0, push: [] });
+  assert.equal(all.changes.find((change) => change.id === id)?.sealed, sealed);
 });

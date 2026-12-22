@@ -1,9 +1,9 @@
 import type { Workspace } from '@maxelle/core';
-import type { CloudAccount } from '../bridge/platform.js';
+import type { CloudAccount, CloudStep } from '../bridge/platform.js';
 
 export interface CloudHost {
   status(): Promise<CloudAccount>;
-  step(step: 'sign-in' | 'cancel' | 'leave' | 'erase'): Promise<CloudAccount>;
+  step(step: CloudStep): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
   sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace }>;
   keep(ticket: string): Promise<void>;
@@ -27,7 +27,14 @@ const attempts = 4;
 
 /** Keeps this device and the encrypted copy in step while the person is signed in. */
 export class CloudSync {
-  view: CloudView = { state: 'off', label: '', error: '', syncing: false, last: '' };
+  view: CloudView = {
+    state: 'off',
+    label: '',
+    error: '',
+    keys: true,
+    syncing: false,
+    last: '',
+  };
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private readonly host: CloudHost;
@@ -60,7 +67,7 @@ export class CloudSync {
   private set(patch: Partial<CloudView>): void {
     const next = { ...this.view, ...patch };
     const quiet = (Object.keys(next) as (keyof CloudView)[]).every(
-      (key) => next[key] === this.view[key],
+      (key) => JSON.stringify(next[key]) === JSON.stringify(this.view[key]),
     );
     this.view = next;
     if (!quiet) this.host.changed();
@@ -83,7 +90,7 @@ export class CloudSync {
     this.plan(0);
   }
 
-  async act(step: 'sign-in' | 'cancel' | 'leave' | 'erase'): Promise<void> {
+  async act(step: CloudStep): Promise<void> {
     clearTimeout(this.timer);
     await this.running;
     const account = await this.host.step(step);

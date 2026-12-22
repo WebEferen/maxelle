@@ -535,7 +535,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       value: ui.drafts.get(room.id) || '',
       placeholder: 'Message ' + speaker.name + '…',
       maxLength: 12000,
-      model: modelLine(s),
+      model: modelLine(s, speaker.id),
       who: speakerControl(agents, speaker),
       members: room.agentIds,
       tray: ui.tray?.(room.id) ?? '',

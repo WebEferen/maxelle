@@ -18,7 +18,7 @@ export function agentDialog(agent: Agent) {
     '</div>'
   );
 }
-export function agentForm(agent?: Agent) {
+export function agentForm(model: string, agent?: Agent) {
   return (
     '<form id="agent-form" class="stack" data-id="' +
     e(agent?.id ?? '') +
@@ -45,6 +45,7 @@ export function agentForm(agent?: Agent) {
         e(agent?.instructions ?? '') +
         '</textarea>',
     ) +
+    model +
     submit(agent ? 'Save' : 'Add to team', 'primary') +
     '</form>'
   );

@@ -1,4 +1,10 @@
-import { assistantOf, type LearnedItem, type Message, type Workspace } from '@maxelle/core';
+import {
+  assistantOf,
+  modelStaysHere,
+  type LearnedItem,
+  type Message,
+  type Workspace,
+} from '@maxelle/core';
 import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
@@ -22,7 +28,7 @@ export function memoryCard(state: Workspace, message: Message): string {
         `<li>${icon('activity')}<span><strong>${e(item.text)}</strong><small>${e(audience(state, item, message.agentId))}</small></span></li>`,
     )
     .join('');
-  const unseen = saved && state.settings.provider !== 'ollama' && !consents.cloudMemory;
+  const unseen = saved && !modelStaysHere(state, message.agentId) && !consents.cloudMemory;
   return (
     `<section class="learned" aria-label="${saved ? 'Remembered' : 'Remember this?'}"><p>${saved ? 'Remembered' : 'Remember this?'}</p><ul>${rows}</ul>` +
     (unseen

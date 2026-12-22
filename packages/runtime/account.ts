@@ -1,7 +1,20 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { parseWorkspace, reminders, type Workspace } from '../core/index.js';
+import { hostname } from 'node:os';
+import {
+  claimAutomations,
+  parseWorkspace,
+  reminders,
+  type Device,
+  type Workspace,
+} from '../core/index.js';
 import { cloud } from '../sync/cloud.js';
-import { freshState, synchronize, type SyncAnswer, type SyncState } from '../sync/engine.js';
+import {
+  freshState,
+  synchronize,
+  type SyncAnswer,
+  type SyncState,
+  type Vault as ApiKeys,
+} from '../sync/engine.js';
 import { createCode, openKeys } from '../sync/seal.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -18,6 +31,10 @@ export interface AccountState {
   state: 'off' | 'signing-in' | 'code' | 'on';
   label: string;
   error: string;
+  /** Whether API keys are part of the encrypted copy. */
+  keys: boolean;
+  /** Tells which computer runs a synced automation. Stays the same after signing out. */
+  device?: Device;
 }
 interface Session {
   user: string;
@@ -30,6 +47,19 @@ interface Session {
 const attemptMs = 10 * 60_000;
 const early = 60_000;
 const offline = 'Maxelle could not reach the sync service. It tries again later.';
+
+/** The host adds the keys from the credential store. Nothing means there is none yet. */
+function heldKeys(value: unknown): ApiKeys | undefined {
+  if (!isObject(value)) return undefined;
+  return {
+    names: Object.keys(value),
+    values: Object.fromEntries(
+      Object.entries(value).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    ),
+  };
+}
 
 /** The token came straight from the issuer over TLS, so its signature adds nothing here. */
 function claims(token: unknown): JsonObject {
@@ -161,13 +191,28 @@ export function createAccount({
   }
   const send = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
+  function device(): Device | undefined {
+    if (!durable) return undefined;
+    let id = read<string>('device');
+    if (!id) write('device', (id = randomUUID()));
+    const name = hostname()
+      .replace(/\.(local|lan|home)$/i, '')
+      .replaceAll('-', ' ')
+      .trim()
+      .slice(0, 80);
+    return { id, name: name || 'Computer' };
+  }
+
   function status(): AccountState {
+    const here = device();
     const saved = read<Session>('session');
     if (attempt && attempt.ends < Date.now()) attempt = undefined;
     return {
       state: attempt || finishing ? 'signing-in' : !saved ? 'off' : read('code') ? 'on' : 'code',
       label: saved?.label ?? '',
       error,
+      keys: read('keys') !== false,
+      ...(here ? { device: here } : {}),
     };
   }
 
@@ -253,13 +298,39 @@ export function createAccount({
         const workspace = parseWorkspace(body.workspace);
         const keys = await openKeys(code);
         const before = read<SyncState>('state') ?? freshState();
-        const result = await synchronize(workspace, before, keys, send);
+        const held = read('keys') === false ? undefined : heldKeys(body.apiKeys);
+        const here = device();
+        const claim = (next: Workspace) => (here ? claimAutomations(next, here) : next);
+        let result = await synchronize(claim(workspace), before, keys, send, held);
+        const claimed = claim(result.workspace);
+        // One made on the phone just arrived, and the other devices should know who runs it.
+        if (claimed !== result.workspace)
+          result = await synchronize(
+            claimed,
+            result.state,
+            keys,
+            send,
+            held && { names: held.names, values: result.vault },
+          );
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
         error = '';
         const ticket = randomUUID();
         pending = { ticket, state: result.state, workspace: result.workspace };
         const changed = result.workspace !== workspace;
-        return { ticket, changed, ...(changed ? { workspace: result.workspace } : {}) };
+        const newKeys =
+          held?.names.filter((name) => held.values[name] !== result.vault[name]) ?? [];
+        return {
+          ticket,
+          changed,
+          ...(changed ? { workspace: result.workspace } : {}),
+          ...(newKeys.length
+            ? {
+                apiKeys: Object.fromEntries(
+                  newKeys.map((name) => [name, result.vault[name] ?? null]),
+                ),
+              }
+            : {}),
+        };
       } catch (reason) {
         if (reason instanceof ApiError) {
           if (reason.status === 409 && read('code')) {
@@ -286,6 +357,14 @@ export function createAccount({
         await plan(workspace).catch(() => {});
       }
       return { ok: true };
+    },
+    'keys-on'() {
+      drop('keys');
+      return status();
+    },
+    'keys-off'() {
+      write('keys', false);
+      return status();
     },
     async leave() {
       const saved = read<Session>('session');
