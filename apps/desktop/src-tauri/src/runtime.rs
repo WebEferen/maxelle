@@ -323,13 +323,16 @@ fn is_model_route(path: &str) -> bool {
 
 fn validate_model_request(body: &Value) -> Result<&str, String> {
     let fields = body.as_object().ok_or("Expected a model request.")?;
-    if fields
-        .keys()
-        .any(|key| !matches!(key.as_str(), "provider" | "model" | "messages" | "effort"))
+    if fields.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "provider" | "model" | "messages" | "effort" | "search"
+        )
+    }) || fields
+        .get("search")
+        .is_some_and(|value| !value.is_boolean())
     {
-        return Err(
-            "The model request contains unsupported fields. Manage credentials in Settings.".into(),
-        );
+        return Err("The model request contains unsupported fields.".into());
     }
     let provider = body["provider"]
         .as_str()
@@ -520,7 +523,10 @@ mod tests {
         let mut thorough = valid.clone();
         thorough["effort"] = Value::String("high".into());
         assert!(validate_model_request(&thorough).is_ok());
-        for key in ["apiKey", "auth", "headers", "baseURL"] {
+        let mut searching = valid.clone();
+        searching["search"] = Value::Bool(true);
+        assert!(validate_model_request(&searching).is_ok());
+        for key in ["apiKey", "auth", "headers", "baseURL", "search"] {
             let mut request = valid.clone();
             request[key] = Value::String("renderer-supplied".into());
             assert!(validate_model_request(&request).is_err());
