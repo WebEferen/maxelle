@@ -1,19 +1,18 @@
 import * as core from '@maxelle/core';
-import { providerDescriptors } from '@maxelle/providers/catalog';
 import type { RoutineSource } from '@maxelle/emotion';
 import type { ActivityContext } from './activity.js';
 import { onboardingView, type OnboardingDraft } from './views/onboarding.js';
-import { learnableSources, usesKey } from './views/switches.js';
+import { learnableSources } from './views/switches.js';
+import { fallbackModel, type ChooserState } from './views/models.js';
 
 export interface OnboardingContext extends ActivityContext {
-  hasKey: boolean;
-  keySaved(): void;
+  /** Stores the key in the system credential store, never in the workspace. */
   saveKey(key: string): Promise<void>;
   startRoom(text: string): Promise<void>;
 }
 
 const noteIds = { working: 'onboarding-working', help: 'onboarding-help' } as const;
-const prefixes = { working: 'Working on: ', help: 'Wants help with: ' } as const;
+const prefixes = { working: 'About you: ', help: 'Wants help with: ' } as const;
 
 let draft: OnboardingDraft | undefined;
 
@@ -21,7 +20,8 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
   const assistant = core.assistantOf(state);
   const answer = (key: keyof typeof noteIds) => {
     const text = assistant.memory.find((note) => note.id === noteIds[key])?.text ?? '';
-    return text.startsWith(prefixes[key]) ? text.slice(prefixes[key].length) : text;
+    // Notes from the first version of setup started with "Working on: ".
+    return text.replace(/^(?:About you|Working on|Wants help with): /, '');
   };
   draft = {
     step: 0,
@@ -34,17 +34,19 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
     help: answer('help'),
     sources: assistant.routines.enabled ? [...assistant.routines.sources] : [],
     sourcesAnswered: false,
-    keySaved: false,
+    local: replay && state.settings.provider === 'ollama',
+    custom: false,
   };
   return draft;
 }
 
 /** Setup shows on first run and on replay. A named workspace is never forced into it. */
-export function onboardingScreen(state: core.Workspace, native: boolean): string | undefined {
+export function onboardingScreen(state: core.Workspace, chooser: ChooserState): string | undefined {
   if (!draft && !state.profile.name) startOnboarding(state, false);
-  return draft && onboardingView(draft, native);
+  return draft && onboardingView(draft, chooser);
 }
 export const onboardingActive = () => draft !== undefined;
+export const onboardingDraft = () => draft;
 
 export function finishOnboardingState(
   state: core.Workspace,
@@ -52,7 +54,12 @@ export function finishOnboardingState(
   now = new Date(),
 ): core.Workspace {
   let next = core.setProfile(state, { name: answers.name });
-  next = core.setSettings(next, { provider: answers.provider, model: answers.model });
+  next = core.setSettings(next, {
+    provider: answers.provider,
+    model: answers.model || fallbackModel(answers.provider),
+  });
+  const about = answers.working.trim();
+  if (about && !next.profile.about) next = core.setProfile(next, { about });
   if (answers.sourcesAnswered)
     next = core.setRoutineSources(next, answers.sources.length > 0, answers.sources);
   for (const key of ['working', 'help'] as const) {
@@ -79,10 +86,6 @@ function capture(form: HTMLFormElement, current: OnboardingDraft) {
   const data = new FormData(form);
   const get = (key: string) => String(data.get(key) ?? '').trim();
   if (current.step === 0 && data.has('name')) current.name = get('name');
-  if (current.step === 1) {
-    if (data.has('provider')) current.provider = get('provider');
-    if (data.has('model')) current.model = get('model');
-  }
   if (current.step === 2 && data.has('text')) {
     if (current.question === 0) current.working = get('text');
     else current.help = get('text');
@@ -105,19 +108,26 @@ function show(ctx: OnboardingContext) {
   globalThis.window?.scrollTo(0, 0);
 }
 
+async function leaveModelStep(
+  form: HTMLFormElement,
+  current: OnboardingDraft,
+  ctx: OnboardingContext,
+) {
+  const data = new FormData(form);
+  const key = String(data.get('key') ?? '').trim();
+  if (key && current.provider === 'openai') await ctx.saveKey(key);
+  const model = data.get('model');
+  // No account card was picked: the saved settings stay as they are.
+  if (typeof model !== 'string') Object.assign(current, ctx.getState().settings);
+  else current.model = model.trim() || fallbackModel(current.provider);
+}
+
 export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingContext) {
   const current = draft;
   if (!current) return;
   capture(form, current);
   if (current.step === 0 && !current.name) throw new Error('Enter your name.');
-  if (current.step === 1) {
-    const key = String(new FormData(form).get('key') ?? '').trim();
-    if (key && ctx.native && usesKey(current.provider)) {
-      await ctx.saveKey(key);
-      current.keySaved = true;
-      ctx.keySaved();
-    }
-  }
+  if (current.step === 1) await leaveModelStep(form, current, ctx);
   if (current.step === 2 && current.question === 2) current.sourcesAnswered = true;
   if (current.step < 3) {
     forward(current);
@@ -147,39 +157,20 @@ export async function onboardingAction(action: string, ctx: OnboardingContext) {
   }
   if (action === 'onboard-skip') {
     // Skipping keeps whatever was there before.
-    if (current.step === 1) {
-      const saved = ctx.getState().settings;
-      current.provider = saved.provider;
-      current.model = saved.model;
-    }
+    if (current.step === 1) Object.assign(current, ctx.getState().settings);
     forward(current);
   }
   show(ctx);
 }
 
-/** Returns false for controls that are not part of setup. */
-export function onboardingChange(target: Element, ctx: OnboardingContext): boolean {
-  const current = draft;
-  if (!current) return false;
-  if (target instanceof HTMLInputElement && target.dataset.assist?.startsWith('onboard:')) {
-    const source = learnableSources.find(([id]) => 'onboard:' + id === target.dataset.assist)?.[0];
-    if (source) toggleSource(current, source, target.checked);
-    ctx.render();
-    return true;
-  }
-  const form = target.closest<HTMLFormElement>('#onboard-form');
-  if (!form || current.step !== 1) return Boolean(form);
-  const name = target.getAttribute('name');
-  if (name !== 'kind' && name !== 'provider') return true;
-  capture(form, current);
-  if (name === 'kind')
-    current.provider = (target as HTMLInputElement).value === 'local' ? 'ollama' : 'openai';
-  const saved = ctx.getState().settings;
-  current.model =
-    current.provider === saved.provider
-      ? saved.model
-      : (providerDescriptors.find((p) => p.id === current.provider)?.defaultModel ?? current.model);
-  ctx.render();
+/** Returns false for controls that are not setup's source switches. */
+export function onboardingChange(target: Element): boolean {
+  if (!draft || !(target instanceof HTMLInputElement)) return false;
+  const key = target.dataset.assist;
+  const source = learnableSources.find(([id]) => 'onboard:' + id === key)?.[0];
+  if (!source) return false;
+  // The switch already shows the answer, so nothing is redrawn and its motion completes.
+  toggleSource(draft, source, target.checked);
   return true;
 }
 function toggleSource(current: OnboardingDraft, source: RoutineSource, on: boolean) {

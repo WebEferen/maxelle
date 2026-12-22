@@ -7,6 +7,12 @@ export interface ReplyProblem {
 export const previewReply = 'Model replies are available in the desktop app.';
 
 const known: readonly [RegExp, string, boolean?][] = [
+  [/^Sign in to Claude in Settings/, 'No reply: sign in to Claude in Settings.', true],
+  [
+    /^Sign in with ChatGPT/,
+    'No reply: sign in with ChatGPT or add an OpenAI key in Settings.',
+    true,
+  ],
   [
     /api.?key|_KEY\b|credential|sign(ed)?[ -]?in|log(ged)?[ -]?in|unauthori[sz]ed/i,
     'No reply: the model is not connected yet. Sign in or add a key in Settings.',

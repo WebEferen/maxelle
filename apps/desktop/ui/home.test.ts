@@ -35,3 +35,11 @@ test('home offers every agent, the team and a new agent from one menu, with name
   assert.ok(!html.includes('team-roster'));
   assert.ok(homeView(state, 'mira').includes('data-action="team-profile" data-id="mira"'));
 });
+
+test('the microphone appears in the composer only where the app can record', () => {
+  const state = core.createWorkspace();
+  assert.ok(!homeView(state, 'maxelle').includes('voice-toggle'));
+  assert.ok(
+    homeView(state, 'maxelle', '', true).includes('data-action="voice-toggle" data-id="home"'),
+  );
+});

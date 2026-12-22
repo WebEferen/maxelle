@@ -1,5 +1,6 @@
 import { planCard } from './plan-card.js';
 import { recallCard } from './recall-card.js';
+import { micButton } from './mic.js';
 import {
   unreadCount,
   type Agent,
@@ -446,6 +447,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       maxLength: 12000,
       who: speakerControl(agents, speaker),
       members: room.agentIds,
+      mic: ui.native ? micButton('chat:' + room.id) : '',
       busy,
     }) +
     '</section>'

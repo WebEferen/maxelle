@@ -296,19 +296,14 @@ function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlyS
 }
 
 function emptyState(state: Workspace): string {
-  const { routines } = assistantOf(state);
-  if (!routines.enabled)
-    return (
-      '<div class="for-empty" data-key="empty:off"><span class="for-glyph">' +
-      icon('activity') +
-      '</span><h3>Learning is off</h3><p>Choose what Maxelle may learn from and it can have things ready before you need them. Reminders still show up here.</p>' +
-      act('assist-sources', 'Choose sources', { variant: 'primary' }) +
-      '</div>'
-    );
+  const on = assistantOf(state).routines.enabled;
   return (
-    '<div class="for-empty" data-key="empty:clear"><span class="for-glyph">' +
-    icon('check') +
-    '</span><h3>Nothing needs you right now</h3><p>Briefs, questions and reminders appear here when they are useful.</p></div>'
+    `<div class="for-calm" data-key="empty:${on ? 'clear' : 'off'}"><h3>Nothing needs you right now</h3>` +
+    (on
+      ? '<p>Briefs, questions and reminders show up here when they are useful.</p>'
+      : '<p>Learning is off, so Maxelle prepares nothing ahead. Reminders still show up here.</p>' +
+        act('assist-sources', 'Choose sources', { variant: 'primary' })) +
+    '</div>'
   );
 }
 
@@ -366,7 +361,7 @@ export function activityPage(
   const current = items.filter((item) => item.kind !== 'upcoming');
   const upcoming = items.filter((item) => item.kind === 'upcoming');
   const offNote =
-    !assistantOf(state).routines.enabled && items.length
+    !assistantOf(state).routines.enabled && current.length
       ? `<p class="for-note">Learning is off. ${act('assist-sources', 'Choose sources', { variant: 'ghost' })}</p>`
       : '';
   return (

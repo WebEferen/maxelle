@@ -1,14 +1,5 @@
 import { button, escapeText as e, icon, menu } from '@maxelle/design-system';
 
-/**
- * MICROPHONE SLOT: the dictation control goes here, left of Send. `formId` is the id of the
- * composer form ('chat-compose' or 'home-compose'); its textarea has name="text". Dispatch an
- * `input` event after writing into it so the height, draft and Send button follow.
- */
-export function composerMicSlot(_formId: string): string {
-  return '';
-}
-
 export interface ComposerConfig {
   id: string;
   inputId?: string;
@@ -20,6 +11,8 @@ export interface ComposerConfig {
   /** Agents already taking part; mentioning anyone else is shown as joining. */
   members: readonly string[];
   busy?: boolean;
+  /** The dictation control, where the app can record. */
+  mic?: string;
 }
 
 export function composer(config: ComposerConfig): string {
@@ -60,7 +53,7 @@ export function composer(config: ComposerConfig): string {
     add +
     who +
     '</div><div class="composer-end">' +
-    composerMicSlot(id) +
+    (config.mic ?? '') +
     button({
       type: 'submit',
       variant: 'primary',

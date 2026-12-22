@@ -2,6 +2,7 @@ import type { Agent, Workspace } from '@maxelle/core';
 import { escapeText as e, icon, menu } from '@maxelle/design-system';
 import { agentArt, dateKey } from './view-helpers.js';
 import { composer } from './composer.js';
+import { micButton } from './views/mic.js';
 
 function artId(agent: Agent): string | undefined {
   return [agent.id, agent.name.toLowerCase()].find((id) =>
@@ -71,7 +72,12 @@ const nextLink = (text: string) =>
     ? `<button type="button" class="jx-button jx-button--ghost home-next" data-action="go" data-id="calendar"><span>${e(text)}</span></button>`
     : '';
 
-export function homeView(state: Workspace, selectedId: string, waiting = ''): string {
+export function homeView(
+  state: Workspace,
+  selectedId: string,
+  waiting = '',
+  dictation = false,
+): string {
   const agents = state.agents;
   const selected = agents.find((a) => a.id === selectedId);
   const shown = selected ? [selected] : agents.slice(0, 3);
@@ -81,6 +87,7 @@ export function homeView(state: Workspace, selectedId: string, waiting = ''): st
       ${composer({
         id: 'home-compose',
         className: 'team-composer',
+        mic: dictation ? micButton('home') : '',
         placeholder: selected ? `Message ${selected.name}…` : 'Message your team…',
         maxLength: 16000,
         who: recipient(agents, selected),

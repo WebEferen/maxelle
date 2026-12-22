@@ -155,3 +155,181 @@
     border-color: #8a8a8a;
   }
 }
+
+/* Account cards and the model picker, shared with setup. */
+.set-model {
+  display: grid;
+  gap: 12px;
+}
+.model-chooser {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.acct-cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acct-card {
+  border: 1px solid #383838;
+  border-radius: 16px;
+  background: #191919;
+}
+.acct-card[data-selected] {
+  border-color: #cfcfcf;
+  background: #222;
+}
+.acct-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 15px 10px;
+  border-radius: 15px;
+  text-align: left;
+}
+.acct-head > span {
+  display: grid;
+  gap: 2px;
+}
+.acct-head strong {
+  font-size: 14px;
+}
+.acct-head small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--jx-ink-muted);
+}
+.acct-head i {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1px solid #8a8a8a;
+  border-radius: 50%;
+}
+.acct-card[data-selected] .acct-head i {
+  border: 5px solid #ededed;
+}
+.acct-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 15px 13px 43px;
+}
+.acct-state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+  font-size: 12.5px;
+  color: var(--jx-ink-muted);
+  overflow-wrap: anywhere;
+}
+.acct-ok {
+  color: var(--jx-ink);
+}
+.acct-ok svg {
+  width: 15px;
+  height: 15px;
+}
+.acct-wait i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ededed;
+}
+.acct-local {
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.acct-local span,
+.hint {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--jx-ink-muted);
+}
+.model-chooser > .act {
+  justify-self: start;
+}
+.model-chooser > .acct-quiet {
+  justify-self: center;
+  font-weight: 500;
+}
+.model-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.model-failed p {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.set-switch .jx-toggle__track::after {
+  transition: transform 180ms ease;
+}
+
+/* Dictation button, inside answer fields and composers. */
+.mic {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mic-status {
+  font-size: 12px;
+  color: var(--jx-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mic-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #ffffff2a;
+  border-radius: 50%;
+  color: var(--jx-ink);
+}
+.mic-button:hover {
+  background: var(--jx-hover);
+}
+.mic-button svg {
+  width: 17px;
+  height: 17px;
+}
+.mic-button[aria-pressed='true'] {
+  background: #ededed;
+  color: #141414;
+}
+.mic-button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 1px solid #ededed;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mic-button[aria-pressed='true']::after,
+  .acct-wait i {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+    transform: scale(1.12);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .acct-card[data-selected] {
+    outline: 2px solid currentColor;
+  }
+}

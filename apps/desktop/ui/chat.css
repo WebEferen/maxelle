@@ -358,6 +358,17 @@
 .composer .composer-add .jx-button {
   border-color: var(--jx-edge-soft);
 }
+.composer-end {
+  min-width: 0;
+}
+.composer .mic-status {
+  max-width: 260px;
+  text-align: right;
+}
+.composer .mic-button {
+  width: 34px;
+  height: 34px;
+}
 .composer-who {
   display: inline-flex;
   align-items: center;

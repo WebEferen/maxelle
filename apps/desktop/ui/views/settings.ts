@@ -1,18 +1,19 @@
-import { providerDescriptors } from '@maxelle/providers/catalog';
 import { assistantOf, type Workspace } from '@maxelle/core';
-import type { UIState } from '../types.js';
 import { automationCard } from '../issue-automation.js';
-import { escapeText as e, input, field, selectField, titleBlock } from '@maxelle/design-system';
+import { escapeText as e, input, field, titleBlock } from '@maxelle/design-system';
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
+import { modelChooser, type ChooserState } from './models.js';
+import type { ModelDraft } from '../accounts.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
   ['model', 'Model'],
-  ['learning', 'Learning and suggestions'],
+  ['dictation', 'Dictation'],
+  ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
-  ['notifications', 'Notifications and quiet hours'],
+  ['notifications', 'Notifications'],
   ['automation', 'Agent automation'],
   ['setup', 'Setup'],
 ] as const;
@@ -25,12 +26,11 @@ const panel = (body: string) => `<div class="set-panel">${body}</div>`;
 const save = (label: string) =>
   `<div class="set-save"><button type="submit" class="jx-button jx-button--secondary act">${label}</button></div>`;
 
-function modelSection(s: Workspace, ui: UIState, native: boolean): string {
-  const { provider, model } = s.settings;
-  const key = native
+function modelSection(draft: ModelDraft, chooser: ChooserState): string {
+  const key = chooser.native
     ? panel(
         '<form class="set-form" id="key-form"><p class="set-title">OpenAI key</p><p class="set-hint">' +
-          (ui.hasKey
+          (chooser.hasKey
             ? 'Stored in your system credential store.'
             : 'No key saved. It is kept in your system credential store, never in the workspace.') +
           '</p>' +
@@ -43,33 +43,56 @@ function modelSection(s: Workspace, ui: UIState, native: boolean): string {
             }),
           ) +
           '<div class="set-save">' +
-          (ui.hasKey ? act('forget-key', 'Remove key', { variant: 'ghost' }) : '') +
+          (chooser.hasKey ? act('forget-key', 'Remove key', { variant: 'ghost' }) : '') +
           '<button type="submit" class="jx-button jx-button--secondary act">Save key</button></div></form>',
       )
     : '';
+  // The key has its own form, so it sits beside the model form instead of inside it.
   return section(
     'model',
     'Model',
+    `<form id="provider-form" class="set-model"><input type="hidden" name="provider" value="${e(draft.provider)}">` +
+      modelChooser(draft, chooser, { settings: true }) +
+      save('Save model') +
+      '</form>' +
+      (draft.provider === 'openai' && !draft.local ? key : ''),
+  );
+}
+
+const languages = [
+  ['', 'System language'],
+  ['cs-CZ', 'Čeština'],
+  ['de-DE', 'Deutsch'],
+  ['en-GB', 'English (UK)'],
+  ['en-US', 'English (US)'],
+  ['es-ES', 'Español'],
+  ['fr-FR', 'Français'],
+  ['it-IT', 'Italiano'],
+  ['ja-JP', '日本語'],
+  ['ko-KR', '한국어'],
+  ['nl-NL', 'Nederlands'],
+  ['pl-PL', 'Polski'],
+  ['pt-BR', 'Português (Brasil)'],
+  ['tr-TR', 'Türkçe'],
+  ['uk-UA', 'Українська'],
+] as const;
+
+function dictationSection(s: Workspace): string {
+  const chosen = s.settings.dictation ?? '';
+  const options = languages
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === chosen ? ' selected' : ''}>${label}</option>`,
+    )
+    .join('');
+  return section(
+    'dictation',
+    'Dictation',
     panel(
-      '<form id="provider-form" class="set-form">' +
-        selectField('Provider', {
-          name: 'provider',
-          options: providerDescriptors.map((p) => ({ value: p.id, label: p.label })),
-          value: provider,
-          attrs: { id: 'provider' },
-        }) +
-        field(
-          'Model name',
-          input({
-            name: 'model',
-            value: model,
-            attrs: { required: true, maxlength: 100, id: 'model-name' },
-          }),
-        ) +
-        `<p id="provider-hint" class="set-hint">${providerHint(provider, native)}</p>` +
-        save('Save model') +
-        '</form>',
-    ) + key,
+      '<div class="set-form">' +
+        field('Language you speak', `<select id="dictation-language">${options}</select>`) +
+        '<p class="set-hint">If this computer can transcribe the language, the recording stays here. Otherwise Maxelle asks before sending it to OpenAI with your saved key.</p></div>',
+    ),
   );
 }
 
@@ -77,7 +100,7 @@ function learningSection(s: Workspace): string {
   const { attention, localModel, memory } = assistantOf(s);
   return section(
     'learning',
-    'Learning and suggestions',
+    'Suggestions',
     panel(
       switchRow(
         'suggestions',
@@ -186,7 +209,7 @@ function notificationSection(s: Workspace, now: Date): string {
   const focused = attention.focusUntil > now.toISOString();
   return section(
     'notifications',
-    'Notifications and quiet hours',
+    'Notifications',
     panel(
       switchRow(
         'reminders',
@@ -213,7 +236,12 @@ function notificationSection(s: Workspace, now: Date): string {
   );
 }
 
-export function settingsView(s: Workspace, ui: UIState, native: boolean, now = new Date()) {
+export function settingsView(
+  s: Workspace,
+  draft: ModelDraft,
+  chooser: ChooserState,
+  now = new Date(),
+) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
     titleBlock('Settings') +
@@ -248,11 +276,12 @@ export function settingsView(s: Workspace, ui: UIState, native: boolean, now = n
           '</form>',
       ),
     ) +
-    modelSection(s, ui, native) +
+    modelSection(draft, chooser) +
+    dictationSection(s) +
     learningSection(s) +
     permissionSection(s, now) +
     notificationSection(s, now) +
-    `<div class="set-section" id="set-automation">${automationCard(s, native)}</div>` +
+    `<div class="set-section" id="set-automation">${automationCard(s, chooser.native)}</div>` +
     section(
       'setup',
       'Setup',
@@ -266,15 +295,4 @@ export function settingsView(s: Workspace, ui: UIState, native: boolean, now = n
     ) +
     '</div></div></section>'
   );
-}
-export function providerHint(provider: string, native: boolean) {
-  if (!native)
-    return 'You can save notes in the browser preview. Model replies and API keys are available in the desktop app.';
-  if (provider === 'claude-sdk')
-    return 'Start Maxelle with ANTHROPIC_API_KEY configured. Sending a turn shares your profile and recent conversation with Anthropic through the Claude Agent SDK.';
-  if (provider === 'codex-sdk')
-    return 'Uses your saved OpenAI key or CODEX_API_KEY. Sending a turn shares your profile and recent conversation with OpenAI through the Codex SDK.';
-  return provider === 'openai'
-    ? 'Sending a message shares your profile, the selected agent’s instructions and recent conversation with OpenAI.'
-    : 'Start Ollama on this computer and download the selected model first.';
 }

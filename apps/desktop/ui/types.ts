@@ -44,10 +44,10 @@ export interface IntegrationContext extends DialogContext {
   refreshPlanner(): void;
 }
 export interface VoiceContext extends DialogContext {
+  /** Chosen in Settings, empty for the system language. */
+  language: string;
   hasKey: boolean;
-  roomId: string;
-  fail(error: unknown): void;
-  draft(text: string): void;
+  announce(message: string): void;
 }
 export function isNavigationPage(value: string): value is NavigationPage {
   return routes.some((route) => route === value);

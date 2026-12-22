@@ -279,25 +279,28 @@
   white-space: nowrap;
 }
 
-.for-empty {
+.for-calm {
   display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 36px 24px;
-  border: 1px dashed #3c3c3c;
-  border-radius: 20px;
-  text-align: center;
+  justify-items: start;
+  gap: 3px;
+  padding: 2px 0 4px;
 }
-.for-empty .for-glyph {
-  margin-bottom: 6px;
+.for-calm h3 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.35;
 }
-.for-empty p {
-  max-width: 40ch;
+.for-calm p {
+  max-width: 52ch;
   font-size: 13.5px;
+  line-height: 1.5;
   color: var(--jx-ink-muted);
 }
-.for-empty .act {
+.for-calm .act {
   margin-top: 10px;
+}
+.memory-page .for-calm {
+  margin-top: 26px;
 }
 .for-note {
   display: flex;
@@ -431,7 +434,7 @@
   font-size: 11.5px;
   font-weight: 650;
   color: var(--jx-ink);
-  border: 1px dashed #8a8a8a;
+  border: 1px solid #8a8a8a;
   border-radius: 999px;
   padding: 2px 9px;
 }

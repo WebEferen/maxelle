@@ -1,27 +1,26 @@
-import { providerDescriptors } from '@maxelle/providers/catalog';
 import type { RoutineSource } from '@maxelle/emotion';
-import { escapeText as e, field, input, selectField } from '@maxelle/design-system';
+import { escapeText as e, field, input } from '@maxelle/design-system';
 import { act, sourceNames } from './activity.js';
-import { learnableSources, switchRow, usesKey } from './switches.js';
+import { learnableSources, switchRow } from './switches.js';
+import { modelChooser, providerNames, type ChooserState } from './models.js';
+import { micButton } from './mic.js';
+import type { ModelDraft } from '../accounts.js';
 
-export interface OnboardingDraft {
+export interface OnboardingDraft extends ModelDraft {
   step: 0 | 1 | 2 | 3;
   question: 0 | 1 | 2;
   replay: boolean;
   name: string;
-  provider: string;
-  model: string;
   working: string;
   help: string;
   sources: RoutineSource[];
   /** Sources change only when the person actually went through that question. */
   sourcesAnswered: boolean;
-  keySaved: boolean;
 }
 
 const stepNames = ['Your name', 'Model', 'About you', 'Summary'];
 export const questions = [
-  'What are you working on?',
+  'Who are you and what are you working on?',
   'What should I help with?',
   'What may I learn from?',
 ] as const;
@@ -51,47 +50,19 @@ function nameStep(draft: OnboardingDraft): string {
   );
 }
 
-function modelStep(draft: OnboardingDraft, native: boolean): string {
-  const local = draft.provider === 'ollama';
-  const choice = (value: string, title: string, hint: string, checked: boolean) =>
-    `<label class="ob-choice"><input type="radio" name="kind" value="${value}"${checked ? ' checked' : ''}><span><strong>${title}</strong><small>${hint}</small></span></label>`;
-  const providers = providerDescriptors.filter((p) => p.id !== 'ollama');
+function modelStep(draft: OnboardingDraft, chooser: ChooserState): string {
+  const keyField = chooser.native
+    ? '<div class="ob-key">' +
+      field(
+        chooser.hasKey ? 'API key (saved, leave empty to keep it)' : 'API key',
+        input({ type: 'password', name: 'key', attrs: { maxlength: 512, autocomplete: 'off' } }),
+      ) +
+      act('model-save-key', 'Save key') +
+      '</div><p class="ob-hint">Kept in your system credential store, never in the workspace.</p>'
+    : '<p class="ob-hint">API keys can be saved in the desktop app.</p>';
   return (
     '<h1 tabindex="-1">Where should replies come from?</h1><p class="ob-lead">You can change this later in Settings.</p>' +
-    '<fieldset class="ob-choices"><legend class="sr-only">Model</legend>' +
-    choice('local', 'On this computer', 'Ollama. Nothing leaves your machine.', local) +
-    choice('cloud', 'A provider with your own key', 'Messages are sent to that provider.', !local) +
-    '</fieldset>' +
-    (local
-      ? ''
-      : selectField('Provider', {
-          name: 'provider',
-          options: providers.map((p) => ({ value: p.id, label: p.label })),
-          value: draft.provider,
-        })) +
-    field(
-      'Model name',
-      input({ name: 'model', value: draft.model, attrs: { required: true, maxlength: 100 } }),
-    ) +
-    (local
-      ? '<p class="ob-hint">Start Ollama and download this model first.</p>'
-      : draft.provider === 'claude-sdk'
-        ? '<p class="ob-hint">Start Maxelle with ANTHROPIC_API_KEY configured.</p>'
-        : usesKey(draft.provider)
-          ? native
-            ? field(
-                draft.keySaved
-                  ? 'API key (saved, leave empty to keep it)'
-                  : 'API key (optional now)',
-                input({
-                  type: 'password',
-                  name: 'key',
-                  attrs: { maxlength: 512, autocomplete: 'off' },
-                }),
-              ) +
-              '<p class="ob-hint">Kept in your system credential store, never in the workspace.</p>'
-            : '<p class="ob-hint">API keys can be saved in the desktop app.</p>'
-          : '') +
+    modelChooser(draft, chooser, { keyField }) +
     footer(draft, next(), true)
   );
 }
@@ -99,7 +70,7 @@ function modelStep(draft: OnboardingDraft, native: boolean): string {
 const bubble = (question: string, answer: string) =>
   `<div class="ob-turn"><p class="ob-asked">${e(question)}</p>${answer ? `<p class="ob-answer">${e(answer)}</p>` : '<p class="ob-answer ob-skipped">Skipped</p>'}</div>`;
 
-function talkStep(draft: OnboardingDraft): string {
+function talkStep(draft: OnboardingDraft, dictation: boolean): string {
   const answers = [draft.working, draft.help];
   const past = questions
     .slice(0, draft.question)
@@ -123,7 +94,7 @@ function talkStep(draft: OnboardingDraft): string {
         (draft.replay
           ? '<p class="ob-hint">Turning a source off deletes the activity learned from it.</p>'
           : '')
-      : `<textarea name="text" rows="3" maxlength="560" aria-labelledby="ob-question" placeholder="${draft.question ? 'For example, keeping track of follow-ups' : 'For example, launching a product beta'}">${e(draft.question ? draft.help : draft.working)}</textarea>`;
+      : `<div class="ob-answer-field"><textarea name="text" rows="3" maxlength="560" aria-labelledby="ob-question" placeholder="${draft.question ? 'For example, keeping track of follow-ups' : 'For example, I design apps and I am launching a beta'}">${e(draft.question ? draft.help : draft.working)}</textarea>${dictation ? micButton('setup:' + draft.question) : ''}</div>`;
   return (
     (past ? `<div class="ob-thread">${past}</div>` : '') +
     `<div class="ob-current"><img src="./assets/maxelle.svg" alt=""><h1 id="ob-question" tabindex="-1">${question}</h1></div>` +
@@ -133,16 +104,15 @@ function talkStep(draft: OnboardingDraft): string {
 }
 
 function summaryStep(draft: OnboardingDraft): string {
-  const provider =
-    providerDescriptors.find((p) => p.id === draft.provider)?.label ?? draft.provider;
+  const provider = providerNames[draft.provider] ?? draft.provider;
   const item = (label: string, value: string) =>
     `<div><dt>${label}</dt><dd>${e(value || 'Not set')}</dd></div>`;
   const first = !draft.replay && (draft.working || draft.help);
   return (
     `<h1 tabindex="-1">Ready, ${e(draft.name)}.</h1><p class="ob-lead">${first ? 'Your answer becomes the first message to Maxelle.' : 'Check your answers.'}</p>` +
     '<dl class="ob-summary">' +
-    item('Model', `${provider} · ${draft.model}`) +
-    item('Working on', draft.working) +
+    item('Model', draft.model ? `${provider} · ${draft.model}` : provider) +
+    item('About you', draft.working) +
     item('Help with', draft.help) +
     item(
       'Learns from',
@@ -153,14 +123,14 @@ function summaryStep(draft: OnboardingDraft): string {
   );
 }
 
-export function onboardingView(draft: OnboardingDraft, native: boolean): string {
+export function onboardingView(draft: OnboardingDraft, chooser: ChooserState): string {
   const body =
     draft.step === 0
       ? nameStep(draft)
       : draft.step === 1
-        ? modelStep(draft, native)
+        ? modelStep(draft, chooser)
         : draft.step === 2
-          ? talkStep(draft)
+          ? talkStep(draft, chooser.native)
           : summaryStep(draft);
   return (
     '<main class="onboarding" data-drafts><div class="ob-top">' +

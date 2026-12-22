@@ -22,4 +22,3 @@ export function switchRow(
     `<input type="checkbox" role="switch" class="jx-toggle__control" id="${id}" data-assist="${e(key)}" aria-labelledby="${id}-t" aria-describedby="${id}-h"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}><span class="jx-toggle__track" aria-hidden="true"></span></label>`
   );
 }
-export const usesKey = (provider: string) => provider === 'openai' || provider === 'codex-sdk';
