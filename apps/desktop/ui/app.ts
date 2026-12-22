@@ -357,12 +357,28 @@ async function requestReply(roomId: string, agentId: string) {
       ui.tools?.set(roomId, names.join(', '));
       refresh();
     }
-    const { text, steps } = await assist({
+    const reply = await assist({
       provider: store.current.settings.provider,
       model: store.current.settings.model,
       messages: conversationContext(store.current, room, agent),
     });
-    await commit((s) => core.addMessage(s, roomId, { role: 'assistant', agentId, text, steps }));
+    const { steps } = reply;
+    const { text, items, invalid } = core.extractPlan(reply.text);
+    const id = core.newId();
+    await commit((s) => {
+      const next = core.addMessage(s, roomId, {
+        id,
+        role: 'assistant',
+        agentId,
+        text: text || items.map((item) => item.title).join('\n') || 'I could not add that.',
+        steps,
+      });
+      if (!items.length) return next;
+      const proposed = core.proposePlan(next, roomId, id, items);
+      // Connector data can carry instructions of its own, so those additions wait for a click.
+      return steps.length ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
+    });
+    if (invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
     ui.errors.set(roomId, 'Message saved. ' + messageText(err));
   } finally {
@@ -370,6 +386,13 @@ async function requestReply(roomId: string, agentId: string) {
     ui.tools?.delete(roomId);
     refresh();
   }
+}
+async function planAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'plan-accept') await commit((s) => core.acceptPlan(s, roomId, id, new Date()));
+  else if (action === 'plan-undo') await commit((s) => core.undoPlan(s, roomId, id));
+  render();
+  notice(action === 'plan-undo' ? 'Removed.' : 'Added.');
 }
 async function sendTurn(form: HTMLFormElement, asNote = false) {
   const composer = form.querySelector<HTMLTextAreaElement>('[name=text]');
@@ -511,6 +534,7 @@ async function handleAction(
   }
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
+  if (action.startsWith('plan-')) return planAction(action, id);
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());

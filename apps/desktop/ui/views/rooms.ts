@@ -1,3 +1,4 @@
+import { planCard } from './plan-card.js';
 import {
   unreadCount,
   type Agent,
@@ -301,6 +302,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
         e(m.text) +
         '</p>' +
         stepStrip(m.steps) +
+        planCard(s, m) +
         btn('extract-task', saved ? 'View task' : 'Create task', {
           id: m.id,
           className: 'turn-task',

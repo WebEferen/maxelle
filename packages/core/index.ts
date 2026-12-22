@@ -21,6 +21,7 @@ export type * from './types.js';
 export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './overlaps.js';
+export * from './plan.js';
 export * from './threads.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
@@ -277,6 +278,8 @@ export function addTask(state: Workspace, input: TaskInput): Workspace {
     state.tasks.some(
       (task) =>
         task.title === values.title &&
+        task.date === values.date &&
+        task.time === values.time &&
         task.source?.roomId === source.roomId &&
         task.source?.messageId === source.messageId,
     )

@@ -1,3 +1,4 @@
+import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeAssistant } from './decode-assistant.js';
 import type {
   Agent,
@@ -106,6 +107,24 @@ export function parseSteps(value: unknown): MessageStep[] {
   const steps = list(value, 'message.steps', step);
   return steps.length <= 12 ? steps : invalid('message.steps');
 }
+function plan(value: unknown): MessagePlan {
+  const v = object(value, 'message.plan');
+  if (v.state !== 'added' && v.state !== 'proposed' && v.state !== 'undone')
+    return invalid('message.plan.state');
+  const items = list(
+    v.items,
+    'message.plan.items',
+    (item) => decodePlanItem(item) ?? invalid('message.plan.items'),
+  );
+  const refs = list(v.refs, 'message.plan.refs', (entry): PlanRef => {
+    const ref = object(entry, 'message.plan.refs');
+    if (ref.kind !== 'task' && ref.kind !== 'event') return invalid('message.plan.refs');
+    return { kind: ref.kind, id: id(ref.id) };
+  });
+  return items.length <= 8 && refs.length <= 8
+    ? { state: v.state, items, refs }
+    : invalid('message.plan');
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -117,6 +136,7 @@ function message(value: unknown): Message {
     text: required(v.text, 'message.text', 32000),
     createdAt: instant(v.createdAt),
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
+    ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
   };
 }
 function roomGroup(value: unknown): RoomGroup {

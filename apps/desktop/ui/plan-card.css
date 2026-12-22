@@ -1,0 +1,48 @@
+.plan-card {
+  width: min(100%, 420px);
+  margin-top: 12px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 16px;
+  background: linear-gradient(140deg, rgb(255 255 255 / 7%), rgb(255 255 255 / 2%));
+}
+.plan-card ul {
+  margin: 0;
+  padding: 6px 14px;
+  list-style: none;
+}
+.plan-card li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.plan-card li + li {
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
+.plan-icon {
+  display: grid;
+  flex: none;
+  color: #c9c9c9;
+}
+.plan-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.plan-copy strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.plan-copy small,
+.plan-foot {
+  color: #b4b4b4;
+  font-size: 13px;
+}
+.plan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px 6px 14px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+}
