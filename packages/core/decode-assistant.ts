@@ -213,5 +213,12 @@ export function decodeAssistant(value: unknown): AssistantState {
             ? v.keptOverlaps.slice(-50).map((key) => text(key, 'keptOverlaps', 400))
             : invalid('keptOverlaps'),
         }),
+    ...(v.quietHabits === undefined
+      ? {}
+      : {
+          quietHabits: Array.isArray(v.quietHabits)
+            ? v.quietHabits.slice(-50).map((key) => text(key, 'quietHabits', 700))
+            : invalid('quietHabits'),
+        }),
   };
 }

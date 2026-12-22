@@ -6,6 +6,7 @@ export interface Idea {
   days: readonly number[];
   time: string;
   instruction: string;
+  agentId?: string;
 }
 export interface ToolIdea extends Idea {
   /** The connector the idea reads from. */

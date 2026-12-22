@@ -79,6 +79,8 @@ export interface AssistantState {
   actions: AssistantAction[];
   /** Overlapping meetings the user chose to keep. */
   keptOverlaps?: string[];
+  /** Suggestions from habits the user turned down. */
+  quietHabits?: string[];
 }
 
 export const assistantLimits = {

@@ -68,7 +68,7 @@ import {
   memoryView,
   type ActivityContext,
 } from './activity.js';
-import { waitingLine } from './activity-model.js';
+import { homeNote } from './views/activity.js';
 import { WaitingLine } from './waiting.js';
 import { searchesWeb } from '@maxelle/providers/catalog';
 import { movable } from './movable.js';
@@ -209,6 +209,9 @@ const modelPanel = createModelPanel({
 });
 const waiting = new WaitingLine();
 const follow = new ThreadFollow();
+/** The suggestion on Home, and the one the person moved on from. */
+let shownNote = '';
+let noteAfter = '';
 /** The person's last message in the open conversation. A new one means they want to see the end. */
 let lastSent = '';
 const growing = new GrowingReply(draftText, follow);
@@ -349,13 +352,12 @@ async function runAssistant() {
   const busy =
     dialog.open ||
     app.querySelector('.jx-menu__trigger[aria-expanded="true"], .mention-list:not([hidden])');
-  // Home only redraws when its one line changes, so typing there is never interrupted.
+  // Home only redraws when what it says changes, so typing there is never interrupted.
   const stale =
     ui.page === 'activity' ||
     ui.page === 'memory' ||
     (ui.page === 'home' &&
-      ((app.querySelector('.team-waiting span')?.textContent ?? '') !==
-        waitingLine(store.current, assistant) ||
+      (shownNote !== homeNote(store.current, assistant, noteAfter) ||
         (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
   if (!busy && stale) render(true);
   else if (!onboardingActive()) activityRendered(activityContext(), ui.page);
@@ -557,7 +559,10 @@ function render(background = false) {
     body = views.settingsView(store.current, settingsDraft(), chooserState(), permissions.state);
   else if (ui.page === 'team')
     body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
-  else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant), native);
+  else {
+    shownNote = homeNote(store.current, assistant, noteAfter);
+    body = homeView(store.current, ui.selected, shownNote, native);
+  }
   const page = ui.page === 'room' ? 'room:' + ui.roomId : ui.page;
   const held = page === renderedPage ? focusSelector(document.activeElement) : '';
   renderedPage = page;
@@ -1021,6 +1026,21 @@ async function checkAutomations() {
 }
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
+  if (action === 'habit-automate') {
+    const habit = core.habits(store.current, new Date()).find((entry) => entry.key === id);
+    if (habit?.kind !== 'repeat') return;
+    return modal(
+      'New automation',
+      automationForm(store.current, undefined, {
+        title: habit.request.replace(/\s+/g, ' ').slice(0, 40).trim(),
+        hint: '',
+        days: habit.weekdays,
+        time: habit.time,
+        instruction: habit.request,
+        agentId: habit.agentId,
+      }),
+    );
+  }
   if (action === 'automation-new')
     return modal('New automation', automationForm(store.current, undefined, findIdea(id)));
   if (!item) return;
@@ -1240,6 +1260,11 @@ async function handleAction(
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
+    case 'home-note-next':
+      noteAfter = id;
+      render();
+      app.querySelector<HTMLElement>('.home-note-next')?.focus({ preventScroll: true });
+      break;
     case 'call-start':
       // A dictation in progress gives up the microphone.
       voiceEscape();

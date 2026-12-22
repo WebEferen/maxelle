@@ -1,5 +1,5 @@
 import type { Agent, Workspace } from '@maxelle/core';
-import { escapeText as e, icon, menu } from '@maxelle/design-system';
+import { escapeText as e, menu } from '@maxelle/design-system';
 import { agentArt, dateKey } from './view-helpers.js';
 import { composer } from './composer.js';
 import { modelLine } from './model-line.js';
@@ -58,11 +58,6 @@ export function nextToday(state: Workspace, now = new Date()): string {
   return ahead ? `Next: ${ahead.title}, ${ahead.start}` : '';
 }
 
-const waitingLink = (text: string) =>
-  text
-    ? `<button type="button" class="team-waiting" data-key="waiting" data-action="go" data-id="activity"><i aria-hidden="true"></i><span>${e(text)}</span>${icon('arrow')}</button>`
-    : '';
-
 const nextLink = (text: string) =>
   text
     ? `<button type="button" class="jx-button jx-button--ghost home-next" data-action="go" data-id="calendar"><span>${e(text)}</span></button>`
@@ -71,14 +66,14 @@ const nextLink = (text: string) =>
 export function homeView(
   state: Workspace,
   selectedId: string,
-  waiting = '',
+  note = '',
   dictation = false,
 ): string {
   const agents = state.agents;
   const selected = agents.find((a) => a.id === selectedId) ?? agents[0];
   return `<div class="team-workspace">
       <h1>Who are we talking to?</h1>
-      <div class="home-art"><div class="art-body" aria-hidden="true">${piece(selected)}</div><button type="button" class="home-about" data-action="team-profile" data-id="${e(selected.id)}" aria-label="About ${e(selected.name)}" title="About ${e(selected.name)}"></button></div>
+      <div class="home-art"><div class="art-body" aria-hidden="true">${piece(selected)}</div><button type="button" class="home-about" data-action="team-profile" data-id="${e(selected.id)}" aria-label="About ${e(selected.name)}" title="About ${e(selected.name)}"></button>${note}</div>
       ${composer({
         id: 'home-compose',
         className: 'team-composer',
@@ -89,6 +84,6 @@ export function homeView(
         who: recipient(agents, selected),
         members: [selected.id],
       })}
-      <div class="team-below">${waitingLink(waiting)}${nextLink(nextToday(state))}</div>
+      <div class="team-below">${nextLink(nextToday(state))}</div>
     </div>`;
 }

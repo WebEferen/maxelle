@@ -1,8 +1,7 @@
 import * as core from '@maxelle/core';
-import type { Brief, BriefFact, Overlap, Reminder, Workspace } from '@maxelle/core';
+import type { Brief, BriefFact, Habit, Overlap, Reminder, Workspace } from '@maxelle/core';
 import type { AttentionCandidate, Routine } from '@maxelle/emotion';
 import type { Assistant } from './assistant.js';
-import { relativeTime } from './relative-time.js';
 
 /** A move approved on this visit, shown in place until the person leaves the page. */
 export interface MovedMeeting {
@@ -16,6 +15,7 @@ export type ForYouItem =
   | { kind: 'ask'; key: string; routine: Routine }
   | { kind: 'brief'; key: string; brief: Brief; opened: boolean }
   | { kind: 'suggestion'; key: string; candidate: AttentionCandidate }
+  | { kind: 'habit'; key: string; habit: Habit }
   | { kind: 'due' | 'upcoming'; key: string; reminder: Reminder };
 
 function upcomingReminders(state: Workspace, now: Date): Reminder[] {
@@ -53,6 +53,8 @@ export function forYouItems(
   const candidate = suggestion?.candidate;
   if (candidate && (suggestion.channel === 'card' || suggestion.channel === 'notification'))
     items.push({ kind: 'suggestion', key: 'suggestion:' + candidate.id, candidate });
+  for (const habit of core.habits(state, now))
+    items.push({ kind: 'habit', key: 'habit:' + habit.key, habit });
   for (const reminder of core.dueReminders(state, now).slice(-6))
     items.push({ kind: 'due', key: 'due:' + reminder.id, reminder });
   for (const reminder of upcomingReminders(state, now).slice(0, 4))
@@ -60,10 +62,13 @@ export function forYouItems(
   return items;
 }
 
-/** Keys that can light the dock dot. An upcoming reminder is not news. */
+/** Keys that can light the dock dot. An upcoming reminder or a habit is not news. */
 export const newsKeys = (items: readonly ForYouItem[]) =>
   items.flatMap((item) =>
-    item.kind === 'upcoming' || item.kind === 'moved' || (item.kind === 'brief' && item.opened)
+    item.kind === 'upcoming' ||
+    item.kind === 'habit' ||
+    item.kind === 'moved' ||
+    (item.kind === 'brief' && item.opened)
       ? []
       : [item.key],
   );
@@ -71,28 +76,44 @@ export const newsKeys = (items: readonly ForYouItem[]) =>
 export const clashHeadline = ({ event, other }: Overlap) =>
   `${event.title} overlaps with ${other.title}`;
 
+const short = (text: string, most: number) => {
+  const line = text.replace(/\s+/g, ' ');
+  return line.length > most ? line.slice(0, most - 1).trimEnd() + '…' : line;
+};
+export const habitHeadline = (habit: Habit) =>
+  habit.kind === 'repeat'
+    ? `You often ask “${short(habit.request, 60)}”`
+    : `You usually open “${short(habit.title, 60)}” around now`;
+
 export function itemHeadline(item: ForYouItem): string {
   if (item.kind === 'clash') return clashHeadline(item.overlap);
   if (item.kind === 'moved') return 'Meeting moved';
   if (item.kind === 'ask') return 'A question about ' + item.routine.title;
   if (item.kind === 'brief') return 'Brief ready for ' + item.brief.title;
   if (item.kind === 'suggestion') return item.candidate.title;
+  if (item.kind === 'habit') return habitHeadline(item.habit);
   return 'Reminder: ' + item.reminder.title;
 }
 
-/** The single line Home shows, or an empty string. */
-export function waitingLine(state: Workspace, assistant: Assistant, now = new Date()): string {
-  const items = forYouItems(state, assistant, now);
-  const waiting = items.filter((item) => newsKeys([item]).length);
-  const first =
-    waiting.find((item) => item.kind === 'brief') ??
-    waiting.find((item) => item.kind === 'clash') ??
-    waiting.find((item) => item.kind === 'ask') ??
-    waiting[0];
-  if (!first) return '';
-  const more = waiting.length - 1;
-  const when = first.kind === 'brief' ? ' · ' + relativeTime(first.brief.startsAt, now) : '';
-  return itemHeadline(first) + when + (more ? ` · ${more} more` : '');
+/** What Home shows by the shape, the most useful first. */
+export function homeItems(state: Workspace, assistant: Assistant, now = new Date()): ForYouItem[] {
+  const order: ForYouItem['kind'][] = [
+    'due',
+    'brief',
+    'clash',
+    'ask',
+    'suggestion',
+    'habit',
+    'upcoming',
+  ];
+  const soon = new Date(now.getTime() + 3 * 3_600_000).toISOString();
+  return forYouItems(state, assistant, now)
+    .filter((item) =>
+      item.kind === 'upcoming'
+        ? item.reminder.at <= soon
+        : item.kind === 'habit' || newsKeys([item]).length > 0,
+    )
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 }
 
 export type FactStatus = 'current' | 'gone' | 'changed' | 'done';
@@ -164,6 +185,13 @@ export function whyOf(state: Workspace, item: ForYouItem): Why | undefined {
         eventRef(state, item.brief.eventId),
         ...item.brief.facts.map((fact) => factSource(state, fact)),
       ]),
+    };
+  }
+  if (item.kind === 'habit') {
+    const { habit } = item;
+    return {
+      reason: `Seen on ${habit.days} days in the last four weeks, around ${habit.time}. This was worked out on this computer.`,
+      sources: [{ kind: 'room', id: habit.roomId, label: habit.title }],
     };
   }
   if (item.kind !== 'ask') return;

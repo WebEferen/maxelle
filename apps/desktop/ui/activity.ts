@@ -49,7 +49,9 @@ function focusAfter(ctx: ActivityContext, index: number) {
   ctx.render();
   const items = globalThis.document?.querySelectorAll<HTMLElement>('.for-item');
   const next = items?.[Math.min(index, items.length - 1)];
-  const target = next?.querySelector<HTMLElement>('.for-actions button') ?? find('#for-you');
+  const target =
+    next?.querySelector<HTMLElement>('.for-actions button') ??
+    find('#for-you, #home-compose textarea');
   target?.focus({ preventScroll: true });
 }
 const indexOfItem = (key: string) =>
@@ -139,6 +141,13 @@ export async function activityAction(action: string, id: string, ctx: ActivityCo
       await ctx.commit((state) => core.keepOverlap(state, id));
       focusAfter(ctx, index);
       ctx.notice('Both stay where they are.');
+      break;
+    }
+    case 'assist-habit-no': {
+      const index = indexOfItem('habit:' + id);
+      await ctx.commit((state) => core.quietHabit(state, id));
+      focusAfter(ctx, index);
+      ctx.notice('Okay. I won’t suggest this again.');
       break;
     }
     case 'assist-yes':

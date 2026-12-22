@@ -23,6 +23,7 @@ export { efforts } from './types.js';
 export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './overlaps.js';
+export * from './habits.js';
 export * from './plan.js';
 export * from './automation-offer.js';
 export * from './connect-offer.js';

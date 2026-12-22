@@ -250,8 +250,11 @@ export function createCalls(deps: CallsDeps) {
     void call.start();
   }
 
+  // A window that is only covered counts as hidden too, so a glance at another app is fine.
+  let away: ReturnType<typeof setTimeout> | undefined;
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) end();
+    clearTimeout(away);
+    if (document.hidden) away = setTimeout(end, 60_000);
   });
   window.addEventListener('pagehide', end);
   // The host says so when closing only hides the window.

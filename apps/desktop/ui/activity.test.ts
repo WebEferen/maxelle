@@ -16,7 +16,7 @@ import {
 } from '@maxelle/core';
 import { Assistant } from './assistant.js';
 import { activityAction, activityView, type ActivityContext } from './activity.js';
-import { factStatus, waitingLine } from './activity-model.js';
+import { factStatus, homeItems } from './activity-model.js';
 import { finishOnboardingState, startOnboarding } from './onboarding.js';
 import { relativeTime } from './relative-time.js';
 import { briefDialog } from './views/activity.js';
@@ -83,7 +83,10 @@ test('a clash is shown with both times and moves only on approval', async () => 
   assert.match(html, /10:30 to 11:00/);
   assert.match(html, /11:00 to 11:30/);
   assert.match(html, /Nothing changes until you approve\. Linked reminders move with it\./);
-  assert.match(waitingLine(box.state, assistant), /Product sync overlaps/);
+  assert.deepEqual(
+    homeItems(box.state, assistant).map((item) => item.kind),
+    ['clash'],
+  );
   assert.equal(box.state.events[1].start, '10:30');
 
   await activityAction('assist-clash-approve', approveId(html), ctx);
@@ -92,7 +95,7 @@ test('a clash is shown with both times and moves only on approval', async () => 
   assert.match(after, /Product sync moved/);
   assert.match(after, /Now 11:00 to 11:30, tomorrow\. 1 linked reminder moved with it\./);
   assert.doesNotMatch(after, /assist-clash-approve/);
-  assert.equal(waitingLine(box.state, assistant), '');
+  assert.deepEqual(homeItems(box.state, assistant), []);
 });
 
 test('a stale proposal is refused with the reason and nothing moves', async () => {

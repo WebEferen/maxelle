@@ -542,38 +542,6 @@
 }
 
 /* The Home line. The dock dot shares the unread style in sections.css. */
-.team-waiting {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  max-width: 100%;
-  margin-top: 10px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  color: #dedede;
-}
-.team-waiting:hover {
-  background: var(--jx-hover);
-  color: #fff;
-}
-.team-waiting i {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: #fff;
-}
-.team-waiting span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.team-waiting svg {
-  width: 14px;
-  height: 14px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .activity-page[data-enter],
   .memory-page[data-enter],
@@ -582,9 +550,6 @@
   }
   .activity-page:not([data-enter]) .for-item[data-enter],
   .note[data-enter],
-  .team-waiting[data-enter] {
-    animation: item-in 240ms ease both;
-  }
   .more-body[data-enter] {
     animation: item-in 180ms ease both;
   }

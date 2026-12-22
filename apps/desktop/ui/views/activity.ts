@@ -21,6 +21,8 @@ import {
   factSource,
   factStatus,
   forYouItems,
+  habitHeadline,
+  homeItems,
   whyOf,
   type ForYouItem,
   type MovedMeeting,
@@ -257,6 +259,25 @@ function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlyS
       extra,
     });
   }
+  if (item.kind === 'habit') {
+    const { habit } = item;
+    const repeat = habit.kind === 'repeat';
+    return card(item, {
+      glyph: repeat ? 'automations' : 'chats',
+      title: e(habitHeadline(habit)),
+      context: e(
+        repeat
+          ? `Around ${habit.time}. I can do it by myself from now on.`
+          : 'Pick it up where you left off?',
+      ),
+      actions:
+        (repeat
+          ? act('habit-automate', 'Set it up', { id: habit.key, variant: 'primary' })
+          : act('assist-open-room', 'Open', { id: habit.roomId, variant: 'primary' })) +
+        act('assist-habit-no', 'Not needed', { id: habit.key, variant: 'ghost' }),
+      extra,
+    });
+  }
   const { reminder } = item;
   const due = item.kind === 'due';
   const open_ = act(`assist-open-${reminder.kind}`, 'Open', {
@@ -293,6 +314,39 @@ function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlyS
           })
         : ''),
   });
+}
+
+/** One thing at a time by the shape on Home. `after` is the key the person moved on from. */
+export function homeNote(
+  state: Workspace,
+  assistant: Assistant,
+  after = '',
+  now = new Date(),
+): string {
+  const items = homeItems(state, assistant, now);
+  const at = (items.findIndex((item) => item.key === after) + 1) % (items.length || 1);
+  const item = items[at];
+  if (!item) return '';
+  const body =
+    item.kind === 'clash'
+      ? // Both times have to be seen before a move is approved, and there is no room for them here.
+        card(item, {
+          glyph: 'calendar',
+          title: e(clashHeadline(item.overlap)),
+          context: 'I found a free time for it.',
+          actions: act('go', 'Review', { id: 'activity', variant: 'primary' }),
+        })
+      : itemView(state, item, now, new Set());
+  const next =
+    items.length > 1
+      ? act('home-note-next', `${at + 1} of ${items.length}`, {
+          id: item.key,
+          variant: 'ghost',
+          aria: `Next suggestion, ${at + 1} of ${items.length} shown`,
+          className: 'home-note-next',
+        })
+      : '';
+  return `<section class="home-note" aria-label="From Maxelle" data-key="note:${e(item.key)}"><ul>${body}</ul>${next}</section>`;
 }
 
 function emptyState(state: Workspace): string {

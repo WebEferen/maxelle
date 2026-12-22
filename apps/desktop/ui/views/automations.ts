@@ -123,7 +123,7 @@ export function automationForm(s: Workspace, item: Automation | undefined, idea?
     selectField('Agent', {
       name: 'agentId',
       options: s.agents,
-      value: item?.agentId ?? s.agents[0].id,
+      value: item?.agentId ?? idea?.agentId ?? s.agents[0].id,
     }) +
     field(
       'What should they do?',
