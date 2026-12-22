@@ -30,6 +30,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
       page,
       roomId: 'r1',
       selected: 'mira',
+      crew: 'mira',
       speaker: 'mira',
       day: '2026-12-22',
       calendarView: 'day',

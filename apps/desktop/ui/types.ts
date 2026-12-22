@@ -22,6 +22,8 @@ export interface UIState {
   page: Page;
   roomId: string;
   selected: string;
+  /** The agent shown on Team. */
+  crew: string;
   speaker: string;
   day: string;
   calendarView: CalendarViewMode;

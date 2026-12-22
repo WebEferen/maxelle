@@ -1,123 +1,143 @@
 import { nextRun, agentWork, type Agent, type Workspace } from '@maxelle/core';
-import { action as btn, escapeText as e } from '@maxelle/design-system';
-import { relativeTime } from '../relative-time.js';
-import { dateKey, prettyDate } from '../view-helpers.js';
+import { action as btn, escapeText as e, icon, type IconName } from '@maxelle/design-system';
+import { capitalize, relativeTime } from '../relative-time.js';
+import { agentArt, dateKey, prettyDate } from '../view-helpers.js';
+import { plural } from './activity.js';
 import { daysText } from './automations.js';
-import { face, studioHead } from './shared.js';
+import { studioHead } from './shared.js';
 
-const most = 4;
+const most = 5;
 
-function column(title: string, rows: string[], empty: string, more = ''): string {
-  return `<section class="crew-column"><h3>${title}${rows.length ? `<span>${rows.length}</span>` : ''}</h3>${
-    rows.length
-      ? `<ul>${rows.slice(0, most).join('')}</ul>${rows.length > most ? more : ''}`
-      : `<p>${empty}</p>`
-  }</section>`;
+interface Live {
+  busy?: ReadonlyMap<string, string>;
+  running?: ReadonlySet<string>;
+  now?: Date;
 }
-const row = (action: string, id: string, title: string, about: string) =>
-  `<li><button type="button" class="crew-row" data-action="${action}" data-id="${e(id)}"><strong>${e(title)}</strong>${about ? `<span>${e(about)}</span>` : ''}</button></li>`;
 
-function agentSection(
-  s: Workspace,
-  agent: Agent,
-  busy: ReadonlyMap<string, string>,
-  running: ReadonlySet<string>,
-  now: Date,
-): string {
-  const { tasks, automations, rooms } = agentWork(s, agent.id);
+function portrait(agent: Agent): string {
+  return ['maxelle', 'mira', 'niko'].includes(agent.id)
+    ? `<span class="crew-art"><img alt="" src="${agentArt(agent.id)}"></span>`
+    : `<span class="crew-art crew-letter" aria-hidden="true"><b>${e(Array.from(agent.name)[0] ?? '')}</b></span>`;
+}
+
+function workOf(s: Workspace, agent: Agent, { busy, running, now = new Date() }: Live) {
+  const work = agentWork(s, agent.id);
   const today = dateKey(now);
-  const late = tasks.filter((task) => task.date && task.date < today).length;
-  const room = rooms.find((item) => busy.get(item.id) === agent.id);
-  const job = automations.find((item) => running.has(item.id));
-  const status = job
-    ? 'Working on ' + job.title
-    : room
-      ? 'Writing in ' + room.title
-      : late
-        ? late + (late === 1 ? ' task is overdue' : ' tasks are overdue')
-        : tasks.length || automations.some((item) => item.enabled)
-          ? 'On duty'
-          : 'Free';
-  const more = (page: string, label: string) =>
-    btn('go', label, { id: page, className: 'text-button' });
-  return `<article class="crew" data-key="crew:${e(agent.id)}" aria-label="${e(agent.name)}">
-    <h2 class="sr-only">${e(agent.name)}</h2>
-    <header><button type="button" class="crew-who" data-action="team-profile" data-id="${e(agent.id)}">${face(agent)}<span class="sr-only">About </span><span><strong>${e(agent.name)}</strong><small>${e(agent.role)}</small></span></button>
-      <span class="crew-status"${job || room ? ' data-active' : ''}><i aria-hidden="true"></i>${e(status)}</span>
-      <div class="crew-actions">${btn('start-with', 'Talk', { id: agent.id, className: 'soft' })}${btn('assign-task', 'Give a task', { id: agent.id, className: 'soft' })}</div></header>
-    <div class="crew-work">${column(
-      'Tasks',
-      tasks.map((task) =>
-        row(
+  return {
+    ...work,
+    late: work.tasks.filter((task) => task.date && task.date < today).length,
+    room: work.rooms.find((room) => busy?.get(room.id) === agent.id),
+    job: work.automations.find((item) => running?.has(item.id)),
+  };
+}
+
+function statusOf({ tasks, automations, late, room, job }: ReturnType<typeof workOf>): string {
+  if (job || room) return 'Working';
+  if (late) return plural(late, 'task') + ' overdue';
+  if (tasks.length) return plural(tasks.length, 'task');
+  const on = automations.filter((item) => item.enabled).length;
+  return on ? plural(on, 'routine') : 'Free';
+}
+
+function row(
+  action: string,
+  id: string,
+  glyph: IconName,
+  title: string,
+  about: string,
+  when: string,
+  state = '',
+): string {
+  return `<li><button type="button" class="crew-row" data-action="${action}" data-id="${e(id)}"${state}><span class="crew-glyph">${icon(glyph)}</span><span class="crew-copy"><strong>${e(title)}</strong><span>${e(about)}</span></span>${when ? `<span class="crew-when">${e(when)}</span>` : ''}</button></li>`;
+}
+
+/** Tasks and routines in one list, in the order they come up. */
+function plate(work: ReturnType<typeof workOf>, now: Date): string {
+  const today = dateKey(now);
+  const items = [
+    ...work.tasks.map((task) => {
+      const late = Boolean(task.date) && task.date < today;
+      const day = !task.date
+        ? ''
+        : task.date === today
+          ? 'Today'
+          : prettyDate(task.date, { month: 'short', day: 'numeric' });
+      return {
+        at: task.date ? new Date(`${task.date}T${task.time || '23:59'}`).getTime() : Infinity,
+        html: row(
           'edit-task',
           task.id,
+          'tasks',
           task.title,
-          [
-            task.date
-              ? task.date === today
-                ? 'Today'
-                : prettyDate(task.date, { month: 'short', day: 'numeric' })
-              : '',
-            task.time,
-          ]
-            .filter(Boolean)
-            .join(', '),
+          late ? 'Task, overdue' : 'Task',
+          [day, task.time].filter(Boolean).join(', '),
+          late ? ' data-late' : '',
         ),
-      ),
-      'Nothing assigned.',
-      more('tasks', 'All tasks'),
-    )}${column(
-      'Routines',
-      automations.map((item) => {
-        const next = nextRun(item, now);
-        return row(
+      };
+    }),
+    ...work.automations.map((item) => {
+      const next = nextRun(item, now);
+      const live = item === work.job;
+      return {
+        at: live ? 0 : (next?.getTime() ?? Infinity),
+        html: row(
           'automation-edit',
           item.id,
+          'automations',
           item.title,
-          `${daysText(item.days)} at ${item.time}, ${next ? 'next ' + relativeTime(next.toISOString(), now) : 'off'}`,
-        );
-      }),
-      'No routines yet.',
-      more('automations', 'All automations'),
-    )}${column(
-      'Conversations',
-      rooms.map((item) =>
-        row(
-          'room',
-          item.id,
-          item.title,
-          relativeTime(item.messages.at(-1)?.createdAt ?? item.createdAt, now),
+          `${daysText(item.days)} at ${item.time}`,
+          live ? 'Running now' : next ? capitalize(relativeTime(next.toISOString(), now)) : 'Off',
+          live ? ' data-live' : '',
         ),
-      ),
-      'No conversations yet.',
-      more('chats', 'All conversations'),
-    )}</div></article>`;
+      };
+    }),
+  ].sort((a, b) => (a.at === b.at ? 0 : a.at - b.at));
+  return items.map((item) => item.html).join('');
 }
 
-/** Who is on the team and what each of them is on. */
-export function teamView(
-  s: Workspace,
-  {
-    busy = new Map<string, string>(),
-    running = new Set<string>(),
-    now = new Date(),
-  }: {
-    busy?: ReadonlyMap<string, string>;
-    running?: ReadonlySet<string>;
-    now?: Date;
-  } = {},
-): string {
+function agentPanel(s: Workspace, agent: Agent, live: Live, now: Date): string {
+  const work = workOf(s, agent, live);
+  const list = plate(work, now);
+  const rooms = work.rooms.slice(0, most).map((room) => {
+    const writing = room === work.room;
+    const last = room.messages.at(-1)?.createdAt ?? room.createdAt;
+    return `<li><button type="button" class="crew-room" data-action="room" data-id="${e(room.id)}"${writing ? ' data-live' : ''}><strong>${e(room.title)}</strong><span>${writing ? 'Writing now' : e(capitalize(relativeTime(last, now)))}</span></button></li>`;
+  });
+  return `<article class="crew-panel" data-key="crew:${e(agent.id)}" aria-labelledby="crew-name">
+    <header><div class="crew-about"><h2 id="crew-name">${e(agent.name)}</h2><p>${e(agent.instructions || agent.role)}</p></div>
+      <div class="crew-actions">${btn('start-with', 'Talk', { id: agent.id, className: 'studio-secondary', pictogram: 'chats' })}${btn('edit-agent', 'Edit', { id: agent.id, className: 'studio-secondary', pictogram: 'edit', aria: 'Edit ' + agent.name })}</div></header>
+    <div class="crew-grid"><section aria-labelledby="crew-work"><h3 id="crew-work">Working on</h3>${
+      list
+        ? `<ul>${list}</ul>`
+        : `<p class="crew-none">Nothing yet. A task happens once, a routine comes back on its own.</p>`
+    }<div class="crew-add">${btn('assign-task', 'Give a task', { id: agent.id, className: 'crew-plus', pictogram: 'plus' })}${btn('assign-routine', 'Add a routine', { id: agent.id, className: 'crew-plus', pictogram: 'plus' })}</div></section>
+    <section aria-labelledby="crew-rooms"><h3 id="crew-rooms">Conversations</h3>${
+      rooms.length
+        ? `<ul>${rooms.join('')}</ul>${work.rooms.length > most ? btn('go', `All ${work.rooms.length} conversations`, { id: 'chats', className: 'crew-plus' }) : ''}`
+        : `<p class="crew-none">You have not talked yet.</p>`
+    }</section></div></article>`;
+}
+
+/** Who is on the team, and what the chosen agent is on. */
+export function teamView(s: Workspace, chosen = '', live: Live = {}): string {
+  const now = live.now ?? new Date();
+  const shown = s.agents.find((agent) => agent.id === chosen) ?? s.agents[0];
+  const cast = s.agents.map((agent) => {
+    const work = workOf(s, agent, { ...live, now });
+    return `<li><button type="button" class="crew-pick" data-action="team-show" data-id="${e(agent.id)}" aria-pressed="${agent === shown}"${work.job || work.room ? ' data-live' : ''}>${portrait(agent)}<strong>${e(agent.name)}</strong><span class="crew-role">${e(agent.role)}</span><span class="crew-status"${work.late ? ' data-late' : ''}>${e(statusOf(work))}</span></button></li>`;
+  });
   return (
     '<section class="page studio-page crew-page">' +
     studioHead(
       'Team',
-      btn('new-agent', 'New agent', { className: 'studio-cta', pictogram: 'plus' }),
+      `<div class="head-actions">${
+        s.agents.length > 1
+          ? btn('start-with', 'Talk to everyone', { id: 'all', className: 'studio-secondary' })
+          : ''
+      }${btn('new-agent', 'New agent', { className: 'studio-cta', pictogram: 'plus' })}</div>`,
     ) +
-    '<p class="page-lead">Your agents and what each of them is working on.</p>' +
-    s.agents.map((agent) => agentSection(s, agent, busy, running, now)).join('') +
-    (s.agents.length > 1
-      ? `<div class="crew-all">${btn('start-with', 'Talk to the whole team', { id: 'all', className: 'soft', pictogram: 'team' })}</div>`
-      : '') +
+    `<ul class="crew-cast" aria-label="Agents">${cast.join('')}</ul>` +
+    (shown ? agentPanel(s, shown, live, now) : '') +
     '</section>'
   );
 }

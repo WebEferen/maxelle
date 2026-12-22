@@ -156,6 +156,7 @@ const ui: UIState = {
   page: 'home',
   roomId: '',
   selected: 'maxelle',
+  crew: 'maxelle',
   speaker: 'maxelle',
   day: dateKey(),
   calendarView: readCalendarView(),
@@ -736,7 +737,7 @@ function render(background = false) {
       accountSection(native ? cloud.view : undefined, new Date()),
     );
   else if (ui.page === 'team')
-    body = teamView(store.current, { busy: ui.busy, running: runningAutomations });
+    body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
   else {
     shownNote = homeNote(store.current, assistant, noteAfter);
     body = homeView(store.current, ui.selected, shownNote, native, trayOf(homeBox));
@@ -1556,6 +1557,23 @@ async function handleAction(
       if (agent) modal('Edit ' + agent.name, views.agentForm(agent));
       break;
     }
+    case 'team-show':
+      ui.crew = id;
+      render();
+      break;
+    case 'assign-routine':
+      modal(
+        'New automation',
+        automationForm(store.current, undefined, {
+          title: '',
+          hint: '',
+          days: [1, 2, 3, 4, 5],
+          time: '09:00',
+          instruction: '',
+          agentId: id,
+        }),
+      );
+      break;
     case 'assign-task':
       recordEditor('task', '', { agentId: id });
       break;
@@ -1804,6 +1822,7 @@ async function handleForm(form: HTMLFormElement) {
           ? core.updateAgent(s, form.dataset.id, agentInput)
           : core.addAgent(s, agentInput),
       );
+      if (!form.dataset.id) ui.crew = store.current.agents.at(-1)?.id ?? ui.crew;
       close();
       render();
       break;
