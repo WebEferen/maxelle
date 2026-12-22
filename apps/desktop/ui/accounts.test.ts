@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { assistantOf, createWorkspace } from '@maxelle/core';
+import type { AccountStatuses, ModelOption } from '../bridge/platform.js';
+import {
+  accountPhase,
+  Accounts,
+  chooseProvider,
+  customModel,
+  pickModel,
+  type AccountBridge,
+  type ModelDraft,
+} from './accounts.js';
+import { finishOnboardingState, startOnboarding } from './onboarding.js';
+import { modelChooser, type ChooserState } from './views/models.js';
+
+const models: ModelOption[] = [
+  { id: 'a', name: 'A', description: 'Small', isDefault: false },
+  { id: 'b', name: 'B <b>', description: '', isDefault: true },
+];
+const out = { state: 'signed-out', label: '', error: '' } as const;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+
+function fake(overrides: Partial<AccountBridge> = {}) {
+  const calls: string[] = [];
+  let statuses: AccountStatuses = { 'codex-sdk': out, 'claude-sdk': out };
+  const bridge: AccountBridge = {
+    statuses: async () => (calls.push('statuses'), statuses),
+    login: async () => {
+      statuses = { ...statuses, 'codex-sdk': { ...out, state: 'signing-in' } };
+    },
+    cancel: async () => {
+      statuses = { ...statuses, 'codex-sdk': out };
+    },
+    logout: async () => {},
+    models: async (provider) => (calls.push('models ' + provider), models),
+    ...overrides,
+  };
+  return {
+    bridge,
+    calls,
+    signIn() {
+      statuses = { ...statuses, 'codex-sdk': { state: 'signed-in', label: 'Plus', error: '' } };
+    },
+  };
+}
+
+test('the default is preselected and an unlisted saved model stays as custom', () => {
+  assert.deepEqual(pickModel(models, '', false), { selected: 'b', value: 'b' });
+  assert.deepEqual(pickModel(models, 'a', false), { selected: 'a', value: 'a' });
+  assert.deepEqual(pickModel(models, 'mine', false), { selected: customModel, value: 'mine' });
+  assert.equal(pickModel(models, '', true).selected, customModel);
+  const draft: ModelDraft = { provider: 'openai', model: 'x', local: false, custom: true };
+  chooseProvider(draft, 'codex-sdk', { provider: 'openai', model: 'x' });
+  assert.deepEqual(draft, { provider: 'codex-sdk', model: '', local: false, custom: false });
+});
+
+test('sign-in is polled only while it waits and the screen is visible', async () => {
+  const { bridge, calls, signIn } = fake();
+  const accounts = new Accounts(bridge, () => {}, 2);
+  const screen = { chooser: true, provider: '', visible: true };
+  accounts.show(screen);
+  await tick();
+  assert.equal(calls.length, 1, 'nothing waits, so no polling');
+
+  await accounts.login('codex-sdk');
+  await tick();
+  assert.ok(calls.length > 2);
+  accounts.show({ ...screen, visible: false });
+  const hidden = calls.length;
+  await tick();
+  assert.equal(calls.length, hidden);
+
+  accounts.show(screen);
+  signIn();
+  await tick();
+  assert.equal(accountPhase(accounts.statuses?.['codex-sdk']), 'signed-in');
+  const done = calls.length;
+  await tick();
+  assert.equal(calls.length, done);
+});
+
+test('leaving the screen stops polling and drops the fetched lists', async () => {
+  const { bridge, calls } = fake();
+  const accounts = new Accounts(bridge, () => {}, 2);
+  accounts.show({ chooser: true, provider: 'openai', visible: true });
+  await accounts.login('codex-sdk');
+  await tick();
+  assert.equal(accounts.models.get('openai')?.state, 'ready');
+  accounts.show({ chooser: false, provider: '', visible: true });
+  const left = calls.length;
+  await tick();
+  assert.equal(calls.length, left);
+  assert.equal(accounts.models.size, 0);
+  assert.equal(accounts.statuses, undefined);
+});
+
+test('a failed sign-in and a failed list say why', async () => {
+  const { bridge } = fake({
+    login: async () => {
+      throw new Error('Browser would not open.');
+    },
+    models: async () => {
+      throw new Error('No key saved.');
+    },
+  });
+  const accounts = new Accounts(bridge, () => {});
+  await accounts.login('claude-sdk');
+  assert.equal(accountPhase(accounts.statuses?.['claude-sdk']), 'failed');
+  await accounts.load('openai');
+  const draft = { provider: 'openai', model: 'kept', local: false, custom: false };
+  const state: ChooserState = {
+    native: true,
+    statuses: accounts.statuses,
+    models: accounts.models,
+    hasKey: false,
+  };
+  const html = modelChooser(draft, state);
+  assert.match(html, /Could not load models: No key saved\./);
+  assert.match(html, /value="kept"/);
+  assert.match(html, /data-action="models-retry"/);
+  assert.match(html, /Browser would not open\.[\s\S]*Try again/);
+});
+
+test('cards come first, the local model is a quiet step aside, previews say why', () => {
+  const state: ChooserState = {
+    native: false,
+    statuses: undefined,
+    models: new Map(),
+    hasKey: false,
+  };
+  const draft = { provider: 'ollama', model: 'llama3.2', local: false, custom: false };
+  const cards = modelChooser(draft, state);
+  assert.match(
+    cards,
+    /ChatGPT[\s\S]*Claude[\s\S]*OpenAI API key[\s\S]*Use a model on this computer/,
+  );
+  assert.match(cards, /Claude Pro and Max plans cannot be used in other apps\./);
+  assert.match(cards, /Signing in needs the desktop app\./);
+  assert.doesNotMatch(cards, /aria-pressed="true"/);
+  assert.match(modelChooser({ ...draft, local: true }, state), /Back to accounts/);
+
+  const listed = modelChooser(
+    { provider: 'codex-sdk', model: '', local: false, custom: false },
+    {
+      native: true,
+      statuses: { 'codex-sdk': { ...out, state: 'signed-in' }, 'claude-sdk': out },
+      models: new Map([['codex-sdk', { state: 'ready', models }]]),
+      hasKey: false,
+    },
+  );
+  assert.match(listed, /B &lt;b&gt;/);
+  assert.match(listed, /value="b" selected/);
+  assert.match(listed, /Enter another model\.\.\./);
+});
+
+test('the first setup answer fills an empty profile and never overwrites one', () => {
+  const draft = startOnboarding(createWorkspace(), false);
+  Object.assign(draft, { name: 'Sam', working: 'I design apps', provider: 'codex-sdk', model: '' });
+  const done = finishOnboardingState(createWorkspace(), draft);
+  assert.equal(done.profile.about, 'I design apps');
+  assert.equal(done.settings.model, 'gpt-5.2-codex');
+  assert.equal(assistantOf(done).memory[0].text, 'About you: I design apps');
+
+  draft.working = 'Something else';
+  assert.equal(finishOnboardingState(done, draft).profile.about, 'I design apps');
+});

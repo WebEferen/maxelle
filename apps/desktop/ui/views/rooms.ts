@@ -1,3 +1,4 @@
+import { micButton } from './mic.js';
 import {
   unreadCount,
   type Agent,
@@ -373,7 +374,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       attrs: { 'aria-label': 'Replying agent' },
     }) +
     '</label><div class="room-actions">' +
-    (ui.native ? btn('voice-open', 'Dictate', { className: 'studio-text' }) : '') +
+    (ui.native ? micButton('chat:' + room.id) : '') +
     btn('keep-note', 'Save note', { className: 'studio-text' }) +
     controlButton({
       type: 'submit',

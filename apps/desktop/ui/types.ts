@@ -44,9 +44,7 @@ export interface IntegrationContext extends DialogContext {
 }
 export interface VoiceContext extends DialogContext {
   hasKey: boolean;
-  roomId: string;
-  fail(error: unknown): void;
-  draft(text: string): void;
+  announce(message: string): void;
 }
 export function isNavigationPage(value: string): value is NavigationPage {
   return routes.some((route) => route === value);

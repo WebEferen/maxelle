@@ -78,8 +78,7 @@ function rememberDrafts(root: HTMLElement) {
   )
     .filter(
       (field) =>
-        !['password', 'checkbox', 'radio', 'hidden'].includes(field.type) &&
-        field.value !== field.defaultValue,
+        !['checkbox', 'radio', 'hidden'].includes(field.type) && field.value !== field.defaultValue,
     )
     .map((field) => ({
       selector: fieldSelector(field),

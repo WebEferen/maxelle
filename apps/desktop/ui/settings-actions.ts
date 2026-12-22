@@ -29,7 +29,6 @@ export async function settingChange(key: string, on: boolean, ctx: ActivityConte
     );
   } else if (key === 'suggestion-notifications') {
     if (on && (await ctx.requestNotifications?.()) !== 'granted') {
-      ctx.render();
       throw new Error(
         'Notifications are unavailable or permission was denied. Check system settings.',
       );

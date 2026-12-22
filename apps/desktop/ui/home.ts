@@ -1,6 +1,7 @@
 import type { Agent, Workspace } from '@maxelle/core';
 import { button, escapeText as e, icon, menu } from '@maxelle/design-system';
 import { agentArt, dateKey, prettyDate } from './view-helpers.js';
+import { micButton } from './views/mic.js';
 
 type AgendaRow = {
   id: string;
@@ -93,7 +94,12 @@ const waitingLink = (text: string) =>
     ? `<button type="button" class="team-waiting" data-key="waiting" data-action="go" data-id="activity"><i aria-hidden="true"></i><span>${e(text)}</span>${icon('arrow')}</button>`
     : '';
 
-export function homeView(state: Workspace, selectedId: string, waiting = ''): string {
+export function homeView(
+  state: Workspace,
+  selectedId: string,
+  waiting = '',
+  dictation = false,
+): string {
   const agents = state.agents;
   const selected = agents.find((a) => a.id === selectedId);
   const target = selected?.id || 'all';
@@ -114,7 +120,7 @@ export function homeView(state: Workspace, selectedId: string, waiting = ''): st
   );
   return `<div class="team-workspace"><section class="team-studio" aria-label="Start a conversation">
       <h1>Who are we talking to?</h1><div class="team-studio-light" aria-hidden="true"></div>${artwork(selected, agents)}
-      <form class="team-composer" id="home-compose"><textarea name="text" rows="1" maxlength="16000" aria-label="Message" placeholder="${e(selected ? `Message ${name}…` : 'Message your team…')}"></textarea><div class="team-compose-controls">${recipientMenu(agents, target, name)}${button({ label: 'Chat', icon: icon('chats'), variant: 'primary', type: 'submit', className: 'team-chat' })}</div></form>${waitingLink(waiting)}
+      <form class="team-composer" id="home-compose"><textarea name="text" rows="1" maxlength="16000" aria-label="Message" placeholder="${e(selected ? `Message ${name}…` : 'Message your team…')}"></textarea><div class="team-compose-controls">${recipientMenu(agents, target, name)}${dictation ? micButton('home') : ''}${button({ label: 'Chat', icon: icon('chats'), variant: 'primary', type: 'submit', className: 'team-chat' })}</div></form>${waitingLink(waiting)}
     </section>${roster(agents, target)}
     <div class="team-plans">${planner({ name: 'Calendar', page: 'calendar', glyph: 'calendar', list: calendar, today, empty: 'No upcoming dates.', add: 'new-event', addLabel: 'Add event' })}${planner({ name: 'To-do', page: 'tasks', glyph: 'tasks', list: tasks.filter((t) => !t.date), today, empty: 'No undated tasks.', add: 'new-task', addLabel: 'Add task' })}</div></div>`;
 }

@@ -10,15 +10,22 @@ import {
   requestNotifications,
   localReply,
   onNotificationOpened,
+  accountStatuses,
+  accountLogin,
+  accountCancel,
+  accountLogout,
+  listModels,
 } from '@maxelle/desktop-platform';
-import { providerDescriptors } from '@maxelle/providers/catalog';
 import {
   integrationAction,
   integrationSubmit,
   integrationView,
   loadIntegrations,
 } from './integrations.js';
-import { voiceAction, voiceDialogClosed } from './voice.js';
+import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
+import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
+import { listedProvider, type ChooserState } from './views/models.js';
+import { switchesSettled } from './settled.js';
 import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
 import { homeView } from './home.js';
 import { Assistant } from './assistant.js';
@@ -35,6 +42,7 @@ import {
   onboardingAction,
   onboardingActive,
   onboardingChange,
+  onboardingDraft,
   onboardingScreen,
   onboardingSubmit,
   startOnboarding,
@@ -88,6 +96,19 @@ const ui: UIState = {
   source: null,
 };
 const store = new WorkspaceStore();
+const accounts = new Accounts(
+  native
+    ? {
+        statuses: accountStatuses,
+        login: accountLogin,
+        cancel: accountCancel,
+        logout: accountLogout,
+        models: listModels,
+      }
+    : undefined,
+  () => render(true),
+);
+let settingsModel: ModelDraft | undefined;
 const assistant = new Assistant({
   current: () => store.current,
   commit,
@@ -194,14 +215,82 @@ function activityContext(): ActivityContext {
     requestNotifications,
   };
 }
+async function saveKey(key: string) {
+  if (!native) throw new Error('API keys can only be saved in the desktop app.');
+  await setApiKey(key);
+  ui.hasKey = true;
+  accounts.forget('openai');
+}
+const chooserState = (): ChooserState => ({
+  native,
+  statuses: accounts.statuses,
+  models: accounts.models,
+  hasKey: ui.hasKey,
+});
+function settingsDraft(): ModelDraft {
+  const { provider, model } = store.current.settings;
+  settingsModel ??= { provider, model, local: provider === 'ollama', custom: false };
+  return settingsModel;
+}
+const modelDraft = () => onboardingDraft() ?? settingsDraft();
+function showModels() {
+  const chooser = !!app.querySelector('[data-chooser]');
+  if (!chooser) settingsModel = undefined;
+  accounts.show({
+    chooser,
+    provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
+    visible: document.visibilityState === 'visible',
+  });
+}
+async function modelAction(action: string, id: string) {
+  const draft = modelDraft();
+  const saved = store.current.settings;
+  switch (action) {
+    case 'model-choose':
+      if (draft.provider !== id) chooseProvider(draft, id, saved);
+      break;
+    case 'model-local':
+      chooseProvider(draft, 'ollama', saved);
+      break;
+    case 'model-cloud': {
+      const account = saved.provider === 'ollama' ? '' : saved.provider;
+      chooseProvider(draft, account, saved);
+      draft.local = false;
+      break;
+    }
+    case 'models-retry':
+      await accounts.load(id);
+      return;
+    case 'model-save-key': {
+      const field = app.querySelector<HTMLInputElement>('input[name="key"]');
+      if (!field?.value.trim()) throw new Error('Enter a key first.');
+      await saveKey(field.value.trim());
+      field.value = '';
+      notice('API key saved.');
+      break;
+    }
+    case 'account-login':
+    case 'account-cancel':
+    case 'account-logout': {
+      if (id !== 'codex-sdk' && id !== 'claude-sdk') return;
+      if (action === 'account-login') {
+        if (draft.provider !== id) chooseProvider(draft, id, saved);
+        await accounts.login(id);
+      } else if (action === 'account-cancel') await accounts.cancel(id);
+      else await accounts.logout(id);
+      // The button that was pressed is gone, so stay on the same card.
+      app
+        .querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`)
+        ?.focus({ preventScroll: true });
+      return;
+    }
+  }
+  render();
+}
 function onboardingContext(): OnboardingContext {
   return {
     ...activityContext(),
-    hasKey: ui.hasKey,
-    saveKey: setApiKey,
-    keySaved: () => {
-      ui.hasKey = true;
-    },
+    saveKey,
     startRoom: (text) => startRoom(text, true, store.current.agents[0]?.id ?? 'all'),
   };
 }
@@ -245,9 +334,10 @@ function fail(err: unknown) {
 }
 /** A background draw skips identical markup so nothing under the person moves. */
 function render(background = false) {
-  const setup = onboardingScreen(store.current, native);
+  const setup = onboardingScreen(store.current, chooserState());
   if (setup) {
     paint(setup, background);
+    rendered();
     return;
   }
   let body;
@@ -259,8 +349,9 @@ function render(background = false) {
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
-  else if (ui.page === 'settings') body = views.settingsView(store.current, ui, native);
-  else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant));
+  else if (ui.page === 'settings')
+    body = views.settingsView(store.current, settingsDraft(), chooserState());
+  else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant), native);
   paint(desktopShell(ui.page, expanded, body), background);
   if (ui.page === 'team') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
@@ -272,6 +363,11 @@ function render(background = false) {
   }
   threadsRendered(threadContext());
   activityRendered(activityContext(), ui.page);
+  rendered();
+}
+function rendered() {
+  showModels();
+  voiceRendered();
 }
 function go(page: Page) {
   close();
@@ -463,7 +559,8 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
-  if (action.startsWith('voice-')) return voiceAction(action, voiceContext());
+  if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
+  if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
     case 'reload':
       window.location.reload();
@@ -598,6 +695,7 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
           'Notifications are unavailable or permission was denied. Check system settings.',
         );
       await commit((s) => core.setSettings(s, { notifications: enabled }));
+      await switchesSettled();
       render();
       if (enabled) await checkReminders();
       break;
@@ -696,34 +794,30 @@ async function handleForm(form: HTMLFormElement) {
       break;
     }
     case 'provider-form':
+      if (!get('provider') || !get('model')) throw new Error('Choose an account and a model.');
       await commit((s) => core.setSettings(s, { provider: get('provider'), model: get('model') }));
+      settingsModel = undefined;
       render();
       notice('Model selection saved.');
       break;
     case 'key-form':
-      if (!native) throw new Error('API keys can only be saved in the desktop app.');
-      await setApiKey(get('key'));
+      await saveKey(get('key'));
       form.reset();
-      ui.hasKey = true;
       render();
       notice('API key saved.');
       break;
   }
 }
 function voiceContext(): VoiceContext {
-  const roomId = ui.roomId;
   return {
     native,
     hasKey: ui.hasKey,
-    roomId,
     modal,
     close,
     notice,
     render,
-    fail,
-    draft: (text) => {
-      ui.drafts.set(roomId, [ui.drafts.get(roomId), text].filter(Boolean).join(' '));
-      render();
+    announce: (message) => {
+      requiredElement<HTMLElement>('#announce').textContent = message;
     },
   };
 }
@@ -741,43 +835,54 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const input = ev.target;
-  if (
-    !(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement) ||
-    input.name !== 'text'
-  )
-    return;
+  if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
+  if (input.id === 'model-name') modelDraft().model = input.value.trim();
+  if (input.name !== 'text') return;
   if (input.form?.id === 'home-compose') homeDraft = input.value;
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
 });
+/** Patches the picker in place, so the list is not rebuilt under the person. */
+function modelChosen(value: string) {
+  const draft = modelDraft();
+  const input = requiredElement<HTMLInputElement>('#model-name');
+  draft.custom = value === customModel;
+  draft.model = draft.custom ? '' : value;
+  input.value = draft.model;
+  input.required = draft.custom;
+  const wrapper = input.closest<HTMLElement>('.model-custom');
+  if (wrapper) wrapper.hidden = !draft.custom;
+  if (draft.custom) input.focus();
+}
+function switchChanged(input: HTMLInputElement) {
+  const key = input.dataset.assist ?? '';
+  const done =
+    key === 'reminders'
+      ? handleAction('notifications', '', document.createElement('button'))
+      : settingChange(key, input.checked, {
+          ...activityContext(),
+          render: () => void switchesSettled().then(() => render()),
+        });
+  done.catch(async (error: unknown) => {
+    // Saving failed: the thumb finishes its move, then slides back before the redraw.
+    await switchesSettled();
+    input.checked = !input.checked;
+    fail(error);
+    await switchesSettled();
+    render();
+  });
+}
 document.addEventListener('change', (ev) => {
   if (!(ev.target instanceof Element)) return;
-  if (onboardingChange(ev.target, onboardingContext())) return;
-  if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist) {
-    const { dataset, checked } = ev.target;
-    const done =
-      dataset.assist === 'reminders'
-        ? handleAction('notifications', '', document.createElement('button'))
-        : settingChange(dataset.assist ?? '', checked, activityContext());
-    done.catch((error: unknown) => {
-      render();
-      fail(error);
-    });
-    return;
-  }
+  if (onboardingChange(ev.target)) return;
+  if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist)
+    return switchChanged(ev.target);
   if (!(ev.target instanceof HTMLSelectElement)) return;
   if (ev.target.name === 'speaker') {
     ui.speaker = ev.target.value;
     render();
     app.querySelector<HTMLSelectElement>('#chat-compose select[name=speaker]')?.focus();
   }
-  if (ev.target.id === 'provider') {
-    const target = ev.target.value;
-    requiredElement<HTMLInputElement>('#model-name').value =
-      target === store.current.settings.provider
-        ? store.current.settings.model
-        : providerDescriptors.find((p) => p.id === target)?.defaultModel || '';
-    requiredElement<HTMLElement>('#provider-hint').textContent = views.providerHint(target, native);
-  }
+  if (ev.target.name === 'modelChoice') modelChosen(ev.target.value);
 });
 document.addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -793,6 +898,10 @@ document.addEventListener('submit', async (ev) => {
   }
 });
 document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && voiceEscape()) {
+    ev.preventDefault();
+    return;
+  }
   if (
     ev.key === 'Enter' &&
     (ev.ctrlKey || ev.metaKey) &&
@@ -814,6 +923,8 @@ window.addEventListener('focus', () => {
   checkIssueRule();
   scheduleAssistant(0);
 });
+document.addEventListener('visibilitychange', showModels);
+window.addEventListener('pagehide', () => voiceEscape());
 window.addEventListener('storage', (ev) => {
   if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
 });
