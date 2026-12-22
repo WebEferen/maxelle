@@ -37,6 +37,13 @@ export interface Known {
 export interface SyncState {
   cursor: number;
   known: Record<string, Known>;
+  /** Whose API keys were exchanged so far. */
+  vault?: string[];
+}
+/** The API keys this device holds, for the providers it can use. */
+export interface Vault {
+  names: string[];
+  values: Record<string, string>;
 }
 export const freshState = (): SyncState => ({ cursor: 0, known: {} });
 
@@ -55,6 +62,12 @@ function envelope(value: unknown): Envelope {
   return { key, value: fields };
 }
 
+/** The state is kept next to the workspace, so it holds a mark of an API key and never the key. */
+const vaultKey = 'key:';
+const markOf = async (keys: Keys, value: string): Promise<Fields> => ({
+  mark: await keys.name('mark:' + value),
+});
+
 const agreed = (state: SyncState): Records =>
   new Map(
     Object.values(state.known).flatMap(({ key, value }) => (value ? [[key, value] as const] : [])),
@@ -69,8 +82,40 @@ export async function synchronize(
   before: SyncState,
   keys: Keys,
   send: Send,
-): Promise<{ workspace: Workspace; state: SyncState }> {
-  const state: SyncState = { cursor: before.cursor, known: { ...before.known } };
+  /** Nothing means that API keys stay out of it. */
+  vault?: Vault,
+): Promise<{ workspace: Workspace; state: SyncState; vault: Record<string, string> }> {
+  const names = [...(vault?.names ?? [])].sort();
+  const mine = (key: string) => names.includes(key.slice(vaultKey.length));
+  // Keys that were left out before are only found by reading everything again.
+  const fresh = names.some((name) => !before.vault?.includes(name));
+  const state: SyncState = {
+    cursor: fresh ? 0 : before.cursor,
+    known: Object.fromEntries(
+      Object.entries(before.known).filter(([, { key }]) => !key.startsWith(vaultKey) || mine(key)),
+    ),
+    vault: names,
+  };
+  // Only a new device reads from the start, so first make sure the copy was not erased meanwhile.
+  if (fresh && before.cursor) await send({ proof: keys.proof, cursor: before.cursor, push: [] });
+  const values: Record<string, string> = { ...vault?.values };
+  /** The same rules as for other records: the first copy stays, and a new key beats a removal. */
+  const receive = async (id: string, key: string, seq: number, value: Fields | null) => {
+    if (!mine(key)) return;
+    const name = key.slice(vaultKey.length);
+    const ours = values[name];
+    const untouched = same(
+      state.known[id]?.value ?? null,
+      ours === undefined ? null : await markOf(keys, ours),
+    );
+    if (typeof value?.value === 'string') values[name] = value.value;
+    else if (untouched) delete values[name];
+    state.known[id] = {
+      key,
+      seq,
+      value: typeof value?.value === 'string' ? await markOf(keys, value.value) : null,
+    };
+  };
   let current = workspace;
   let push: Change[] = [];
   let sent = new Map<string, Known>();
@@ -87,11 +132,15 @@ export async function synchronize(
         if ((state.known[id]?.seq ?? 0) >= seq) continue;
         if (sealed === null) {
           const key = state.known[id]?.key;
-          if (key) incoming.set(id, { key, seq, value: null });
+          if (key?.startsWith(vaultKey)) await receive(id, key, seq, null);
+          else if (key) incoming.set(id, { key, seq, value: null });
+          // Deleted before this device joined. A record it still holds goes on top of this version.
+          else state.known[id] = { key: '', seq, value: null };
           continue;
         }
         const { key, value } = envelope(await keys.open(id, sealed));
-        incoming.set(id, { key, seq, value });
+        if (key.startsWith(vaultKey)) await receive(id, key, seq, value);
+        else incoming.set(id, { key, seq, value });
       }
       state.cursor = answer.cursor;
       if (!answer.more) break;
@@ -113,13 +162,18 @@ export async function synchronize(
       const next = assemble(current, records, old);
       if (!same(next, current)) current = next;
     }
-    ({ push, sent } = await changes(current, state, keys));
-    if (!push.length) return { workspace: current, state };
+    ({ push, sent } = await changes(current, state, keys, values));
+    if (!push.length) return { workspace: current, state, vault: values };
   }
   throw new Error('Another device keeps changing the same data. Try again in a moment.');
 }
 
-async function changes(workspace: Workspace, state: SyncState, keys: Keys) {
+async function changes(
+  workspace: Workspace,
+  state: SyncState,
+  keys: Keys,
+  values: Record<string, string>,
+) {
   const records = split(workspace);
   const ids = new Map(Object.entries(state.known).map(([id, { key }]) => [key, id]));
   const push: Change[] = [];
@@ -137,9 +191,20 @@ async function changes(workspace: Workspace, state: SyncState, keys: Keys) {
     if (same(state.known[id]?.value, value)) continue;
     add(id, key, value, await keys.seal(id, { key, value }));
   }
+  for (const [name, value] of Object.entries(values)) {
+    if (full()) return { push, sent };
+    const key = vaultKey + name;
+    const id = ids.get(key) ?? (await keys.name(key));
+    const mark = await markOf(keys, value);
+    if (same(state.known[id]?.value, mark)) continue;
+    add(id, key, mark, await keys.seal(id, { key, value: { value } }));
+  }
   for (const [id, { key, value }] of Object.entries(state.known)) {
     if (full()) break;
-    if (value && !records.has(key)) add(id, key, null, null);
+    const held = key.startsWith(vaultKey)
+      ? Object.hasOwn(values, key.slice(vaultKey.length))
+      : records.has(key);
+    if (value && !held) add(id, key, null, null);
   }
   return { push, sent };
 }

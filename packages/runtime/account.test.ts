@@ -115,7 +115,12 @@ test('the first device makes a code and the second one needs it', async () => {
   const laptop = device(request);
   assert.equal(laptop.account.status().state, 'off');
   assert.equal(await laptop.signIn('ann'), true);
-  assert.deepEqual(laptop.account.status(), { state: 'on', label: 'ann@example.com', error: '' });
+  assert.deepEqual(laptop.account.status(), {
+    state: 'on',
+    label: 'ann@example.com',
+    error: '',
+    keys: true,
+  });
   laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
   await laptop.sync();
 
@@ -131,6 +136,37 @@ test('the first device makes a code and the second one needs it', async () => {
   await other.account.act('code', { code: (await laptop.code()).toLowerCase() });
   await other.sync();
   assert.equal(other.workspace.tasks[0]?.title, 'Pay rent');
+});
+
+test('API keys travel sealed, and only while the switch is on', async () => {
+  const { request } = await world();
+  const bodies: string[] = [];
+  const watched: typeof fetch = (input, init) => {
+    bodies.push(typeof init?.body === 'string' ? init.body : '');
+    return request(input, init);
+  };
+  const laptop = device(watched);
+  await laptop.signIn('ann');
+  const exchange = async (from: typeof laptop, openai: string | null) => {
+    const { ticket, apiKeys } = (await from.account.act('sync', {
+      workspace: from.workspace,
+      apiKeys: { openai },
+    })) as { ticket: string; apiKeys?: { openai: string | null } };
+    await from.account.act('keep', { ticket });
+    return apiKeys;
+  };
+  assert.equal(await exchange(laptop, 'sk-from-the-laptop'), undefined);
+  assert.ok(!bodies.join().includes('sk-from-the-laptop'));
+  assert.ok(![...laptop.secrets.values()].join().includes('sk-from-the-laptop'));
+
+  const other = device(watched);
+  await other.signIn('ann');
+  await other.account.act('code', { code: await laptop.code() });
+  await other.account.act('keys-off', {});
+  assert.equal(other.account.status().keys, false);
+  assert.equal(await exchange(other, null), undefined);
+  await other.account.act('keys-on', {});
+  assert.deepEqual(await exchange(other, null), { openai: 'sk-from-the-laptop' });
 });
 
 test('the window waits until the sign-in is complete', async () => {

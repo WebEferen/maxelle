@@ -283,3 +283,91 @@ test('a scanned code is the one that was shown, and other QR codes are ignored',
   assert.equal(pairCode(pairText(code)), code);
   assert.equal(pairCode('https://example.com/' + code), undefined);
 });
+
+test('API keys follow the person, and a device that cannot use one leaves it alone', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const device = (names: string[], values: Record<string, string> = {}) => {
+    let state = freshState();
+    let workspace = createWorkspace();
+    const self = {
+      values,
+      state: () => state,
+      async sync(on = true) {
+        const result = await synchronize(
+          workspace,
+          state,
+          keys,
+          (body) => synchronizeAccount(sql, 'user_1', JSON.parse(JSON.stringify(body))),
+          on ? { names, values: self.values } : undefined,
+        );
+        ({ state, workspace } = result);
+        if (on) self.values = result.vault;
+      },
+    };
+    return self;
+  };
+  const phone = device(['openai', 'anthropic'], { openai: 'one', anthropic: 'two' });
+  const laptop = device(['openai']);
+  const tablet = device(['openai', 'anthropic']);
+  await phone.sync();
+  await laptop.sync();
+  assert.deepEqual(laptop.values, { openai: 'one' });
+  await laptop.sync();
+  await tablet.sync();
+  assert.deepEqual(tablet.values, { openai: 'one', anthropic: 'two' });
+  assert.ok(!JSON.stringify(tablet.state()).includes('"two"'));
+
+  // Turning it off on one device removes nothing anywhere.
+  await laptop.sync(false);
+  await phone.sync();
+  assert.deepEqual(phone.values, { openai: 'one', anthropic: 'two' });
+
+  await laptop.sync();
+
+  // A removed key goes everywhere, unless another device replaced it in the meantime.
+  phone.values = {};
+  tablet.values = { openai: 'one', anthropic: 'three' };
+  await phone.sync();
+  await tablet.sync();
+  assert.deepEqual(tablet.values, { anthropic: 'three' });
+  await laptop.sync();
+  assert.deepEqual(laptop.values, {});
+  await phone.sync();
+  assert.deepEqual(phone.values, { anthropic: 'three' });
+});
+
+test('starting to sync API keys does not bring back an erased copy', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  const laptop = new Device(sql, keys);
+  await laptop.sync();
+  await removeAccount(sql, 'user_1');
+  await assert.rejects(
+    synchronize(
+      laptop.workspace,
+      laptop.state,
+      keys,
+      (body) => synchronizeAccount(sql, 'user_1', body),
+      { names: ['openai'], values: { openai: 'one' } },
+    ),
+    { status: 410 },
+  );
+  assert.equal((await db.query('select 1 from accounts')).rows.length, 0);
+});
+
+test('a device that joins again keeps what another one deleted meanwhile', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const laptop = new Device(sql, keys, addTask(createWorkspace(), { id: 't', title: 'Rent' }));
+  await laptop.sync();
+  const phone = new Device(sql, keys);
+  await phone.sync();
+  phone.workspace = { ...phone.workspace, tasks: [] };
+  await phone.sync();
+  laptop.state = freshState();
+  await laptop.sync();
+  await phone.sync();
+  assert.equal(laptop.workspace.tasks[0]?.title, 'Rent');
+  assert.equal(phone.workspace.tasks[0]?.title, 'Rent');
+});

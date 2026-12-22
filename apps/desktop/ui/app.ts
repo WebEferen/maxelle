@@ -268,7 +268,11 @@ const cloud = new CloudSync({
   status: cloudStatus,
   step: cloudStep,
   enter: cloudEnterCode,
-  sync: cloudSync,
+  sync: async (workspace) => {
+    const answer = await cloudSync(workspace);
+    if (answer.keysChanged) ui.hasKey = (await providerStatus()).hasKey;
+    return answer;
+  },
   keep: cloudKeep,
   current: () => store.current,
   visible: () => document.hasFocus(),
@@ -552,6 +556,7 @@ async function saveKey(key: string) {
   if (!native) throw new Error('API keys can only be saved in the desktop app.');
   await setApiKey(key);
   ui.hasKey = true;
+  cloud.soon();
   accounts.forget('openai');
 }
 const chooserState = (): ChooserState => ({
@@ -1818,6 +1823,7 @@ async function handleAction(
     case 'forget-key':
       await forgetApiKey();
       ui.hasKey = false;
+      cloud.soon();
       render();
       notice('API key removed.');
       break;
@@ -2048,10 +2054,12 @@ function switchChanged(input: HTMLInputElement) {
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
       : key === 'reminders'
         ? handleAction('notifications', '', document.createElement('button'), false)
-        : settingChange(key, input.checked, {
-            ...activityContext(),
-            render: () => void switchesSettled().then(() => render()),
-          });
+        : key === 'cloud-keys'
+          ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
+          : settingChange(key, input.checked, {
+              ...activityContext(),
+              render: () => void switchesSettled().then(() => render()),
+            });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();

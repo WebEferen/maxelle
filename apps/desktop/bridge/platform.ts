@@ -220,19 +220,26 @@ export interface CloudAccount {
   state: 'off' | 'signing-in' | 'code' | 'on';
   label: string;
   error: string;
+  /** Whether API keys are part of the encrypted copy. */
+  keys: boolean;
 }
+export type CloudStep = 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off';
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
-  const { state, label, error } = value;
+  const { state, label, error, keys } = value;
   if (state !== 'off' && state !== 'signing-in' && state !== 'code' && state !== 'on')
     return unexpected('account');
-  return { state, label: String(label ?? ''), error: String(error ?? '') };
+  return {
+    state,
+    label: String(label ?? ''),
+    error: String(error ?? ''),
+    keys: keys !== false,
+  };
 }
 export const cloudStatus = async (): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('GET', '/v1/account'));
-export const cloudStep = async (
-  step: 'sign-in' | 'cancel' | 'leave' | 'erase',
-): Promise<CloudAccount> => cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
+export const cloudStep = async (step: CloudStep): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
 export const cloudEnterCode = async (code: string): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/code', { code }));
 export async function cloudCode(): Promise<string> {
@@ -241,11 +248,12 @@ export async function cloudCode(): Promise<string> {
 }
 export async function cloudSync(
   workspace: Workspace,
-): Promise<{ ticket: string; workspace?: Workspace }> {
+): Promise<{ ticket: string; workspace?: Workspace; keysChanged: boolean }> {
   const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
   if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
   return {
     ticket: value.ticket,
+    keysChanged: value.keysChanged === true,
     ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
   };
 }

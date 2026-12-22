@@ -305,7 +305,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ) => Some(Method::POST),
         (
             "POST",
-            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "leave" | "erase"],
+            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "leave" | "erase" | "keys-on" | "keys-off"],
         ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
@@ -373,6 +373,46 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
     Ok(key)
 }
 
+/// The renderer sends a workspace only. The key joins here, and what comes back leaves here.
+async fn attach_synced_key(body: &mut Value) -> Result<Option<String>, String> {
+    validate_sync_request(body)?;
+    // A locked store must not stop the rest from syncing.
+    let Ok(key) = crate::provider::read_key().await else {
+        return Ok(None);
+    };
+    body["apiKeys"] = serde_json::json!({ "openai": key });
+    Ok(key)
+}
+
+fn validate_sync_request(body: &Value) -> Result<(), String> {
+    let fields = body.as_object().ok_or("Expected a workspace.")?;
+    if fields.len() != 1 || !fields.contains_key("workspace") {
+        return Err("The sync request contains unsupported fields.".into());
+    }
+    Ok(())
+}
+
+fn take_synced_key(reply: &mut Value) -> Option<Value> {
+    reply.as_object_mut()?.remove("apiKeys")?.get("openai").cloned()
+}
+
+async fn sync(app: AppHandle, method: Method, mut body: Value) -> Result<Value, String> {
+    let sent = attach_synced_key(&mut body).await?;
+    let mut reply = send(app, method, SYNC.into(), Some(body), None).await?;
+    let Some(next) = take_synced_key(&mut reply) else {
+        return Ok(reply);
+    };
+    // A key saved or removed meanwhile is newer. The next exchange carries it.
+    if crate::provider::read_key().await? == sent {
+        match next {
+            Value::String(key) => crate::provider::set_api_key(key).await?,
+            _ => crate::provider::forget_api_key().await?,
+        }
+        reply["keysChanged"] = Value::Bool(true);
+    }
+    Ok(reply)
+}
+
 /// Only OpenAI's own model list needs the saved key.
 async fn attach_listing_credential(body: &mut Value) -> Result<Option<String>, String> {
     if validate_listing_request(body)? != "openai" {
@@ -405,6 +445,9 @@ pub async fn runtime_request(
     let method = route(&method, &path).ok_or("Unsupported integration route.")?;
     if method != Method::POST && body.is_some() {
         return Err("This route does not accept a request body.".into());
+    }
+    if path == SYNC {
+        return sync(app, method, body.ok_or("Expected a workspace.")?).await;
     }
     let model_key = if is_model_route(&path) {
         let request = body.as_mut().ok_or("Expected a model request.")?;
@@ -581,6 +624,18 @@ mod tests {
             assert!(validate_listing_request(&request).is_err());
         }
         assert!(validate_listing_request(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn synced_keys_never_pass_through_the_renderer() {
+        let valid = serde_json::json!({"workspace":{}});
+        assert!(validate_sync_request(&valid).is_ok());
+        let supplied = serde_json::json!({"workspace":{},"apiKeys":{"openai":"renderer-supplied"}});
+        assert!(validate_sync_request(&supplied).is_err());
+        let mut reply = serde_json::json!({"ticket":"t","apiKeys":{"openai":"sk-other-device"}});
+        assert_eq!(take_synced_key(&mut reply).unwrap(), "sk-other-device");
+        assert!(!reply.to_string().contains("sk-other-device"));
+        assert!(take_synced_key(&mut reply).is_none());
     }
 
     #[test]
