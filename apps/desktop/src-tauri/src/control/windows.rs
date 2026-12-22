@@ -460,6 +460,33 @@ impl Host {
         Ok(Value::Null)
     }
 
+    /// Waits for a place to type, because a new window takes a moment to appear and letters
+    /// sent before that are lost. Tells whether the field is a secret one.
+    fn focused_field(&self) -> Result<bool, String> {
+        let automation = self.automation()?;
+        let end = Instant::now() + Duration::from_millis(2500);
+        loop {
+            if let Ok(focused) = automation.get_focused_element() {
+                // Editors that draw themselves report only a pane, a group or a custom control.
+                if matches!(
+                    focused.get_control_type(),
+                    Ok(ControlType::Edit
+                        | ControlType::Document
+                        | ControlType::ComboBox
+                        | ControlType::Pane
+                        | ControlType::Group
+                        | ControlType::Custom)
+                ) {
+                    return Ok(focused.is_password().unwrap_or(false));
+                }
+            }
+            if Instant::now() > end {
+                return Err("No text field is active. Click one first.".into());
+            }
+            nap(40);
+        }
+    }
+
     fn type_text(&mut self, reference: usize, value: &str, add: bool) -> Result<Value, String> {
         self.guard()?;
         const SECRET: &str = "Only the person fills in this field. Use hand_over.";
@@ -484,12 +511,7 @@ impl Host {
             self.chord(if add { "ctrl+end" } else { "ctrl+a" })?;
             nap(20);
         }
-        let secret = self
-            .automation()?
-            .get_focused_element()
-            .and_then(|focused| focused.is_password())
-            .unwrap_or(false);
-        if secret {
+        if self.focused_field()? {
             return Err(SECRET.into());
         }
         if value.is_empty() {
@@ -557,7 +579,30 @@ impl Host {
         {
             return Err("Use open to switch apps.".into());
         }
+        let focus = |helper: &Self| {
+            let automation = helper.automation.as_ref()?;
+            automation.get_focused_element().ok()?.get_runtime_id().ok()
+        };
+        let app = front()?.exe;
+        let before = focus(self);
         self.chord(keys)?;
+        // These open a window or a field. The next action is meant for it, not for the old one.
+        let opens = matches!(
+            wanted.replace(' ', "").replace("cmd", "ctrl").as_str(),
+            "ctrl+n" | "ctrl+t" | "ctrl+o" | "ctrl+f" | "ctrl+l" | "ctrl+k"
+        );
+        let end = Instant::now() + Duration::from_millis(900);
+        while opens && Instant::now() < end && focus(self) == before {
+            nap(30);
+        }
+        // A new window of the same app is still the app the person agreed to.
+        if opens {
+            if let Ok(now) = front() {
+                if now.exe == app {
+                    self.window = now.window.0 as isize;
+                }
+            }
+        }
         Ok(Value::Null)
     }
 

@@ -574,6 +574,30 @@ impl Host {
         Ok(Value::Null)
     }
 
+    /// Waits for a place to type, because a new window takes a moment to appear and letters
+    /// sent before that are lost. Returns the subrole of the field.
+    fn focused_field(&self) -> Result<String, String> {
+        let app = application(self.pid);
+        let end = Instant::now() + Duration::from_millis(2500);
+        loop {
+            if let Some(focused) = attribute(&app, "AXFocusedUIElement") {
+                let read = |name| attribute(&focused, name).and_then(|value| text(&value));
+                let role = read("AXRole").unwrap_or_default();
+                // Editors that draw themselves report only a group or a web area.
+                if matches!(
+                    role.as_str(),
+                    "AXTextArea" | "AXTextField" | "AXComboBox" | "AXWebArea" | "AXGroup"
+                ) {
+                    return Ok(read("AXSubrole").unwrap_or_default());
+                }
+            }
+            if Instant::now() > end {
+                return Err("No text field is active. Click one first.".into());
+            }
+            nap(40);
+        }
+    }
+
     fn type_text(&mut self, reference: usize, value: &str, add: bool) -> Result<Value, String> {
         self.guard()?;
         if reference > 0 {
@@ -596,12 +620,7 @@ impl Host {
             self.chord(if add { "cmd+down" } else { "cmd+a" })?;
             nap(20);
         }
-        let front = application(self.pid);
-        let secret = attribute(&front, "AXFocusedUIElement")
-            .and_then(|focused| attribute(&focused, "AXSubrole"))
-            .and_then(|subrole| text(&subrole))
-            .is_some_and(|subrole| subrole == "AXSecureTextField");
-        if secret {
+        if self.focused_field()? == "AXSecureTextField" {
             return Err("Only the person fills in this field. Use hand_over.".into());
         }
         if value.is_empty() {
@@ -664,7 +683,24 @@ impl Host {
         {
             return Err("Use open to switch apps.".into());
         }
+        let app = application(self.pid);
+        let focus = || {
+            (
+                attribute(&app, "AXFocusedWindow"),
+                attribute(&app, "AXFocusedUIElement"),
+            )
+        };
+        let before = focus();
         self.chord(keys)?;
+        // These open a window or a field. The next action is meant for it, not for the old one.
+        let opens = matches!(
+            keys.to_lowercase().replace(' ', "").as_str(),
+            "cmd+n" | "cmd+t" | "cmd+o" | "cmd+f" | "cmd+l" | "cmd+k"
+        );
+        let end = Instant::now() + Duration::from_millis(900);
+        while opens && Instant::now() < end && focus() == before {
+            nap(30);
+        }
         Ok(Value::Null)
     }
 
