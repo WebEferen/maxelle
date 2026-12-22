@@ -59,3 +59,43 @@ if (dialog && trailer && open) {
     sync();
   });
 }
+
+const cards = [...document.querySelectorAll<HTMLElement>('.card')];
+const seen = new IntersectionObserver(
+  (entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      target.removeAttribute('data-waiting');
+      seen.unobserve(target);
+    }
+  },
+  { threshold: 0.55 },
+);
+for (const card of cards) {
+  if (card.getBoundingClientRect().top < innerHeight / 2) continue;
+  card.setAttribute('data-waiting', '');
+  seen.observe(card);
+}
+
+let queued = false;
+/** How far the next card has slid over each one, from 0 to 1. */
+function cover(): void {
+  queued = false;
+  const tops = cards.map((card) => card.offsetTop);
+  cards.forEach((card, index) => {
+    const next = tops[index + 1];
+    const covered =
+      next === undefined ? 0 : (tops[index]! + card.offsetHeight - next) / card.offsetHeight;
+    card.style.setProperty('--cover', Math.min(Math.max(covered, 0), 1).toFixed(3));
+  });
+}
+addEventListener(
+  'scroll',
+  () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(cover);
+  },
+  { passive: true },
+);
+cover();

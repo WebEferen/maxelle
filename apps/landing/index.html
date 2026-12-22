@@ -103,58 +103,50 @@
           <h2 id="decides-title">How it decides</h2>
           <p>Proactive, with a short leash. You hold the other end.</p>
         </header>
-        <ol class="moments">
-          <li class="moment">
-            <div class="moment-copy">
+        <ol class="stack">
+          <li class="card card-notice">
+            <div class="card-copy">
               <h3>It notices a routine</h3>
               <p>
                 When you keep doing the same thing at the same time, that pattern becomes a
                 candidate. Nothing happens yet.
               </p>
             </div>
-            <figure class="shot">
-              <div class="glass">
-                <p class="glass-title">Activity</p>
-                <ul class="log">
-                  <li><time>Thu 3 Sep, 15:52</time>Opened the sprint notes</li>
-                  <li><time>Thu 10 Sep, 15:47</time>Opened the sprint notes</li>
-                  <li><time>Thu 17 Sep, 15:55</time>Opened the sprint notes</li>
-                </ul>
+            <figure class="scene">
+              <div class="weeks" aria-hidden="true">
+                <b>M</b><b>T</b><b>W</b><b>T</b><b>F</b><b>S</b><b>S</b> <i></i><i></i><i></i
+                ><i data-week="1"></i><i></i><i></i><i></i><i></i><i></i><i></i><i data-week="2"></i
+                ><i></i><i></i><i></i><i></i><i></i><i></i><i data-week="3"></i><i></i><i></i><i></i
+                ><i></i><i></i><i></i><i data-week="4"></i><i></i><i></i><i></i>
               </div>
+              <figcaption>Sprint notes, opened four Thursdays in a row</figcaption>
             </figure>
           </li>
-          <li class="moment">
-            <div class="moment-copy">
+          <li class="card card-ask">
+            <div class="card-copy">
               <h3>It asks once</h3>
               <p>A plain question, with a plain way to decline. No setup screen, no nagging.</p>
             </div>
-            <figure class="shot">
-              <div class="glass glass-ask">
-                <img src="./assets/maxelle-icon.png" alt="" width="44" height="44" />
-                <div>
-                  <p>
-                    You usually read the sprint notes on Thursdays before 16:00. Want a brief ready
-                    by then?
-                  </p>
-                  <p class="chips">
-                    <span class="chip chip-primary">Yes, prepare it</span>
-                    <span class="chip">No</span>
-                  </p>
-                </div>
-              </div>
+            <figure class="scene">
+              <img src="./assets/maxelle-icon.png" alt="" width="72" height="72" />
+              <p class="bubble">
+                You usually read the sprint notes on Thursdays before 16:00. Want a brief ready by
+                then?
+              </p>
+              <p class="replies"><span class="reply-yes">Yes, prepare it</span><span>No</span></p>
             </figure>
           </li>
-          <li class="moment">
-            <div class="moment-copy">
+          <li class="card card-brief">
+            <div class="card-copy">
               <h3>It prepares a private brief</h3>
               <p>
                 What was agreed, what is still open and the next decision, with the sources. It
                 waits in your workspace until you open it.
               </p>
             </div>
-            <figure class="shot">
-              <div class="glass">
-                <p class="glass-title">Sprint review <small>Thursday, 16:00</small></p>
+            <figure class="scene">
+              <div class="sheet">
+                <p class="sheet-title">Sprint review <small>Thursday, 16:00</small></p>
                 <dl>
                   <dt>Agreed</dt>
                   <dd>Ship the route map before the audio guide.</dd>
@@ -163,25 +155,21 @@
                   <dt>Next decision</dt>
                   <dd>Pick a date for the walking test.</dd>
                 </dl>
-                <p class="chips">
-                  <span class="chip">Sprint notes</span><span class="chip">Issue 42</span>
-                </p>
+                <p class="sources"><span>Sprint notes</span><span>Issue 42</span></p>
               </div>
             </figure>
           </li>
-          <li class="moment">
-            <div class="moment-copy">
+          <li class="card card-quiet">
+            <div class="card-copy">
               <h3>It stays quiet after a no</h3>
               <p>
                 Decline, and that suggestion is dropped. No second try dressed up as a reminder.
               </p>
             </div>
-            <figure class="shot">
-              <div class="glass glass-quiet">
-                <p class="glass-title">Activity</p>
-                <p>Brief for sprint notes: you said no.</p>
-                <p class="quiet">Nothing else to show.</p>
-              </div>
+            <figure class="scene">
+              <p class="bubble">Want a brief ready by then?</p>
+              <p class="answer">No</p>
+              <figcaption>Nothing else to show.</figcaption>
             </figure>
           </li>
         </ol>

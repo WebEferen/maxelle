@@ -315,21 +315,295 @@ a.jx-button {
 .section-head p {
   max-width: 30ch;
 }
-.moment {
+.stack {
+  display: grid;
+  gap: 24px;
+}
+.card {
+  --cover: 0;
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: clamp(28px, 7vw, 112px);
   align-items: center;
-  padding-block: clamp(40px, 5vw, 64px);
-  border-top: 1px solid var(--jx-edge-soft);
+  gap: clamp(28px, 6vw, 96px);
+  min-height: 560px;
+  padding: clamp(26px, 5vw, 72px);
+  border: 1px solid #333;
+  border-radius: 36px;
+  background: #181818;
+  overflow: hidden;
 }
-.moment-copy {
+.card-copy {
   display: grid;
-  gap: 16px;
+  gap: 18px;
+  align-self: end;
 }
-.moment-copy p {
-  max-width: 42ch;
+.card-copy h3 {
+  max-width: 10ch;
+  font-size: clamp(2.3rem, 4.8vw, 4.2rem);
+  line-height: 0.98;
 }
+.card-copy p {
+  max-width: 38ch;
+}
+.card-ask {
+  background: #2a2a2a;
+  border-color: #474747;
+}
+.card-brief {
+  background: #ececec;
+  border-color: #fff;
+}
+.card-brief .card-copy h3 {
+  color: #141414;
+}
+.card-brief .card-copy p {
+  color: #4a4a4a;
+}
+.card-quiet {
+  background: #0c0c0c;
+}
+.decides .caption {
+  margin-top: 28px;
+  padding-top: 0;
+  border: 0;
+}
+.scene {
+  display: grid;
+  gap: 22px;
+}
+.scene figcaption {
+  font-size: 0.9rem;
+  color: var(--jx-ink-muted);
+}
+
+.weeks {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(6px, 1vw, 12px);
+}
+.weeks b {
+  font: 600 0.8rem var(--jx-font-body);
+  text-align: center;
+  color: var(--jx-ink-muted);
+}
+.weeks b:nth-of-type(4) {
+  color: #fff;
+}
+.weeks i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #262626;
+}
+.weeks [data-week] {
+  background: #f2f2f2;
+  box-shadow: 0 0 34px rgb(255 255 255 / 28%);
+}
+
+.bubble {
+  justify-self: start;
+  padding: 22px 26px;
+  border-radius: 28px 28px 28px 8px;
+  background: #f2f2f2;
+  font: 560 clamp(1.15rem, 1.9vw, 1.55rem) / 1.35 var(--jx-font-display);
+  letter-spacing: -0.02em;
+  color: #141414;
+}
+.replies {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.replies span,
+.answer {
+  padding: 13px 22px;
+  border: 1px solid #6a6a6a;
+  border-radius: 999px;
+  font-weight: 650;
+  color: #fff;
+}
+.replies .reply-yes {
+  border-color: #fff;
+  background: #fff;
+  color: #141414;
+}
+
+.sheet {
+  display: grid;
+  gap: 24px;
+  padding: clamp(22px, 3vw, 38px);
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 30px 60px rgb(0 0 0 / 16%);
+  rotate: 1.5deg;
+}
+.sheet-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  font: 600 1.5rem var(--jx-font-display);
+  letter-spacing: -0.03em;
+  color: #141414;
+}
+.sheet small,
+.sheet dt {
+  font: 600 0.82rem var(--jx-font-body);
+  letter-spacing: 0;
+  color: #5e5e5e;
+}
+.sheet dl {
+  display: grid;
+  gap: 4px;
+}
+.sheet dd {
+  padding-bottom: 14px;
+  color: #141414;
+}
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sources span {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #ececec;
+  font-size: 0.82rem;
+  font-weight: 620;
+  color: #222;
+}
+
+.card-quiet .bubble {
+  border: 1px dashed #5c5c5c;
+  background: none;
+  color: #a3a3a3;
+}
+.answer {
+  justify-self: end;
+  background: #2a2a2a;
+}
+.card-quiet figcaption {
+  padding-top: 34px;
+  text-align: center;
+}
+
+/* Each card slides over the one before it, only where a whole card fits on the screen. */
+@media (min-width: 861px) and (min-height: 720px) {
+  .stack {
+    gap: 80px;
+  }
+  .card {
+    position: sticky;
+    top: 104px;
+    height: min(600px, 100svh - 140px);
+  }
+}
+@media (max-width: 860px) {
+  .card {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    gap: 40px;
+    border-radius: 28px;
+  }
+  .card-copy {
+    align-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    scale: calc(1 - var(--cover) * 0.07);
+    translate: 0 calc(var(--cover) * -26px);
+    transform-origin: 50% 0;
+  }
+  .card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: #0b0b0b;
+    opacity: calc(var(--cover) * 0.6);
+    pointer-events: none;
+  }
+  /* The script marks cards that wait for their turn. Without it every scene is simply complete. */
+  .card :is([data-week], .scene > *, .sheet dt, .sheet dd, .sources) {
+    transition:
+      opacity 0.5s ease,
+      background-color 0.4s ease,
+      box-shadow 0.4s ease,
+      transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  .card[data-waiting] [data-week] {
+    background: #262626;
+    box-shadow: none;
+    transform: scale(0.7);
+  }
+  [data-week='1'] {
+    transition-delay: 0.15s !important;
+  }
+  [data-week='2'] {
+    transition-delay: 0.5s !important;
+  }
+  [data-week='3'] {
+    transition-delay: 0.85s !important;
+  }
+  [data-week='4'] {
+    transition-delay: 1.2s !important;
+  }
+  .card-ask[data-waiting] .scene > *,
+  .card-quiet[data-waiting] .answer,
+  .card-quiet[data-waiting] figcaption {
+    opacity: 0;
+    transform: translateY(28px) scale(0.96);
+  }
+  .card-ask .bubble,
+  .card-quiet .answer {
+    transition-delay: 0.25s;
+  }
+  .card-ask .replies {
+    transition-delay: 0.7s;
+  }
+  .card-quiet[data-waiting] .bubble {
+    background-color: #f2f2f2;
+    color: #141414;
+  }
+  .card-quiet .bubble {
+    transition-delay: 0.8s;
+  }
+  .card-quiet figcaption {
+    transition-delay: 1.3s;
+  }
+  .card-ask:not([data-waiting]) .reply-yes {
+    animation: press 0.5s 1.7s ease;
+  }
+  .card-brief[data-waiting] .sheet {
+    transform: translateY(90px) rotate(5deg);
+  }
+  .card-brief[data-waiting] :is(dt, dd, .sources) {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  .sheet :is(dt, dd):nth-of-type(1) {
+    transition-delay: 0.35s;
+  }
+  .sheet :is(dt, dd):nth-of-type(2) {
+    transition-delay: 0.6s;
+  }
+  .sheet :is(dt, dd):nth-of-type(3) {
+    transition-delay: 0.85s;
+  }
+  .sources {
+    transition-delay: 1.1s !important;
+  }
+  @keyframes press {
+    45% {
+      scale: 0.92;
+    }
+  }
+}
+
 .shot {
   position: relative;
   isolation: isolate;
@@ -354,8 +628,7 @@ a.jx-button {
     0 20px 44px rgb(0 0 0 / 34%);
   font-size: 0.92rem;
 }
-.glass p,
-.glass dd {
+.glass p {
   color: var(--jx-ink);
 }
 .glass .glass-title {
@@ -367,10 +640,7 @@ a.jx-button {
   font: 570 1.15rem var(--jx-font-display);
   letter-spacing: -0.02em;
 }
-.glass small,
-.glass dt,
-.log time,
-.glass .quiet {
+.glass small {
   font: 500 0.78rem var(--jx-font-body);
   color: var(--jx-ink-muted);
 }
@@ -380,48 +650,6 @@ a.jx-button {
   gap: 4px 12px;
   padding-block: 11px;
   border-top: 1px solid var(--jx-edge-soft);
-}
-.glass dl {
-  display: grid;
-  grid-template-columns: 7.5rem minmax(0, 1fr);
-  gap: 10px 12px;
-}
-.glass dt {
-  line-height: 1.9;
-}
-.glass-ask {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  border-radius: 30px;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.glass-ask .chips {
-  margin-top: 18px;
-}
-.chip {
-  padding: 6px 14px;
-  border: 1px solid var(--jx-edge);
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 650;
-}
-.chip-primary {
-  background: #ededed;
-  border-color: #ededed;
-  color: #141414;
-}
-.glass-quiet {
-  background: transparent;
-  border-style: dashed;
-  box-shadow: none;
-}
-.glass .quiet {
-  padding-block: 20px 4px;
-  text-align: center;
 }
 .caption {
   padding-top: 20px;
@@ -543,7 +771,6 @@ a.jx-button {
     justify-self: center;
     width: min(70%, 380px);
   }
-  .moment,
   .growth,
   .learned,
   .privacy dl > div {
@@ -574,17 +801,7 @@ a.jx-button {
     right: -40%;
     top: -4%;
   }
-  .log li,
-  .glass dl {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .glass dl {
-    gap: 2px;
-  }
-  .glass dt:not(:first-child) {
-    margin-top: 10px;
-  }
-  .glass-ask {
+  .log li {
     grid-template-columns: minmax(0, 1fr);
   }
 }
