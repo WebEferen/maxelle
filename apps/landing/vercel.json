@@ -5,6 +5,7 @@
   "buildCommand": "cd ../.. && npm run build:landing",
   "outputDirectory": "dist",
   "cleanUrls": true,
+  "regions": ["fra1"],
   "redirects": [
     {
       "source": "/download",
