@@ -192,7 +192,7 @@ function permissionSection(s: Workspace, now: Date, system: SystemPermissions): 
           'Sign-ins and other data that websites keep in the built-in browser.',
           act('web-forget', 'Forget all', {
             variant: 'ghost',
-            aria: 'Forget the sign-ins and data of all websites',
+            aria: 'Forget all website sign-ins and data',
           }),
         ),
       ) +
