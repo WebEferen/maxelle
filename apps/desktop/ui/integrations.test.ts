@@ -107,8 +107,8 @@ test('a tile puts a problem before what works and ignores parts not set up', () 
 });
 
 test('token instructions fall back to the connector help text', () => {
-  assert.ok(tokenGuide('jira').steps.length > 2);
-  assert.deepEqual(tokenGuide('other', 'Use a read key.').steps, ['Use a read key.']);
+  assert.deepEqual(tokenGuide({ tokenHelp: 'Use a read key.' }).steps, ['Use a read key.']);
+  assert.equal(tokenGuide().steps.length, 1);
 });
 
 test('tool results render as fields and never as markup', () => {

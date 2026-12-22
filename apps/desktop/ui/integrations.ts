@@ -14,7 +14,6 @@ import {
   icon,
   input as controlInput,
   titleBlock,
-  type IconName,
   toggle,
 } from '@maxelle/design-system';
 import type { IntegrationContext } from './types.js';
@@ -32,6 +31,7 @@ import {
   partStatus,
   serviceStatus,
   services,
+  connectorMark,
   tokenGuide,
   webhookSteps,
   type Check,
@@ -57,6 +57,7 @@ type SourcePayload = {
 const previewCatalog: ConnectorCatalogEntry[] = [
   {
     id: 'github',
+    icon: 'github',
     name: 'GitHub',
     kind: 'mcp',
     url: 'https://api.githubcopilot.com/mcp/',
@@ -77,6 +78,7 @@ const previewCatalog: ConnectorCatalogEntry[] = [
   },
   {
     id: 'jira',
+    icon: 'jira',
     name: 'Jira MCP',
     kind: 'mcp',
     url: 'https://mcp.atlassian.com/v2/mcp',
@@ -87,6 +89,7 @@ const previewCatalog: ConnectorCatalogEntry[] = [
   },
   {
     id: 'linear',
+    icon: 'linear',
     name: 'Linear MCP',
     kind: 'mcp',
     url: 'https://mcp.linear.app/mcp/readonly',
@@ -97,6 +100,7 @@ const previewCatalog: ConnectorCatalogEntry[] = [
   },
   {
     id: 'microsoft-learn',
+    icon: 'learn',
     name: 'Microsoft Learn',
     kind: 'mcp',
     url: 'https://learn.microsoft.com/api/mcp',
@@ -247,29 +251,8 @@ const stateOf = (part: Part) =>
 const statusBody = (state: PartStatus) =>
   `<strong><i aria-hidden="true"></i>${e(state.label)}</strong>${state.detail ? `<small>${e(state.detail)}</small>` : ''}`;
 
-const marks: Readonly<Record<string, IconName | undefined>> = {
-  'apple-calendar': 'calendar',
-  'google-calendar': 'calendar',
-  'apple-mail': 'mail',
-  gmail: 'mail',
-  'apple-notes': 'note',
-  'apple-reminders': 'tasks',
-  'apple-contacts': 'user',
-};
-function mark(service: Service) {
-  const glyph = (['github', 'jira', 'linear'] as const).find((name) => name === service.key);
-  const plain = marks[service.key];
-  if (plain) return `<span class="integration-mark" aria-hidden="true">${icon(plain)}</span>`;
-  const known = !glyph && service.key !== 'microsoft-learn' && service.parts[0].entry;
-  if (known && known.kind === 'mcp')
-    return `<span class="integration-mark integration-letter" aria-hidden="true">${e(
-      service.name
-        .replace(/^(?:Apple|Google) /, '')
-        .slice(0, 1)
-        .toUpperCase(),
-    )}</span>`;
-  return `<span class="integration-mark" aria-hidden="true">${icon(glyph ?? (service.key === 'microsoft-learn' ? 'learn' : service.parts[0].role === 'tools' ? 'mcp' : 'webhook'))}</span>`;
-}
+const mark = ({ parts }: Service) =>
+  `<span class="integration-mark" aria-hidden="true">${parts[0].entry || parts[0].role === 'tools' ? connectorMark(parts[0].entry) : icon('webhook')}</span>`;
 
 function connectorTile(service: Service) {
   const state = serviceStatus(service.parts.map((part) => ({ part, state: stateOf(part) })));
@@ -351,7 +334,7 @@ function requireReady(ctx: IntegrationContext) {
     throw new Error('Open an available desktop integrations service to continue.');
 }
 
-function passwordField(required: boolean, guide = tokenGuide('')) {
+function passwordField(required: boolean, guide = tokenGuide()) {
   return field(
     required ? guide.label : 'New access token (optional)',
     controlInput({
@@ -368,7 +351,7 @@ function passwordField(required: boolean, guide = tokenGuide('')) {
   );
 }
 
-const steps = (list: string[]) =>
+const steps = (list: readonly string[]) =>
   `<ol class="guide-steps">${list.map((step) => `<li>${e(step)}</li>`).join('')}</ol>`;
 const connect = (label: string) =>
   controlButton({ type: 'submit', variant: 'primary', label, className: 'primary' });
@@ -413,12 +396,12 @@ function connectorPart(service: Service, part: Part): string {
   const heading = service.parts.length > 1 ? `<h3>${partTitle[part.role]}</h3>` : '';
   const wrap = (body: string) => `<section class="connector-part">${heading}${body}</section>`;
   const tokenForm = (kind: 'install' | 'update', id: string, label: string, name = '') => {
-    const guide = tokenGuide(entry?.id ?? '', entry?.tokenHelp);
+    const guide = tokenGuide(entry);
     return `<form class="stack" id="integration-${kind}" data-id="${e(id)}">${name ? `<input type="hidden" name="name" value="${e(name)}">` : ''}${passwordField(true, guide)}<p class="integration-field-help">Stored encrypted on this computer. It never reaches a model.</p><details class="connector-guide"><summary>Where do I get this?</summary>${steps(guide.steps)}</details>${controlButton({ type: 'submit', variant: 'primary', label, className: 'primary', disabled: off })}</form>`;
   };
   const signIn = (id: string) => {
     if (entry?.access === 'own-app') {
-      const guide = tokenGuide(id);
+      const guide = tokenGuide(entry);
       return `<form class="stack" id="integration-own-app" data-id="${e(id)}">${(
         [
           ['clientId', 'Client ID'],

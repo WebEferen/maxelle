@@ -72,7 +72,7 @@ export function homeView(
   const agents = state.agents;
   const selected = agents.find((a) => a.id === selectedId) ?? agents[0];
   return `<div class="team-workspace">
-      <h1>Who are we talking to?</h1>
+      <h1>What can we do today?</h1>
       <div class="home-art"><div class="art-body" aria-hidden="true">${piece(selected)}</div><button type="button" class="home-about" data-action="team-profile" data-id="${e(selected.id)}" aria-label="About ${e(selected.name)}" title="About ${e(selected.name)}"></button>${note}</div>
       ${composer({
         id: 'home-compose',

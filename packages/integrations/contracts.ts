@@ -14,6 +14,38 @@ export interface FoundServer {
 export type AppleApp = 'mail' | 'calendar' | 'reminders' | 'notes' | 'contacts';
 export type JsonObject = Record<string, unknown>;
 
+/** How to get a key or register an app, shown next to the field that asks for it. */
+export interface ConnectorGuide {
+  label: string;
+  placeholder: string;
+  steps: readonly string[];
+}
+export const connectorIcons = [
+  'calendar',
+  'mail',
+  'note',
+  'tasks',
+  'user',
+  'learn',
+  'github',
+  'jira',
+  'linear',
+] as const;
+export type ConnectorIcon = (typeof connectorIcons)[number];
+interface Look {
+  /** The service's logo: the d of one SVG path drawn on a 24 by 24 grid, in one colour. */
+  logo?: string;
+  /** One of Maxelle's own icons, for a service whose logo may not be used. */
+  icon?: ConnectorIcon;
+}
+/** The path ends up in markup, so nothing but path commands and numbers gets through. */
+export const isLogo = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= 12_000 &&
+  /^[Mm][MmZzLlHhVvCcSsQqTtAae\d\s,.+-]+$/.test(value);
+export const isConnectorIcon = (value: unknown): value is ConnectorIcon =>
+  connectorIcons.some((icon) => icon === value);
+
 export function isObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -22,7 +54,7 @@ export function isConnectorKind(value: unknown): value is ConnectorKind {
   return value === 'mcp' || value === 'github-webhook' || value === 'webhook';
 }
 
-export interface ConnectorCatalogEntry {
+export interface ConnectorCatalogEntry extends Look {
   id: string;
   name: string;
   kind: ConnectorKind;
@@ -30,6 +62,7 @@ export interface ConnectorCatalogEntry {
   description: string;
   requiresToken: boolean;
   tokenHelp?: string;
+  guide?: ConnectorGuide;
   access: Access;
   category: Category;
 }
@@ -48,7 +81,7 @@ export interface InboxEvent extends EventDetails {
   receivedAt: string;
 }
 
-interface ManifestMetadata {
+interface ManifestMetadata extends Look {
   id: string;
   name: string;
   description?: string;
@@ -61,6 +94,7 @@ export interface McpDefinition extends ManifestMetadata {
   readOnlyTools: Iterable<string>;
   headers?: Readonly<Record<string, string>>;
   tokenHelp?: string;
+  guide?: ConnectorGuide;
   /** A token shaped like email:api_token is sent as Basic auth. */
   basicAuth?: boolean;
   access?: Access;

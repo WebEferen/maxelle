@@ -17,6 +17,8 @@ export interface ConnectProgress {
   phase: 'looking' | 'choose' | 'ready' | 'waiting' | 'working' | 'done' | 'failed';
   options: Option[];
   target?: Target;
+  /** The catalogue's own words and logo, when it knows the service. */
+  known?: ConnectorCatalogEntry;
   access?: Access;
   /** The service also takes a key, for people who prefer one. */
   takesKey: boolean;
@@ -176,9 +178,11 @@ export class Connects {
     this.#set(entry, { phase: 'choose', options });
   }
 
-  #known(entry: Entry, { id, name, url, access, tokenHelp }: ConnectorCatalogEntry): void {
+  #known(entry: Entry, known: ConnectorCatalogEntry): void {
+    const { id, name, url, access, tokenHelp } = known;
     this.#set(entry, {
       phase: 'ready',
+      known,
       target: { provider: id, name: name.replace(/ MCP$/, ''), url },
       access,
       takesKey: !!tokenHelp,
@@ -190,6 +194,7 @@ export class Connects {
     if (known) return this.#known(entry, known);
     this.#set(entry, {
       phase: 'working',
+      known: undefined,
       target: { provider, name, url },
       text: 'Checking the address',
     });

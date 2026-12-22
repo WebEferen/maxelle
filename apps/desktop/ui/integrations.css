@@ -435,10 +435,10 @@
 .connectors [hidden] {
   display: none;
 }
-.integration-letter {
+.mark-letter {
   font-size: 20px;
   font-weight: 700;
 }
-.connector .integration-letter {
+.connector .mark-letter {
   font-size: 24px;
 }

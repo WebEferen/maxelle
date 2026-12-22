@@ -1,9 +1,10 @@
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { ApiError } from './errors.js';
-import { appleServices, signInServices } from './services.js';
-import { verifyGitHubWebhook } from './github-webhook.js';
+import { connectors } from './connectors/index.js';
 import {
+  isConnectorIcon,
+  isLogo,
   isObject,
   type ConnectorDefinition,
   type ConnectorManifest,
@@ -41,109 +42,21 @@ export function checkUrl(raw: unknown): string {
   return url.href;
 }
 
-const githubTools = new Set([
-  'get_me',
-  'get_file_contents',
-  'list_commits',
-  'get_commit',
-  'list_branches',
-  'list_tags',
-  'get_tag',
-  'get_release_by_tag',
-  'get_latest_release',
-  'list_releases',
-  'issue_read',
-  'list_issues',
-  'search_issues',
-  'pull_request_read',
-  'list_pull_requests',
-  'search_pull_requests',
-  'search_repositories',
-  'search_code',
-  'list_issue_types',
-]);
-const learnTools = new Set([
-  'microsoft_docs_search',
-  'microsoft_docs_fetch',
-  'microsoft_code_sample_search',
-]);
-// Jira tools the v2 endpoint exposes directly. The generic executeRead router is left out
-// because its target tool cannot be checked here.
-const jiraTools = new Set([
-  'atlassianUserInfo',
-  'getAccessibleAtlassianResources',
-  'getJiraIssue',
-  'searchJiraIssuesUsingJql',
-]);
-const presets: ConnectorDefinition[] = [
-  ...(process.platform === 'darwin' ? appleServices : []),
-  ...signInServices,
-  {
-    id: 'github',
-    name: 'GitHub MCP',
-    kind: 'mcp',
-    url: 'https://api.githubcopilot.com/mcp/',
-    description: 'Read repository files, issues, and pull requests using a scoped GitHub token.',
-    requiresToken: true,
-    category: 'developer',
-    readOnlyTools: githubTools,
-    headers: { 'X-MCP-Readonly': 'true' },
-  },
-  {
-    id: 'microsoft-learn',
-    name: 'Microsoft Learn',
-    kind: 'mcp',
-    url: 'https://learn.microsoft.com/api/mcp',
-    description: 'Search and read Microsoft technical documentation.',
-    requiresToken: false,
-    category: 'developer',
-    readOnlyTools: learnTools,
-  },
-  {
-    id: 'jira',
-    name: 'Jira MCP',
-    kind: 'mcp',
-    url: 'https://mcp.atlassian.com/v2/mcp',
-    description: 'Search and read Jira work items through the Atlassian MCP server.',
-    requiresToken: true,
-    tokenHelp:
-      'Paste email:api_token for a personal token, or a service account API key. Give it only the read and search Jira scopes. Your Atlassian admin must allow API tokens.',
-    basicAuth: true,
-    access: 'sign-in',
-    readOnlyTools: jiraTools,
-  },
-  {
-    id: 'linear',
-    name: 'Linear MCP',
-    kind: 'mcp',
-    url: 'https://mcp.linear.app/mcp/readonly',
-    description: 'Read Linear issues and projects through the read-only Linear endpoint.',
-    requiresToken: true,
-    tokenHelp: 'Use a Linear API key that has only the Read permission.',
-    access: 'sign-in',
-    readOnlyTools: [],
-    readOnlyHinted: true,
-  },
-  {
-    id: 'github-webhook',
-    name: 'GitHub webhooks',
-    kind: 'github-webhook',
-    description: 'Receive signed repository events through your HTTPS ingress.',
-    requiresToken: false,
-    verifyAndNormalize: verifyGitHubWebhook,
-  },
-];
+const presets = connectors.filter(
+  (item) => item.kind !== 'mcp' || !item.app || process.platform === 'darwin',
+);
 
 function decodeManifest(entry: unknown): McpDefinition {
   if (!isObject(entry) || entry.kind !== 'mcp' || !Array.isArray(entry.readOnlyTools))
     throw new Error('Declarative manifests must specify MCP and an explicit read-tool list.');
-  const { id, name, url, description, requiresToken } = entry;
+  const { id, name, url, description, requiresToken, logo } = entry;
   if (
     typeof id !== 'string' ||
     typeof name !== 'string' ||
     typeof url !== 'string' ||
     (description !== undefined && typeof description !== 'string') ||
-    (requiresToken !== undefined && typeof requiresToken !== 'boolean')
+    (requiresToken !== undefined && typeof requiresToken !== 'boolean') ||
+    (logo !== undefined && !isLogo(logo))
   )
     throw new Error('Invalid declarative connector metadata.');
   const names: unknown[] = entry.readOnlyTools;
@@ -157,6 +70,7 @@ function decodeManifest(entry: unknown): McpDefinition {
     readOnlyTools: names,
     ...(description === undefined ? {} : { description }),
     ...(requiresToken === undefined ? {} : { requiresToken }),
+    ...(logo === undefined ? {} : { logo }),
   };
 }
 
@@ -176,6 +90,10 @@ export function createConnectorRegistry(
       throw new Error('Invalid or duplicate connector manifest ID.');
     if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100)
       throw new Error('Invalid connector manifest name.');
+    if (value.logo !== undefined && !isLogo(value.logo))
+      throw new Error('A logo is the d of one SVG path on a 24 by 24 grid.');
+    if (value.icon !== undefined && !isConnectorIcon(value.icon))
+      throw new Error('Unknown connector icon.');
     const name = value.name.trim();
     if (value.kind === 'mcp') {
       const names = Array.from(value.readOnlyTools ?? []);
@@ -219,6 +137,9 @@ export function createConnectorRegistry(
         requiresToken: !!requiresToken,
         access: mcp?.access ?? (requiresToken ? 'key' : 'open'),
         category: mcp?.category ?? 'work',
+        ...(manifest.logo ? { logo: manifest.logo } : {}),
+        ...(manifest.icon ? { icon: manifest.icon } : {}),
+        ...(mcp?.guide ? { guide: mcp.guide } : {}),
         ...('tokenHelp' in manifest && manifest.tokenHelp ? { tokenHelp: manifest.tokenHelp } : {}),
       };
     }),

@@ -1,12 +1,25 @@
 import {
+  isConnectorIcon,
+  isLogo,
   isObject,
   isConnectorKind,
   type ConnectorCatalogEntry,
+  type ConnectorGuide,
   type InboxEvent,
   type InstalledIntegration,
   type InstallResult,
   type ReadTool,
 } from '@maxelle/integrations/contracts';
+
+function connectorGuide(value: unknown): value is ConnectorGuide {
+  return (
+    isObject(value) &&
+    typeof value.label === 'string' &&
+    typeof value.placeholder === 'string' &&
+    Array.isArray(value.steps) &&
+    value.steps.every((step) => typeof step === 'string')
+  );
+}
 
 function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
   return (
@@ -17,7 +30,10 @@ function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
     typeof value.url === 'string' &&
     typeof value.description === 'string' &&
     typeof value.requiresToken === 'boolean' &&
-    (value.tokenHelp === undefined || typeof value.tokenHelp === 'string')
+    (value.tokenHelp === undefined || typeof value.tokenHelp === 'string') &&
+    (value.logo === undefined || isLogo(value.logo)) &&
+    (value.icon === undefined || isConnectorIcon(value.icon)) &&
+    (value.guide === undefined || connectorGuide(value.guide))
   );
 }
 

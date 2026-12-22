@@ -35,9 +35,9 @@
     "runtime:prepare": "npm run compile && node scripts/prepare-runtime.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "compile": "tsc -p tsconfig.json && node scripts/export-packages.ts",
-    "lint": "eslint --max-warnings=0 \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/landing/**/*.ts\"",
-    "format:check": "prettier --check \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" \"apps/landing/{api,server}/*.ts\" eslint.config.mjs",
-    "format": "prettier --write \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" \"apps/landing/{api,server}/*.ts\" eslint.config.mjs",
+    "lint": "eslint --max-warnings=0 \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"packages/integrations/connectors/*.ts\" \"scripts/*.ts\" \"apps/landing/**/*.ts\"",
+    "format:check": "prettier --check \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"packages/integrations/connectors/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" \"apps/landing/{api,server}/*.ts\" eslint.config.mjs",
+    "format": "prettier --write \"apps/desktop/{ui,bridge}/**/*.ts\" \"packages/*/*.ts\" \"packages/integrations/connectors/*.ts\" \"scripts/*.ts\" \"apps/desktop/ui/*.css\" \"packages/design-system/*.css\" \"apps/landing/*.{ts,css,html}\" \"apps/landing/{api,server}/*.ts\" eslint.config.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check"
   },
   "devDependencies": {

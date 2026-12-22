@@ -6,6 +6,7 @@ export default defineConfig([
     files: [
       'apps/desktop/{bridge,ui}/**/*.ts',
       'packages/*/*.ts',
+      'packages/integrations/connectors/*.ts',
       'scripts/*.ts',
       'apps/landing/*.ts',
     ],

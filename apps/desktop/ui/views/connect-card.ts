@@ -1,7 +1,7 @@
 import type { Message } from '@maxelle/core';
 import { button as control, field, icon, input } from '@maxelle/design-system';
 import type { ConnectProgress } from '../connects.js';
-import { tokenGuide } from '../integration-catalog.js';
+import { connectorMark, tokenGuide } from '../integration-catalog.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
 const hostOf = (url: string) => {
@@ -28,8 +28,8 @@ const secret = (name: string, label: string, placeholder = '') =>
     }),
   );
 
-const row = (title: string, about: string) =>
-  `<ul><li><span class="plan-icon">${icon('mcp')}</span><span class="plan-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></li></ul>`;
+const row = (title: string, about: string, known?: ConnectProgress['known']) =>
+  `<ul><li><span class="plan-icon">${connectorMark(known)}</span><span class="plan-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></li></ul>`;
 const foot = (text: string, actions: string) =>
   `<div class="plan-foot"><span>${e(text)}</span>${actions}</div>`;
 const guide = (steps: readonly string[]) =>
@@ -85,25 +85,25 @@ function body(id: string, service: string, now: ConnectProgress | undefined): st
   if (now.phase === 'choose') return chooser(id, service, now);
   if (now.phase === 'failed')
     return (
-      row(name, host || 'Not connected') +
+      row(name, host || 'Not connected', now.known) +
       `<p class="connect-problem" role="alert">${e(now.text)}</p>` +
       foot(
         '',
         btn('connect-dismiss', 'Not now', { id }) + btn('connect-again', 'Try again', { id }),
       )
     );
-  if (now.phase === 'working') return row(name, host) + foot(now.text + '…', '');
+  if (now.phase === 'working') return row(name, host, now.known) + foot(now.text + '…', '');
   if (now.phase === 'waiting')
     return (
-      row(name, host) +
+      row(name, host, now.known) +
       foot('Finish signing in in your browser', btn('connect-stop', 'Cancel', { id }))
     );
   const problem = now.text ? `<p class="connect-problem" role="alert">${e(now.text)}</p>` : '';
   const provider = now.target?.provider ?? '';
   if (now.access === 'key') {
-    const known = tokenGuide(provider);
+    const known = tokenGuide(now.known);
     return (
-      row(name, host) +
+      row(name, host, now.known) +
       problem +
       vault(
         id,
@@ -115,17 +115,17 @@ function body(id: string, service: string, now: ConnectProgress | undefined): st
   }
   if (now.access === 'own-app')
     return (
-      row(name, host) +
+      row(name, host, now.known) +
       problem +
       vault(
         id,
         secret('clientId', 'Client ID') + secret('clientSecret', 'Client secret'),
         'This service lets in only registered apps. Both values are stored encrypted on this computer and never reach a model.',
-        tokenGuide(provider).steps,
+        tokenGuide(now.known).steps,
       )
     );
   return (
-    row(name, host) +
+    row(name, host, now.known) +
     problem +
     foot(
       now.access !== 'open'
@@ -149,7 +149,7 @@ export function connectCard(message: Message, now: ConnectProgress | undefined):
   if (!connect || connect.state === 'dismissed') return '';
   const inside =
     connect.state === 'connected'
-      ? row(connect.service, now?.text || 'Connected') +
+      ? row(connect.service, now?.text || 'Connected', now?.known) +
         foot('Agents can read from it now', btn('go', 'Open', { id: 'integrations' }))
       : body(id, connect.service, now);
   return `<section class="plan-card connect-card" data-drafts data-state="${connect.state}" aria-label="Connection for ${e(connect.service)}">${inside}</section>`;

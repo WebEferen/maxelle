@@ -1,8 +1,12 @@
-import type {
-  ConnectorCatalogEntry,
-  InboxEvent,
-  InstalledIntegration,
+import { icon } from '@maxelle/design-system';
+import {
+  isLogo,
+  type ConnectorCatalogEntry,
+  type ConnectorGuide,
+  type InboxEvent,
+  type InstalledIntegration,
 } from '@maxelle/integrations/contracts';
+import { escapeText } from './view-helpers.js';
 
 export interface Part {
   role: 'tools' | 'events';
@@ -21,13 +25,6 @@ export interface PartStatus {
   label: string;
   detail: string;
 }
-
-const summaries: Readonly<Record<string, string>> = {
-  github: 'Read repositories, or receive their events as they happen.',
-  jira: 'Search and read Jira work items.',
-  linear: 'Read Linear issues and projects.',
-  'microsoft-learn': 'Search Microsoft technical documentation.',
-};
 
 const role = (kind: InstalledIntegration['kind']) => (kind === 'mcp' ? 'tools' : 'events');
 
@@ -49,7 +46,7 @@ export function services(
     const service = result.get(key) ?? {
       key,
       name: entry.name.replace(/ (?:MCP|webhooks?)$/, ''),
-      description: summaries[key] ?? entry.description,
+      description: entry.description,
       parts: [],
     };
     service.parts.push({
@@ -113,71 +110,29 @@ export function serviceStatus(parts: readonly { part: Part; state: PartStatus }[
   return used[0] ?? { tone: 'idle', label: 'Not connected', detail: '' };
 }
 
-export interface TokenGuide {
-  label: string;
-  placeholder: string;
-  steps: string[];
-}
-
-const guides: Readonly<Record<string, TokenGuide>> = {
-  github: {
-    label: 'Fine-grained access token',
-    placeholder: 'github_pat_…',
-    steps: [
-      'On github.com open Settings, Developer settings, Personal access tokens, Fine-grained tokens.',
-      'Choose Generate new token and select only the repositories your team may read.',
-      'Under repository permissions set Contents, Issues and Pull requests to Read-only.',
-      'Generate the token and paste it below.',
-    ],
-  },
-  jira: {
-    label: 'Email and API token, or service account key',
-    placeholder: 'you@company.com:api_token',
-    steps: [
-      'Open id.atlassian.com/manage-profile/security/api-tokens and choose Create API token with scopes.',
-      'Select only the Jira read and search scopes.',
-      'Paste your account email, a colon and the token, like you@company.com:token. A service account key goes in on its own.',
-      'If it is rejected, ask your Atlassian admin to allow API tokens for the Atlassian MCP server.',
-    ],
-  },
-  linear: {
-    label: 'Linear API key',
-    placeholder: 'lin_api_…',
-    steps: [
-      'In Linear open Settings, then Security & access.',
-      'Under Personal API keys choose New API key.',
-      'Give it only the Read permission.',
-      'Create the key and paste it below.',
-    ],
-  },
-};
-
-const googleApis: Readonly<Record<string, string>> = {
-  gmail: 'the Gmail API',
-  'google-calendar': 'the Google Calendar API',
-  'google-drive': 'the Google Drive API',
-};
-const googleSteps = (api: string): TokenGuide => ({
-  label: 'Client ID',
-  placeholder: '',
-  steps: [
-    `At console.cloud.google.com create a project, then enable ${api} and the MCP service next to it in the API Library.`,
-    'Open Google Auth Platform, fill in the consent screen and add yourself as a test user.',
-    'Under Clients create an OAuth client of the type Desktop app, and turn on the option for an AI-powered agent.',
-    'Copy the client ID and the client secret here, then sign in with your Google account.',
-  ],
-});
-
-export function tokenGuide(id: string, help = ''): TokenGuide {
-  const google = googleApis[id];
-  if (google) return googleSteps(google);
+export function tokenGuide(
+  entry?: Pick<ConnectorCatalogEntry, 'guide' | 'tokenHelp'>,
+): ConnectorGuide {
   return (
-    guides[id] ?? {
+    entry?.guide ?? {
       label: 'Access token',
       placeholder: '',
-      steps: [help || 'Create a token with only the permissions this integration needs.'],
+      steps: [
+        entry?.tokenHelp || 'Create a token with only the permissions this integration needs.',
+      ],
     }
   );
+}
+
+/** The service's logo, an icon of ours, or its first letter. */
+export function connectorMark(entry: ConnectorCatalogEntry | undefined): string {
+  if (!entry) return icon('mcp');
+  if (isLogo(entry.logo))
+    return `<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="${entry.logo}"/></svg>`;
+  if (entry.icon) return icon(entry.icon);
+  return entry.kind === 'mcp'
+    ? `<b class="mark-letter">${escapeText(entry.name.slice(0, 1).toUpperCase())}</b>`
+    : icon('webhook');
 }
 
 export function webhookSteps(kind: InstalledIntegration['kind'], route: string): string[] {
