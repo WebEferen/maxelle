@@ -6,6 +6,8 @@ import {
   forgetApiKey,
   assist,
   draftText,
+  focusState,
+  onFocus,
   plainReply,
   connectedToolNames,
   appReopen,
@@ -57,6 +59,7 @@ import {
 import { waitingLine } from './activity-model.js';
 import { WaitingLine } from './waiting.js';
 import { GrowingReply } from './growing-reply.js';
+import { FocusMode } from './focus-mode.js';
 import {
   onboardingAction,
   onboardingActive,
@@ -188,6 +191,17 @@ const modelPanel = createModelPanel({
 });
 const waiting = new WaitingLine();
 const growing = new GrowingReply(draftText);
+const focusMode = new FocusMode({
+  current: () => store.current,
+  busy: (id) => ui.busy.has(id),
+  error: (id) => ui.errors.get(id) ?? '',
+  live: (id) => control.of(id),
+  draft: (id) => growing.textOf(id),
+  computer: () => core.controlTargets(store.current).includes('computer'),
+  hasKey: () => ui.hasKey,
+  say: sayInFocus,
+  push: focusState,
+});
 let renderedPage = '';
 let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
@@ -614,6 +628,35 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
   homeDraft = '';
   openRoom(id);
   if (respond && text) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
+}
+/** A message from the floating helper. Its conversation opens in the main window when asked for. */
+async function sayInFocus(known: string, text: string): Promise<string> {
+  const roomId = known || core.newId();
+  const mentions = core.mentionedAgents(store.current, text);
+  await commit((s) => {
+    const next = known
+      ? core.inviteAgents(s, roomId, mentions)
+      : core.createRoom(s, {
+          id: roomId,
+          title: text.replace(/\s+/g, ' ').slice(0, 80),
+          agentIds: [...new Set(['maxelle', ...mentions])],
+        });
+    return core.addMessage(next, roomId, { role: 'user', text });
+  });
+  focusMode.follow(roomId);
+  await requestReplies(roomId, mentions.length ? mentions : ['maxelle']);
+  const last = store.current.rooms.find((room) => room.id === roomId)?.messages.at(-1);
+  // The person asked for this a moment ago in the bar and sees every step there. With data from
+  // elsewhere in the reply it still waits for a click.
+  if (last?.control?.state === 'asked' && !last.steps?.length)
+    await runControl(roomId, last.agentId, last.control, last.id);
+  return roomId;
+}
+async function leaveFocus(action: string) {
+  if (action === 'conversation' && focusMode.roomId) return openRoom(focusMode.roomId);
+  if (action !== 'permissions' && action !== 'model') return;
+  await go('settings');
+  await activityAction('assist-section', action, activityContext());
 }
 // What Retry repeats in each conversation.
 type ControlTask = Pick<core.MessageControl, 'target' | 'task'>;
@@ -1628,6 +1671,11 @@ async function init() {
   render();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
+  await onFocus({
+    mode: (on) => focusMode.set(on),
+    say: (text) => void focusMode.say(text),
+    act: (action) => void leaveFocus(action).catch(fail),
+  });
   await onControlAnswer((answer) => void control.answer(answer).catch(fail));
   checkIssueRule();
   await checkReminders();

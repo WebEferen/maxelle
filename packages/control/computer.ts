@@ -5,8 +5,11 @@ import { ApiError } from '../integrations/errors.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ToolError, type ControlContext, type ControlTool } from './contracts.js';
 import { isSecretField, looksLasting } from './guard.js';
+import { pictureFile } from './picture-file.js';
 
 const maxActions = 12;
+/** The app asks for the state several times a second and then needs a moment to hide. */
+const clearMs = 900;
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 interface Item {
@@ -213,6 +216,9 @@ export class Computer {
     const taken = await this.#call('screenshot');
     return isObject(taken) ? text(taken.image) : '';
   }
+  async saveScreenshot(path: string): Promise<void> {
+    await this.#call('save_screenshot', { path });
+  }
   close(): void {
     this.#child?.stdin?.end();
     this.#child = undefined;
@@ -290,6 +296,36 @@ export function computerTools(computer: Computer): ControlTool[] {
       async run(_args, context) {
         context.step('Looking at the screen');
         return { text: 'The screen as a picture:', image: await computer.screenshot() };
+      },
+    },
+    {
+      name: 'save_screenshot',
+      description:
+        'Saves a picture of the whole screen as a PNG file for the user and returns where it is. Use it when they ask for a screenshot. Nothing has to be opened first, so the screen stays as they left it.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          folder: {
+            type: 'string',
+            description:
+              'Folder inside the home folder, such as "Desktop" or "Documents/Reports". Desktop when left out.',
+          },
+          name: { type: 'string', description: 'File name without the ending.' },
+        },
+      },
+      async run(args, context) {
+        const path = await pictureFile(text(args.folder), text(args.name));
+        context.step('Saving a picture of the screen');
+        context.clear(true);
+        try {
+          await pause(clearMs);
+          context.signal.throwIfAborted();
+          await computer.saveScreenshot(path);
+        } finally {
+          context.clear(false);
+        }
+        return { text: 'Saved as ' + path };
       },
     },
   ];

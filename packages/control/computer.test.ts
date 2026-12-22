@@ -28,6 +28,7 @@ function driver(app: string, allowed = false) {
     signal: new AbortController().signal,
     step: () => {},
     ask: async (ask: ControlAsk) => (asks.push(ask), allowed),
+    clear: () => {},
   };
   return {
     computer,
@@ -80,6 +81,7 @@ test(
     const context = {
       signal: new AbortController().signal,
       step: () => {},
+      clear: () => {},
       ask: async () => false,
     };
     const act = async (...actions: object[]) => (await tool.run({ actions }, context)).text;

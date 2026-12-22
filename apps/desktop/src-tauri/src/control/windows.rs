@@ -218,6 +218,7 @@ impl Host {
             "scroll" => self.scroll(reference, request["screens"].as_f64().unwrap_or(1.0)),
             "resume" => self.resume(),
             "screenshot" => self.screenshot(),
+            "save_screenshot" => self.save_screenshot(request["path"].as_str().unwrap_or_default()),
             _ => Err("Unknown operation.".into()),
         }
     }
@@ -630,6 +631,16 @@ impl Host {
         }
         nap(120);
         Ok(Value::Null)
+    }
+
+    /// The file stays with the person and the model never sees it, so any app may be in front.
+    fn save_screenshot(&self, path: &str) -> Result<Value, String> {
+        powershell(
+            "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $i.Save($env:MAXELLE_NAME,[Drawing.Imaging.ImageFormat]::Png); 'saved'",
+            path,
+        )
+        .map(|_| Value::Null)
+        .ok_or_else(|| "Could not save a picture of the screen.".into())
     }
 
     fn screenshot(&mut self) -> Result<Value, String> {

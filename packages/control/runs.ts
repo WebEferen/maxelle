@@ -12,6 +12,8 @@ export interface ControlStatus {
   steps: string[];
   ask?: ControlAsk & { id: string };
   text: string;
+  /** The screen should show nothing of Maxelle now. */
+  clear?: boolean;
 }
 interface Run extends ControlStatus {
   target: ControlTarget;
@@ -102,7 +104,14 @@ export function createControl(
       if (run.steps.length > maxSteps) run.steps.shift();
     };
     const { signal } = run.abort;
-    const context = { signal, step, ask: (question: ControlAsk) => ask(run, question) };
+    const context = {
+      signal,
+      step,
+      ask: (question: ControlAsk) => ask(run, question),
+      clear: (on: boolean) => {
+        run.clear = on;
+      },
+    };
     const handOver: ControlTool = {
       name: 'hand_over',
       description:
@@ -216,8 +225,15 @@ export function createControl(
     status(id) {
       const run = find(id);
       run.seen = Date.now();
-      const { state, steps, ask: question, text } = run;
-      return { id, state, steps, text, ...(question ? { ask: question } : {}) };
+      const { state, steps, ask: question, text, clear } = run;
+      return {
+        id,
+        state,
+        steps,
+        text,
+        ...(question ? { ask: question } : {}),
+        ...(clear ? { clear } : {}),
+      };
     },
     answer(id, question, allowed) {
       const run = find(id);

@@ -16,6 +16,8 @@ export interface ControlContext {
   ask(ask: ControlAsk): Promise<boolean>;
   /** One short line for the person about what is happening now. */
   step(label: string): void;
+  /** Takes the windows of Maxelle that float above other apps off the screen for a moment. */
+  clear(on: boolean): void;
 }
 export interface ControlTool {
   name: string;

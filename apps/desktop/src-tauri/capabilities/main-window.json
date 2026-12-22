@@ -23,6 +23,8 @@
     "allow-permission-open",
     "allow-app-reopen",
     "allow-control-banner",
+    "allow-focus-state",
+    "allow-focus-veil",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]

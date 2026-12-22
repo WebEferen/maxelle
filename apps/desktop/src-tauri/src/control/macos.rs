@@ -279,6 +279,7 @@ impl Host {
             "scroll" => self.scroll(reference, request["screens"].as_f64().unwrap_or(1.0)),
             "resume" => self.resume(),
             "screenshot" => self.screenshot(),
+            "save_screenshot" => self.save_screenshot(request["path"].as_str().unwrap_or_default()),
             _ => Err("Unknown operation.".into()),
         }
     }
@@ -739,6 +740,23 @@ impl Host {
         }
         nap(120);
         Ok(Value::Null)
+    }
+
+    /// The file stays with the person and the model never sees it, so any app may be in front.
+    fn save_screenshot(&self, path: &str) -> Result<Value, String> {
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            return Err("permission:screen".into());
+        }
+        let saved = Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-m", "-t", "png"])
+            .arg(path)
+            .status()
+            .is_ok_and(|status| status.success());
+        if saved && std::path::Path::new(path).is_file() {
+            Ok(Value::Null)
+        } else {
+            Err("Could not save a picture of the screen.".into())
+        }
     }
 
     fn screenshot(&mut self) -> Result<Value, String> {

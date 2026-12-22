@@ -44,6 +44,7 @@ test(
       signal: new AbortController().signal,
       ask: async (ask: ControlAsk) => (asks.push(ask), answer),
       step: () => {},
+      clear: () => {},
     };
     const [tool] = browserTools(browser);
     const act = async (...actions: object[]) => (await tool.run({ actions }, context)).text;

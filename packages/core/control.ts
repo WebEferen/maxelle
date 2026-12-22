@@ -25,7 +25,8 @@ export function controlTargets(state: Workspace): ControlTarget[] {
 export function controlInstruction(targets: readonly ControlTarget[]): string {
   const abilities = {
     browser: '"browser" opens websites in a separate browser window, reads them and fills them in',
-    computer: '"computer" works in the apps installed on this computer',
+    computer:
+      '"computer" works in the apps installed on this computer and saves screenshots to a folder',
   };
   return [
     `You can carry out tasks for the user: ${targets.map((target) => abilities[target]).join('; ')}. Only when the last user message asks for something that needs this, say in one short sentence what you are going to do and end the reply with exactly one block like this:`,

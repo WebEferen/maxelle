@@ -2,6 +2,7 @@
 
 mod banner;
 mod control;
+mod focus;
 mod notifications;
 mod permissions;
 mod provider;
@@ -71,8 +72,10 @@ fn main() {
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
             app.manage(store);
             app.manage(banner::Banner::default());
+            app.manage(focus::Focus::default());
             app.manage(runtime::IntegrationRuntime::new()?);
             runtime::IntegrationRuntime::resume_if_configured(app.handle().clone(), &directory);
+            focus::tray(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -96,16 +99,25 @@ fn main() {
             banner::control_banner,
             banner::control_banner_state,
             banner::control_banner_answer,
+            focus::focus_state,
+            focus::focus_current,
+            focus::focus_layout,
+            focus::focus_say,
+            focus::focus_act,
+            focus::focus_rest,
+            focus::focus_veil,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")
         .run(|app, event| {
+            focus::window_event(app, &event);
             let closing = matches!(&event, tauri::RunEvent::Exit)
                 || matches!(&event, tauri::RunEvent::WindowEvent {
                     label, event: tauri::WindowEvent::Destroyed, ..
                 } if label == "main");
             if closing {
                 banner::close(app);
+                focus::close(app);
                 if let Some(runtime) = app.try_state::<runtime::IntegrationRuntime>() {
                     runtime.shutdown();
                 }

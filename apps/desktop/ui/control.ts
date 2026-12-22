@@ -1,5 +1,6 @@
 import {
   controlBanner,
+  focusVeil,
   controlAnswer,
   controlStart,
   controlStatus,
@@ -33,10 +34,16 @@ export class ControlRunner {
     const { id } = await controlStart(target, turn);
     let status: ControlStatus = { id, state: 'running', steps: [], text: '' };
     let shown = '';
+    let veiled = false;
     try {
       while (status.state === 'running' || status.state === 'waiting') {
+        if (veiled !== !!status.clear) {
+          veiled = !!status.clear;
+          shown = '';
+          await Promise.allSettled([focusVeil(veiled), ...(veiled ? [controlBanner(null)] : [])]);
+        }
         const next = JSON.stringify([status.state, status.steps.at(-1), status.ask?.id]);
-        if (next !== shown) {
+        if (next !== shown && !veiled) {
           shown = next;
           this.#live.set(roomId, { target, status });
           this.#changed(roomId);
@@ -52,6 +59,7 @@ export class ControlRunner {
       return status;
     } finally {
       this.#live.delete(roomId);
+      if (veiled) void focusVeil(false).catch(() => {});
       void controlBanner(null).catch(() => {});
     }
   }

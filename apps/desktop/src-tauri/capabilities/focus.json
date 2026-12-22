@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "focus-window",
+  "description": "The floating helper shown in Focus mode.",
+  "windows": ["focus"],
+  "permissions": [
+    "allow-focus-current",
+    "allow-focus-layout",
+    "allow-focus-say",
+    "allow-focus-act",
+    "allow-focus-rest",
+    "allow-control-banner-answer",
+    "allow-voice-start",
+    "allow-voice-stop",
+    "allow-voice-discard",
+    "allow-voice-transcribe",
+    "allow-voice-on-device",
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen"
+  ]
+}

@@ -1,0 +1,444 @@
+//! Focus mode: the main window steps aside and a small head floats above other apps.
+//! It opens into a bar for writing and dictating. The conversation itself runs in the main window.
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+
+const LABEL: &str = "focus";
+/// The closed window: the head with room for its shadow.
+const HEAD: f64 = 96.0;
+const WIDTH: f64 = 452.0;
+const MOST: f64 = 420.0;
+
+#[derive(Clone, Copy, Default)]
+struct Layout {
+    open: bool,
+    /// The head is at the right edge of the window, and the bar grows to the left.
+    right: bool,
+    /// The reply is above the head.
+    up: bool,
+}
+#[derive(Default)]
+pub struct Focus {
+    on: AtomicBool,
+    layout: Mutex<Layout>,
+    state: Mutex<Value>,
+    /// The app the person was in before turning to the head: a process here, a window on Windows.
+    before: AtomicI64,
+}
+
+pub fn is_on(app: &AppHandle) -> bool {
+    app.state::<Focus>().on.load(Ordering::Relaxed)
+}
+
+#[cfg(target_os = "macos")]
+mod front {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication, NSWorkspace};
+
+    pub fn current() -> Option<i64> {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let pid = app.processIdentifier();
+        (pid != std::process::id() as i32).then_some(pid.into())
+    }
+    pub fn activate(app: i64) {
+        let Ok(pid) = i32::try_from(app) else { return };
+        if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+            app.activateWithOptions(NSApplicationActivationOptions::empty());
+        }
+    }
+}
+#[cfg(windows)]
+mod front {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    };
+
+    pub fn current() -> Option<i64> {
+        let window = unsafe { GetForegroundWindow() };
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        (process != 0 && process != std::process::id()).then_some(window.0 as i64)
+    }
+    pub fn activate(window: i64) {
+        let _ = unsafe { SetForegroundWindow(HWND(window as *mut _)) };
+    }
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+mod front {
+    pub fn current() -> Option<i64> {
+        None
+    }
+    pub fn activate(_app: i64) {}
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+pub fn set(app: &AppHandle, on: bool) {
+    let focus = app.state::<Focus>();
+    let before = focus.on.swap(on, Ordering::Relaxed);
+    #[cfg(any(target_os = "macos", windows))]
+    menu::mark(app, on);
+    if on && !before {
+        if let Err(problem) = open(app) {
+            eprintln!("Focus mode: {problem}");
+            return set(app, false);
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+        let watcher = app.clone();
+        std::thread::spawn(move || {
+            while is_on(&watcher) {
+                if let Some(app) = front::current() {
+                    let focus = watcher.state::<Focus>();
+                    focus.before.store(app, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        });
+    } else if !on {
+        close(app);
+        show_main(app);
+    }
+    if on != before {
+        let _ = app.emit_to("main", "focus-mode", on);
+    }
+}
+
+fn open(app: &AppHandle) -> tauri::Result<()> {
+    if let Ok(mut layout) = app.state::<Focus>().layout.lock() {
+        *layout = Layout {
+            right: true,
+            ..Layout::default()
+        };
+    }
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("focus.html".into()))
+        .title("Maxelle")
+        .inner_size(HEAD, HEAD)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .accept_first_mouse(true)
+        .build()?;
+    if let Some(screen) = window.primary_monitor()? {
+        let area = screen.work_area();
+        let scale = screen.scale_factor();
+        let edge = ((HEAD + 12.0) * scale) as i32;
+        window.set_position(PhysicalPosition::new(
+            area.position.x + area.size.width as i32 - edge,
+            area.position.y + (f64::from(area.size.height) * 0.62) as i32,
+        ))?;
+    }
+    Ok(())
+}
+
+pub fn close(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = window.destroy();
+    }
+}
+
+struct Frame {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+/// Where the window goes so that the head stays where it is on the screen.
+fn arrange(head: (i32, i32), layout: Layout, height: f64, scale: f64) -> Frame {
+    let px = |value: f64| (value * scale).round() as i32;
+    let (width, height) = if layout.open {
+        (WIDTH, HEAD + height.clamp(0.0, MOST))
+    } else {
+        (HEAD, HEAD)
+    };
+    Frame {
+        x: head.0
+            - if layout.right {
+                px(width) - px(HEAD)
+            } else {
+                0
+            },
+        y: head.1 - if layout.up { px(height) - px(HEAD) } else { 0 },
+        width: px(width) as u32,
+        height: px(height) as u32,
+    }
+}
+fn head_of(window: &WebviewWindow, layout: Layout, scale: f64) -> tauri::Result<(i32, i32)> {
+    let at = window.outer_position()?;
+    let size = window.outer_size()?;
+    let head = (HEAD * scale).round() as i32;
+    Ok((
+        at.x + if layout.right {
+            size.width as i32 - head
+        } else {
+            0
+        },
+        at.y + if layout.up {
+            size.height as i32 - head
+        } else {
+            0
+        },
+    ))
+}
+
+/// Opens or closes the bar, with room for a reply of the given height.
+#[tauri::command]
+pub fn focus_layout(window: WebviewWindow, open: bool, height: f64) -> Result<Value, String> {
+    let place = || -> tauri::Result<Layout> {
+        let focus = window.state::<Focus>();
+        let Ok(mut layout) = focus.layout.lock() else {
+            return Ok(Layout::default());
+        };
+        let scale = window.scale_factor()?;
+        let head = head_of(&window, *layout, scale)?;
+        // The side is chosen when the bar opens and stays until it closes.
+        if open && !layout.open {
+            if let Some(screen) = window.current_monitor()? {
+                let half = (HEAD * scale / 2.0) as i32;
+                let (at, size) = (screen.position(), screen.size());
+                layout.right = head.0 + half > at.x + size.width as i32 / 2;
+                layout.up = head.1 + half > at.y + size.height as i32 / 2;
+            }
+        }
+        layout.open = open;
+        let frame = arrange(head, *layout, height, scale);
+        window.set_size(PhysicalSize::new(frame.width, frame.height))?;
+        window.set_position(PhysicalPosition::new(frame.x, frame.y))?;
+        Ok(*layout)
+    };
+    let layout = place().map_err(|_| "Could not move the window.")?;
+    Ok(json!({ "right": layout.right, "up": layout.up }))
+}
+
+/// What the helper shows. The main window sends it on every change.
+#[tauri::command]
+pub fn focus_state(app: AppHandle, state: Value) -> Result<(), String> {
+    if state.to_string().len() > 256 * 1024 {
+        return Err("The reply is too long.".into());
+    }
+    if let Ok(mut current) = app.state::<Focus>().state.lock() {
+        *current = state.clone();
+    }
+    app.emit_to(LABEL, "focus-state", state)
+        .map_err(|_| "Could not show the reply.".into())
+}
+#[tauri::command]
+pub fn focus_current(app: AppHandle) -> Value {
+    app.state::<Focus>()
+        .state
+        .lock()
+        .map(|state| state.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn focus_say(app: AppHandle, text: String) -> Result<(), String> {
+    if text.trim().is_empty() || text.len() > 48_000 {
+        return Err("Write something shorter.".into());
+    }
+    app.emit_to("main", "focus-say", text)
+        .map_err(|_| "Could not pass the message on.".into())
+}
+
+/// A button of the helper. Each of them ends in the main window.
+#[tauri::command]
+pub fn focus_act(app: AppHandle, action: String) -> Result<(), String> {
+    if !matches!(
+        action.as_str(),
+        "open" | "conversation" | "permissions" | "model"
+    ) {
+        return Err("Unknown action.".into());
+    }
+    let _ = app.emit_to("main", "focus-act", action);
+    set(&app, false);
+    Ok(())
+}
+
+/// Hands the keyboard back to the app the person was in.
+#[tauri::command]
+pub fn focus_rest(app: AppHandle) {
+    let before = app.state::<Focus>().before.load(Ordering::Relaxed);
+    let active = app
+        .get_webview_window(LABEL)
+        .is_some_and(|window| window.is_focused().unwrap_or(false));
+    if before != 0 && active {
+        front::activate(before);
+    }
+}
+
+/// Keeps the helper out of a screenshot.
+#[tauri::command]
+pub fn focus_veil(app: AppHandle, on: bool) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let _ = if on { window.hide() } else { window.show() };
+    }
+}
+
+pub fn window_event(app: &AppHandle, event: &tauri::RunEvent) {
+    // With the icon in the tray, closing the window leaves reminders and automations running.
+    #[cfg(any(target_os = "macos", windows))]
+    if let tauri::RunEvent::WindowEvent {
+        label,
+        event: tauri::WindowEvent::CloseRequested { api, .. },
+        ..
+    } = event
+    {
+        if label == "main" && app.tray_by_id(menu::ID).is_some() {
+            api.prevent_close();
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = event {
+        if is_on(app) {
+            set(app, false);
+        } else {
+            show_main(app);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, event);
+}
+
+pub fn tray(app: &AppHandle) {
+    #[cfg(any(target_os = "macos", windows))]
+    if let Err(problem) = menu::build(app) {
+        eprintln!("Tray icon: {problem}");
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = app;
+}
+
+#[cfg(any(target_os = "macos", windows))]
+mod menu {
+    use super::{is_on, set, show_main};
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::{AppHandle, Manager, Wry};
+
+    pub const ID: &str = "maxelle";
+    struct Mark(CheckMenuItem<Wry>);
+
+    pub fn mark(app: &AppHandle, on: bool) {
+        if let Some(mark) = app.try_state::<Mark>() {
+            let _ = mark.0.set_checked(on);
+        }
+    }
+
+    fn open(app: &AppHandle) {
+        if is_on(app) {
+            set(app, false);
+        } else {
+            show_main(app);
+        }
+    }
+
+    pub fn build(app: &AppHandle) -> tauri::Result<()> {
+        let focus = CheckMenuItem::with_id(app, "focus", "Focus mode", true, false, None::<&str>)?;
+        let menu = Menu::with_items(
+            app,
+            &[
+                &MenuItem::with_id(app, "open", "Open Maxelle", true, None::<&str>)?,
+                &focus,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, "quit", "Quit Maxelle", true, None::<&str>)?,
+            ],
+        )?;
+        app.manage(Mark(focus));
+        let icon = if cfg!(target_os = "macos") {
+            Some(tauri::image::Image::from_bytes(include_bytes!(
+                "../icons/tray.png"
+            ))?)
+        } else {
+            app.default_window_icon().cloned()
+        };
+        let mut tray = TrayIconBuilder::with_id(ID)
+            .tooltip("Maxelle")
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| match event.id().as_ref() {
+                "open" => open(app),
+                // On Windows a window cannot be made while an event is being handled.
+                "focus" => {
+                    let app = app.clone();
+                    std::thread::spawn(move || set(&app, !is_on(&app)));
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    open(tray.app_handle());
+                }
+            });
+        if let Some(icon) = icon {
+            tray = if cfg!(target_os = "macos") {
+                tray.icon_templated(icon)
+            } else {
+                tray.icon(icon)
+            };
+        }
+        tray.build(app)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_head_stays_in_place_whichever_way_the_bar_opens() {
+        for (right, up) in [(true, true), (true, false), (false, true), (false, false)] {
+            for scale in [1.0, 1.5, 2.0] {
+                let layout = Layout {
+                    open: true,
+                    right,
+                    up,
+                };
+                let frame = arrange((900, 700), layout, 200.0, scale);
+                let head = (HEAD * scale).round() as i32;
+                let x = frame.x + if right { frame.width as i32 - head } else { 0 };
+                let y = frame.y + if up { frame.height as i32 - head } else { 0 };
+                assert_eq!((x, y), (900, 700));
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_reply_does_not_grow_the_window_without_end() {
+        let layout = Layout {
+            open: true,
+            ..Layout::default()
+        };
+        assert_eq!(
+            arrange((0, 0), layout, 9000.0, 1.0).height,
+            (HEAD + MOST) as u32
+        );
+    }
+}

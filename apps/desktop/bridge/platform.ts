@@ -377,6 +377,27 @@ export async function voiceStop(): Promise<{ durationMs: number }> {
 
 export const voiceDiscard = (): Promise<void> => callVoid('voice_discard');
 
+export interface FocusState {
+  /** Someone is writing or working right now. */
+  busy: boolean;
+  /** The playful line while nothing else can be shown. */
+  phrase: string;
+  /** Markdown, as far as it got. */
+  text: string;
+  /** What was added, or what waits in the conversation. */
+  note: string;
+  error: string;
+  /** The way out of the error, if there is one. */
+  fix: '' | 'permissions' | 'model';
+  /** The step of a running task. */
+  step: string;
+  ask: { kind: ControlAsk['kind']; text: string } | null;
+  /** Agents may use the apps on this computer. */
+  computer: boolean;
+  language: string;
+  hasKey: boolean;
+}
+
 export interface ControlAsk {
   id: string;
   kind: 'approve' | 'hand-over';
@@ -388,6 +409,7 @@ export interface ControlStatus {
   steps: string[];
   ask?: ControlAsk | undefined;
   text: string;
+  clear?: boolean;
 }
 const controlStates = ['running', 'waiting', 'done', 'failed', 'stopped'] as const;
 function decodeControl(value: unknown): ControlStatus {
@@ -401,6 +423,7 @@ function decodeControl(value: unknown): ControlStatus {
     state,
     text: value.text,
     steps: value.steps.filter((step: unknown) => typeof step === 'string'),
+    ...(value.clear === true ? { clear: true } : {}),
     ...(record(ask) && typeof ask.id === 'string' && typeof ask.text === 'string'
       ? {
           ask: {
@@ -439,6 +462,24 @@ export const controlBanner = (state: Record<string, unknown> | null): Promise<vo
 export async function onControlAnswer(handler: (answer: string) => void): Promise<void> {
   await globalThis.__TAURI__?.event?.listen?.('control-answer', (event) => {
     if (typeof event.payload === 'string') handler(event.payload);
+  });
+}
+
+/** What the floating helper shows. */
+export const focusState = (state: FocusState): Promise<void> => callVoid('focus_state', { state });
+export const focusVeil = (on: boolean): Promise<void> => callVoid('focus_veil', { on });
+export async function onFocus(handlers: {
+  mode(on: boolean): void;
+  say(text: string): void;
+  act(action: string): void;
+}): Promise<void> {
+  const listen = globalThis.__TAURI__?.event?.listen;
+  await listen?.('focus-mode', ({ payload }) => handlers.mode(payload === true));
+  await listen?.('focus-say', ({ payload }) => {
+    if (typeof payload === 'string') handlers.say(payload);
+  });
+  await listen?.('focus-act', ({ payload }) => {
+    if (typeof payload === 'string') handlers.act(payload);
   });
 }
 

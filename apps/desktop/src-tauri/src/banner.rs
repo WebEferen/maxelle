@@ -28,7 +28,8 @@ pub async fn control_banner(app: AppHandle, state: Value) -> Result<(), String> 
     if state.to_string().len() > 4096 {
         return Err("The status is too long.".into());
     }
-    let hide = state.is_null();
+    // The floating helper shows the same thing, with the same buttons.
+    let hide = state.is_null() || crate::focus::is_on(&app);
     if let Ok(mut current) = app.state::<Banner>().0.lock() {
         *current = state.clone();
     }
