@@ -66,9 +66,6 @@ test('the same thing at two times becomes two tasks', () => {
   );
   assert.equal(undoPlan(state, 'room', 'm').tasks.length, 0);
 });
-  const renewed = proposePlan(done, 'room', 'm', chat().rooms[0].messages[0].plan!.items);
-  assert.equal(acceptPlan(renewed, 'room', 'm', now).tasks.length, 2);
-});
 
 test('events get a sensible end and a past reminder is skipped', () => {
   const { items } = extractPlan(

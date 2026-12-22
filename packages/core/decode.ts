@@ -1,3 +1,4 @@
+import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeAssistant } from './decode-assistant.js';
 import type {
@@ -125,6 +126,15 @@ function plan(value: unknown): MessagePlan {
     ? { state: v.state, items, refs }
     : invalid('message.plan');
 }
+function recall(value: unknown): MessageRecall {
+  const v = object(value, 'message.recall');
+  if (v.state !== 'asked' && v.state !== 'allowed' && v.state !== 'declined')
+    return invalid('message.recall.state');
+  const roomIds = list(v.roomIds, 'message.recall.roomIds', id);
+  return roomIds.length <= 3
+    ? { state: v.state, query: string(v.query, 'message.recall.query', 200), roomIds }
+    : invalid('message.recall.roomIds');
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -137,6 +147,7 @@ function message(value: unknown): Message {
     createdAt: instant(v.createdAt),
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
     ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
+    ...(v.recall === undefined ? {} : { recall: recall(v.recall) }),
   };
 }
 function roomGroup(value: unknown): RoomGroup {

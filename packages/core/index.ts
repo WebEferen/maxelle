@@ -22,6 +22,8 @@ export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './overlaps.js';
 export * from './plan.js';
+export * from './mentions.js';
+export * from './recall.js';
 export * from './threads.js';
 
 // Calendar days and clock times are civil values. Reminders and message times

@@ -46,3 +46,17 @@
   padding: 6px 8px 6px 14px;
   border-top: 1px solid rgb(255 255 255 / 8%);
 }
+.recall-ask {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 14px 14px 4px;
+}
+.recall-ask small,
+.recall-done {
+  color: #b4b4b4;
+  font-size: 13px;
+}
+.recall-done {
+  margin: 8px 0 0;
+}

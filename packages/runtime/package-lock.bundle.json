@@ -45,117 +45,77 @@
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-0.3.142.tgz",
       "integrity": "sha512-yBHOiRqJ8JcD9OAMGJALbypaD3u3K8hyUmcnZ+91AHJtymzWxuMkVi4IY1qp8L5jzkKeTnvYfCspzkbiHLuYWg==",
-      "cpu": [
-        "arm64"
-      ],
+      "cpu": ["arm64"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "darwin"
-      ]
+      "os": ["darwin"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-darwin-x64": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-x64/-/claude-agent-sdk-darwin-x64-0.3.142.tgz",
       "integrity": "sha512-/a/bVMjvAl3gNzWiPIgynYktTYckTcp4YAacV/2F4Jd8XeCV0+DMQW7OFeR+3fnPcBg/8kcOAVYfLZXDExqO1w==",
-      "cpu": [
-        "x64"
-      ],
+      "cpu": ["x64"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "darwin"
-      ]
+      "os": ["darwin"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-0.3.142.tgz",
       "integrity": "sha512-QKG553PSbIcQ5KLvnl2ekfy5lTyU3dW/X5fDQlRLv4YHNHnqf2o7scJ6eUdfaVTQdIZ+Pa7SNN3bsvVs4bNjQw==",
-      "cpu": [
-        "arm64"
-      ],
-      "libc": [
-        "glibc"
-      ],
+      "cpu": ["arm64"],
+      "libc": ["glibc"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "linux"
-      ]
+      "os": ["linux"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64-musl": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64-musl/-/claude-agent-sdk-linux-arm64-musl-0.3.142.tgz",
       "integrity": "sha512-KZuwSupNJovnMJ7MZxjp1Qq0yu7rAmbzO4Zlmr3jtKDU95t2kgs3c6j4evzQDCgTQMlwH8QTSV4mItDGxlYEbg==",
-      "cpu": [
-        "arm64"
-      ],
-      "libc": [
-        "musl"
-      ],
+      "cpu": ["arm64"],
+      "libc": ["musl"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "linux"
-      ]
+      "os": ["linux"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-0.3.142.tgz",
       "integrity": "sha512-o1QZmCNRL5BFTc14KEvT23Fxm1jNv0aa0e9T0OZUjua0oW8DRpri3HKvDEM36qEGWUOANBG7h6Ca/KNqxaTnYg==",
-      "cpu": [
-        "x64"
-      ],
-      "libc": [
-        "glibc"
-      ],
+      "cpu": ["x64"],
+      "libc": ["glibc"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "linux"
-      ]
+      "os": ["linux"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64-musl": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64-musl/-/claude-agent-sdk-linux-x64-musl-0.3.142.tgz",
       "integrity": "sha512-QkDwLMsdYO7n/i1zPCt5YZIet5u+Eo07UpF9UX5yD7bnwRZKDe22L6LVVwiLLjeTO0fTz+uNY7w9/XOYQMlxUQ==",
-      "cpu": [
-        "x64"
-      ],
-      "libc": [
-        "musl"
-      ],
+      "cpu": ["x64"],
+      "libc": ["musl"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "linux"
-      ]
+      "os": ["linux"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-win32-arm64": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-arm64/-/claude-agent-sdk-win32-arm64-0.3.142.tgz",
       "integrity": "sha512-x8lbY1m7E/BiFF0Gu/Mx9lkD/zW3vBr3viw0GYNuqY9GYHfLOX9+l9H8C+INeGzB4+ibG8+xD2pnRhWdQxuvUg==",
-      "cpu": [
-        "arm64"
-      ],
+      "cpu": ["arm64"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "win32"
-      ]
+      "os": ["win32"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk-win32-x64": {
       "version": "0.3.142",
       "resolved": "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-win32-x64/-/claude-agent-sdk-win32-x64-0.3.142.tgz",
       "integrity": "sha512-NpNxdiCEUNjjwvBltpDnkgdjVQ+nRsALpfM1Pe4GhnYiOkTk/TvjMZUuA2qGh0F8KyF0FbqzUsi0uXIgojJT5w==",
-      "cpu": [
-        "x64"
-      ],
+      "cpu": ["x64"],
       "license": "SEE LICENSE IN LICENSE.md",
       "optional": true,
-      "os": [
-        "win32"
-      ]
+      "os": ["win32"]
     },
     "node_modules/@anthropic-ai/claude-agent-sdk/node_modules/@modelcontextprotocol/sdk": {
       "version": "1.32.3",
@@ -303,14 +263,10 @@
       "version": "0.179.0-darwin-arm64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-darwin-arm64.tgz",
       "integrity": "sha512-JOzMa/uSwC1HH4qnyNtWF9Mr5cwjF1ZEyC+JlahIja13aBw8K1rEKdSJhYSUddG2aprUwlaIPHAtjs8QSQjnMg==",
-      "cpu": [
-        "arm64"
-      ],
+      "cpu": ["arm64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "darwin"
-      ],
+      "os": ["darwin"],
       "engines": {
         "node": ">=16"
       }
@@ -320,14 +276,10 @@
       "version": "0.179.0-darwin-x64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-darwin-x64.tgz",
       "integrity": "sha512-k0UcN5+YNcOD7MsRSP8mhhKRid82/rRrsIRgEmxRv2rm6pek7rOQVFe7uwWyCLpQPQt+H2xpKC+u1oYSHaNSkQ==",
-      "cpu": [
-        "x64"
-      ],
+      "cpu": ["x64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "darwin"
-      ],
+      "os": ["darwin"],
       "engines": {
         "node": ">=16"
       }
@@ -337,14 +289,10 @@
       "version": "0.179.0-linux-arm64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-arm64.tgz",
       "integrity": "sha512-lC8ru79BqsM45MgS5GD7oRYKucRp7KrKrSPkk9WMecOZPJ2M9HQc/RAHn7kujvevS5UDQG1d+eBAExAvL9jTzg==",
-      "cpu": [
-        "arm64"
-      ],
+      "cpu": ["arm64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "linux"
-      ],
+      "os": ["linux"],
       "engines": {
         "node": ">=16"
       }
@@ -354,14 +302,10 @@
       "version": "0.179.0-linux-x64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz",
       "integrity": "sha512-4+3scHuHLyLkwveuIEifTvBeNJq+P66Y1S/e/b6DhJ07egobs0yjfLqDt4eLgrKHqGjjZOZGPC7D6ExlGWBMqA==",
-      "cpu": [
-        "x64"
-      ],
+      "cpu": ["x64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "linux"
-      ],
+      "os": ["linux"],
       "engines": {
         "node": ">=16"
       }
@@ -383,14 +327,10 @@
       "version": "0.179.0-win32-arm64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-win32-arm64.tgz",
       "integrity": "sha512-qD1noukqopmXQG7PXztLkEGFQGVZGck+AsR5wOgyzHL3nmSHzTkD58IEh1eFwHCOuj4fYcTdLDno6lqc1d51hQ==",
-      "cpu": [
-        "arm64"
-      ],
+      "cpu": ["arm64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "win32"
-      ],
+      "os": ["win32"],
       "engines": {
         "node": ">=16"
       }
@@ -400,14 +340,10 @@
       "version": "0.179.0-win32-x64",
       "resolved": "https://registry.npmjs.org/@openai/codex/-/codex-0.179.0-win32-x64.tgz",
       "integrity": "sha512-+5PWoSzczP4pq5IiBTSSyQme0kbpYBRYqKbpZ8lxkH3InEa93WlHhYEAJ/yWem1zE2/YboHeF4hgoSC8Aj+mdg==",
-      "cpu": [
-        "x64"
-      ],
+      "cpu": ["x64"],
       "license": "Apache-2.0",
       "optional": true,
-      "os": [
-        "win32"
-      ],
+      "os": ["win32"],
       "engines": {
         "node": ">=16"
       }

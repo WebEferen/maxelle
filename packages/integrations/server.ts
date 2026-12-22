@@ -15,7 +15,16 @@ import { openStore } from './store.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
 import { createGateway, mcpManifest } from './gateway.js';
 
+/** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
+export interface AccountControl {
+  statuses(): Promise<unknown>;
+  login(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
+  cancel(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
+  logout(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
+}
 export interface ServerOptions {
+  listModels?: (input: JsonObject) => Promise<unknown>;
+  accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
   assist?: (input: JsonObject, connectors: ConnectorGateway) => Promise<unknown>;
   host?: string;
@@ -91,6 +100,8 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
 export async function startServer({
   modelReply,
   assist,
+  listModels,
+  accounts,
   host = '127.0.0.1',
   port = 47831,
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
@@ -166,6 +177,29 @@ export async function startServer({
             throw new ApiError(503, 'The model runtime is not available in this process.');
           const body = asObject(await readBody(req, 196608));
           return send(res, 200, await modelResult(() => assist(body, gateway)));
+        }
+        if (path === '/v1/models/list' && req.method === 'POST' && listModels)
+          return send(res, 200, await listModels(asObject(await readBody(req, 4096))));
+        if (path === '/v1/accounts' && req.method === 'GET' && accounts)
+          return send(res, 200, await accounts.statuses());
+        const account = /^\/v1\/accounts\/(codex-sdk|claude-sdk)\/(login|cancel|logout)$/.exec(
+          path,
+        );
+        if (account && req.method === 'POST' && accounts) {
+          const provider = account[1] === 'codex-sdk' ? 'codex-sdk' : 'claude-sdk';
+          const operation =
+            account[2] === 'login' ? 'login' : account[2] === 'cancel' ? 'cancel' : 'logout';
+          try {
+            await accounts[operation](provider);
+          } catch {
+            throw new ApiError(
+              503,
+              operation === 'login'
+                ? 'Could not start signing in. Try again.'
+                : 'Could not sign out. Try again.',
+            );
+          }
+          return send(res, 200, { ok: true });
         }
         const route =
           /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call))?$/.exec(path);

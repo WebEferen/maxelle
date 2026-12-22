@@ -1,4 +1,5 @@
 import type { MessagePlan } from './plan.js';
+import type { MessageRecall } from './recall.js';
 import type { AssistantState } from './assistant.js';
 
 export interface Profile {
@@ -31,6 +32,7 @@ export interface Message {
   createdAt: string;
   steps?: MessageStep[];
   plan?: MessagePlan;
+  recall?: MessageRecall;
 }
 export interface Room {
   id: string;

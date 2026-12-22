@@ -1,14 +1,33 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { startServer, ApiError } from '../integrations/server.js';
 import { createRegistry, type ModelReply } from '../providers/registry.js';
 import { openaiAdapter, ollamaAdapter } from '../providers/api.js';
 import { claudeAdapter, codexAdapter } from '../providers/agents.js';
+import {
+  claudeModels,
+  decodeCodexModels,
+  ollamaModels,
+  openaiModels,
+  type ModelOption,
+} from '../providers/models.js';
+import type { JsonObject } from '../integrations/contracts.js';
+import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAssist } from './assist.js';
 
+const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
+const accounts = createAccounts(join(dataDir, 'accounts'));
+const profiles = {
+  profile: accounts.profile,
+  withCodex: accounts.withCodex,
+  environment: accountEnvironment,
+  codexStore,
+};
 const registry = createRegistry([
   openaiAdapter(),
   ollamaAdapter(),
-  claudeAdapter(),
-  codexAdapter(),
+  claudeAdapter(undefined, profiles),
+  codexAdapter(undefined, profiles),
 ]);
 const shutdown = new AbortController();
 
@@ -18,8 +37,8 @@ const publicErrors = new Set([
   'Add an OpenAI API key in Settings.',
   'Choose a model downloaded to this computer.',
   'The local server did not confirm local model weights.',
-  'Set ANTHROPIC_API_KEY for the Maxelle process to use Claude Agent SDK.',
-  'Add an OpenAI API key or set CODEX_API_KEY for Maxelle.',
+  'Sign in to Claude in Settings.',
+  'Sign in with ChatGPT or add an OpenAI API key in Settings.',
   'Conversation exceeds the context limit.',
   'Send between 1 and 96 messages.',
   'Invalid message in conversation.',
@@ -60,13 +79,48 @@ async function modelReply(input: unknown): Promise<ModelReply> {
   }
 }
 
-const server = await startServer({ modelReply, assist: createAssist(modelReply) });
+async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }> {
+  const signal = AbortSignal.any([shutdown.signal, AbortSignal.timeout(20_000)]);
+  const context = {
+    signal,
+    ...(typeof input.apiKey === 'string' ? { apiKey: input.apiKey } : {}),
+  };
+  const list = {
+    openai: () => openaiModels(context),
+    ollama: () => ollamaModels(context),
+    'claude-sdk': () => claudeModels(context),
+    'codex-sdk': async () =>
+      decodeCodexModels(await accounts.codexRequest('model/list', { limit: 100 })),
+  }[String(input.provider)];
+  if (!list) throw new ApiError(400, 'Unknown provider.');
+  try {
+    return { models: await list() };
+  } catch (error) {
+    if (error instanceof Error && publicErrors.has(error.message))
+      throw new ApiError(400, error.message);
+    throw new ApiError(
+      503,
+      input.provider === 'ollama'
+        ? 'Ollama is not running on this computer.'
+        : 'Could not load the model list.',
+    );
+  }
+}
+
+const server = await startServer({
+  modelReply,
+  assist: createAssist(modelReply),
+  dataDir,
+  listModels,
+  accounts,
+});
 process.stdout.write('MAXELLE_RUNTIME_READY\n');
 let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   shutdown.abort();
+  accounts.close();
   await server.close();
   process.exitCode = 0;
 }
