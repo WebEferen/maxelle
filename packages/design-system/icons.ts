@@ -43,6 +43,8 @@ const iconPaths = {
   right: '<path d="m9.6 6.3 5.7 5.7-5.7 5.7"/>',
   arrow: '<path d="M4.8 12h14.4m-5.7-5.7 5.7 5.7-5.7 5.7"/>',
   check: '<path d="m4.7 12.3 4.8 4.8 9.8-10.2"/>',
+  copy: '<rect x="8.6" y="8.6" width="11" height="11" rx="2.4"/><path d="M15.4 8.4V6.8a2.4 2.4 0 0 0-2.4-2.4H6.8a2.4 2.4 0 0 0-2.4 2.4V13a2.4 2.4 0 0 0 2.4 2.4h1.6"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18.5" cy="12" r="1.5"/></g>',
   send: '<path d="M12 19.4V4.6m-5.8 5.8L12 4.6l5.8 5.8"/>',
   github:
     '<circle cx="7.2" cy="5.8" r="2"/><circle cx="7.2" cy="18.3" r="2"/><circle cx="17.4" cy="7.6" r="2"/><path d="M7.2 7.8v8.4m.8-2.4c1.1-1.5 2.9-2 4.7-2h1.2c1.6 0 2.8-.9 3.2-2.2"/>',

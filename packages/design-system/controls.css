@@ -151,9 +151,12 @@
   max-width: 100%;
   align-self: center;
 }
+.jx-select > .jx-select__control {
+  /* Room for the chevron, held above page rules that restyle a select. */
+  padding-inline-end: 2rem;
+}
 .jx-select__control {
   width: 100%;
-  padding-inline-end: 2rem;
   appearance: none;
   -webkit-appearance: none;
   color-scheme: dark;

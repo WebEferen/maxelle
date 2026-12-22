@@ -407,51 +407,6 @@
   }
 }
 
-@media (min-width: 631px) {
-  .conversation-room {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-  .workspace-content .conversation-room {
-    padding-block: clamp(16px, 4vh, 44px) 18px;
-  }
-  .conversation-room .room-track {
-    flex: 1;
-    min-height: 90px;
-    max-height: none;
-  }
-}
-@media (min-width: 631px) and (max-height: 640px) {
-  .conversation-room .studio-back {
-    margin-bottom: 2px;
-  }
-  .conversation-room .studio-head {
-    margin-bottom: 6px;
-  }
-  .conversation-room .studio-head h1 {
-    overflow: hidden;
-    font-size: 26px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .conversation-room .studio-head h1 {
-    min-width: 0;
-  }
-  .room-people {
-    margin-bottom: 4px;
-    padding-bottom: 8px;
-  }
-  .conversation-room .room-composer {
-    margin-top: 8px;
-    padding-block: 9px 8px;
-  }
-  .conversation-room .room-composer textarea {
-    min-height: 40px;
-    height: 40px;
-  }
-}
-
 dialog .form-actions {
   position: sticky;
   z-index: 1;

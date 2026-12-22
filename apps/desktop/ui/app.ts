@@ -20,7 +20,9 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed } from './voice.js';
 import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
-import { homeView } from './home.js';
+import { homeView, nextToday } from './home.js';
+import { createMentions } from './mentions.js';
+import { installThreadDrag } from './thread-drag.js';
 import { Assistant } from './assistant.js';
 import {
   activityAction,
@@ -69,6 +71,7 @@ import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext } from './conversation-context.js';
+import { previewReply } from './reply-error.js';
 import { installControls } from '@maxelle/design-system';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -108,6 +111,10 @@ let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
 let homeDraft = '';
 const motion = createMotion();
+const announce = (text: string) => {
+  requiredElement<HTMLElement>('#announce').textContent = text;
+};
+const mentions = createMentions(() => store.current.agents, announce);
 let renderedPage = '';
 let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
@@ -179,14 +186,17 @@ async function runAssistant() {
     await assistant.suggestionShown(candidate, 'notification');
     assistant.refresh(foreground);
   }
-  const busy = dialog.open || app.querySelector('.jx-menu__trigger[aria-expanded="true"]');
+  const busy =
+    dialog.open ||
+    app.querySelector('.jx-menu__trigger[aria-expanded="true"], .mention-list:not([hidden])');
   // Home only redraws when its one line changes, so typing there is never interrupted.
   const stale =
     ui.page === 'activity' ||
     ui.page === 'memory' ||
     (ui.page === 'team' &&
-      (app.querySelector('.team-waiting span')?.textContent ?? '') !==
-        waitingLine(store.current, assistant));
+      ((app.querySelector('.team-waiting span')?.textContent ?? '') !==
+        waitingLine(store.current, assistant) ||
+        (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
   if (!busy && stale) render(true);
   else if (!onboardingActive()) activityRendered(activityContext(), ui.page);
 }
@@ -276,7 +286,8 @@ function render(background = false) {
   let body;
   const room = currentRoom();
   if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
-  else if (ui.page === 'chats') body = views.roomList(store.current, collapsedGroups);
+  else if (ui.page === 'chats')
+    body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'));
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
@@ -294,6 +305,11 @@ function render(background = false) {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
   }
+  mentions.close();
+  for (const form of app.querySelectorAll<HTMLFormElement>('form.composer')) fitComposer(form);
+  app
+    .querySelector<HTMLElement>('.home-art')
+    ?.style.setProperty('--art-clock', -performance.now() / 1000 + 's');
   if (ui.page === 'room') {
     const thread = document.querySelector('#thread');
     if (thread) thread.scrollTop = thread.scrollHeight;
@@ -302,6 +318,82 @@ function render(background = false) {
   motion(app.querySelector('.workspace-content'), page);
   threadsRendered(threadContext());
   activityRendered(activityContext(), ui.page);
+}
+/** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
+function fitComposer(form: HTMLFormElement) {
+  const field = form.querySelector('textarea');
+  const send = form.querySelector<HTMLButtonElement>('.composer-send');
+  if (!field || !send) return;
+  const thread = app.querySelector('#thread');
+  const atEnd = thread && thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4;
+  field.style.height = 'auto';
+  field.style.height = field.scrollHeight + 'px';
+  if (atEnd) thread.scrollTop = thread.scrollHeight;
+  send.disabled = form.hasAttribute('data-busy') || !field.value.trim();
+}
+const draftOf = (form: HTMLFormElement | null) =>
+  form?.querySelector<HTMLTextAreaElement>('[name=text]')?.value.trim() ?? '';
+function setDraft(formId: string, value: string) {
+  if (formId === 'home-compose') homeDraft = value;
+  else ui.drafts.set(ui.roomId, value);
+  render();
+  app.querySelector<HTMLTextAreaElement>('#' + CSS.escape(formId) + ' textarea')?.focus();
+}
+function messageById(id: string) {
+  const message = currentRoom()?.messages.find((m) => m.id === id);
+  if (!message) throw new Error('This message is no longer available.');
+  return message;
+}
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    throw new Error('Could not copy. Select the text and copy it instead.');
+  }
+  notice('Copied.');
+}
+async function saveToMemory(messageId: string) {
+  const text = messageById(messageId).text.trim();
+  const roomId = ui.roomId;
+  const id = 'message-' + messageId;
+  if (core.assistantOf(store.current).memory.some((note) => note.id === id)) {
+    notice('Already in memory.');
+    return;
+  }
+  const long = text.length > 600;
+  // Never leave half of a surrogate pair at the cut.
+  const kept = long ? text.slice(0, 599).replace(/[\uD800-\uDBFF]$/, '') + '…' : text;
+  await commit((s) => core.saveMemory(s, { id, text: kept, scope: { kind: 'room', id: roomId } }));
+  notice(long ? 'Saved the first 600 characters to memory.' : 'Saved to memory.');
+}
+async function chooseIntegration(formId: string) {
+  const page = ui.page;
+  const names = await connectedToolNames().catch(() => []);
+  if (ui.page !== page) return;
+  if (!names.length) {
+    await go('integrations');
+    return;
+  }
+  modal(
+    'Use an integration',
+    '<div class="integration-pick">' +
+      names.map((name) => btn('composer-insert', name, { id: formId + '|' + name })).join('') +
+      '</div>',
+  );
+}
+async function moveByDrag(roomId: string, groupId: string) {
+  const room = store.current.rooms.find((r) => r.id === roomId);
+  if (!room) return;
+  await commit((s) => core.moveRoom(s, roomId, groupId));
+  collapsedGroups.delete(groupId);
+  render();
+  app
+    .querySelector(`.log-entry[data-id="${CSS.escape(roomId)}"]`)
+    ?.parentElement?.classList.add('motion-item');
+  const group = store.current.roomGroups?.find((g) => g.id === groupId);
+  announce(
+    group ? `Moved ${room.title} to ${group.name}.` : `Removed ${room.title} from its group.`,
+  );
 }
 function go(page: Page) {
   close();
@@ -343,7 +435,7 @@ async function requestReply(roomId: string, agentId: string) {
     if (ui.roomId === roomId && ui.page === 'room') render();
   };
   if (!native) {
-    ui.errors.set(roomId, 'Message saved locally. Model replies are available in the desktop app.');
+    ui.errors.set(roomId, previewReply);
     refresh();
     return;
   }
@@ -380,7 +472,7 @@ async function requestReply(roomId: string, agentId: string) {
     });
     if (invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
-    ui.errors.set(roomId, 'Message saved. ' + messageText(err));
+    ui.errors.set(roomId, messageText(err));
   } finally {
     ui.busy.delete(roomId);
     ui.tools?.delete(roomId);
@@ -604,9 +696,43 @@ async function handleAction(
       break;
     case 'keep-note': {
       const form = button.closest('form');
-      if (form) await sendTurn(form, true);
+      // Lets the closing menu hand focus back before anything here moves it.
+      await Promise.resolve();
+      if (form?.id === 'chat-compose') await sendTurn(form, true);
+      else if (draftOf(form)) await startRoom(draftOf(form));
+      else form?.querySelector('textarea')?.focus();
       break;
     }
+    case 'composer-task': {
+      const form = button.closest('form');
+      await Promise.resolve();
+      const title = draftOf(form).replace(/\s+/g, ' ').slice(0, 240);
+      if (title) recordEditor('task', '', { title });
+      else {
+        notice('Write something first.');
+        form?.querySelector('textarea')?.focus();
+      }
+      break;
+    }
+    case 'composer-integration':
+      await chooseIntegration(id);
+      break;
+    case 'composer-insert': {
+      const [formId = '', ...rest] = id.split('|');
+      const draft = formId === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
+      close();
+      setDraft(formId, `Use ${rest.join('|')}: ${draft}`);
+      break;
+    }
+    case 'copy-message':
+      await copyText(messageById(id).text);
+      break;
+    case 'copy-code':
+      await copyText(button.parentElement?.querySelector('code')?.textContent ?? '');
+      break;
+    case 'save-memory':
+      await saveToMemory(id);
+      break;
     case 'retry':
       await requestReply(ui.roomId, ui.speaker);
       break;
@@ -855,6 +981,12 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const input = ev.target;
+  if (input instanceof HTMLInputElement && input.id === 'room-search') {
+    ui.drafts.set('room-search', input.value);
+    // Redrawing under an open composition would cancel it.
+    if (!(ev instanceof InputEvent && ev.isComposing)) render();
+    return;
+  }
   if (input instanceof HTMLInputElement && input.id === 'quick-task')
     ui.drafts.set('quick-task', input.value);
   if (
@@ -864,6 +996,16 @@ document.addEventListener('input', (ev) => {
     return;
   if (input.form?.id === 'home-compose') homeDraft = input.value;
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
+  if (input.form?.classList.contains('composer') && input instanceof HTMLTextAreaElement) {
+    fitComposer(input.form);
+    mentions.update(input);
+  }
+});
+document.addEventListener('compositionend', (ev) => {
+  if (ev.target instanceof HTMLInputElement && ev.target.id === 'room-search') render();
+});
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.toggleAttribute('data-hidden', document.hidden);
 });
 document.addEventListener('change', (ev) => {
   if (!(ev.target instanceof Element)) return;
@@ -917,6 +1059,7 @@ const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
   End: [0, Infinity],
 };
 document.addEventListener('keydown', (ev) => {
+  if (mentions.keydown(ev)) return;
   const slot = ev.target;
   const step = slotKeys[ev.key];
   if (step && slot instanceof HTMLElement && slot.matches('.week-slot')) {
@@ -935,12 +1078,15 @@ document.addEventListener('keydown', (ev) => {
   }
   if (
     ev.key === 'Enter' &&
-    (ev.ctrlKey || ev.metaKey) &&
+    !ev.shiftKey &&
+    // Enter that commits an IME composition is not a send.
+    !ev.isComposing &&
+    ev.keyCode !== 229 &&
     ev.target instanceof HTMLTextAreaElement &&
     ev.target.name === 'text'
   ) {
     ev.preventDefault();
-    ev.target.form?.requestSubmit();
+    if (ev.target.value.trim()) ev.target.form?.requestSubmit();
   }
 });
 dialog.addEventListener('close', () => {
@@ -964,6 +1110,16 @@ window.addEventListener('storage', (ev) => {
 async function init() {
   await store.load();
   installControls(document);
+  mentions.install(document);
+  installThreadDrag({
+    expand: (groupId) => {
+      collapsedGroups.delete(groupId);
+      render();
+    },
+    move: (roomId, groupId) => {
+      moveByDrag(roomId, groupId).catch(fail);
+    },
+  });
   if (native) {
     try {
       ui.hasKey = (await providerStatus()).hasKey;

@@ -1,0 +1,45 @@
+export interface ReplyProblem {
+  text: string;
+  chooseModel?: boolean;
+  retry: boolean;
+}
+
+export const previewReply = 'Model replies are available in the desktop app.';
+
+const known: readonly [RegExp, string, boolean?][] = [
+  [
+    /api.?key|_KEY\b|credential|sign(ed)?[ -]?in|log(ged)?[ -]?in|unauthori[sz]ed/i,
+    'No reply: the model is not connected yet. Sign in or add a key in Settings.',
+    true,
+  ],
+  [
+    /local model|local server|ollama|downloaded to this computer/i,
+    'No reply: the local model did not answer. Check that it is running or pick another.',
+    true,
+  ],
+  [/rate limit|billing|quota/i, 'No reply: the provider limit was reached. Try again later.', true],
+  [/timed out|took too long/i, 'No reply: it took too long.'],
+  [
+    /context limit/i,
+    'No reply: this conversation is too long for the model. Start a new one.',
+    true,
+  ],
+  [
+    /unknown provider|invalid provider|invalid model|choose a model|model.*(rejected|not found|unavailable)/i,
+    'No reply: this model is not available. Pick another one.',
+    true,
+  ],
+  [/runtime/i, 'No reply: Maxelle’s local helper did not respond. Restart the app and try again.'],
+  [/could not get a reply/i, 'No reply came back. Check your connection and model.', true],
+];
+
+/** Turns a provider or host error into one line without status codes or variable names. */
+export function replyProblem(raw: string): ReplyProblem {
+  if (raw === previewReply) return { text: 'Saved here. ' + previewReply, retry: false };
+  // Workspace errors come from our own table and are already plain.
+  if (/workspace/i.test(raw)) return { text: raw, retry: true };
+  const match = known.find(([pattern]) => pattern.test(raw));
+  return match
+    ? { text: match[1], chooseModel: match[2] ?? false, retry: true }
+    : { text: 'No reply came back. Try again.', retry: true };
+}

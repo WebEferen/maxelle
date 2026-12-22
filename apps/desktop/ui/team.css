@@ -1,434 +1,169 @@
+/* Home: one quiet screen around the composer. */
 .team-workspace {
-  width: min(100%, 790px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 710px);
+  min-height: 100dvh;
   margin-inline: auto;
-  padding: clamp(24px, 4.5vh, 58px) 0 46px;
-  container: team / inline-size;
+  padding-block: 24px;
 }
-.team-studio {
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  display: grid;
-  justify-items: center;
-}
-.team-studio h1 {
-  position: relative;
-  z-index: 1;
-  margin: 0 0 8px;
-  max-width: 100%;
+.team-workspace h1 {
+  margin: 0 0 6px;
   text-align: center;
-  font-size: clamp(31px, 4.25vw, 52px);
-  line-height: 1.07;
-  letter-spacing: -0.062em;
+  font-size: clamp(27px, 3.4vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.05em;
   text-wrap: balance;
 }
-.team-studio-light {
+.home-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(150px, 40vh, 340px);
+  margin-bottom: -26px;
+  perspective: 900px;
   pointer-events: none;
-  position: absolute;
-  z-index: -1;
-  top: 4%;
-  inset-inline: 0;
-  height: 83%;
-  background:
-    radial-gradient(ellipse 32% 55% at 51% 64%, #aaaaaa1b, transparent 98%),
-    radial-gradient(ellipse 43% 54% at 48% 67%, #9b9b9b12, transparent 98%);
 }
-.team-art {
+.art-body {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.art-piece {
   position: relative;
   isolation: isolate;
-  z-index: -1;
-  display: grid;
-  place-items: center;
+  display: block;
+  height: 100%;
+  aspect-ratio: 1;
+}
+.art-piece img {
+  display: block;
   width: 100%;
-  height: clamp(170px, 28vh, 242px);
-  margin: 0;
+  height: 100%;
 }
-.team-sculpture {
-  width: auto;
-  height: 121%;
-  max-width: 93%;
-  object-fit: contain;
-  align-self: center;
-  filter: drop-shadow(0 18px 19px #0006);
-  pointer-events: none;
+.art-body:has(.art-piece + .art-piece) .art-piece {
+  height: 66%;
+  margin-inline: -4%;
 }
-.team-ensemble {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-.team-ensemble .team-sculpture {
-  max-width: 34%;
-  width: 24%;
-  height: auto;
-  margin: 0 -3.2%;
-}
-.team-ensemble .team-sculpture:first-child {
+.art-body:has(.art-piece + .art-piece) .art-piece:first-child {
   z-index: 1;
-  width: 29%;
+  height: 80%;
 }
-.team-ensemble .team-sculpture:nth-child(2) {
+.art-body .art-piece:nth-child(2) {
   order: -1;
 }
-.team-art .letter-portrait {
-  aspect-ratio: 1;
-  width: auto;
-  height: 78%;
-  align-content: center;
-  text-align: center;
-  font-size: clamp(58px, 9vw, 100px);
-  font-weight: 700;
-  border: 1px solid #6b6b6b;
-  border-radius: 50%;
-  background: linear-gradient(138deg, #868686, #323232 46%, #171717 72%, #616161);
-}
-.team-composer {
-  position: relative;
-  width: min(100%, 710px);
-  margin-top: -30px;
-  padding: 14px;
-  border: 1px solid #575757;
-  border-color: #707070 #4a4a4a #3c3c3c #484848;
-  border-radius: 23px;
-  background: linear-gradient(116deg, #ffffff13, #ffffff04 36%, #ffffff04 71%, #ffffff0a), #202020;
-  box-shadow:
-    inset 0 1px 0 #ffffff17,
-    inset 0 -1px 0 #0005,
-    0 16px 36px -21px #000d;
-}
-@supports ((-webkit-backdrop-filter: blur(2px)) or (backdrop-filter: blur(2px))) {
-  .team-composer {
-    background:
-      linear-gradient(116deg, #ffffff12, #ffffff04 36%, #ffffff03 72%, #ffffff0b), #1d1d1db8;
-    -webkit-backdrop-filter: blur(28px) saturate(0);
-    backdrop-filter: blur(28px) saturate(0);
-  }
-}
-.team-composer textarea {
-  position: relative;
-  min-height: 41px;
-  height: 41px;
-  max-height: 130px;
-  padding: 4px 5px 9px;
-  resize: vertical;
-  border: 0;
-  color: #f8f8f8;
-  background: transparent;
-  border-radius: 5px;
-  font-size: 15px;
-  line-height: 1.4;
-}
-.team-composer textarea::placeholder {
-  color: #c1c1c1;
-}
-.team-compose-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.team-target {
-  min-width: 0;
-  max-width: 65%;
-}
-.team-target .jx-menu__trigger {
-  max-width: 100%;
-  min-height: 36px;
-  border: 1px solid #ffffff2a;
-  border-radius: 999px;
-  background: linear-gradient(148deg, #ffffff0c, transparent 70%), #2828288c;
-}
-.team-target .jx-menu__trigger span {
+/* A band of light clipped to the shape. Dodge leaves the dark ground and lifts the dots. */
+.art-light {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  mix-blend-mode: color-dodge;
+  -webkit-mask: var(--art-mask) center / contain no-repeat;
+  mask: var(--art-mask) center / contain no-repeat;
 }
-.team-chat.jx-button {
-  min-height: 36px;
-  padding: 7px 16px;
-  border-radius: 999px;
+.art-light::before {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  background: linear-gradient(105deg, transparent 38%, #9a9a9a 50%, transparent 62%);
+  translate: -60% 0;
 }
-.team-chat svg,
-.team-add svg,
-.team-profile svg,
-.team-section-head h2 button svg:last-child {
-  width: 16px;
-  height: 16px;
-}
-.team-roster {
-  margin: clamp(30px, 5.5vh, 52px) 0 0;
-}
-.team-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
-}
-.team-section-head h2,
-.team-section-head h2 button {
-  margin: 0;
-  color: var(--fg, #f5f5f5);
-  font-size: 19px;
-  line-height: 1.3;
-  font-weight: 700;
-  letter-spacing: -0.043em;
-}
-.team-add,
-.team-profile {
-  background: transparent;
-  color: #bdbdbd;
-  border: 1px solid transparent;
-  border-radius: 999px;
-}
-.team-add {
-  font-size: 13px;
-  padding: 6px 10px;
-}
-.team-add svg {
-  width: 14px;
-}
-.team-roster ul,
-.team-planner ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.team-roster ul {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  padding-top: 7px;
-}
-.team-member {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  position: relative;
-  border: 1px solid transparent;
-  border-radius: 16px;
-  box-shadow: inset 0 1px 0 transparent;
-}
-.team-member.is-selected {
-  border-color: #454545 #383838 #303030;
-  background: linear-gradient(124deg, #ffffff0c, transparent 74%), #1c1c1c;
-  box-shadow: inset 0 1px 0 #ffffff07;
-}
-.team-member-select {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 0 8px 8px;
-  border-radius: 14px;
-  text-align: left;
-}
-.team-member-select > span:not(.letter-portrait) {
-  min-width: 0;
-  display: grid;
-  overflow-wrap: anywhere;
-}
-.team-member-select strong {
-  color: #f3f3f3;
-  font-size: 14px;
-}
-.team-member-select small,
-.team-agenda-row small {
-  font-size: 12px;
-  color: #aeaeae;
-}
-.team-avatar {
-  flex: 0 0 43px;
-  width: 43px;
-  height: 43px;
-  object-fit: contain;
-}
-.team-avatar.letter-portrait {
+.letter-portrait {
   display: grid;
   place-items: center;
-  border-radius: 15px;
   border: 1px solid #525252;
+  border-radius: 50%;
   background: linear-gradient(135deg, #494949, #242424 70%, #353535);
   font-weight: 700;
 }
-.team-profile {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  padding: 4px;
-}
-.team-profile {
-  margin-right: 4px;
-}
-.team-profile svg {
-  width: 13px;
-}
-.team-plans {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(22px, 3vw, 40px);
-  margin-top: clamp(24px, 4.2vh, 42px);
-}
-.team-planner {
-  border-top: 1px solid #363636;
-  padding-top: 10px;
-}
-.team-section-head h2 button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: start;
-  gap: 8px;
-  padding: 3px 0;
-  text-align: left;
-}
-.team-section-head h2 button svg {
-  width: 17px;
-  height: 17px;
-  color: #bbb;
-}
-.team-roster .team-section-head {
-  border-bottom: 1px solid #333;
-  padding-bottom: 7px;
-}
-.team-agenda-row {
+.art-piece .letter-portrait {
   width: 100%;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  text-align: left;
-  padding: 9px 5px;
-  border-radius: 8px;
+  height: 100%;
+  font-size: 64px;
 }
-.team-agenda-row > span {
+.team-composer {
+  /* Its menus open over the lines below. */
+  z-index: 2;
+  width: 100%;
+}
+.team-target {
+  min-width: 0;
+  max-width: 100%;
+}
+.team-target .letter-portrait {
+  font-size: 11px;
+}
+.team-target img {
+  object-fit: contain;
+}
+.team-below {
   display: grid;
-  min-width: 0;
-  gap: 1px;
-  overflow-wrap: anywhere;
-}
-.team-agenda-row strong {
-  font-weight: 400;
-  font-size: 14px;
-}
-.team-agenda-row > svg {
-  width: 14px;
-  color: #999;
-}
-.team-planner-empty {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  padding: 8px 0;
-}
-.team-planner-empty p,
-.team-empty {
-  color: #aaa;
-  font-size: 13px;
-}
-.team-planner-empty button {
-  display: inline-flex;
+  justify-items: center;
+  align-content: start;
   gap: 4px;
-  align-items: center;
-  color: #d5d5d5;
-  padding: 4px 0;
-  font-size: 12px;
+  max-width: 100%;
+  min-height: 62px;
+  margin-top: 14px;
 }
-.team-planner-empty svg {
-  width: 12px;
-  height: 12px;
+.team-below .team-waiting {
+  margin: 0;
 }
-@media (hover: hover) {
-  .team-chat:hover {
-    background: #fff;
-  }
-  .team-profile:hover,
-  .team-add:hover,
-  .team-agenda-row:hover,
-  .team-member-select:hover,
-  .team-target .jx-menu__trigger:hover {
-    background-color: #ffffff0c;
-    color: #fff;
-  }
-  .team-planner-empty button:hover,
-  .team-section-head h2 button:hover {
-    color: #fff;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
+.home-next {
+  max-width: 100%;
+  overflow: hidden;
+  color: #a9a9a9;
+  font-size: 12.5px;
 }
-@container team (max-width:525px) {
-  .team-studio h1 {
-    font-size: clamp(29px, 7vw, 39px);
-  }
-  .team-roster ul {
-    grid-template-columns: 1fr;
-    gap: 3px;
-  }
-  .team-member-select {
-    padding: 5px 3px 5px 8px;
-  }
-  .team-profile {
-    margin-right: 8px;
-    width: 41px;
-    height: 41px;
-  }
-  .team-plans {
-    gap: 16px;
-  }
-  .team-planner-empty {
-    display: grid;
-  }
-  .team-studio-light {
-    inset-inline: 0;
-  }
-  .team-target .jx-menu__trigger {
-    min-height: 39px;
-  }
+.home-next span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-@media (max-width: 630px) {
+@media (max-height: 600px) {
   .team-workspace {
-    padding: 16px 0 24px;
+    padding-block: 12px;
   }
-  .team-art {
-    height: clamp(130px, 24vh, 186px);
-  }
-  .team-composer {
-    margin-top: -20px;
-    padding: 11px;
-    border-radius: 19px;
-  }
-  .team-composer textarea {
-    font-size: 16px;
-  }
-  .team-profile,
-  .team-add,
-  .team-chat {
-    min-height: 40px;
-  }
-  .team-roster {
-    margin-top: 25px;
+  .team-below {
+    min-height: 0;
+    margin-top: 8px;
   }
 }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .team-composer {
-    background: #202020;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+@media (prefers-reduced-motion: no-preference) {
+  /* app.ts sets --art-clock so a redraw carries on where the last one was. */
+  .art-body {
+    animation: art-drift 14s ease-in-out var(--art-clock, 0s) infinite;
+  }
+  .art-light::before {
+    animation: art-light 17s ease-in-out var(--art-clock, 0s) infinite;
+  }
+  .art-piece {
+    transition: scale 600ms ease;
+  }
+  .team-workspace:focus-within .art-piece {
+    scale: 1.02;
   }
 }
-
-.team-planner .team-section-head h2,
-.team-planner .team-section-head h2 button {
-  width: 100%;
+[data-hidden] .art-body,
+[data-hidden] .art-light::before {
+  animation-play-state: paused;
 }
-.team-planner .team-section-head h2 button {
-  min-height: 36px;
+@keyframes art-drift {
+  0%,
+  100% {
+    transform: translateY(5px) rotateY(-13deg) rotate(-4deg) scale(0.975);
+  }
+  50% {
+    transform: translateY(-7px) rotateY(13deg) rotate(5deg) scale(1.03);
+  }
 }
-.team-planner .team-section-head h2 button svg:last-child {
-  margin-left: auto;
-  margin-right: 4px;
+@keyframes art-light {
+  0%,
+  100% {
+    translate: -45% -8%;
+  }
+  50% {
+    translate: 45% 8%;
+  }
 }
