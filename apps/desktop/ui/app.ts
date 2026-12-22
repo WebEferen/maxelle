@@ -24,6 +24,12 @@ import {
   accountLogout,
   listModels,
   onControlAnswer,
+  voiceStart,
+  voiceStop,
+  voiceDiscard,
+  voiceTranscribe,
+  voiceOnDevice,
+  voiceLevel,
 } from '@maxelle/desktop-platform';
 import {
   filterIntegrations,
@@ -111,7 +117,8 @@ import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
-import { previewReply } from './reply-error.js';
+import { previewReply, replyProblem } from './reply-error.js';
+import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -224,6 +231,42 @@ const focusMode = new FocusMode({
   hasKey: () => ui.hasKey,
   say: sayInFocus,
   push: focusState,
+});
+const calls = createCalls({
+  bridge: {
+    onDevice: voiceOnDevice,
+    start: voiceStart,
+    stop: voiceStop,
+    discard: voiceDiscard,
+    transcribe: voiceTranscribe,
+    level: voiceLevel,
+  },
+  state: () => store.current,
+  host: {
+    language: () => store.current.settings.dictation || navigator.language,
+    hasKey: () => ui.hasKey,
+    async say(roomId, text, invite) {
+      await commit((s) => {
+        const next = core.addMessage(s, roomId, { role: 'user', text: text.slice(0, 12000) });
+        return invite.length ? core.inviteAgents(next, roomId, [...invite]) : next;
+      });
+      ui.errors.delete(roomId);
+      render();
+    },
+    async reply(roomId, agentId) {
+      if (ui.busy.has(roomId)) throw new Error('A reply is still being written. Try again soon.');
+      const count = () => store.current.rooms.find((r) => r.id === roomId)?.messages.length ?? 0;
+      const before = count();
+      await requestReplies(roomId, [agentId]);
+      const error = ui.errors.get(roomId);
+      if (error) throw new Error(replyProblem(error).text);
+      const last = store.current.rooms.find((r) => r.id === roomId)?.messages.at(-1);
+      return count() > before && last?.role === 'assistant' ? last.text : '';
+    },
+    draft: (roomId) => growing.textOf(roomId),
+  },
+  openSettings: () => void go('settings'),
+  closed: () => app.querySelector<HTMLElement>('[data-action="call-start"]')?.focus(),
 });
 let renderedPage = '';
 let dialogOpener = '';
@@ -571,6 +614,7 @@ installSwitches();
 function rendered() {
   showModels();
   voiceRendered();
+  calls.rendered(ui.page === 'room' ? ui.roomId : '');
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -782,7 +826,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
       model,
       ...(effort ? { effort } : {}),
       ...(!allowed && searchesWeb(provider) ? { search: true } : {}),
-      messages: conversationContext(store.current, room, agent, { excerpts, unattended }),
+      messages: conversationContext(store.current, room, agent, {
+        excerpts,
+        unattended,
+        spoken: calls.roomId === roomId,
+      }),
     };
     const reply = allowed
       ? { text: await plainReply(turn), steps: [] }
@@ -1192,6 +1240,11 @@ async function handleAction(
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
+    case 'call-start':
+      // A dictation in progress gives up the microphone.
+      voiceEscape();
+      calls.start(ui.roomId, ui.speaker);
+      break;
     case 'reload':
       window.location.reload();
       break;
@@ -1780,7 +1833,10 @@ async function init() {
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
   await onFocus({
-    mode: (on) => focusMode.set(on),
+    mode(on) {
+      if (on) calls.end();
+      focusMode.set(on);
+    },
     say: (text) => void focusMode.say(text),
     act: (action, id) => void leaveFocus(action, id).catch(fail),
   });

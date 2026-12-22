@@ -36,6 +36,25 @@ pub struct StopInfo {
     duration_ms: u64,
 }
 
+#[derive(Serialize)]
+pub struct Level {
+    level: f64,
+    seconds: f64,
+}
+
+/// RMS of the last tenth of a second, 0 to 1.
+fn measure(samples: &[i16], rate: u32) -> Level {
+    let recent = &samples[samples.len().saturating_sub(rate as usize / 10)..];
+    let sum: f64 = recent
+        .iter()
+        .map(|&s| (f64::from(s) / 32768.0).powi(2))
+        .sum();
+    Level {
+        level: (sum / recent.len().max(1) as f64).sqrt().min(1.0),
+        seconds: samples.len() as f64 / f64::from(rate),
+    }
+}
+
 struct Live {
     stream: Stream,
     samples: Arc<Mutex<Vec<i16>>>,
@@ -171,6 +190,7 @@ enum Command {
     Discard(ResultTx<()>),
     Acquire(ResultTx<(u64, Arc<Clip>)>),
     Finish(u64, bool, ResultTx<()>),
+    Level(ResultTx<Level>),
 }
 
 enum State {
@@ -248,6 +268,17 @@ impl State {
         Ok(())
     }
 
+    fn level(&self) -> Result<Level, String> {
+        let Self::Recording(live) = self else {
+            return Err("The recording stopped.".into());
+        };
+        if live.fault.load(Ordering::Acquire) {
+            return Err(MIC_ERROR.into());
+        }
+        let samples = live.samples.lock().map_err(|_| MIC_ERROR)?;
+        Ok(measure(&samples, live.rate))
+    }
+
     fn deadline(&self) -> Option<Instant> {
         match self {
             Self::Recording(live) => Some(live.deadline),
@@ -305,6 +336,9 @@ fn worker(rx: mpsc::Receiver<Command>) {
             Command::Finish(id, success, out) => {
                 let _ = out.send(state.finish(id, success));
             }
+            Command::Level(out) => {
+                let _ = out.send(state.level());
+            }
         }
     }
 }
@@ -345,6 +379,11 @@ pub async fn voice_stop() -> Result<StopInfo, String> {
 #[tauri::command]
 pub async fn voice_discard() -> Result<(), String> {
     ask(Command::Discard).await
+}
+
+#[tauri::command]
+pub async fn voice_level() -> Result<Level, String> {
+    ask(Command::Level).await
 }
 
 async fn upload(clip: Arc<Clip>, key: String) -> Result<String, String> {
@@ -452,6 +491,17 @@ mod tests {
         assert_eq!(&wav[8..16], b"WAVEfmt ");
         assert_eq!(&wav[24..28], &16000_u32.to_le_bytes());
         assert_eq!(&wav[40..], &[4, 0, 0, 0, 0, 64, 0, 128]);
+    }
+
+    #[test]
+    fn the_level_covers_only_the_last_tenth_of_a_second() {
+        let mut samples = vec![i16::MIN; 1600];
+        samples.extend(vec![0; 1600]);
+        let quiet = measure(&samples, 16000);
+        assert_eq!((quiet.level, quiet.seconds), (0.0, 0.2));
+        assert_eq!(measure(&samples[..1600], 16000).level, 1.0);
+        assert_eq!(measure(&[], 16000).level, 0.0);
+        assert!(State::Idle.level().is_err());
     }
 
     #[test]

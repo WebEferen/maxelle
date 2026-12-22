@@ -436,6 +436,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     e(room.title) +
     '</h1>' +
     agentsButton(agents) +
+    (ui.native ? iconButton('call-start', '', 'Start a voice call', 'phone') : '') +
     roomMenu(room) +
     '</header><div class="chat-thread" id="thread" role="log" aria-label="Messages">' +
     (thread(s, room, ui.connects) || intro) +

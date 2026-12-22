@@ -377,6 +377,16 @@ export async function voiceStop(): Promise<{ durationMs: number }> {
 
 export const voiceDiscard = (): Promise<void> => callVoid('voice_discard');
 
+/** The input level over the last moment and how long the recording is. */
+export async function voiceLevel(): Promise<{ level: number; seconds: number }> {
+  const value = await call('voice_level');
+  if (!record(value)) return unexpected('voice_level');
+  const { level, seconds } = value;
+  if (typeof level !== 'number' || !(level >= 0 && level <= 1)) return unexpected('voice_level');
+  if (typeof seconds !== 'number' || !(seconds >= 0)) return unexpected('voice_level');
+  return { level, seconds };
+}
+
 export interface FocusState {
   /** Someone is writing or working right now. */
   busy: boolean;

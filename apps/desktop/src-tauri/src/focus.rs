@@ -350,6 +350,8 @@ pub fn window_event(app: &AppHandle, event: &tauri::RunEvent) {
             api.prevent_close();
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.hide();
+                // A voice call must not go on behind a closed window.
+                let _ = window.eval("dispatchEvent(new Event('maxelle-hidden'))");
             }
         }
     }

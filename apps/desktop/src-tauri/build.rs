@@ -13,6 +13,7 @@ fn main() {
         "voice_discard",
         "voice_transcribe",
         "voice_on_device",
+        "voice_level",
         "permission_status",
         "permission_request",
         "permission_open",
