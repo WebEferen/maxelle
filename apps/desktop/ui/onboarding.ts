@@ -30,8 +30,7 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
     replay,
     name: state.profile.name,
     provider: state.settings.provider,
-    // Empty picks a model that is really there.
-    model: replay ? state.settings.model : '',
+    model: state.settings.model,
     working: answer('working'),
     help: answer('help'),
     browser: assistant.consents.browserControl !== false,

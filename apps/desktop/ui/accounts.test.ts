@@ -156,6 +156,19 @@ test('cards come first, the local model is a quiet step aside, previews say why'
   assert.match(listed, /Enter another model\.\.\./);
 });
 
+test('setup offers a downloaded model in place of a missing default', () => {
+  const state: ChooserState = {
+    native: true,
+    statuses: { 'codex-sdk': out, 'claude-sdk': out },
+    models: new Map([['ollama', { state: 'ready', models }]]),
+    hasKey: false,
+  };
+  const draft = { provider: 'ollama', model: 'llama3.2', local: true, custom: false };
+  assert.match(modelChooser(draft, state), /name="model"[^>]*value="b"/);
+  assert.match(modelChooser({ ...draft, model: 'mine' }, state), /name="model"[^>]*value="mine"/);
+  assert.match(modelChooser({ ...draft, custom: true }, state), /value="llama3.2"/);
+});
+
 test('the first setup answer fills an empty profile and never overwrites one', () => {
   const draft = startOnboarding(createWorkspace(), false);
   Object.assign(draft, { name: 'Sam', working: 'I design apps', provider: 'codex-sdk', model: '' });

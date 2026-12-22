@@ -107,7 +107,12 @@ export function modelPicker(draft: ModelDraft, state: ChooserState): string {
       box(typed, true) + `<div class="model-failed"><p class="hint">${e(why)}</p>${retry}</div>`
     );
   }
-  const picked = pickModel(list.models, draft.model, draft.custom);
+  // A new workspace names a common model. When it is not downloaded, offer one that is.
+  const unset =
+    !draft.custom &&
+    draft.model === fallbackModel(draft.provider) &&
+    !list.models.some((model) => model.id === draft.model);
+  const picked = pickModel(list.models, unset ? '' : draft.model, draft.custom);
   const options = [
     ...list.models.map((model) => ({
       value: model.id,
