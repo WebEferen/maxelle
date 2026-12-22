@@ -22,6 +22,8 @@ import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
 import { createFiles } from './files.js';
 import { Browser } from '../control/browser.js';
+import { Chromium } from '../control/chromium.js';
+import { hostChannel, WebView } from '../control/web-view.js';
 import { createControl } from '../control/runs.js';
 import { controlSurfaces } from '../control/surfaces.js';
 
@@ -136,10 +138,16 @@ async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }>
   }
 }
 
-const browser = new Browser({
-  profile: join(dataDir, 'browser'),
-  headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
-});
+// On Linux the app cannot draw web pages next to its own, so a separate browser does it.
+const ownView = process.env.MAXELLE_WEB_VIEW === '1';
+const browser = new Browser(
+  ownView
+    ? new WebView(hostChannel(process.stdin, process.stdout))
+    : new Chromium({
+        profile: join(dataDir, 'browser'),
+        headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
+      }),
+);
 const control = createControl(
   (input, tools, signal) => modelReply(input, { tools, signal }),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN),

@@ -39,7 +39,8 @@ export function composer(config: ComposerConfig): string {
     items: [
       { label: 'Attach files', action: 'composer-attach', id },
       { label: 'Model and context', description: config.model, action: 'panel-open', id },
-      { label: 'Use the browser', action: 'composer-browser', id },
+      { label: 'Open the browser', action: 'web-open', id },
+      { label: 'Let an agent use the browser', action: 'composer-browser', id },
       { label: 'Use this computer', action: 'composer-computer', id },
       { label: 'Use an integration', action: 'composer-integration', id },
       { label: 'Save as note', action: 'keep-note', id },

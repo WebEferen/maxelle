@@ -17,6 +17,7 @@ import {
   localReply,
   integrationRequest,
   openLink,
+  webViewForget,
   appVersion,
   cloudCode,
   cloudEnterCode,
@@ -65,6 +66,7 @@ import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
 import { createMentions } from './mentions.js';
 import { ControlRunner } from './control.js';
+import { WebPane } from './web-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
@@ -178,9 +180,21 @@ const accounts = new Accounts(
   () => render(true),
 );
 const control = new ControlRunner((roomId) => {
+  if (control.browsing()) webPane?.follow();
   if (ui.roomId === roomId && ui.page === 'room') render(true);
+  else webPane?.rendered();
 });
 ui.control = control;
+const webPane = native
+  ? new WebPane({
+      live: () => control.browsing(),
+      answer: (answer) => control.answer(answer),
+      place: () => ui.page + ui.roomId,
+      inRoom: () => ui.page === 'room',
+      outside: openLink,
+      failed: fail,
+    })
+  : undefined;
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */
 const allowControl = async () => {
@@ -419,7 +433,10 @@ document.addEventListener('click', (event) => {
   const link = event.target instanceof Element ? event.target.closest('a.md-link') : null;
   if (!(link instanceof HTMLAnchorElement)) return;
   event.preventDefault();
-  openLink(link.href).catch(fail);
+  const { href } = link;
+  if (!webPane || event.metaKey || event.ctrlKey) return void openLink(href).catch(fail);
+  // Not every system can draw web pages inside the app.
+  webPane.open(href).catch(() => openLink(href).catch(fail));
 });
 movable(toast);
 function notice(text: string, openRoomId?: string) {
@@ -764,6 +781,7 @@ function rendered() {
   showModels();
   voiceRendered();
   calls.rendered(ui.page === 'room' ? ui.roomId : '');
+  webPane?.rendered();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1547,6 +1565,14 @@ async function handleAction(
       setDraft(id, `Use ${action.endsWith('browser') ? 'the browser' : 'this computer'}: ${draft}`);
       break;
     }
+    case 'web-open':
+      if (!webPane) return notice('Open the desktop app to use the browser.');
+      await webPane.open();
+      break;
+    case 'web-forget':
+      await webViewForget();
+      notice('All websites are forgotten.');
+      break;
     case 'composer-attach':
       chooseFiles(id);
       break;

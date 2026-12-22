@@ -29,7 +29,7 @@ export function controlSwitches(
     switchRow(
       prefix + 'browser',
       'Use a browser for me',
-      'Opens a separate window. You start each task, and it asks before it buys, sends or deletes.',
+      'Works in the browser inside Maxelle, where you can watch. You start each task, and it asks before it buys, sends or deletes.',
       choices.browser,
     ) +
     switchRow(

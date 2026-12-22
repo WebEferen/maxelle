@@ -186,6 +186,16 @@ function permissionSection(s: Workspace, now: Date, system: SystemPermissions): 
         { browser: consents.browserControl !== false, computer: consents.computerControl === true },
         system,
       ) +
+      panel(
+        row(
+          'Websites in Maxelle',
+          'Sign-ins and other data that websites keep in the built-in browser.',
+          act('web-forget', 'Forget all', {
+            variant: 'ghost',
+            aria: 'Forget the sign-ins and data of all websites',
+          }),
+        ),
+      ) +
       '<h3>System permissions</h3>' +
       systemAccess(system) +
       '<h3>Learn from</h3><p class="set-lead">Turning one off deletes the activity learned from it. Memory notes stay until you delete them.</p>' +

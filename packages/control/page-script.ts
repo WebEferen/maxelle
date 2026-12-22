@@ -238,6 +238,7 @@ export function pageAgent(): unknown {
           (el as HTMLInputElement).form?.querySelectorAll('input:not([type=hidden]),textarea')
             .length ?? 0,
         method: (el as HTMLInputElement).form?.method ?? '',
+        url: location.href,
       };
     },
     clear(ref) {

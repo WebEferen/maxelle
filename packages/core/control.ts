@@ -27,7 +27,8 @@ export const searchInstruction =
 
 export function controlInstruction(targets: readonly ControlTarget[], searches = false): string {
   const abilities = {
-    browser: '"browser" opens websites in a separate browser window, reads them and fills them in',
+    browser:
+      '"browser" opens websites in your own browser next to the conversation, reads them and fills them in',
     computer:
       '"computer" works in the apps installed on this computer and saves screenshots to a folder',
   };

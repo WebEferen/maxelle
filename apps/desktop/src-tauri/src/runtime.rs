@@ -30,6 +30,8 @@ pub struct IntegrationRuntime {
 #[derive(Default)]
 struct Process {
     child: Option<Child>,
+    /// Lines for the child. None closes its input, which tells it to finish.
+    input: Option<mpsc::Sender<Option<String>>>,
     recent_starts: VecDeque<Instant>,
     closing: bool,
 }
@@ -100,7 +102,7 @@ impl IntegrationRuntime {
             }
             process.recent_starts.push_back(Instant::now());
             let runtime = runtime_assets(app)?;
-            process.launch(&runtime, &state_directory)?;
+            process.launch(app, &runtime, &state_directory)?;
         }
 
         // Credentials never cross the renderer boundary or the subprocess command line.
@@ -146,7 +148,9 @@ impl Process {
     fn stop_child(&mut self) {
         if let Some(mut child) = self.child.take() {
             // Closing the parent pipe lets the runtime clean up SDK children first.
-            drop(child.stdin.take());
+            if let Some(input) = self.input.take() {
+                let _ = input.send(None);
+            }
             for _ in 0..60 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
@@ -158,7 +162,12 @@ impl Process {
         }
     }
 
-    fn launch(&mut self, resources: &Path, state_dir: &Path) -> Result<(), String> {
+    fn launch(
+        &mut self,
+        app: &AppHandle,
+        resources: &Path,
+        state_dir: &Path,
+    ) -> Result<(), String> {
         let mut command =
             Command::new(resources.join(if cfg!(windows) { "node.exe" } else { "node" }));
         command
@@ -169,6 +178,14 @@ impl Process {
             .env(
                 "MAXELLE_CONTROL_BIN",
                 std::env::current_exe().unwrap_or_default(),
+            )
+            .env(
+                "MAXELLE_WEB_VIEW",
+                if cfg!(any(target_os = "macos", windows)) {
+                    "1"
+                } else {
+                    "0"
+                },
             )
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
@@ -184,12 +201,23 @@ impl Process {
             .spawn()
             .map_err(|_| "Could not start the bundled Node runtime.")?;
         // Over the pipe, because other processes can read arguments and the environment.
-        if let Some(input) = child.stdin.as_mut() {
+        let (input, lines) = mpsc::channel::<Option<String>>();
+        if let Some(mut stdin) = child.stdin.take() {
             let key = super::provider::vault_key().unwrap_or_default();
-            let _ = writeln!(input, "{key}");
+            let _ = writeln!(stdin, "{key}");
+            // A thread of its own, because a full pipe must not hold up the window.
+            std::thread::spawn(move || {
+                while let Ok(Some(line)) = lines.recv() {
+                    if writeln!(stdin, "{line}").is_err() {
+                        break;
+                    }
+                }
+            });
         }
+        self.input = Some(input.clone());
         let output = child.stdout.take();
         self.child = Some(child);
+        let app = app.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let reader = std::thread::Builder::new()
             .name("maxelle-runtime-readiness".into())
@@ -207,9 +235,27 @@ impl Process {
                     {
                         let _ = ready_tx.send(());
                     }
-                    // Drain unused output without holding logs in memory.
                     drop(ready_tx);
-                    let _ = std::io::copy(&mut stream, &mut std::io::sink());
+                    // Every later line asks for something in the web view.
+                    for line in stream.lines() {
+                        let Ok(line) = line else { break };
+                        let Ok(request) = serde_json::from_str::<Value>(&line) else {
+                            continue;
+                        };
+                        let id = request["id"].clone();
+                        let input = input.clone();
+                        super::web_view::serve(
+                            &app,
+                            request,
+                            Box::new(move |answer| {
+                                let line = match answer {
+                                    Ok(value) => serde_json::json!({ "id": id, "value": value }),
+                                    Err(error) => serde_json::json!({ "id": id, "error": error }),
+                                };
+                                let _ = input.send(Some(line.to_string()));
+                            }),
+                        );
+                    }
                 }
             });
         if reader.is_err() || ready_rx.recv_timeout(Duration::from_secs(12)).is_err() {

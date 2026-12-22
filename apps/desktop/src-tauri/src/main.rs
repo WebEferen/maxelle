@@ -12,6 +12,11 @@ mod speech;
 mod store;
 mod updates;
 mod voice;
+#[cfg(any(target_os = "macos", windows))]
+mod web_view;
+#[cfg(not(any(target_os = "macos", windows)))]
+#[path = "web_view_none.rs"]
+mod web_view;
 
 use serde_json::Value;
 use store::{Saved, Snapshot, Store};
@@ -115,6 +120,11 @@ fn main() {
             focus::focus_act,
             focus::focus_rest,
             focus::focus_veil,
+            web_view::web_view_state,
+            web_view::web_view_place,
+            web_view::web_view_do,
+            web_view::web_view_picture,
+            web_view::web_view_forget,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")
@@ -127,6 +137,7 @@ fn main() {
             if closing {
                 banner::close(app);
                 focus::close(app);
+                web_view::shut();
                 if let Some(runtime) = app.try_state::<runtime::IntegrationRuntime>() {
                     runtime.shutdown();
                 }

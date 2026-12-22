@@ -33,6 +33,11 @@ fn main() {
         "focus_act",
         "focus_rest",
         "focus_veil",
+        "web_view_state",
+        "web_view_place",
+        "web_view_do",
+        "web_view_picture",
+        "web_view_forget",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("cannot build Maxelle's desktop manifest");

@@ -9,8 +9,8 @@ export function controlSurfaces(browser: Browser, helper: string | undefined) {
     browser: () => ({
       tools: browserTools(browser),
       guidance:
-        'You work in a separate browser window that belongs to you. The user may already be signed in there. For a search, open the result page of a search engine directly.',
-      finish() {},
+        'You work in a browser that belongs to you, and the user watches it. The user may already be signed in there. For a search, open the result page of a search engine directly.',
+      finish: () => browser.rest(),
     }),
     computer: ({ stop }) => {
       const computer = new Computer(helper, stop);

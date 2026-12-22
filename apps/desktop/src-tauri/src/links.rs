@@ -1,7 +1,7 @@
 //! Opens a web address in the person's own browser. The window of the app never leaves its page.
 use std::process::{Command, Stdio};
 
-fn web_address(url: &str) -> bool {
+pub fn web_address(url: &str) -> bool {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"));

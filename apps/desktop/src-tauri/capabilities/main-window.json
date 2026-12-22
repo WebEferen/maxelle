@@ -29,6 +29,11 @@
     "allow-control-banner",
     "allow-focus-state",
     "allow-focus-veil",
+    "allow-web-view-state",
+    "allow-web-view-place",
+    "allow-web-view-do",
+    "allow-web-view-picture",
+    "allow-web-view-forget",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]

@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { Browser, browserTools, findBrowser } from './browser.js';
+import { Browser, browserTools } from './browser.js';
+import { Chromium, findBrowser } from './chromium.js';
 import type { ControlAsk } from './contracts.js';
 
 const page = `<!doctype html><title>Shop</title><h1>Tea shop</h1>
@@ -31,7 +32,7 @@ test(
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const profile = await mkdtemp(join(tmpdir(), 'maxelle-browser-'));
-    const browser = new Browser({ profile, headless: true });
+    const browser = new Browser(new Chromium({ profile, headless: true }));
     t.after(async () => {
       await browser.close();
       server.close();
@@ -113,7 +114,7 @@ server.listen(0, '127.0.0.1', () =>
 `,
       { mode: 0o700 },
     );
-    const browser = new Browser({ profile: join(folder, 'profile'), executable });
+    const browser = new Browser(new Chromium({ profile: join(folder, 'profile'), executable }));
     t.after(() => browser.close());
     const [tool] = browserTools(browser);
     await assert.rejects(

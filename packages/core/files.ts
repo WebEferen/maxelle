@@ -43,7 +43,7 @@ const reserved = /^(?:con|prn|aux|nul|com\d|lpt\d)$/i;
 export function fileName(value: string): string {
   const clean = value
     .normalize('NFC')
-     
+
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '-')
     .replace(/\s+/g, ' ')
     .replace(/^[.\s-]+/, '')

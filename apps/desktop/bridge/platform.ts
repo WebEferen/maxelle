@@ -515,6 +515,54 @@ export async function onControlAnswer(handler: (answer: string) => void): Promis
   });
 }
 
+export interface WebTab {
+  id: number;
+  url: string;
+  title: string;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+}
+export interface WebViewState {
+  tabs: WebTab[];
+  shown: number;
+  /** The tab an agent works in. */
+  agent?: number;
+}
+export interface WebArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/** The browser inside the app. Its pages are drawn by the system, over the window. */
+export async function webViewState(): Promise<WebViewState> {
+  const value = await call('web_view_state');
+  if (!record(value) || !Array.isArray(value.tabs)) return { tabs: [], shown: 0 };
+  return {
+    tabs: value.tabs.filter(record).map((tab) => ({
+      id: Number(tab.id),
+      url: String(tab.url ?? ''),
+      title: String(tab.title ?? ''),
+      loading: tab.loading === true,
+      back: tab.back === true,
+      forward: tab.forward === true,
+    })),
+    shown: Number(value.shown),
+    ...(typeof value.agent === 'number' ? { agent: value.agent } : {}),
+  };
+}
+export const webViewPlace = (area: WebArea | null): Promise<void> =>
+  callVoid('web_view_place', { area });
+export const webViewDo = (action: string, tab: number, url: string): Promise<void> =>
+  callVoid('web_view_do', { action, tab, url });
+/** JPEG, base64. */
+export async function webViewPicture(width: number): Promise<string> {
+  const value = await call('web_view_picture', { width });
+  return typeof value === 'string' ? value : '';
+}
+export const webViewForget = (): Promise<void> => callVoid('web_view_forget');
+
 /** What the floating helper shows. */
 export const focusState = (state: FocusState): Promise<void> => callVoid('focus_state', { state });
 export const focusVeil = (on: boolean): Promise<void> => callVoid('focus_veil', { on });

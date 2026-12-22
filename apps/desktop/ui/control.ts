@@ -26,6 +26,11 @@ export class ControlRunner {
     this.#changed = changed;
   }
 
+  /** The one task that uses the browser. */
+  browsing(): LiveControl | undefined {
+    return [...this.#live.values()].find((live) => live.target === 'browser');
+  }
+
   of(roomId: string): LiveControl | undefined {
     return this.#live.get(roomId);
   }
