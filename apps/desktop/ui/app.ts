@@ -366,8 +366,27 @@ function fail(err: unknown) {
     box.hidden = false;
   } else notice(message);
 }
+// Replacing a button between press and release would lose the click.
+let pressed = false;
+let postponed = false;
+document.addEventListener('pointerdown', () => (pressed = true), true);
+for (const type of ['pointerup', 'pointercancel'])
+  document.addEventListener(
+    type,
+    () => {
+      pressed = false;
+      if (!postponed) return;
+      postponed = false;
+      setTimeout(() => render(true));
+    },
+    true,
+  );
 /** A background draw skips identical markup so nothing under the person moves. */
 function render(background = false) {
+  if (background && pressed) {
+    postponed = true;
+    return;
+  }
   const setup = onboardingScreen(store.current, chooserState());
   if (setup) {
     paint(setup, background);
