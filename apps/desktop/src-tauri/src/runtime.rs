@@ -286,6 +286,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             && id.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
     };
     match (method, parts.as_slice()) {
+        ("GET", ["", "v1", "accounts", "limits"]) => Some(Method::GET),
         ("GET", ["", "v1", "integrations" | "inbox" | "accounts" | "account"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
         ("POST", ["", "v1", "integrations", "find" | "access"]) => Some(Method::POST),
@@ -551,6 +552,8 @@ mod tests {
     #[test]
     fn account_routes_accept_only_known_providers_and_operations() {
         assert!(route("GET", "/v1/accounts").is_some());
+        assert!(route("GET", "/v1/accounts/limits").is_some());
+        assert!(route("POST", "/v1/accounts/limits").is_none());
         for provider in ["codex-sdk", "claude-sdk"] {
             for operation in ["login", "cancel", "logout"] {
                 assert!(route("POST", &format!("/v1/accounts/{provider}/{operation}")).is_some());

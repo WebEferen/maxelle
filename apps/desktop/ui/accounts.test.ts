@@ -12,6 +12,7 @@ import {
   type ModelDraft,
 } from './accounts.js';
 import { finishOnboardingState, startOnboarding } from './onboarding.js';
+import { limitsView } from './views/limits.js';
 import { modelChooser, type ChooserState } from './views/models.js';
 
 const models: ModelOption[] = [
@@ -29,6 +30,7 @@ function fake(overrides: Partial<AccountBridge> = {}) {
   let statuses: AccountStatuses = { 'codex-sdk': out, 'claude-sdk': out };
   const bridge: AccountBridge = {
     statuses: async () => (calls.push('statuses'), statuses),
+    limits: async () => undefined,
     login: async () => {
       statuses = { ...statuses, 'codex-sdk': { ...out, state: 'signing-in' } };
     },
@@ -179,4 +181,24 @@ test('the first setup answer fills an empty profile and never overwrites one', (
 
   draft.working = 'Something else';
   assert.equal(finishOnboardingState(done, draft).profile.about, 'I design apps');
+});
+
+test('a signed-in ChatGPT plan shows what is used and when it resets', async (t) => {
+  const { bridge, signIn } = fake({
+    limits: async () => ({
+      reached: true,
+      windows: [{ used: 100, minutes: 10080, resetsAt: '2026-12-26T22:33:00Z' }],
+    }),
+  });
+  signIn();
+  const accounts = new Accounts(bridge, () => {}, 2);
+  const screen = { chooser: true, provider: '', visible: true };
+  t.after(() => accounts.show({ ...screen, chooser: false }));
+  accounts.show(screen);
+  await until(() => accounts.limits !== undefined);
+  const html = limitsView(accounts.limits, new Date('2026-12-22T12:00:00Z'));
+  assert.match(html, /Weekly limit reached/);
+  assert.match(html, /100% used/);
+  assert.match(html, /Resets /);
+  assert.equal(limitsView(undefined), '');
 });

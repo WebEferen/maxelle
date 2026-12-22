@@ -1,14 +1,17 @@
 import type { Effort, Room, Workspace } from '@maxelle/core';
 import { button, escapeText as e, field, select } from '@maxelle/design-system';
 import {
+  accountLimits,
   accountStatuses,
   listModels,
   native,
+  type AccountLimits,
   type AccountStatuses,
   type ModelOption,
 } from '@maxelle/desktop-platform';
 import { pickModel, type ModelList } from './accounts.js';
 import { effortNames, nameOf } from './model-line.js';
+import { limitsView } from './views/limits.js';
 import { contextUsage, type ContextUsage } from './conversation-context.js';
 
 /** Dots that grow to the right. The bright copy is cut at the chosen level. */
@@ -95,6 +98,7 @@ export function createModelPanel(ctx: ModelPanelContext) {
   /** The model each provider had when it was last left. */
   const last = new Map<string, string>();
   let statuses: AccountStatuses | undefined;
+  let limits: AccountLimits | undefined;
   let provider = '';
   const root = () => document.getElementById('model-panel');
 
@@ -143,6 +147,14 @@ export function createModelPanel(ctx: ModelPanelContext) {
     );
   }
 
+  function limitPart(): string {
+    if (!native || reason(provider)) return '';
+    if (provider === 'codex-sdk') return limitsView(limits);
+    return provider === 'ollama'
+      ? ''
+      : '<p class="hint">You pay for what you use, so there is no plan limit to show.</p>';
+  }
+
   function draw() {
     const box = root();
     if (!box) return;
@@ -151,7 +163,7 @@ export function createModelPanel(ctx: ModelPanelContext) {
     // Moving the slider changes the page but must not replace the slider itself.
     const focused = document.activeElement?.id;
     const target = box.querySelector('.panel-model');
-    if (target) target.innerHTML = modelPart() + effortPart();
+    if (target) target.innerHTML = modelPart() + effortPart() + limitPart();
     if (focused === 'effort' || focused === 'panel-model')
       document.getElementById(focused)?.focus();
   }
@@ -193,9 +205,15 @@ export function createModelPanel(ctx: ModelPanelContext) {
         )
         .join(
           '',
-        )}</div><div class="panel-model">${modelPart()}${effortPart()}</div></section><section><div class="panel-title"><h3>What ${e(agent.name)} gets</h3></div>${contextView(contextUsage(state, room, agent))}</section></div>`,
+        )}</div><div class="panel-model">${modelPart()}${effortPart()}${limitPart()}</div></section><section><div class="panel-title"><h3>What ${e(agent.name)} gets</h3></div>${contextView(contextUsage(state, room, agent))}</section></div>`,
     );
     if (!native) return;
+    accountLimits()
+      .catch(() => undefined)
+      .then((value) => {
+        limits = value;
+        draw();
+      });
     // Until this answers, an account counts as signed in and its list says otherwise.
     statuses = await accountStatuses().catch(() => statuses);
     await load(provider);

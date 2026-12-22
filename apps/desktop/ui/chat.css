@@ -654,6 +654,42 @@ i.talk,
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+/* What is used of a plan. */
+.plan-limits {
+  display: grid;
+  flex-basis: 100%;
+  gap: 14px;
+}
+.plan-limit p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin: 0;
+  color: #b4b4b4;
+  font-size: 12.5px;
+}
+.plan-limit strong {
+  color: var(--jx-ink);
+  font-size: 13px;
+}
+.plan-dots {
+  display: grid;
+  grid-template-columns: repeat(40, 1fr);
+  gap: 3px;
+  margin: 7px 0;
+}
+.plan-dots i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #6b6b6b;
+  scale: 0.5;
+}
+.plan-dots i[class] {
+  background: #f4f4f4;
+  scale: 1;
+}
 @media (prefers-reduced-motion: no-preference) {
   .effort-lit {
     transition: clip-path 260ms cubic-bezier(0.2, 0.8, 0.2, 1);

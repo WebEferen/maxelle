@@ -270,6 +270,10 @@ export interface AccountStatus {
   error: string;
 }
 export type AccountStatuses = Record<AccountProvider, AccountStatus>;
+export interface AccountLimits {
+  reached: boolean;
+  windows: { used: number; minutes: number; resetsAt: string }[];
+}
 export interface ModelOption {
   id: string;
   name: string;
@@ -299,6 +303,22 @@ export async function accountStatuses(): Promise<AccountStatuses> {
     'codex-sdk': accountStatus(value['codex-sdk']),
     'claude-sdk': accountStatus(value['claude-sdk']),
   };
+}
+/** What is left of the ChatGPT plan, when it says. */
+export async function accountLimits(): Promise<AccountLimits | undefined> {
+  const value = await integrationRequest('GET', '/v1/accounts/limits');
+  if (!record(value)) return unexpected('account limits');
+  const { limits } = value;
+  if (!record(limits) || !Array.isArray(limits.windows)) return undefined;
+  const windows = limits.windows.flatMap((window: unknown) =>
+    record(window) &&
+    typeof window.used === 'number' &&
+    typeof window.minutes === 'number' &&
+    typeof window.resetsAt === 'string'
+      ? [{ used: window.used, minutes: window.minutes, resetsAt: window.resetsAt }]
+      : [],
+  );
+  return windows.length ? { reached: limits.reached === true, windows } : undefined;
 }
 /** Opens the provider's own page in the system browser. Poll accountStatuses for the result. */
 export async function accountLogin(provider: AccountProvider): Promise<void> {

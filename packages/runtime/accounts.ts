@@ -15,6 +15,11 @@ export interface AccountStatus {
   label: string;
   error: string;
 }
+/** How much of the plan is used. A plan can have a short and a long window at once. */
+export interface AccountLimits {
+  reached: boolean;
+  windows: { used: number; minutes: number; resetsAt: string }[];
+}
 export interface AccountHost {
   start(provider: AccountProvider, args: readonly string[]): ChildProcessWithoutNullStreams;
   openUrl(url: string): void;
@@ -24,6 +29,8 @@ export interface Accounts {
   login(provider: AccountProvider): Promise<void>;
   cancel(provider: AccountProvider): Promise<void>;
   logout(provider: AccountProvider): Promise<void>;
+  /** Undefined when there is no plan here, or it does not say. */
+  limits(): Promise<AccountLimits | undefined>;
   /** The profile directory while signed in, otherwise undefined. */
   profile(provider: AccountProvider): Promise<string | undefined>;
   /** Runs a turn in the Codex profile and removes what the CLI recorded about it. */
@@ -38,6 +45,26 @@ const signedOut: AccountStatus = { state: 'signed-out', label: '', error: '' };
 const failed = 'Sign-in did not finish. Try again.';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Codex names the limits in seconds since 1970. The account id and offers stay here. */
+export function decodeLimits(value: unknown): AccountLimits | undefined {
+  const limits = isRecord(value) && isRecord(value.rateLimits) ? value.rateLimits : undefined;
+  if (!limits) return undefined;
+  const windows = [limits.primary, limits.secondary].flatMap((window) => {
+    if (!isRecord(window) || typeof window.usedPercent !== 'number') return [];
+    const resets = typeof window.resetsAt === 'number' ? new Date(window.resetsAt * 1000) : null;
+    return [
+      {
+        used: Math.min(100, Math.max(0, Math.round(window.usedPercent))),
+        minutes: typeof window.windowDurationMins === 'number' ? window.windowDurationMins : 0,
+        resetsAt: resets && Number.isFinite(resets.getTime()) ? resets.toISOString() : '',
+      },
+    ];
+  });
+  return windows.length
+    ? { reached: typeof limits.rateLimitReachedType === 'string', windows }
+    : undefined;
+}
 
 /** Only OpenAI's own sign-in page may be opened. */
 export function trustedSignIn(value: unknown): string {
@@ -371,6 +398,14 @@ export function createAccounts(directory: string, host = accountHost(directory))
       known.delete(provider);
       if ((await check(provider)).state === 'signed-in')
         throw new Error('Could not sign out. Try again.');
+    },
+    async limits() {
+      if ((await check('codex-sdk')).state !== 'signed-in') return undefined;
+      return withRpc(async (rpc) =>
+        decodeLimits(
+          await rpc.request('account/rateLimits/read', { excludeResetCreditDetails: true }),
+        ),
+      );
     },
     async profile(provider) {
       if ((await check(provider)).state !== 'signed-in') return undefined;

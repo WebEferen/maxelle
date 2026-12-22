@@ -22,6 +22,7 @@ import { searchDirectory } from './directory.js';
 /** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
 export interface AccountControl {
   statuses(): Promise<unknown>;
+  limits(): Promise<object | undefined>;
   login(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
   cancel(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
   logout(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
@@ -314,6 +315,8 @@ export async function startServer({
           return send(res, 200, await listModels(asObject(await readBody(req, 4096))));
         if (path === '/v1/accounts' && req.method === 'GET' && accounts)
           return send(res, 200, await accounts.statuses());
+        if (path === '/v1/accounts/limits' && req.method === 'GET' && accounts)
+          return send(res, 200, { limits: (await accounts.limits().catch(() => null)) ?? null });
         const account = /^\/v1\/accounts\/(codex-sdk|claude-sdk)\/(login|cancel|logout)$/.exec(
           path,
         );

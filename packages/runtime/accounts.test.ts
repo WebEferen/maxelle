@@ -4,7 +4,13 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { accountEnvironment, createAccounts, trustedSignIn, type AccountHost } from './accounts.js';
+import {
+  accountEnvironment,
+  createAccounts,
+  decodeLimits,
+  trustedSignIn,
+  type AccountHost,
+} from './accounts.js';
 
 // Stands in for `codex app-server`: the state lives in a file, the sign-in ends when told to.
 const codex = `
@@ -149,4 +155,18 @@ test('unrelated credentials never reach the vendor CLI', () => {
   } finally {
     delete process.env.OPENAI_API_KEY;
   }
+});
+
+test('plan limits keep the share and the reset time, and nothing about the account', async (t) => {
+  const window = { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1798324382 };
+  const read = { rateLimits: { primary: window, secondary: null }, accountId: 'secret' };
+  assert.deepEqual(decodeLimits(read), {
+    reached: false,
+    windows: [{ used: 100, minutes: 10080, resetsAt: '2026-12-26T22:33:02.000Z' }],
+  });
+  for (const bad of [null, {}, { rateLimits: { primary: { usedPercent: '1' } } }])
+    assert.equal(decodeLimits(bad), undefined);
+  const { accounts, started } = await setup(t);
+  assert.equal(await accounts.limits(), undefined);
+  assert.deepEqual(started, [], 'nobody is signed in, so nothing is asked');
 });

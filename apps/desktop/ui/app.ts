@@ -29,6 +29,7 @@ import {
   updateDownload,
   updateInstall,
   onNotificationOpened,
+  accountLimits,
   accountStatuses,
   accountLogin,
   accountCancel,
@@ -173,6 +174,7 @@ const accounts = new Accounts(
   native
     ? {
         statuses: accountStatuses,
+        limits: accountLimits,
         login: accountLogin,
         cancel: accountCancel,
         logout: accountLogout,
@@ -550,6 +552,7 @@ async function saveKey(key: string) {
 const chooserState = (): ChooserState => ({
   native,
   statuses: accounts.statuses,
+  limits: accounts.limits,
   models: accounts.models,
   hasKey: ui.hasKey,
 });

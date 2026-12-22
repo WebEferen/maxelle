@@ -8,12 +8,14 @@ import {
   type ModelDraft,
   type ModelList,
 } from '../accounts.js';
-import type { AccountStatuses } from '../../bridge/platform.js';
+import type { AccountLimits, AccountStatuses } from '../../bridge/platform.js';
 import { act } from './activity.js';
+import { limitsView } from './limits.js';
 
 export interface ChooserState {
   native: boolean;
   statuses: AccountStatuses | undefined;
+  limits?: AccountLimits | undefined;
   models: ReadonlyMap<string, ModelList>;
   hasKey: boolean;
 }
@@ -65,7 +67,8 @@ function signIn(provider: 'codex-sdk' | 'claude-sdk', state: ChooserState, setti
               variant: 'ghost',
               aria: 'Sign out of ' + providerNames[provider],
             })
-          : '')
+          : '') +
+        (provider === 'codex-sdk' ? limitsView(state.limits) : '')
       );
     case 'waiting':
       return (

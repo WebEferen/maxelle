@@ -1,4 +1,5 @@
 import type {
+  AccountLimits,
   AccountProvider,
   AccountStatus,
   AccountStatuses,
@@ -7,6 +8,7 @@ import type {
 
 export interface AccountBridge {
   statuses(): Promise<AccountStatuses>;
+  limits(): Promise<AccountLimits | undefined>;
   login(provider: AccountProvider): Promise<void>;
   cancel(provider: AccountProvider): Promise<void>;
   logout(provider: AccountProvider): Promise<void>;
@@ -72,6 +74,8 @@ const reason = (error: unknown) =>
 /** Sign-in status and model lists for whichever screen shows them. Nothing here is saved. */
 export class Accounts {
   statuses: AccountStatuses | undefined;
+  limits: AccountLimits | undefined;
+  private limitsFor: AccountStatuses['codex-sdk']['state'] | undefined;
   readonly models = new Map<string, ModelList>();
   private screen: ModelScreen = { chooser: false, provider: '', visible: false };
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -93,6 +97,8 @@ export class Accounts {
       this.stop();
       this.models.clear();
       this.statuses = undefined;
+      this.limits = undefined;
+      this.limitsFor = undefined;
       return;
     }
     if (!this.statuses && !this.loading) void this.refresh();
@@ -136,6 +142,15 @@ export class Accounts {
     this.statuses = next;
     this.changed();
     this.schedule();
+    const { state } = next['codex-sdk'];
+    if (state === this.limitsFor) return;
+    this.limitsFor = state;
+    this.limits = undefined;
+    if (state !== 'signed-in') return;
+    const limits = await this.bridge.limits().catch(() => undefined);
+    if (this.limitsFor !== state) return;
+    this.limits = limits;
+    this.changed();
   }
 
   private set(provider: AccountProvider, status: AccountStatus) {
