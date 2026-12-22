@@ -29,7 +29,7 @@ test('videos without posters omit the poster, and a poster alone stays a still i
 });
 
 test('roadmap text is escaped and an unknown slot fails the build', () => {
-  const html = renderLanding(template, new Set(), [{ title: '<b>', note: '&', items: ['"x"'] }]);
-  assert.match(html, /<h3>&lt;b&gt;<\/h3><p>&amp;<\/p><ul><li>&quot;x&quot;<\/li>/);
+  const html = renderLanding(template, new Set(), [{ title: '<b>', items: ['"x"', '&'] }]);
+  assert.match(html, /<strong>&lt;b&gt;<\/strong> &quot;x&quot;, &amp;\.<\/p>/);
   assert.throws(() => renderLanding('<!-- slot:nope -->', new Set(), []), /Unknown slot/);
 });

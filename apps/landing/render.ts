@@ -1,4 +1,4 @@
-import type { RoadmapColumn } from './roadmap.ts';
+import type { RoadmapNote } from './roadmap.ts';
 
 export const mediaFiles = [
   'background.mp4',
@@ -51,27 +51,22 @@ function dialog(media: ReadonlySet<string>): string {
   );
 }
 
-function columns(roadmap: RoadmapColumn[]): string {
+function finePrint(roadmap: RoadmapNote[]): string {
   return roadmap
-    .map(
-      (column) =>
-        `<div class="ledger-column"><h3>${e(column.title)}</h3><p>${e(column.note)}</p><ul>` +
-        column.items.map((item) => `<li>${e(item)}</li>`).join('') +
-        '</ul></div>',
-    )
+    .map(({ title, items }) => `<p><strong>${e(title)}</strong> ${e(items.join(', '))}.</p>`)
     .join('');
 }
 
 export function renderLanding(
   template: string,
   media: ReadonlySet<string>,
-  roadmap: RoadmapColumn[],
+  roadmap: RoadmapNote[],
 ): string {
   const slots: Record<string, string> = {
     'film-background': background(media),
     'film-controls': controls(media),
     'trailer-dialog': dialog(media),
-    roadmap: columns(roadmap),
+    roadmap: finePrint(roadmap),
   };
   return template.replace(/<!-- slot:([a-z-]+) -->/g, (_, name: string) => {
     const html = slots[name];

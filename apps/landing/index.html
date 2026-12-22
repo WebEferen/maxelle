@@ -36,7 +36,7 @@
       </a>
       <nav aria-label="Page">
         <a href="#decides">How it decides</a>
-        <a href="#today">Today and next</a>
+        <a href="#learns">How it learns</a>
         <a href="#privacy">Privacy</a>
       </nav>
       <a class="jx-button jx-button--secondary pill" href="https://github.com/WebEferen/jinx">
@@ -47,15 +47,8 @@
     <main id="main">
       <section class="hero wrap" id="top" aria-labelledby="hero-title">
         <h1 id="hero-title">Ready before you ask. <span>You decide what happens next.</span></h1>
-        <div class="hero-art">
-          <img class="hero-glass" src="./assets/maxelle.svg" alt="" />
-          <img
-            class="hero-face"
-            src="./assets/maxelle-face.png"
-            alt="Maxelle, drawn in black and white, smiling"
-            width="1254"
-            height="1254"
-          />
+        <div class="hero-art home-art" aria-hidden="true">
+          <span class="art-piece"><img src="./assets/maxelle.svg" alt="" /></span>
         </div>
         <div class="hero-copy">
           <p>
@@ -175,12 +168,61 @@
         <p class="caption">An illustration of the interface, with made-up data.</p>
       </section>
 
-      <section class="today wrap" id="today" aria-labelledby="today-title">
-        <header class="section-head">
-          <h2 id="today-title">Where it stands</h2>
-          <p>Early software. Here is the line between done and planned.</p>
+      <section class="learns wrap" id="learns" aria-labelledby="learns-title">
+        <header class="learns-head">
+          <h2 id="learns-title">Every week, you explain a little less.</h2>
+          <p>
+            Most assistants meet you for the first time every morning. Maxelle learns with you: your
+            rhythm, your preferences and the moments when you would rather be left alone. That is
+            what turns a chat window into an assistant.
+          </p>
         </header>
-        <div class="ledger"><!-- slot:roadmap --></div>
+        <ol class="growth">
+          <li>
+            <h3>At first, it listens</h3>
+            <p>
+              Ask in your own words. Tasks, events and automations land where they belong, and it
+              notes how you like things done.
+            </p>
+          </li>
+          <li>
+            <h3>Then it sees the pattern</h3>
+            <p>
+              The same notes before the same meeting, three weeks in a row. It asks once whether you
+              want them ready.
+            </p>
+          </li>
+          <li>
+            <h3>Then it is simply ready</h3>
+            <p>
+              The brief waits before the meeting. Each yes, no and not now shapes what it offers
+              next, and when.
+            </p>
+          </li>
+        </ol>
+        <div class="learned">
+          <div class="learned-copy">
+            <h3>Nothing it learns is hidden</h3>
+            <p>
+              Every note is there to read, change or delete, for one agent or for all of them. The
+              part that learns your routines runs on your computer, and you choose what it may learn
+              from.
+            </p>
+          </div>
+          <figure class="shot">
+            <div class="glass">
+              <p class="glass-title">What Maxelle knows <small>4 notes</small></p>
+              <ul class="log">
+                <li><small>For every agent</small>Short answers first, details on request</li>
+                <li><small>Routine</small>Reads the sprint notes on Thursdays</li>
+                <li><small>For Mira</small>Prefers trains to flights</li>
+                <li><small>You said no</small>No suggestions after 18:00</li>
+              </ul>
+            </div>
+          </figure>
+        </div>
+        <p class="caption">An illustration of the interface, with made-up data.</p>
+        <div class="fine"><!-- slot:roadmap --></div>
       </section>
 
       <section class="privacy wrap" id="privacy" aria-labelledby="privacy-title">

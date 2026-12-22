@@ -1,3 +1,7 @@
+import { createHomeArt } from '../desktop/ui/home-art.js';
+
+createHomeArt()(document.querySelector<HTMLElement>('.hero-art'));
+
 const film = document.querySelector<HTMLVideoElement>('video#film-video');
 const toggle = document.querySelector<HTMLButtonElement>('#film-toggle');
 const dialog = document.querySelector<HTMLDialogElement>('#trailer');
