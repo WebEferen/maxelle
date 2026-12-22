@@ -10,6 +10,8 @@
   gets it ready, and stays quiet until you want it.
 </p>
 
+<p align="center"><a href="https://maxelle.ai">maxelle.ai</a> · <a href="https://x.com/maxelle_ai">X</a></p>
+
 <p align="center">
   <img src="docs/media/maxelle-demo.gif" alt="Maxelle asks once whether to prepare a brief before the Monday product sync, prepares it, then proposes a new time for two overlapping meetings and waits for approval" width="860">
 </p>
@@ -81,21 +83,27 @@ npm run desktop
 
 `npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
 
+[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
+
 ## What works today
 
-|                            |                                                                                                                                                           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Team and conversations** | Agents with their own role and instructions, several in one room, called in with `@`. Group, mute and pick up threads where you left them.                |
-| **Activity**               | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason.                                                         |
-| **Calendar and tasks**     | Day, week and month, filled in by hand or by asking. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves. |
-| **Models**                 | Ollama on your computer, ChatGPT and Claude Console sign-in, or an OpenAI key. Model lists come from the provider.                                        |
-| **Connections**            | MCP tools in chat for GitHub, Jira, Linear, Microsoft Learn or your own server. Read only. Signed GitHub webhooks can turn a new issue into a task.       |
-| **Automations**            | A question an agent answers on a schedule while the app is open, in a conversation of its own.                                                            |
-| **Memory**                 | Agents save lasting preferences for everyone, one agent, one group or one chat. You see each note and can undo it.                                        |
-| **Browser and computer**   | A separate browser window (Chrome, Edge or Brave), and the apps on your Mac or Windows PC through the system's accessibility tools.                       |
-| **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                              |
+|                            |                                                                                                                                                                                                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Team and conversations** | Agents with their own role and instructions, several in one room, called in with `@`. Group, mute and pick up threads where you left them.                                                                                                                                               |
+| **Team**                   | Who does what: each agent with its tasks, routines and automations, and a form for adding a new one.                                                                                                                                                                                     |
+| **Web search**             | Uses the search built into the model when it has one, with links to the sources. The browser is for the rest.                                                                                                                                                                            |
+| **Voice calls**            | Talk with one agent or the whole team. Transcripts land in the conversation.                                                                                                                                                                                                             |
+| **Activity**               | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason.                                                                                                                                                                                        |
+| **Calendar and tasks**     | Day, week and month, filled in by hand or by asking. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves.                                                                                                                                |
+| **Models**                 | Ollama on your computer, ChatGPT and Claude Console sign-in, or an OpenAI key. Model lists come from the provider.                                                                                                                                                                       |
+| **Connections**            | About 40 services, among them GitHub, Notion, Jira, Linear and Google, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. Ask in chat and an agent finds the service and sets it up. Read only. You type keys into a box that no model sees, and they are stored encrypted. |
+| **Automations**            | A question an agent answers on a schedule while the app is open, in a conversation of its own.                                                                                                                                                                                           |
+| **Memory**                 | Agents save lasting preferences for everyone, one agent, one group or one chat. You see each note and can undo it.                                                                                                                                                                       |
+| **Browser and computer**   | A separate browser window (Chrome, Edge or Brave), and the apps on your Mac or Windows PC through the system's accessibility tools.                                                                                                                                                      |
+| **Updates**                | The app says when a new version is out and installs it when you agree (Mac and Windows).                                                                                                                                                                                                 |
+| **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                                                                                                                                                             |
 
-**Not built yet:** a mobile app and handoff between devices, live voice calls, computer control on Linux, and rescheduling with other people.
+**Not built yet:** a mobile app and handoff between devices, computer control on Linux, and rescheduling with other people.
 
 ## Choose a model
 
