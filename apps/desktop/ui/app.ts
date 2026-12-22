@@ -604,6 +604,7 @@ async function handleForm(form: HTMLFormElement) {
     }
     case 'record-form': {
       const kind = form.dataset.kind;
+      let moved = 0;
       const id = form.dataset.id;
       const local = get('reminder');
       const common = {
@@ -622,11 +623,23 @@ async function handleForm(form: HTMLFormElement) {
         await commit((s) => (id ? core.updateTask(s, id, task) : core.addTask(s, task)));
       } else if (kind === 'event') {
         const event = { ...common, start: get('start'), end: get('end') };
+        const before = store.current;
+        const kept = before.events.find((record) => record.id === id)?.reminderAt;
+        // The input has minute precision, so an untouched reminder must not count as an edit.
+        const untouched = (kept ?? '').slice(0, 16) === common.reminderAt.slice(0, 16);
+        if (untouched && kept) event.reminderAt = kept;
         await commit((s) => (id ? core.updateEvent(s, id, event) : core.addEvent(s, event)));
+        if (id && untouched) moved = core.movedReminders(before, store.current);
       } else throw new Error('Unknown planner record.');
       close();
       render();
-      notice(kind === 'task' ? 'Task saved.' : 'Event saved.');
+      notice(
+        kind === 'task'
+          ? 'Task saved.'
+          : moved
+            ? `Event saved. ${moved === 1 ? 'Its reminder' : moved + ' reminders'} moved with it.`
+            : 'Event saved.',
+      );
       await checkReminders();
       break;
     }
