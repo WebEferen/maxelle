@@ -134,6 +134,18 @@ npm run desktop
 
 [Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
 
+### Run the phone app
+
+The iPhone and Android app is in [`apps/mobile`](apps/mobile). Its database is encrypted with SQLCipher, so it needs a development build (Xcode or Android Studio), not Expo Go:
+
+```sh
+npm ci
+npm run ios -w @maxelle/mobile       # or: npm run android -w @maxelle/mobile
+npm run web -w @maxelle/mobile       # a preview in the browser: not encrypted, no reminders
+```
+
+`npm test` covers its logic and renders its screens. Signing in needs a Clerk OAuth client for the phone, set as `mobileClient` in [`packages/sync/cloud.ts`](packages/sync/cloud.ts).
+
 ### Before you send a change
 
 ```sh
@@ -150,6 +162,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
 | [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
+| [`apps/mobile`](apps/mobile)                                                                       | The Expo app for iPhone and Android                             |
 | [`packages/sync`](packages/sync)                                                                   | Encrypted syncing: merging, sealing and the service             |
 | [`packages/core`](packages/core)                                                                   | Workspace data and pure state changes                           |
 | [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
