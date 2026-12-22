@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import {
+  addMessage,
+  createRoom,
+  createWorkspace,
+  parseWorkspace,
+  addAgent,
+  addEvent,
+  addTask,
+  type Workspace,
+} from '@maxelle/core';
+import { freshState, synchronize, type SyncRequest } from './engine.js';
+import { mergeRecord } from './records.js';
+import { createCode, openKeys, type Keys } from './seal.js';
+import { planAlerts, removeAccount, schema, synchronizeAccount, type Sql } from './service.js';
+
+async function service() {
+  const db = new PGlite();
+  await db.exec(schema);
+  const sql: Sql = {
+    query: async (text, values) => ({
+      rows: (await db.query<Record<string, unknown>>(text, values)).rows,
+    }),
+  };
+  return { db, sql };
+}
+
+class Device {
+  state = freshState();
+  requests: SyncRequest[] = [];
+  workspace: Workspace;
+  private readonly sql: Sql;
+  private readonly keys: Keys;
+  private readonly user: string;
+  constructor(sql: Sql, keys: Keys, workspace = createWorkspace(), user = 'user_1') {
+    this.sql = sql;
+    this.keys = keys;
+    this.workspace = workspace;
+    this.user = user;
+  }
+  async sync() {
+    const result = await synchronize(this.workspace, this.state, this.keys, (request) => {
+      this.requests.push(request);
+      return synchronizeAccount(this.sql, this.user, JSON.parse(JSON.stringify(request)));
+    });
+    this.workspace = result.workspace;
+    this.state = result.state;
+    parseWorkspace(JSON.parse(JSON.stringify(this.workspace)));
+  }
+}
+const people = (w: Workspace) => ({ ...w, settings: 0, deliveredReminders: 0 });
+
+test('a code survives being typed by hand and a mistake is caught', async () => {
+  const code = await createCode();
+  assert.match(code, /^([0-9A-HJKMNP-TV-Z]{5}-){6}[0-9A-HJKMNP-TV-Z]{3}$/);
+  const keys = await openKeys(code);
+  assert.equal((await openKeys(code.toLowerCase().replaceAll('-', ' '))).proof, keys.proof);
+  assert.notEqual((await openKeys(await createCode())).proof, keys.proof);
+  await assert.rejects(openKeys(code.slice(0, -2)), /Check the sync code/);
+  const sealed = await keys.seal('a', { x: 1 });
+  assert.deepEqual(await keys.open('a', sealed), { x: 1 });
+  await assert.rejects(keys.open('b', sealed));
+});
+
+test('a change beats no change, an edit beats a deletion and fields combine', () => {
+  const base = { id: 'x', title: 'A', done: false };
+  assert.deepEqual(mergeRecord(base, { ...base, title: 'B' }, { ...base, done: true }), {
+    id: 'x',
+    title: 'B',
+    done: true,
+  });
+  assert.deepEqual(mergeRecord(base, undefined, { ...base, done: true }), { ...base, done: true });
+  assert.equal(mergeRecord(base, undefined, base), undefined);
+  assert.equal(mergeRecord(base, base, undefined), undefined);
+  assert.equal(mergeRecord(base, { ...base, title: 'B' }, { ...base, title: 'C' })?.title, 'C');
+});
+
+test('two devices end up with the same workspace and the service sees none of it', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  let start = createWorkspace();
+  start = createRoom(start, {
+    id: 'secret-room',
+    title: 'Salary talk',
+    agentIds: [start.agents[0]!.id],
+  });
+  start = addMessage(start, 'secret-room', { id: 'm1', role: 'user', text: 'Pension numbers' });
+  const laptop = new Device(sql, keys, start);
+  await laptop.sync();
+  const phone = new Device(sql, keys);
+  await phone.sync();
+  assert.deepEqual(people(phone.workspace), people(laptop.workspace));
+
+  laptop.workspace = addMessage(laptop.workspace, 'secret-room', {
+    id: 'm2',
+    role: 'user',
+    text: 'From laptop',
+  });
+  laptop.workspace = addTask(laptop.workspace, { id: 't1', title: 'Call the bank' });
+  phone.workspace = addMessage(phone.workspace, 'secret-room', {
+    id: 'm3',
+    role: 'user',
+    text: 'From phone',
+  });
+  phone.workspace = addEvent(phone.workspace, {
+    id: 'e1',
+    title: 'Dentist',
+    date: '2027-01-08',
+    start: '09:00',
+    end: '10:00',
+  });
+  await Promise.all([laptop.sync(), phone.sync()]);
+  await laptop.sync();
+  await phone.sync();
+  assert.deepEqual(people(phone.workspace), people(laptop.workspace));
+  assert.equal(phone.workspace.rooms[0]!.messages.length, 3);
+
+  laptop.workspace = { ...laptop.workspace, tasks: [] };
+  await laptop.sync();
+  await phone.sync();
+  assert.equal(phone.workspace.tasks.length, 0);
+
+  const quiet = laptop.requests.length;
+  await laptop.sync();
+  assert.equal(laptop.requests.length, quiet + 1);
+  assert.deepEqual(laptop.requests.at(-1)!.push, []);
+
+  const stored = JSON.stringify([
+    (await db.query('select * from records')).rows,
+    (await db.query('select * from accounts')).rows,
+  ]);
+  for (const word of ['secret-room', 'Salary', 'Pension', 'message:', 'Dentist'])
+    assert.ok(!stored.includes(word), word);
+});
+
+test('an agent removed on one device returns when the other still talks to it', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const laptop = new Device(sql, keys);
+  laptop.workspace = addAgent(laptop.workspace, { id: 'nova', name: 'Nova' });
+  await laptop.sync();
+  const phone = new Device(sql, keys);
+  await phone.sync();
+  laptop.workspace = {
+    ...laptop.workspace,
+    agents: laptop.workspace.agents.filter((agent) => agent.id !== 'nova'),
+  };
+  phone.workspace = createRoom(phone.workspace, { id: 'r', agentIds: ['nova'] });
+  await laptop.sync();
+  await phone.sync();
+  await laptop.sync();
+  assert.equal(laptop.workspace.agents.find((agent) => agent.id === 'nova')?.name, 'Nova');
+  assert.deepEqual(people(phone.workspace), people(laptop.workspace));
+});
+
+test('a long history arrives whole, across pages and batches', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  let long = createWorkspace();
+  long = createRoom(long, { id: 'r', agentIds: [long.agents[0]!.id] });
+  const at = Date.parse('2027-01-01T00:00:00.000Z');
+  const messages = Array.from({ length: 1100 }, (_, i) => ({
+    id: 'm' + i,
+    role: 'user' as const,
+    agentId: '',
+    text: 'Note ' + i,
+    createdAt: new Date(at + i * 1000).toISOString(),
+  }));
+  long = { ...long, rooms: long.rooms.map((room) => ({ ...room, messages })) };
+  const laptop = new Device(sql, keys, long);
+  await laptop.sync();
+  const phone = new Device(sql, keys);
+  await phone.sync();
+  assert.deepEqual(phone.workspace.rooms[0]!.messages, messages);
+});
+
+test('accounts are apart, a wrong code is refused and leaving removes everything', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  const mine = new Device(sql, keys);
+  mine.workspace = addTask(mine.workspace, { id: 't', title: 'Mine' });
+  await mine.sync();
+  const other = new Device(sql, keys, createWorkspace(), 'user_2');
+  await other.sync();
+  assert.equal(other.workspace.tasks.length, 0);
+  await assert.rejects(new Device(sql, await openKeys(await createCode())).sync(), {
+    status: 409,
+  });
+  const due = '2027-01-08T08:45:00.000Z';
+  const alert = { id: 'a', due, sealed: await keys.seal('a', 'Dentist') };
+  await planAlerts(sql, 'user_1', { proof: keys.proof, alerts: [alert] });
+  await planAlerts(sql, 'user_1', { proof: keys.proof, alerts: [alert] });
+  assert.equal((await db.query('select * from alerts')).rows.length, 1);
+  await removeAccount(sql, 'user_1');
+  for (const table of ['records', 'alerts', 'accounts'])
+    assert.equal(
+      (await db.query(`select * from ${table} where user_id = 'user_1'`)).rows.length,
+      0,
+      table,
+    );
+});
+
+test('a malformed request changes nothing', async () => {
+  const { db, sql } = await service();
+  const proof = 'p';
+  for (const body of [
+    null,
+    { proof, cursor: -1, push: [] },
+    { proof, cursor: 0, push: [{ id: 'a b', base: 0, sealed: 'x' }] },
+    { proof, cursor: 0, push: [{ id: 'a', base: 0, sealed: '<x>' }] },
+    { proof, cursor: 0, push: Array(201).fill({ id: 'a', base: 0, sealed: null }) },
+    { proof, cursor: 0, push: Array(2).fill({ id: 'a', base: 0, sealed: null }) },
+  ])
+    await assert.rejects(async () => synchronizeAccount(sql, 'user_1', body), { status: 400 });
+  assert.equal((await db.query('select * from accounts')).rows.length, 0);
+});

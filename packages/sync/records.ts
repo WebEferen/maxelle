@@ -1,0 +1,143 @@
+import { parseWorkspace, type Agent, type Workspace } from '@maxelle/core';
+
+export type Fields = Record<string, unknown>;
+/** Records by a readable key such as task:abc. A missing key means there is no such record. */
+export type Records = Map<string, Fields>;
+
+/** Model choice, learned routines, schedules and rules stay on the device they were made on. */
+export function split(workspace: Workspace): Records {
+  const records: Records = new Map();
+  records.set('profile', { ...workspace.profile });
+  for (const agent of workspace.agents) records.set('agent:' + agent.id, { ...agent });
+  for (const group of workspace.roomGroups ?? []) records.set('group:' + group.id, { ...group });
+  for (const { messages, ...room } of workspace.rooms) {
+    records.set('room:' + room.id, room);
+    for (const message of messages)
+      records.set(`message:${room.id}:${message.id}`, { ...message, roomId: room.id });
+  }
+  for (const task of workspace.tasks) records.set('task:' + task.id, { ...task });
+  for (const event of workspace.events) records.set('event:' + event.id, { ...event });
+  return records;
+}
+
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = Object.entries(a).filter(([, value]) => value !== undefined);
+  const right = b as Fields;
+  return (
+    left.length === Object.values(b).filter((value) => value !== undefined).length &&
+    left.every(([key, value]) => same(value, right[key]))
+  );
+}
+
+const names = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+/**
+ * What a record becomes after two devices changed it. A change beats no change, an edit beats a
+ * deletion, and different fields are combined. For the same field the copy that arrived first stays.
+ */
+export function mergeRecord(
+  base: Fields | undefined,
+  local: Fields | undefined,
+  remote: Fields | undefined,
+): Fields | undefined {
+  if (same(local, base) || same(local, remote)) return remote;
+  if (same(remote, base)) return local;
+  if (!local || !remote) return local ?? remote;
+  if (!base) return remote;
+  const merged: Fields = {};
+  for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+    const theirs = remote[key];
+    const ours = local[key];
+    const value =
+      !same(theirs, base[key]) && names(theirs) && names(ours)
+        ? [...new Set([...theirs, ...ours])]
+        : same(theirs, base[key])
+          ? ours
+          : theirs;
+    if (value !== undefined) merged[key] = value;
+  }
+  return merged;
+}
+
+const byTime = (a: Fields, b: Fields) =>
+  String(a.createdAt).localeCompare(String(b.createdAt)) ||
+  String(a.id).localeCompare(String(b.id));
+
+/** Keeps the order this device shows and puts new records at the end. */
+function ordered(records: Records, kind: string, current: readonly { id: string }[]): Fields[] {
+  const place = new Map(current.map((item, index) => [item.id, index]));
+  return [...records]
+    .filter(([key]) => key.startsWith(kind + ':'))
+    .map(([, value]) => value)
+    .sort(
+      (a, b) =>
+        (place.get(String(a.id)) ?? Infinity) - (place.get(String(b.id)) ?? Infinity) ||
+        byTime(a, b) ||
+        0,
+    );
+}
+
+/** Builds a workspace from merged records and mends links that two devices broke together. */
+export function assemble(current: Workspace, records: Records, known: Records): Workspace {
+  const agents = ordered(records, 'agent', current.agents);
+  const present = new Set(agents.map((agent) => String(agent.id)));
+  /** One device removed an agent the other still uses, so the agent comes back. */
+  const need = (id: string) => {
+    if (present.has(id)) return;
+    present.add(id);
+    const lost: Agent = { id, name: 'Agent', role: '', instructions: '' };
+    agents.push(
+      known.get('agent:' + id) ?? { ...(current.agents.find((agent) => agent.id === id) ?? lost) },
+    );
+  };
+  const groups = ordered(records, 'group', current.roomGroups ?? []);
+  const groupIds = new Set(groups.map((group) => group.id));
+  const messages = new Map<string, Fields[]>();
+  for (const [key, value] of records) {
+    if (!key.startsWith('message:')) continue;
+    const { roomId, ...message } = value;
+    const list = messages.get(String(roomId)) ?? [];
+    list.push(message);
+    messages.set(String(roomId), list);
+  }
+  const said = new Set<string>();
+  const rooms = ordered(records, 'room', current.rooms).map((room) => {
+    const list = (messages.get(String(room.id)) ?? []).sort(byTime);
+    const members = new Set((room.agentIds as string[] | undefined) ?? []);
+    for (const message of list) {
+      said.add(`${String(room.id)}:${String(message.id)}`);
+      if (message.role === 'assistant') members.add(String(message.agentId));
+    }
+    for (const id of members) need(id);
+    const { groupId, ...rest } = room;
+    return {
+      ...rest,
+      ...(groupIds.has(groupId) ? { groupId } : {}),
+      agentIds: [...members],
+      messages: list,
+    };
+  });
+  for (const { agentId } of current.automations ?? []) need(agentId);
+  if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
+  const tasks = ordered(records, 'task', current.tasks).map((task) => {
+    const source = task.source as { roomId: string; messageId: string } | null;
+    return {
+      ...task,
+      agentId: present.has(String(task.agentId)) ? task.agentId : '',
+      source: source && said.has(`${source.roomId}:${source.messageId}`) ? source : null,
+    };
+  });
+  return parseWorkspace({
+    ...current,
+    profile: records.get('profile') ?? current.profile,
+    agents,
+    rooms,
+    tasks,
+    events: ordered(records, 'event', current.events),
+    ...(groups.length || current.roomGroups ? { roomGroups: groups } : {}),
+  });
+}

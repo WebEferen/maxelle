@@ -1,0 +1,210 @@
+import type { Change, Incoming, SyncAnswer } from './engine.js';
+
+/** One connection. Every call between begin and commit has to reach the same one. */
+export interface Sql {
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}
+
+export const schema = `
+create table if not exists accounts (
+  user_id text primary key,
+  proof text not null,
+  seq bigint not null default 0,
+  bytes bigint not null default 0,
+  created_at timestamptz not null default now()
+);
+create table if not exists records (
+  user_id text not null references accounts on delete cascade,
+  id text not null,
+  seq bigint not null,
+  sealed text,
+  primary key (user_id, id)
+);
+create index if not exists records_by_seq on records (user_id, seq);
+create table if not exists devices (
+  user_id text not null references accounts on delete cascade,
+  id text not null,
+  push jsonb not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create table if not exists alerts (
+  user_id text not null references accounts on delete cascade,
+  id text not null,
+  due timestamptz not null,
+  sealed text not null,
+  primary key (user_id, id)
+);
+create index if not exists alerts_by_due on alerts (due);
+`;
+
+export class ServiceError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const pageRecords = 500;
+const pageBytes = 2_500_000;
+export const limits = {
+  record: 300_000,
+  push: 200,
+  account: 50_000_000,
+  alerts: 200,
+  alert: 4000,
+  devices: 10,
+} as const;
+
+const refuse = (): never => {
+  throw new ServiceError(400, 'This request is not valid.');
+};
+const object = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : refuse();
+const whole = (value: unknown): number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : refuse();
+const token = (value: unknown, max = 64): string =>
+  typeof value === 'string' && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value)
+    ? value
+    : refuse();
+
+function change(value: unknown): Change {
+  const { id, base, sealed } = object(value);
+  return {
+    id: token(id),
+    base: whole(base),
+    sealed: sealed === null ? null : token(sealed, limits.record),
+  };
+}
+
+export async function inTransaction<T>(sql: Sql, work: () => Promise<T>): Promise<T> {
+  await sql.query('begin');
+  try {
+    const result = await work();
+    await sql.query('commit');
+    return result;
+  } catch (error) {
+    await sql.query('rollback').catch(() => {});
+    throw error;
+  }
+}
+
+/** Locks the account, so two devices of one person take turns and versions never repeat. */
+async function account(sql: Sql, user: string, proof: string) {
+  await sql.query(
+    'insert into accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
+    [user, proof],
+  );
+  const row = (
+    await sql.query('select proof, seq, bytes from accounts where user_id = $1 for update', [user])
+  ).rows[0];
+  if (row?.proof !== proof)
+    throw new ServiceError(409, 'This account already uses a different sync code.');
+  return { seq: Number(row.seq), bytes: Number(row.bytes) };
+}
+
+export function synchronizeAccount(sql: Sql, user: string, input: unknown): Promise<SyncAnswer> {
+  const body = object(input);
+  const proof = token(body.proof);
+  const cursor = whole(body.cursor);
+  if (!Array.isArray(body.push) || body.push.length > limits.push) return refuse();
+  const push = body.push.map(change);
+  if (new Set(push.map(({ id }) => id)).size !== push.length) return refuse();
+  return inTransaction(sql, async () => {
+    let { seq, bytes } = await account(sql, user, proof);
+    const accepted: Record<string, number> = {};
+    if (push.length) {
+      const held = new Map(
+        (
+          await sql.query(
+            'select id, seq, coalesce(length(sealed), 0) as size from records where user_id = $1 and id = any($2::text[])',
+            [user, push.map(({ id }) => id)],
+          )
+        ).rows.map((row) => [String(row.id), { seq: Number(row.seq), size: Number(row.size) }]),
+      );
+      for (const { id, base, sealed } of push) {
+        const old = held.get(id);
+        if ((old?.seq ?? 0) !== base) continue;
+        bytes += (sealed?.length ?? 0) - (old?.size ?? 0);
+        accepted[id] = ++seq;
+      }
+      if (bytes > limits.account)
+        throw new ServiceError(413, 'This account has no space left for more data.');
+      const taken = push.filter(({ id }) => id in accepted);
+      await sql.query(
+        `insert into records (user_id, id, seq, sealed)
+         select $1, * from unnest($2::text[], $3::bigint[], $4::text[])
+         on conflict (user_id, id) do update set seq = excluded.seq, sealed = excluded.sealed`,
+        [
+          user,
+          taken.map(({ id }) => id),
+          taken.map(({ id }) => accepted[id]),
+          taken.map(({ sealed }) => sealed),
+        ],
+      );
+      await sql.query('update accounts set seq = $2, bytes = $3 where user_id = $1', [
+        user,
+        seq,
+        bytes,
+      ]);
+    }
+    const { rows } = await sql.query(
+      `select id, seq, sealed from (
+         select id, seq, sealed,
+           sum(coalesce(length(sealed), 0)) over (order by seq) - coalesce(length(sealed), 0) as before
+         from (select * from records where user_id = $1 and seq > $2 order by seq limit $3) page
+       ) sized where before < $4 order by seq`,
+      [user, cursor, pageRecords, pageBytes],
+    );
+    const last = rows.length ? Number(rows.at(-1)!.seq) : seq;
+    return {
+      cursor: last,
+      more: last < seq,
+      accepted,
+      changes: rows.map(
+        (row): Incoming => ({
+          id: String(row.id),
+          seq: Number(row.seq),
+          sealed: typeof row.sealed === 'string' ? row.sealed : null,
+        }),
+      ),
+    };
+  });
+}
+
+/** Replaces the coming notifications. The service learns when to send them and not what they say. */
+export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ planned: number }> {
+  const body = object(input);
+  const proof = token(body.proof);
+  if (!Array.isArray(body.alerts) || body.alerts.length > limits.alerts) return refuse();
+  const alerts = body.alerts.map((value) => {
+    const { id, due, sealed } = object(value);
+    const at = typeof due === 'string' ? Date.parse(due) : NaN;
+    if (!Number.isFinite(at)) return refuse();
+    return { id: token(id), due: new Date(at).toISOString(), sealed: token(sealed, limits.alert) };
+  });
+  if (new Set(alerts.map(({ id }) => id)).size !== alerts.length) return refuse();
+  return inTransaction(sql, async () => {
+    await account(sql, user, proof);
+    await sql.query('delete from alerts where user_id = $1', [user]);
+    await sql.query(
+      `insert into alerts (user_id, id, due, sealed)
+       select $1, * from unnest($2::text[], $3::timestamptz[], $4::text[])`,
+      [
+        user,
+        alerts.map(({ id }) => id),
+        alerts.map(({ due }) => due),
+        alerts.map(({ sealed }) => sealed),
+      ],
+    );
+    return { planned: alerts.length };
+  });
+}
+
+export async function removeAccount(sql: Sql, user: string): Promise<{ removed: true }> {
+  await sql.query('delete from accounts where user_id = $1', [user]);
+  return { removed: true };
+}
