@@ -151,10 +151,11 @@ describe('accessibility', () => {
   });
 
   test('screens do not slide when motion is reduced', async () => {
-    const reduced = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    const reduced = jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(true);
     await open(fakePlatform().services);
     expect(reduced).toHaveBeenCalled();
-    reduced.mockRestore();
   });
 });
 

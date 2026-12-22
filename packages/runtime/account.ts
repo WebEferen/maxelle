@@ -56,6 +56,8 @@ export function createAccount({
   let error = '';
   let renewal: Promise<Session> | undefined;
   let running = false;
+  /** The window stops asking once it hears anything other than `signing-in`. */
+  let finishing = false;
   let pending: { ticket: string; state: SyncState; workspace: Workspace } | undefined;
 
   const read = <T>(name: string): T | undefined => {
@@ -163,7 +165,7 @@ export function createAccount({
     const saved = read<Session>('session');
     if (attempt && attempt.ends < Date.now()) attempt = undefined;
     return {
-      state: attempt ? 'signing-in' : !saved ? 'off' : read('code') ? 'on' : 'code',
+      state: attempt || finishing ? 'signing-in' : !saved ? 'off' : read('code') ? 'on' : 'code',
       label: saved?.label ?? '',
       error,
     };
@@ -322,6 +324,7 @@ export function createAccount({
         error = 'Signing in was cancelled.';
         throw new ApiError(400, error);
       }
+      finishing = true;
       try {
         const next = keepSession(
           await token({
@@ -339,6 +342,8 @@ export function createAccount({
         drop('session');
         error = 'Signing in did not work. Try again.';
         throw reason instanceof ApiError ? new ApiError(reason.status, error) : reason;
+      } finally {
+        finishing = false;
       }
       return true;
     },
