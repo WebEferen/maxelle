@@ -1,7 +1,7 @@
 [package]
 name = "maxelle-desktop"
 version = "0.1.1"
-description = "Maxelle — your personal agent team"
+description = "Your own team of AI assistants"
 edition = "2021"
 publish = false
 

@@ -2,6 +2,20 @@
   "name": "maxelle-workspace",
   "version": "0.1.1",
   "private": true,
+  "description": "Your own team of AI assistants for Mac, Windows and Linux.",
+  "homepage": "https://maxelle.ai",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WebEferen/maxelle.git"
+  },
+  "keywords": [
+    "ai-assistant",
+    "personal-assistant",
+    "ai-agents",
+    "desktop-app",
+    "local-first",
+    "productivity"
+  ],
   "type": "module",
   "workspaces": [
     "apps/*",

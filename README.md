@@ -6,11 +6,13 @@
 
 <p align="center">
   <strong>Ready before you ask. You decide what happens next.</strong><br>
-  A desktop workspace for your own team of AI assistants. It learns when you need something,<br>
+  Your own team of AI assistants. It learns when you need something,<br>
   gets it ready, and stays quiet until you want it.
 </p>
 
-<p align="center"><a href="https://maxelle.ai">maxelle.ai</a> · <a href="https://x.com/maxelle_ai">X</a></p>
+<p align="center">
+  <a href="https://maxelle.ai/#download"><strong>Download</strong></a> · <a href="https://maxelle.ai">Website</a> · <a href="https://maxelle.ai/contact">Contact</a> · <a href="https://x.com/maxelle_ai">X</a>
+</p>
 
 <p align="center">
   <img src="docs/media/maxelle-demo.gif" alt="Maxelle asks once whether to prepare a brief before the Monday product sync, prepares it, then proposes a new time for two overlapping meetings and waits for approval" width="860">
@@ -18,13 +20,30 @@
 
 <p align="center"><sub>Recorded in the app with sample data. <a href="apps/landing/media/trailer.mp4">Watch the 50 second film</a> (staged scenes).</sub></p>
 
-## What it feels like
+## Get Maxelle
 
-**Monday, 8:52.** You prepared notes before the last four product syncs. Maxelle noticed, and asks one question: _want a private brief ready next time?_ Say no and it never asks about that meeting again.
+|                        | Where to get it                                             | What you need                      |
+| ---------------------- | ----------------------------------------------------------- | ---------------------------------- |
+| **Mac**                | [Download for Mac](https://maxelle.ai/download/mac)         | Apple silicon, macOS 13.5 or newer |
+| **Windows**            | [Download for Windows](https://maxelle.ai/download/windows) | 64-bit Windows                     |
+| **Linux**              | [Download for Linux](https://maxelle.ai/download/linux)     | 64-bit Debian or Ubuntu            |
+| **iPhone and Android** | Being designed, not available yet                           |                                    |
 
-**You say yes.** The brief is waiting before the meeting: what was agreed, what is still open, and the next decision. Every line links to the message or task it came from. If the meeting moves or a source changes, the old brief is thrown away.
+1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, open the package.
+2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI key, or use a free model on your own computer with [Ollama](https://ollama.com).
+3. **Say something.** _“Dentist on Friday at nine, and I still owe Ola the photos.”_ One lands in your calendar, the other on your list.
 
-**Two meetings collide.** Maxelle finds a free slot and shows you before and after. Nothing moves until you press **Approve reschedule**. Then the linked reminder moves too.
+Everything else is optional. You can turn on learning, connections and control of your browser later, one by one. The Mac and Windows apps tell you about a new version and install it when you agree.
+
+## What it does for you
+
+**Before a flight.** Your seat, your bag, when check-in closes and what overlaps in your calendar, gathered in one place, each with its source.
+
+**When two things collide.** The vet and your landlord both want 17:00. Maxelle finds a free slot and shows you before and after. Nothing moves until you agree.
+
+**When you always do the same thing.** You order groceries every Thursday. Maxelle notices and asks one question: want the list ready next time? Say no and it does not ask about it again.
+
+**When it lives on a website or in another app.** An agent offers to do it. You press **Start**, watch each step and can stop it at any moment. Before it buys, sends or deletes anything, it asks.
 
 <table>
   <tr>
@@ -45,9 +64,17 @@
   </tr>
 </table>
 
-**You hand it over.** Ask for something that lives on a website or in another app, and an agent offers to do it. You press **Start**, watch each step, and can stop it at any moment. Before it buys, sends or deletes anything it asks.
+### In the app
 
-**You just say it.** Write _“I need to send the offer tomorrow at 2 pm”_ and it lands on your task list and in the calendar, with a reminder and an Undo button under the reply. Mention `@Name` to bring another agent into the conversation.
+- **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
+- **Voice.** Talk with one agent or the whole team, or dictate a message.
+- **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
+- **Automations.** A question answered on a schedule while the app is open.
+- **Memory.** Agents save lasting preferences. You see each note and can undo it.
+- **Connections.** About 40 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. They only read. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
+- **More than one computer.** Sign in and turn on syncing. It is encrypted with a code only you have.
+
+**Not built yet:** the phone app, automations and reminders while your computer is off, computer control on Linux, and rescheduling with other people.
 
 ## You hold the leash
 
@@ -59,52 +86,6 @@
 - **Syncing is optional and end-to-end encrypted.** Sign in and your conversations, tasks, calendar, agents and profile follow you to another computer. The key is a code only you have. Memory, routines, automations and keys do not sync.
 - **Everything it did is listed**, with the reason and the records it used.
 - **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
-
-## Try it
-
-You need Node.js 24 or newer.
-
-```sh
-npm ci
-npm run preview
-```
-
-Open <http://127.0.0.1:4173>, enter your name and look around. The browser preview keeps its data in IndexedDB. Models, dictation, notifications and live integrations need the desktop app.
-
-### Run the desktop app
-
-Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
-
-```sh
-cargo install tauri-cli --version "^2" --locked
-npm ci
-npm run runtime:prepare
-npm run desktop
-```
-
-`npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
-
-[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
-
-## What works today
-
-|                            |                                                                                                                                                                                                                                                                                          |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Team and conversations** | Agents with their own role and instructions, several in one room, called in with `@`. Group, mute and pick up threads where you left them.                                                                                                                                               |
-| **Team**                   | Who does what: each agent with its tasks, routines and automations, and a form for adding a new one.                                                                                                                                                                                     |
-| **Web search**             | Uses the search built into the model when it has one, with links to the sources. The browser is for the rest.                                                                                                                                                                            |
-| **Voice calls**            | Talk with one agent or the whole team. Transcripts land in the conversation.                                                                                                                                                                                                             |
-| **Activity**               | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason.                                                                                                                                                                                        |
-| **Calendar and tasks**     | Day, week and month, filled in by hand or by asking. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves.                                                                                                                                |
-| **Models**                 | Ollama on your computer, ChatGPT and Claude Console sign-in, or an OpenAI key. Model lists come from the provider.                                                                                                                                                                       |
-| **Connections**            | About 40 services, among them GitHub, Notion, Jira, Linear and Google, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. Ask in chat and an agent finds the service and sets it up. Read only. You type keys into a box that no model sees, and they are stored encrypted. |
-| **Automations**            | A question an agent answers on a schedule while the app is open, in a conversation of its own.                                                                                                                                                                                           |
-| **Memory**                 | Agents save lasting preferences for everyone, one agent, one group or one chat. You see each note and can undo it.                                                                                                                                                                       |
-| **Browser and computer**   | A separate browser window (Chrome, Edge or Brave), and the apps on your Mac or Windows PC through the system's accessibility tools.                                                                                                                                                      |
-| **Updates**                | The app says when a new version is out and installs it when you agree (Mac and Windows).                                                                                                                                                                                                 |
-| **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                                                                                                                                                             |
-
-**Not built yet:** a mobile app, automations and reminders while your computer is off, computer control on Linux, and rescheduling with other people.
 
 ## Choose a model
 
@@ -119,7 +100,37 @@ Pick a model from the provider's own list, or type its name. Maxelle never sees 
 
 A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result. While a task runs in the browser or another app, it receives the text on that page or window, and a picture when text is not enough.
 
-## For developers
+## Questions and problems
+
+Write to [contact@moxxylabs.com](mailto:contact@moxxylabs.com). Tell us your system, the version from Settings and what you did just before. Leave out keys, passwords and private conversations. See also the [privacy policy](https://maxelle.ai/privacy) and [terms](https://maxelle.ai/terms).
+
+## Contributing
+
+You need Node.js 24 or newer.
+
+```sh
+npm ci
+npm run preview
+```
+
+Open <http://127.0.0.1:4173>. The browser preview keeps its data in IndexedDB. Models, dictation, notifications and live integrations need the desktop app.
+
+### Build the desktop app
+
+Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
+
+```sh
+cargo install tauri-cli --version "^2" --locked
+npm ci
+npm run runtime:prepare
+npm run desktop
+```
+
+`npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
+
+[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
+
+### Before you send a change
 
 ```sh
 npm run check          # types, lint, formatting
@@ -129,10 +140,13 @@ npm run build:landing
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after runtime:prepare
 ```
 
+### Where things are
+
 | Path                                                                                               | What lives there                                                |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
 | [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
+| [`packages/sync`](packages/sync)                                                                   | Encrypted syncing: merging, sealing and the service             |
 | [`packages/core`](packages/core)                                                                   | Workspace data and pure state changes                           |
 | [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
 | [`packages/providers`](packages/providers)                                                         | Model adapters                                                  |
