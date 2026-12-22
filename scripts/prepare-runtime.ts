@@ -3,6 +3,7 @@ import {
   access,
   chmod,
   copyFile,
+  cp,
   lstat,
   mkdir,
   mkdtemp,
@@ -198,7 +199,7 @@ async function checkVendors(target: string): Promise<void> {
         `const { createVoice } = await import('./packages/runtime/voice.js');
         const voice = createVoice();
         const said = await voice.say({ text: 'Good morning, the meeting starts at noon.', language: 'en', voice: 1 });
-        const { text } = await voice.hear(said);
+        const { text } = await voice.hear({ ...said, language: 'en' });
         voice.close();
         console.log('Voice check:', text);
         if (!/good morning.*meeting/i.test(text)) throw new Error('The bundled voice does not work.');`,
@@ -268,6 +269,9 @@ try {
     const modules = await realpath(join(stage, 'node_modules'));
     await materializeLinks(modules, modules);
     await stageVoiceModels(stage);
+    await cp(join(source, 'voice-leads'), join(stage, 'voice', 'hear', 'leads'), {
+      recursive: true,
+    });
     await copyFile(join(source, 'voice-notices.txt'), join(stage, 'voice', 'NOTICES.txt'));
     await checkVendors(stage);
   }

@@ -3,6 +3,7 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ApiError } from '../integrations/errors.js';
+import { readWav, writeWav } from './sound.js';
 import type { JsonObject } from '../integrations/contracts.js';
 
 export type VoiceTask = 'hear' | 'say';
@@ -105,41 +106,6 @@ class Worker {
   }
 }
 
-/** The samples of a 16-bit mono WAV written by the desktop host. */
-export function readWav(wav: Buffer): { samples: Int16Array; rate: number } {
-  if (
-    wav.length < 46 ||
-    wav.toString('latin1', 0, 4) !== 'RIFF' ||
-    wav.toString('latin1', 8, 16) !== 'WAVEfmt ' ||
-    wav.readUInt16LE(20) !== 1 ||
-    wav.readUInt16LE(22) !== 1 ||
-    wav.readUInt16LE(34) !== 16 ||
-    wav.toString('latin1', 36, 40) !== 'data'
-  )
-    throw new ApiError(400, 'Invalid recording.');
-  const samples = new Int16Array((wav.length - 44) >> 1);
-  for (let i = 0; i < samples.length; i++) samples[i] = wav.readInt16LE(44 + i * 2);
-  return { samples, rate: wav.readUInt32LE(24) };
-}
-
-export function writeWav(samples: Int16Array, rate: number): Buffer {
-  const wav = Buffer.alloc(44 + samples.length * 2);
-  wav.write('RIFF', 0, 'latin1');
-  wav.writeUInt32LE(wav.length - 8, 4);
-  wav.write('WAVEfmt ', 8, 'latin1');
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(rate, 24);
-  wav.writeUInt32LE(rate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36, 'latin1');
-  wav.writeUInt32LE(samples.length * 2, 40);
-  for (let i = 0; i < samples.length; i++) wav.writeInt16LE(samples[i]!, 44 + i * 2);
-  return wav;
-}
-
 /** Speech to text and text to speech with the bundled models. Nothing here uses the network. */
 export function createVoice(
   folder = fileURLToPath(new URL('../../voice', import.meta.url)),
@@ -167,11 +133,13 @@ export function createVoice(
       if (able) workers[task].wake();
       return { ready: able };
     },
-    async hear({ audio }: JsonObject): Promise<{ text: string }> {
+    async hear({ audio, language }: JsonObject): Promise<{ text: string }> {
       if (typeof audio !== 'string') throw new ApiError(400, 'Invalid recording.');
       const recording = readWav(Buffer.from(audio, 'base64'));
+      const lang = base(String(language ?? ''));
+      if (!/^[a-z]{0,3}$/.test(lang)) throw new ApiError(400, 'Unknown language.');
       await need('hear');
-      return { text: String(await workers.hear.run(recording)).trim() };
+      return { text: String(await workers.hear.run({ ...recording, lang })).trim() };
     },
     async say({ text, language, voice }: JsonObject): Promise<{ audio: string }> {
       const lang = base(String(language ?? ''));

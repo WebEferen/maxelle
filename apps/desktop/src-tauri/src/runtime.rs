@@ -445,8 +445,8 @@ pub async fn wake_hearing(app: AppHandle) {
 }
 
 /// Recordings come from the host only, so the renderer has no route to this.
-pub async fn hear(app: AppHandle, wav: Vec<u8>) -> Result<String, String> {
-    let body = serde_json::json!({ "audio": STANDARD.encode(wav) });
+pub async fn hear(app: AppHandle, wav: Vec<u8>, language: &str) -> Result<String, String> {
+    let body = serde_json::json!({ "audio": STANDARD.encode(wav), "language": language });
     let reply = send(app, Method::POST, HEAR.into(), Some(body), None).await?;
     match reply["text"].as_str().map(str::trim) {
         Some(text) if !text.is_empty() => Ok(text.to_owned()),

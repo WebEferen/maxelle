@@ -471,7 +471,7 @@ pub async fn voice_transcribe(
     let result = async {
         // On-device dictation never falls back to the network.
         if engine == "device" && bundled(&language) && runtime::can_hear(&app) {
-            return runtime::hear(app, clip.wav()).await;
+            return runtime::hear(app, clip.wav(), &language).await;
         }
         if engine == "device" {
             return tauri::async_runtime::spawn_blocking(move || {
