@@ -71,10 +71,15 @@ test('structured data parses and the sitemap lists only pages that exist', () =>
 
 test('the policy and the terms wait until it is known who runs Maxelle', () => {
   assert.deepEqual(
-    pages({ name: '', email: '' }).map(({ path }) => path),
+    pages({ name: '', email: '', address: '', numbers: '' }).map(({ path }) => path),
     ['contact'],
   );
-  const all = pages({ name: 'A & B', email: 'hi@example.com' });
+  const all = pages({
+    name: 'A & B',
+    email: 'hi@example.com',
+    address: 'Street 1',
+    numbers: 'No. 1',
+  });
   assert.deepEqual(
     all.map(({ path }) => path),
     ['contact', 'privacy', 'terms'],

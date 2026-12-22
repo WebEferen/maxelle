@@ -191,7 +191,7 @@ const footer = (released: boolean) => {
         .filter(({ path }) => path !== 'contact')
         .map(({ path, name }) => ['/' + path, name] as const),
     ]) +
-    '<p class="foot-note">No cookies, no analytics, no forms.</p></footer>'
+    `<p class="foot-note">© 2026 ${e(operator.name)} No cookies, no analytics, no forms.</p></footer>`
   );
 };
 

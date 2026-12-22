@@ -9,11 +9,16 @@ export interface Page {
 }
 
 /** Who runs Maxelle. The privacy policy and the terms are published only once both are filled in. */
-export const operator = { name: 'MoxxyLabs', email: 'contact@moxxylabs.com' };
+export const operator = {
+  name: 'MoxxyLabs sp. z o.o.',
+  email: 'contact@moxxylabs.com',
+  address: 'Kielecka 38B, 41-219 Sosnowiec, Poland',
+  numbers: 'KRS 0001270835, NIP 6443603574, REGON 545865206',
+};
 
 const updated = 'Last updated December 22, 2026.';
 
-export function pages({ name, email }: typeof operator): Page[] {
+export function pages({ name, email, address, numbers }: typeof operator): Page[] {
   const contact: Page = {
     path: 'contact',
     name: 'Contact',
@@ -32,6 +37,7 @@ export function pages({ name, email }: typeof operator): Page[] {
           ]
         : []),
       ['On X', '[@maxelle_ai](https://x.com/maxelle_ai)', 'News, and short questions.'],
+      ...(name ? [['The company', name, address, numbers] as const] : []),
       [
         'Something broke?',
         'Tell us your system, the version from Settings and what you did just before. Please leave out keys, passwords and private conversations.',
@@ -55,7 +61,7 @@ export function pages({ name, email }: typeof operator): Page[] {
         ],
         [
           'Who is responsible',
-          `${name} is responsible for this website and for the data described here as reaching us. Write to [${email}](mailto:${email}).`,
+          `${name}, ${address} (${numbers}), is responsible for this website and for the data described here as reaching us. Write to [${email}](mailto:${email}).`,
         ],
         [
           'This website',
@@ -102,7 +108,7 @@ export function pages({ name, email }: typeof operator): Page[] {
       sections: [
         [
           'Who you agree with',
-          `Maxelle is provided by ${name}. By using the app or this website you accept these terms.`,
+          `Maxelle is provided by ${name}, ${address} (${numbers}). By using the app or this website you accept these terms.`,
         ],
         [
           'Using the app',
