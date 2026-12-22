@@ -65,34 +65,6 @@
   font-size: 12.5px;
   color: var(--jx-ink-muted);
 }
-.ob-choices {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.ob-choice {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 13px 15px;
-  border: 1px solid #383838;
-  border-radius: 16px;
-  background: #191919;
-  cursor: pointer;
-}
-.ob-choice:has(:checked) {
-  border-color: #cfcfcf;
-  background: #222;
-}
-.ob-choice input {
-  margin-top: 2px;
-}
-.ob-choice strong {
-  display: block;
-  font-size: 14px;
-}
 .ob-thread {
   display: grid;
   gap: 12px;
@@ -117,7 +89,7 @@
 }
 .ob-skipped {
   background: none;
-  border: 1px dashed #4a4a4a;
+  border: 1px solid #383838;
   color: var(--jx-ink-dim);
 }
 .ob-current {
@@ -184,12 +156,36 @@
   .ob-form h1 {
     font-size: 24px;
   }
-  .ob-choice {
-    padding-block: 9px;
+  .acct-head {
+    padding-block: 9px 7px;
+  }
+  .acct-body {
+    padding-bottom: 9px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ob-form[data-enter] {
     animation: item-in 220ms ease both;
   }
+}
+.ob-answer-field {
+  position: relative;
+}
+.ob-answer-field textarea {
+  width: 100%;
+  resize: none;
+  padding-bottom: 46px;
+}
+.ob-answer-field .mic {
+  position: absolute;
+  right: 8px;
+  bottom: 12px;
+}
+.ob-key {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ob-key > :first-child {
+  flex: 1;
 }

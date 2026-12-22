@@ -102,7 +102,7 @@ export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): stri
     ) +
     (shown.length
       ? ''
-      : `<div class="for-empty"><h3>${memory.length ? 'No notes here' : 'Nothing remembered yet'}</h3><p>Add something you want your team to keep in mind.</p></div>`) +
+      : `<div class="for-calm"><h3>${memory.length ? 'No notes here' : 'Nothing remembered yet'}</h3><p>Add something you want your team to keep in mind.</p></div>`) +
     '</section>'
   );
 }

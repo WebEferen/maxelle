@@ -1,125 +1,106 @@
-import { voiceStart, voiceStop, voiceDiscard, voiceTranscribe } from '@maxelle/desktop-platform';
+import {
+  voiceStart,
+  voiceStop,
+  voiceDiscard,
+  voiceTranscribe,
+  voiceOnDevice,
+} from '@maxelle/desktop-platform';
 import { action as button } from '@maxelle/design-system';
+import { Dictation, elapsed, insertAt, type DictationState } from './dictation.js';
 import type { VoiceContext } from './types.js';
 
-type VoicePhase =
-  | 'ready'
-  | 'starting'
-  | 'recording'
-  | 'stopping'
-  | 'captured'
-  | 'transcribing'
-  | 'done';
-interface VoiceSession {
-  ctx: VoiceContext;
-  phase: VoicePhase;
-  timer: ReturnType<typeof setTimeout> | null;
+let dictation: Dictation | undefined;
+let ctx: VoiceContext;
+let ticking: ReturnType<typeof setInterval> | undefined;
+
+const control = (key: string) =>
+  document.querySelector<HTMLButtonElement>(
+    `[data-action="voice-toggle"][data-id="${CSS.escape(key)}"]`,
+  );
+const fieldOf = (key: string) =>
+  control(key)?.closest('form')?.querySelector<HTMLTextAreaElement>('textarea');
+
+/** Writes the recording state onto whatever copy of the button is on screen. */
+function paint(state: DictationState) {
+  const mic = control(state.key);
+  const status = mic?.parentElement?.querySelector<HTMLElement>('.mic-status');
+  if (!mic || !status) return;
+  const recording = state.phase === 'recording';
+  mic.dataset.phase = state.phase;
+  mic.setAttribute('aria-pressed', String(recording));
+  mic.title = recording ? 'Stop dictation' : 'Dictate';
+  status.textContent = recording
+    ? `Listening ${elapsed(Date.now() - state.startedAt)}`
+    : state.phase === 'idle' && state.message === 'Text added'
+      ? ''
+      : state.message;
 }
-let session: VoiceSession | null = null;
-function dismissTimer(s: VoiceSession | null) {
-  if (s?.timer) clearTimeout(s.timer);
+
+function changed(state: DictationState) {
+  clearInterval(ticking);
+  if (state.phase === 'recording') ticking = setInterval(() => paint(state), 500);
+  paint(state);
+  ctx.announce(state.message);
+}
+
+function insert(key: string, text: string) {
+  const field = fieldOf(key);
+  if (!field) return;
+  const next = insertAt(field.value, text, field.selectionStart, field.selectionEnd);
+  field.value = next.value.slice(0, field.maxLength > 0 ? field.maxLength : undefined);
+  field.focus();
+  field.setSelectionRange(next.caret, next.caret);
+  // The composers keep their drafts from input events.
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function machine(context: VoiceContext): Dictation {
+  ctx = context;
+  dictation ??= new Dictation(
+    {
+      onDevice: voiceOnDevice,
+      start: voiceStart,
+      stop: voiceStop,
+      discard: voiceDiscard,
+      transcribe: voiceTranscribe,
+    },
+    {
+      language: () => navigator.language,
+      hasKey: () => ctx.hasKey,
+      changed,
+      insert,
+      confirm: (seconds) =>
+        ctx.modal(
+          'Transcribe this recording?',
+          `<p>${seconds} seconds captured. This computer cannot transcribe this language, so the recording goes to OpenAI using your saved key. You can edit the text before sending it.</p><div class="actions">` +
+            button('close', 'Discard') +
+            button('voice-transcribe', 'Send audio to OpenAI', { className: 'primary' }) +
+            '</div>',
+        ),
+      closeConfirm: () => ctx.close(),
+    },
+  );
+  return dictation;
+}
+
+export async function voiceAction(action: string, id: string, context: VoiceContext) {
+  if (!context.native) throw new Error('Microphone capture is available in the desktop app.');
+  if (action === 'voice-toggle') await machine(context).toggle(id);
+  if (action === 'voice-transcribe') await machine(context).send();
 }
 export async function voiceDialogClosed() {
-  const previous = session;
-  session = null;
-  dismissTimer(previous);
-  if (previous && previous.phase !== 'ready' && previous.phase !== 'done') await voiceDiscard();
+  if (dictation?.confirming) await dictation.discard();
 }
-async function stopRecording(s: VoiceSession) {
-  if (session !== s || s.phase !== 'recording') return;
-  s.phase = 'stopping';
-  dismissTimer(s);
-  try {
-    const { durationMs } = await voiceStop();
-    if (session !== s) return;
-    s.phase = 'captured';
-    s.ctx.modal(
-      'Transcribe this recording?',
-      '<p>' +
-        Math.max(1, Math.round(durationMs / 1000)) +
-        ' seconds captured. Transcription sends this recording to OpenAI using your saved key. Review the text before sending it to the conversation.</p><div class="actions">' +
-        button('close', 'Discard') +
-        button('voice-transcribe', 'Send audio to OpenAI', { className: 'primary' }) +
-        '</div>',
-    );
-  } catch (err) {
-    if (session !== s) return;
-    await voiceDialogClosed();
-    s.ctx.close();
-    s.ctx.fail(err);
-  }
+/** Call after every draw: a field that left the screen takes its recording with it. */
+export function voiceRendered() {
+  const state = dictation?.state;
+  if (!state?.key) return;
+  if (control(state.key)) paint(state);
+  else if (state.phase !== 'idle') void dictation?.discard();
 }
-export async function voiceAction(action: string, ctx: VoiceContext) {
-  if (!ctx.native) throw new Error('Microphone capture is available in the desktop app.');
-  if (action === 'voice-open') {
-    if (session) return;
-    if (!ctx.hasKey) {
-      ctx.modal(
-        'Voice dictation',
-        '<p>Add an OpenAI API key in Settings to use optional audio transcription. Typed conversations use your selected conversation provider.</p>' +
-          button('go', 'Open settings', { id: 'settings', className: 'primary' }),
-      );
-      return;
-    }
-    session = { ctx, phase: 'ready', timer: null };
-    ctx.modal(
-      'Dictate a message',
-      '<p>Record up to 45 seconds. Audio stays in memory on this device until you choose to transcribe it with OpenAI.</p><div class="actions">' +
-        button('close', 'Cancel') +
-        button('voice-start', 'Start recording', { className: 'primary' }) +
-        '</div>',
-    );
-    return;
-  }
-  const active = session;
-  if (!active) return;
-  if (action === 'voice-start' && active.phase === 'ready') {
-    active.phase = 'starting';
-    try {
-      const { maxSeconds } = await voiceStart();
-      if (session !== active) {
-        await voiceDiscard();
-        return;
-      }
-      active.phase = 'recording';
-      ctx.modal(
-        'Recording…',
-        '<div class="turn-wait"><img class="speaking-art" src="./assets/maxelle.svg" alt=""><span>Microphone active · up to ' +
-          Number(maxSeconds) +
-          ' seconds</span></div><div class="actions">' +
-          button('close', 'Discard') +
-          button('voice-stop', 'Stop recording', { className: 'primary' }) +
-          '</div>',
-      );
-      active.timer = setTimeout(() => stopRecording(active), maxSeconds * 1000);
-    } catch (err) {
-      if (session === active) {
-        session = null;
-        ctx.close();
-        throw err;
-      }
-    }
-    return;
-  }
-  if (action === 'voice-stop') return stopRecording(active);
-  if (action === 'voice-transcribe' && active.phase === 'captured') {
-    active.phase = 'transcribing';
-    ctx.modal(
-      'Transcribing…',
-      '<p>Waiting for OpenAI. Your transcript will appear as an editable draft.</p>',
-    );
-    try {
-      const text = await voiceTranscribe();
-      if (session !== active) return;
-      if (typeof text !== 'string' || !text.trim()) throw new Error('No speech was transcribed.');
-      active.phase = 'done';
-      ctx.draft(text);
-      ctx.close();
-    } catch (err) {
-      if (session !== active) return;
-      await voiceDialogClosed();
-      ctx.close();
-      throw err;
-    }
-  }
+/** Returns true when Escape was used up by a recording. */
+export function voiceEscape(): boolean {
+  if (!dictation || dictation.confirming || dictation.state.phase === 'idle') return false;
+  void dictation.discard();
+  return true;
 }
