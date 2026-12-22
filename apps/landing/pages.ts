@@ -9,7 +9,7 @@ export interface Page {
 }
 
 /** Who runs Maxelle. The privacy policy and the terms are published only once both are filled in. */
-export const operator = { name: '', email: '' };
+export const operator = { name: 'MoxxyLabs', email: 'contact@moxxylabs.com' };
 
 const updated = 'Last updated December 22, 2026.';
 
