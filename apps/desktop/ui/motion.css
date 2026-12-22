@@ -1,0 +1,54 @@
+@media (prefers-reduced-motion: no-preference) {
+  .motion-page {
+    animation: motion-enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .motion-item {
+    animation: motion-enter 200ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  dialog {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+    transition:
+      opacity 180ms ease,
+      transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      overlay 180ms allow-discrete,
+      display 180ms allow-discrete;
+  }
+  dialog[open] {
+    opacity: 1;
+    transform: none;
+  }
+  dialog::backdrop {
+    opacity: 0;
+    transition:
+      opacity 180ms ease,
+      overlay 180ms allow-discrete,
+      display 180ms allow-discrete;
+  }
+  dialog[open]::backdrop {
+    opacity: 1;
+  }
+  @starting-style {
+    dialog[open] {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  .toast {
+    transition:
+      opacity 180ms ease,
+      transform 180ms ease;
+  }
+  .toast:empty {
+    transform: translateY(8px);
+  }
+}
+@keyframes motion-enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}

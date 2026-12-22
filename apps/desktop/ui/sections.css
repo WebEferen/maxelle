@@ -228,7 +228,7 @@
 .log-entry {
   display: grid;
   width: 100%;
-  grid-template-columns: 58px minmax(0, 1fr) auto 15px;
+  grid-template-columns: 72px minmax(0, 1fr) auto 15px;
   align-items: center;
   gap: 12px;
   text-align: left;
@@ -550,26 +550,6 @@
 .work-page {
   max-width: 950px;
 }
-.work-tabs {
-  display: inline-flex;
-  gap: 3px;
-  padding: 3px;
-  background: #1c1c1c;
-  border: 1px solid #393939;
-  border-radius: 999px;
-  margin-bottom: 25px;
-}
-.work-tabs button {
-  padding: 8px 17px;
-  min-height: 34px;
-  border-radius: 999px;
-  color: #bdbdbd;
-  font-size: 13px;
-}
-.work-tabs [aria-pressed='true'] {
-  background: #414141;
-  color: white;
-}
 .work-group {
   border-top: 1px solid #484848;
   margin-bottom: 22px;
@@ -681,7 +661,7 @@
     gap: 24px;
   }
   .log-entry {
-    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
     gap: 8px;
   }
   .log-entry > svg {
@@ -1129,7 +1109,7 @@
 .thread-row .log-entry {
   flex: 1;
   min-width: 0;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
   border-bottom: 0;
 }
 .thread-menu .jx-menu__trigger::after {
@@ -1223,7 +1203,7 @@
 }
 @media (max-width: 880px) {
   .thread-row .log-entry {
-    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-columns: 72px minmax(0, 1fr) auto;
   }
 }
 .conversation-room .thread-head-actions {

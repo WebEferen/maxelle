@@ -337,6 +337,31 @@ export function addEvent(state: Workspace, input: EventInput): Workspace {
     events: append(state.events, { ...eventValues(input), id: recordId(input.id) }),
   };
 }
+
+/** Weekly repeats are stored as ordinary events, so routines and reminders see a normal series. */
+export function addWeeklyEvents(state: Workspace, input: EventInput, weeks: number): Workspace {
+  if (!Number.isInteger(weeks) || weeks < 2 || weeks > 12)
+    throw new Error('A weekly event can repeat for 2 to 12 weeks.');
+  const first = eventValues(input);
+  return Array.from({ length: weeks }, (_, week) => week).reduce((next, week) => {
+    const date = new Date(`${first.date}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + week * 7);
+    let reminderAt = first.reminderAt;
+    if (reminderAt) {
+      // Local calendar arithmetic keeps the wall-clock time across daylight saving changes.
+      const at = new Date(reminderAt);
+      at.setDate(at.getDate() + week * 7);
+      reminderAt = at.toISOString();
+    }
+    return addEvent(next, {
+      ...first,
+      date: date.toISOString().slice(0, 10),
+      reminderAt,
+      ...(week === 0 && input.id !== undefined ? { id: input.id } : {}),
+    });
+  }, state);
+}
+
 export function updateEvent(state: Workspace, id: string, patch: EventPatch): Workspace {
   return {
     ...state,

@@ -1,5 +1,5 @@
 import { icon } from './view-helpers.js';
-import type { NavigationPage, Page } from './types.js';
+import type { CalendarViewMode, NavigationPage, Page } from './types.js';
 
 const navigation = [
   [
@@ -33,6 +33,22 @@ export function writeSidebarPreference(expanded: boolean): void {
   }
 }
 
+const calendarPreference = 'maxelle.calendar.view';
+export function readCalendarView(): CalendarViewMode {
+  try {
+    return localStorage.getItem(calendarPreference) === 'week' ? 'week' : 'day';
+  } catch {
+    return 'day';
+  }
+}
+export function writeCalendarView(view: CalendarViewMode): void {
+  try {
+    localStorage.setItem(calendarPreference, view);
+  } catch {
+    /* Still applies to this session. */
+  }
+}
+
 export function desktopShell(page: Page, expanded: boolean, content: string): string {
   const active = page === 'room' ? 'chats' : page;
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
@@ -51,7 +67,7 @@ export function desktopShell(page: Page, expanded: boolean, content: string): st
         '</div>',
     )
     .join('');
-  return `<div class="workspace-shell" data-expanded="${expanded}">
+  return `<a class="skip-link" href="#main-content">Skip to content</a><div class="workspace-shell" data-expanded="${expanded}">
     <aside class="dock-slot" aria-label="Workspace"><div class="workspace-dock">
       <button class="dock-brand" data-action="go" data-id="team" aria-label="Maxelle home">
         <img src="./assets/maxelle-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Maxelle</span>
@@ -62,5 +78,5 @@ export function desktopShell(page: Page, expanded: boolean, content: string): st
         <span class="dock-glyph">${icon('sidebar')}</span><span class="dock-label" aria-hidden="true">Collapse</span>
         <span class="dock-tip" aria-hidden="true">${name}</span></button>
     </div></aside>
-    <main class="workspace-main" id="main-content"><div class="workspace-content">${content}</div></main></div>`;
+    <main class="workspace-main" id="main-content" tabindex="-1"><div class="workspace-content">${content}</div></main></div>`;
 }

@@ -11,7 +11,7 @@ export const routes = [
 ] as const;
 export type NavigationPage = (typeof routes)[number];
 export type Page = NavigationPage | 'room';
-export type TaskScope = 'all' | 'open' | 'done';
+export type CalendarViewMode = 'day' | 'week';
 export interface UIState {
   native: boolean;
   page: Page;
@@ -19,7 +19,8 @@ export interface UIState {
   selected: string;
   speaker: string;
   day: string;
-  scope: TaskScope;
+  calendarView: CalendarViewMode;
+  showDone: boolean;
   drafts: Map<string, string>;
   busy: Map<string, string>;
   errors: Map<string, string>;
