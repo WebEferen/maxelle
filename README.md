@@ -56,6 +56,7 @@
 - **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
 - **Conversations stay apart.** An agent that needs something from another chat asks first and shows which ones. Your answer covers that one reply.
 - **Doing things for you is a permission of its own.** Agents start nothing by themselves. They never type passwords or card numbers, and stay out of password managers, terminals and system settings. Escape stops them.
+- **Syncing is optional and end-to-end encrypted.** Sign in and your conversations, tasks, calendar, agents and profile follow you to another computer. The key is a code only you have. Memory, routines, automations and keys do not sync.
 - **Everything it did is listed**, with the reason and the records it used.
 - **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
 
@@ -103,7 +104,7 @@ npm run desktop
 | **Updates**                | The app says when a new version is out and installs it when you agree (Mac and Windows).                                                                                                                                                                                                 |
 | **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                                                                                                                                                             |
 
-**Not built yet:** a mobile app and handoff between devices, computer control on Linux, and rescheduling with other people.
+**Not built yet:** a mobile app, automations and reminders while your computer is off, computer control on Linux, and rescheduling with other people.
 
 ## Choose a model
 

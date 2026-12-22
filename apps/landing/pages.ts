@@ -57,7 +57,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
       sections: [
         [
           'The short version',
-          'Your workspace is stored on your computer. We run no accounts and no analytics, and we do not receive your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, or when the app looks for a new version.',
+          'Your workspace is stored on your computer. You need no account, we run no analytics, and we cannot read your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, turn on syncing, or when the app looks for a new version.',
         ],
         [
           'Who is responsible',
@@ -82,6 +82,12 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         [
           'Connected services',
           'The app talks directly to the services you connect and only reads from them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
+        ],
+        [
+          'An account and syncing',
+          'Both are optional. When you sign in, we process your email address, the name you give and technical data about the sign-in. Clerk runs the sign-in for us.',
+          'Your conversations, tasks, calendar, agents and profile are then encrypted on your device and copied to our database in Frankfurt, run by Neon and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. Memory notes, routines, automations and keys are not copied.',
+          'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. To delete the sign-in as well, write to us. Clerk, Neon and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
         ],
         [
           'New versions',
