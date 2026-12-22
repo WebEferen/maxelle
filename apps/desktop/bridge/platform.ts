@@ -3,6 +3,9 @@ import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
   core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+  event?: {
+    listen?: (name: string, handler: (event: { payload?: unknown }) => void) => Promise<unknown>;
+  };
 }
 declare global {
   var __TAURI__: HostApi | undefined;
@@ -26,6 +29,7 @@ export type IntegrationMethod = 'GET' | 'POST' | 'DELETE';
 const invoke = globalThis.__TAURI__?.core?.invoke;
 export const native = typeof invoke === 'function';
 let connection: Promise<IDBDatabase> | undefined;
+let notificationOpened: (reminderId: string) => void = () => {};
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -204,13 +208,26 @@ export async function notifyReminder({
         return;
       }
       try {
-        new Notification(title, { body, tag: reminderId });
+        const shown = new Notification(title, { body, tag: reminderId });
+        shown.onclick = () => {
+          globalThis.focus?.();
+          notificationOpened(reminderId);
+        };
         store.put(true, reminderId);
         finish(true);
       } catch (error) {
         fail(error);
       }
     };
+  });
+}
+
+/** Reports a click on a notification this app showed, with the id it was delivered under. */
+export async function onNotificationOpened(handler: (reminderId: string) => void): Promise<void> {
+  notificationOpened = handler;
+  if (!native) return;
+  await globalThis.__TAURI__?.event?.listen?.('notification-opened', (event) => {
+    if (typeof event.payload === 'string') handler(event.payload);
   });
 }
 

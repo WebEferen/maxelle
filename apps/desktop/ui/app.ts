@@ -7,6 +7,7 @@ import {
   reply,
   notifyReminder,
   requestNotifications,
+  onNotificationOpened,
 } from '@maxelle/desktop-platform';
 import { providerDescriptors } from '@maxelle/providers/catalog';
 import {
@@ -20,6 +21,15 @@ import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js'
 import { homeView } from './home.js';
 import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
 import * as views from './views.js';
+import {
+  collapsedGroups,
+  installThreads,
+  threadAction,
+  threadSubmit,
+  threadsCommitted,
+  threadsRendered,
+  type ThreadContext,
+} from './threads.js';
 
 import type { Task, CalendarEvent, Workspace } from '@maxelle/core';
 import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js';
@@ -74,8 +84,13 @@ function messageText(error: unknown) {
   );
   return nativeErrors[raw] || raw;
 }
-function notice(text: string) {
+function notice(text: string, openRoomId?: string) {
   toast.textContent = text;
+  if (openRoomId)
+    toast.insertAdjacentHTML(
+      'beforeend',
+      btn('thread-open', 'Open', { id: openRoomId, className: 'toast-open' }),
+    );
   toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -83,15 +98,34 @@ function notice(text: string) {
   }, 5500);
 }
 
-function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
-  return store.update(reducer, () => {
-    document.querySelectorAll('.conflict-bar').forEach((el) => el.remove());
-    const banner = document.createElement('div');
-    banner.className = 'conflict-bar notice';
-    banner.innerHTML =
-      'Your workspace changed in another window. ' + btn('reload', 'Reload workspace');
-    app.before(banner);
-  });
+async function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
+  let before = store.current;
+  await store.update(
+    (workspace) => reducer((before = workspace)),
+    () => {
+      document.querySelectorAll('.conflict-bar').forEach((el) => el.remove());
+      const banner = document.createElement('div');
+      banner.className = 'conflict-bar notice';
+      banner.innerHTML =
+        'Your workspace changed in another window. ' + btn('reload', 'Reload workspace');
+      app.before(banner);
+    },
+  );
+  threadsCommitted(threadContext(), before, store.current);
+}
+function threadContext(): ThreadContext {
+  return {
+    ui,
+    getState: () => store.current,
+    commit,
+    modal,
+    close,
+    notice,
+    notify: notifyReminder,
+    render,
+    go,
+    openRoom,
+  };
 }
 function modal(title: string, body: string) {
   dialogBody.innerHTML =
@@ -125,7 +159,7 @@ function render() {
   let body;
   const room = currentRoom();
   if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
-  else if (ui.page === 'chats') body = views.roomList(store.current);
+  else if (ui.page === 'chats') body = views.roomList(store.current, collapsedGroups);
   else if (ui.page === 'calendar') body = views.calendarView(store.current, ui.day);
   else if (ui.page === 'tasks') body = views.tasksView(store.current, ui.scope);
   else if (ui.page === 'integrations') body = integrationView();
@@ -140,6 +174,7 @@ function render() {
     const thread = document.querySelector('#thread');
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
+  threadsRendered(threadContext());
 }
 function go(page: Page) {
   close();
@@ -314,6 +349,7 @@ function sourceTask(id: string) {
     });
 }
 async function handleAction(action: string, id: string, button: HTMLButtonElement) {
+  if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, voiceContext());
@@ -467,6 +503,7 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
   }
 }
 async function handleForm(form: HTMLFormElement) {
+  if (form.id.startsWith('thread-')) return threadSubmit(form, threadContext());
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
   const data = new FormData(form);
@@ -644,6 +681,7 @@ async function init() {
     }
   }
   render();
+  await installThreads(threadContext(), onNotificationOpened);
   checkIssueRule();
   await checkReminders();
   setInterval(() => {
