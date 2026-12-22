@@ -46,6 +46,32 @@ mod front {
         let pid = app.processIdentifier();
         (pid != std::process::id() as i32).then_some(pid.into())
     }
+    /// The app whose window is right behind this one's.
+    pub fn next() -> Option<i64> {
+        use core_foundation::{
+            base::{CFType, TCFType},
+            dictionary::CFDictionary,
+            number::CFNumber,
+            string::CFString,
+        };
+        use core_graphics::window::{
+            copy_window_info, kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+            kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+        };
+        let shown = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
+        let windows = copy_window_info(shown, kCGNullWindowID)?;
+        windows.iter().find_map(|item| {
+            let window: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(*item as _) };
+            let number = |key| {
+                let key = unsafe { CFString::wrap_under_get_rule(key) };
+                window.find(&key)?.downcast::<CFNumber>()?.to_i64()
+            };
+            let owner = number(unsafe { kCGWindowOwnerPID })?;
+            let normal = number(unsafe { kCGWindowLayer })? == 0;
+            (normal && owner != i64::from(std::process::id())).then_some(owner)
+        })
+    }
     pub fn activate(app: i64) {
         let Ok(pid) = i32::try_from(app) else { return };
         if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
@@ -104,6 +130,14 @@ pub fn set(app: &AppHandle, on: bool) {
         }
         if let Some(window) = app.get_webview_window("main") {
             let _ = window.hide();
+        }
+        // A hidden window leaves this app in front on macOS, with nothing to type into.
+        #[cfg(target_os = "macos")]
+        if front::current().is_none() {
+            if let Some(next) = front::next() {
+                focus.before.store(next, Ordering::Relaxed);
+                let _ = app.run_on_main_thread(move || front::activate(next));
+            }
         }
         let watcher = app.clone();
         std::thread::spawn(move || {
