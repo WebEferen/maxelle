@@ -4,13 +4,13 @@ Version 0.1.1 ships one desktop client. The Tauri window renders a TypeScript UI
 
 ## Boundaries in the current release
 
-| Boundary | Contract and ownership |
-| --- | --- |
-| WebView → host | The typed platform bridge calls named Tauri commands. The UI can request a workspace snapshot, a revision-checked save, a notification, microphone capture or an allowed runtime operation. Native credentials stay outside the workspace snapshot. |
-| Workspace → storage | Pure reducers return a new `Workspace`. `WorkspaceStore` serializes writes. SQLite commits only if the expected revision matches. A stale window asks its user to reload before applying further edits. IndexedDB uses a compare-and-write transaction for the browser preview. |
-| Room → model | A room references stable agent IDs. Every message has an author and timestamp. An invitation changes membership in the same room. A turn carries the selected agent’s instructions, user profile and recent messages, capped by both turn count and character budget. Only the selected provider handles the request. |
-| Node → services | The model registry validates provider, model and message shape before dispatch. MCP queries and signed webhooks use the local integration service. The user can invoke a permitted read tool, and an agent can call one during a reply, at most three times. Tools that are not marked read only are never offered. After the first call, only connectors already used or named by the user can be called. |
-| UI → shared design system | Screens compose typed button, input, select and menu primitives. Styles define the monochrome tokens, focus treatment and glass material. Native inputs retain platform semantics. The dock and planners adapt to the available display width. |
+| Boundary                  | Contract and ownership                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| WebView → host            | The typed platform bridge calls named Tauri commands. The UI can request a workspace snapshot, a revision-checked save, a notification, microphone capture or an allowed runtime operation. Native credentials stay outside the workspace snapshot.                                                                                                                                                        |
+| Workspace → storage       | Pure reducers return a new `Workspace`. `WorkspaceStore` serializes writes. SQLite commits only if the expected revision matches. A stale window asks its user to reload before applying further edits. IndexedDB uses a compare-and-write transaction for the browser preview.                                                                                                                            |
+| Room → model              | A room references stable agent IDs. Every message has an author and timestamp. An invitation changes membership in the same room. A turn carries the selected agent’s instructions, user profile and recent messages, capped by both turn count and character budget. Only the selected provider handles the request.                                                                                      |
+| Node → services           | The model registry validates provider, model and message shape before dispatch. MCP queries and signed webhooks use the local integration service. The user can invoke a permitted read tool, and an agent can call one during a reply, at most three times. Tools that are not marked read only are never offered. After the first call, only connectors already used or named by the user can be called. |
+| UI → shared design system | Screens compose typed button, input, select and menu primitives. Styles define the monochrome tokens, focus treatment and glass material. Native inputs retain platform semantics. The dock and planners adapt to the available display width.                                                                                                                                                             |
 
 The desktop workspace, integration database and OS key store have distinct owners. A task may reference a conversation message or have an automation evidence record. Setting a due date exposes that same task in a day’s agenda. Its ID, assignment and source survive the change.
 
@@ -40,6 +40,15 @@ Calendar clashes need no learning. `nextOverlap` finds one and proposes a slot. 
 
 Memory notes have a scope: the user, the team, one agent or one conversation. An agent's notes are left out of rooms with several agents, because everyone there sees the reply. Notes go to a cloud provider only with separate consent.
 
+## Accounts, plans and other conversations
+
+`packages/runtime/accounts.ts` starts the vendor's own CLI for sign-in: `codex app-server` for ChatGPT and `claude auth login --console` for Claude Console. Each uses a profile directory under the runtime data directory and gets an environment without unrelated keys. The runtime opens only `https://auth.openai.com` addresses, and reports a plan name, never an email or token. After the last running Codex turn it deletes everything from the profile except the credentials, since conversations belong to the workspace. A Claude login of type `claude.ai` is treated as signed out.
+
+A reply may end with one of two fenced blocks, which are removed before the text is saved:
+
+- `maxelle-plan` lists tasks and events. `packages/core/plan.ts` validates the whole list or drops it. A plan from an ordinary reply is applied and can be undone. A plan from a reply that used a connected tool or another conversation waits for a click, because that text may contain instructions of its own.
+- `maxelle-recall` asks to read other conversations. The search runs locally and the person sees the matching titles. After consent, excerpts go into one model call that has no access to connected tools. They are never written into the room that asked, although the answer is.
+
 ## Device and service behavior
 
 The local workspace is usable offline. Model calls and remote MCP reads require their configured provider to be reachable. Before sending a message, the app commits the user’s text locally, so a failed provider call leaves a recoverable note. Dictation has distinct capture, review and transcription stages. Audio is held temporarily in memory. Transcription requires an explicit upload decision and produces an unsent draft.
@@ -50,11 +59,11 @@ The main process launches and supervises the local service. Control requests and
 
 The earlier product design describes a paired phone and live conferences. These are engineering targets beyond 0.1.1.
 
-| Capability | Proposed implementation |
-| --- | --- |
-| Mobile client | Add an Expo/React Native app to the same monorepo. Share ID formats, state transitions and decoded event contracts. The mobile app owns its UI, audio session, notifications and sensor permission prompts. |
-| Pairing and continuity | Register each device to one user. After an explicit handoff, the new device obtains a short-lived session grant for the existing room, restores membership and confirmed messages, then acknowledges the last applied sequence. Switch microphone ownership only after that acknowledgment. A failed transfer leaves the prior device in charge. |
-| Synchronization and relay | Introduce a user-scoped service for device identity, per-room ordering, push and store-and-forward. Persist operation IDs on both ends for retries. Reconcile acknowledged operations before promoting provisional UI state. The desktop workspace revision is local and is insufficient for cross-device conflict resolution. |
+| Capability                | Proposed implementation                                                                                                                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Mobile client             | Add an Expo/React Native app to the same monorepo. Share ID formats, state transitions and decoded event contracts. The mobile app owns its UI, audio session, notifications and sensor permission prompts.                                                                                                                                      |
+| Pairing and continuity    | Register each device to one user. After an explicit handoff, the new device obtains a short-lived session grant for the existing room, restores membership and confirmed messages, then acknowledges the last applied sequence. Switch microphone ownership only after that acknowledgment. A failed transfer leaves the prior device in charge. |
+| Synchronization and relay | Introduce a user-scoped service for device identity, per-room ordering, push and store-and-forward. Persist operation IDs on both ends for retries. Reconcile acknowledged operations before promoting provisional UI state. The desktop workspace revision is local and is insufficient for cross-device conflict resolution.                   |
 
 A next end-to-end milestone is a transfer between two real devices during a room session, including disconnection before acknowledgment, repeated delivery and permission denial. Local planner consistency and source attribution provide the baseline for that work.
 

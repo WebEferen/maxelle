@@ -226,9 +226,13 @@ fn route(method: &str, path: &str) -> Option<Method> {
             && id.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
     };
     match (method, parts.as_slice()) {
-        ("GET", ["", "v1", "integrations"] | ["", "v1", "inbox"]) => Some(Method::GET),
+        ("GET", ["", "v1", "integrations" | "inbox" | "accounts"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations"] | ["", "v1", "assist"]) => Some(Method::POST),
-        ("POST", ["", "v1", "models", "reply"]) => Some(Method::POST),
+        ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
+        (
+            "POST",
+            ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
+        ) => Some(Method::POST),
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
         ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call"]) if valid_id(id) => {
             Some(Method::POST)
@@ -286,6 +290,28 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
     Ok(key)
 }
 
+/// Only OpenAI's own model list needs the saved key.
+async fn attach_listing_credential(body: &mut Value) -> Result<Option<String>, String> {
+    if validate_listing_request(body)? != "openai" {
+        return Ok(None);
+    }
+    let key = crate::provider::read_key()
+        .await?
+        .ok_or("Add an OpenAI API key in Settings.")?;
+    body["apiKey"] = Value::String(key.clone());
+    Ok(Some(key))
+}
+
+fn validate_listing_request(body: &Value) -> Result<&str, String> {
+    let fields = body.as_object().ok_or("Expected a provider.")?;
+    if fields.len() != 1 {
+        return Err("The model list request contains unsupported fields.".into());
+    }
+    body["provider"]
+        .as_str()
+        .ok_or_else(|| "Select a model provider.".into())
+}
+
 #[tauri::command]
 pub async fn runtime_request(
     app: AppHandle,
@@ -299,6 +325,8 @@ pub async fn runtime_request(
     }
     let model_key = if is_model_route(&path) {
         attach_model_credential(body.as_mut().ok_or("Expected a model request.")?).await?
+    } else if path == "/v1/models/list" {
+        attach_listing_credential(body.as_mut().ok_or("Expected a provider.")?).await?
     } else {
         None
     };
@@ -402,6 +430,36 @@ mod tests {
         let mut nested = valid;
         nested["messages"][0]["apiKey"] = Value::String("extra".into());
         assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn a_model_list_request_carries_only_a_provider() {
+        let valid = serde_json::json!({"provider":"openai"});
+        assert_eq!(validate_listing_request(&valid).unwrap(), "openai");
+        for extra in ["apiKey", "baseURL", "messages"] {
+            let mut request = valid.clone();
+            request[extra] = Value::String("renderer-supplied".into());
+            assert!(validate_listing_request(&request).is_err());
+        }
+        assert!(validate_listing_request(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn account_routes_accept_only_known_providers_and_operations() {
+        assert!(route("GET", "/v1/accounts").is_some());
+        for provider in ["codex-sdk", "claude-sdk"] {
+            for operation in ["login", "cancel", "logout"] {
+                assert!(route("POST", &format!("/v1/accounts/{provider}/{operation}")).is_some());
+            }
+        }
+        for path in [
+            "/v1/accounts/openai/login",
+            "/v1/accounts/codex-sdk/token",
+            "/v1/accounts/codex-sdk/login/x",
+        ] {
+            assert!(route("POST", path).is_none());
+        }
+        assert!(route("GET", "/v1/accounts/codex-sdk/login").is_none());
     }
 
     #[test]

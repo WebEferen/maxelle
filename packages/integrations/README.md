@@ -50,15 +50,15 @@ The SQLite inbox retains the newest 500 normalized events across sources. The ru
 
 The desktop bridge reads `control-token` from the `integrations` directory inside Tauri’s app data directory. The standalone service defaults to `.maxelle/integrations` under the current user’s home directory and honors `MAXELLE_INTEGRATIONS_DIR`. Both keep `integrations.sqlite3` there. POSIX permissions are `0700` for the directory and `0600` for the token and database. On Windows, use a directory with a user-private ACL. Control requests require a local `Host`, no `Origin` header and `Authorization: Bearer <control-token>`. Webhooks authenticate separately. [Native bridge](../../apps/desktop/src-tauri/src/runtime.rs)
 
-| Method and path | Request or result |
-| --- | --- |
-| `GET /v1/integrations` | Catalog metadata and installed sources. |
-| `POST /v1/integrations` | `{id, name, kind, provider, url?, token?}` installs an instance or edits its name or token. Supply `url` for a custom MCP endpoint. A different endpoint requires a new instance ID. |
-| `DELETE /v1/integrations/:id` | Remove the instance and its local data. |
-| `POST /v1/integrations/:id/test` | Send `{}` to discover available MCP tools or check the most recent signed webhook delivery. |
-| `POST /v1/integrations/:id/tools` | Send `{}` to list permitted tools and their input schemas when supplied. |
-| `POST /v1/integrations/:id/call` | `{name, arguments}` invokes one permitted MCP tool. |
-| `POST /v1/assist` | `{provider, model, messages}` returns `{text, steps, question?}`. The model may call up to three read tools from installed MCP sources first. |
-| `GET /v1/inbox` | Newest normalized deliveries, with source and delivery IDs. |
+| Method and path                   | Request or result                                                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/integrations`            | Catalog metadata and installed sources.                                                                                                                                              |
+| `POST /v1/integrations`           | `{id, name, kind, provider, url?, token?}` installs an instance or edits its name or token. Supply `url` for a custom MCP endpoint. A different endpoint requires a new instance ID. |
+| `DELETE /v1/integrations/:id`     | Remove the instance and its local data.                                                                                                                                              |
+| `POST /v1/integrations/:id/test`  | Send `{}` to discover available MCP tools or check the most recent signed webhook delivery.                                                                                          |
+| `POST /v1/integrations/:id/tools` | Send `{}` to list permitted tools and their input schemas when supplied.                                                                                                             |
+| `POST /v1/integrations/:id/call`  | `{name, arguments}` invokes one permitted MCP tool.                                                                                                                                  |
+| `POST /v1/assist`                 | `{provider, model, messages}` returns `{text, steps, question?}`. The model may call up to three read tools from installed MCP sources first.                                        |
+| `GET /v1/inbox`                   | Newest normalized deliveries, with source and delivery IDs.                                                                                                                          |
 
 [HTTP implementation](./server.ts) · [Protocol tests](./integrations.test.ts) · [GitHub MCP configuration](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) · [Microsoft Learn MCP reference](https://learn.microsoft.com/en-us/training/support/mcp-developer-reference)

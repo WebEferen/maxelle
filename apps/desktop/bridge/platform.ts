@@ -252,6 +252,14 @@ export async function listModels(provider: string): Promise<ModelOption[]> {
   });
 }
 
+/** One model call without connected tools, so private text cannot end up in a tool request. */
+export async function plainReply({ provider, model, messages }: ModelTurn): Promise<string> {
+  const value = await integrationRequest('POST', '/v1/models/reply', { provider, model, messages });
+  if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
+    return unexpected('model reply');
+  return value.text;
+}
+
 /** Always uses the local Ollama adapter, which refuses cloud models. */
 export async function localReply(model: string, messages: ModelTurn['messages']): Promise<string> {
   const value = await integrationRequest('POST', '/v1/models/reply', {

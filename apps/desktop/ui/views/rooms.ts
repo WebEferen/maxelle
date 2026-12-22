@@ -1,4 +1,5 @@
 import { planCard } from './plan-card.js';
+import { recallCard } from './recall-card.js';
 import {
   unreadCount,
   type Agent,
@@ -345,6 +346,7 @@ function thread(s: Workspace, room: Room) {
         (assistant ? renderMarkdown(m.text, m.id, names) : renderPlain(m.text, names)) +
         '</div>' +
         planCard(s, m) +
+        recallCard(s, m) +
         stepStrip(m.steps) +
         messageTools(m, saved.has(m.id)) +
         '</article>'

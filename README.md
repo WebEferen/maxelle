@@ -18,7 +18,7 @@
 
 ## What it feels like
 
-**Monday, 8:52.** You prepared notes before the last four product syncs. Maxelle noticed, and asks one question: *want a private brief ready next time?* Say no and it never asks about that meeting again.
+**Monday, 8:52.** You prepared notes before the last four product syncs. Maxelle noticed, and asks one question: _want a private brief ready next time?_ Say no and it never asks about that meeting again.
 
 **You say yes.** The brief is waiting before the meeting: what was agreed, what is still open, and the next decision. Every line links to the message or task it came from. If the meeting moves or a source changes, the old brief is thrown away.
 
@@ -35,11 +35,14 @@
   </tr>
 </table>
 
+**You just say it.** Write _“I need to send the offer tomorrow at 2 pm”_ and it lands on your task list and in the calendar, with a reminder and an Undo button under the reply. Mention `@Name` to bring another agent into the conversation.
+
 ## You hold the leash
 
 - **Learning is off until you turn it on**, source by source. Turning a source off deletes what was learned from it.
 - **Your activity stays on your computer.** Routines are recognized by a compiled engine that runs inside the app, with no network access. A local Ollama model can help pick the facts for a brief. A cloud model never does.
 - **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
+- **Conversations stay apart.** An agent that needs something from another chat asks first and shows which ones. Your answer covers that one reply.
 - **Everything it did is listed**, with the reason and the records it used.
 - **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
 
@@ -69,25 +72,27 @@ npm run desktop
 
 ## What works today
 
-| | |
-| --- | --- |
-| **Team and conversations** | Agents with their own role and instructions, several in one room. Group, mute and pick up threads where you left them. |
-| **Activity** | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason. |
-| **Calendar and tasks** | Day, week and month. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves. |
-| **Models** | Ollama on your computer, or OpenAI, Claude and Codex with your own key. |
-| **Connections** | MCP tools in chat for GitHub, Jira, Linear, Microsoft Learn or your own server. Read only. Signed GitHub webhooks can turn a new issue into a task. |
-| **Dictation** | Record, review, then choose whether to send the audio for transcription. |
+|                            |                                                                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Team and conversations** | Agents with their own role and instructions, several in one room, called in with `@`. Group, mute and pick up threads where you left them.                |
+| **Activity**               | Routine questions, ready briefs, reminders and calendar clashes in one place, each with a reason.                                                         |
+| **Calendar and tasks**     | Day, week and month, filled in by hand or by asking. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves. |
+| **Models**                 | Ollama on your computer, ChatGPT and Claude Console sign-in, or an OpenAI key. Model lists come from the provider.                                        |
+| **Connections**            | MCP tools in chat for GitHub, Jira, Linear, Microsoft Learn or your own server. Read only. Signed GitHub webhooks can turn a new issue into a task.       |
+| **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                              |
 
 **Not built yet:** a mobile app and handoff between devices, live voice calls, browser and computer use, and rescheduling with other people.
 
 ## Choose a model
 
-| Provider | Setup |
-| --- | --- |
-| **Ollama** | Start Ollama and download a model, for example `ollama pull llama3.2`. Only models stored on your computer are accepted. |
-| **OpenAI** | Save your key in Settings. It goes to the system credential store. |
-| **Claude** | Set `ANTHROPIC_API_KEY` in the environment that starts Maxelle. |
-| **Codex** | Uses the saved OpenAI key, or `CODEX_API_KEY`. |
+| Provider                | Setup                                                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **ChatGPT** (Codex SDK) | Sign in on OpenAI's page. Uses your ChatGPT plan.                                                                                                                                                                              |
+| **Claude** (Agent SDK)  | Sign in on the Claude Console page. Billed as API usage. Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other apps to run on Claude Pro or Max plans, so Maxelle refuses that kind of login. |
+| **OpenAI API**          | Save your key in Settings. It goes to the system credential store.                                                                                                                                                             |
+| **Ollama**              | Start Ollama and download a model, for example `ollama pull llama3.2`. Only models stored on your computer are accepted.                                                                                                       |
+
+Pick a model from the provider's own list, or type its name. Maxelle never sees your password: sign-in runs in the vendor's command line tool, in a profile separate from any other login on your computer.
 
 A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result.
 
@@ -101,15 +106,15 @@ npm run build:landing
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after runtime:prepare
 ```
 
-| Path | What lives there |
-| --- | --- |
-| [`apps/desktop`](apps/desktop) | The Tauri app: TypeScript interface, typed bridge and Rust host |
-| [`apps/landing`](apps/landing) | The website (`npm run preview:landing`) |
-| [`packages/core`](packages/core) | Workspace data and pure state changes |
-| [`packages/design-system`](packages/design-system) | Glass surfaces, controls and icons |
-| [`packages/providers`](packages/providers) | Model adapters |
-| [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service |
-| [`vendor`](vendor) | The routine engine as a versioned WebAssembly package |
+| Path                                                                                               | What lives there                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
+| [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
+| [`packages/core`](packages/core)                                                                   | Workspace data and pure state changes                           |
+| [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
+| [`packages/providers`](packages/providers)                                                         | Model adapters                                                  |
+| [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service                             |
+| [`vendor`](vendor)                                                                                 | The routine engine as a versioned WebAssembly package           |
 
 Every build, including one from a fork, uses the engine package in `vendor`. Its source is private and there is no substitute for it, so the app does not build without that file.
 

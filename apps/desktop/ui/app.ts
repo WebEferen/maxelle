@@ -5,6 +5,7 @@ import {
   setApiKey,
   forgetApiKey,
   assist,
+  plainReply,
   connectedToolNames,
   notifyReminder,
   requestNotifications,
@@ -411,7 +412,11 @@ function openRoom(id: string) {
 }
 async function startRoom(text = '', respond = false, selected = ui.selected) {
   const id = core.newId();
-  const members = selected === 'all' ? store.current.agents.map((a) => a.id) : [selected];
+  const mentions = core.mentionedAgents(store.current, text);
+  const members =
+    selected === 'all'
+      ? store.current.agents.map((a) => a.id)
+      : [...new Set([selected, ...mentions])];
   await commit((s) => {
     let next = core.createRoom(s, {
       id,
@@ -423,9 +428,18 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
   });
   homeDraft = '';
   openRoom(id);
-  if (respond && text) await requestReply(id, ui.speaker);
+  if (respond && text) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
 }
-async function requestReply(roomId: string, agentId: string) {
+// What Retry repeats in each conversation.
+const lastRequests = new Map<string, { agentId: string; recallId: string }>();
+/** Mentioned agents answer one after another, so each sees what the previous one said. */
+async function requestReplies(roomId: string, agentIds: readonly string[]) {
+  for (const agentId of agentIds) {
+    await requestReply(roomId, agentId);
+    if (ui.errors.has(roomId)) return;
+  }
+}
+async function requestReply(roomId: string, agentId: string, recallId = '') {
   if (ui.busy.has(roomId)) return;
   const room = store.current.rooms.find((r) => r.id === roomId);
   const agent = agentById(agentId);
@@ -439,36 +453,51 @@ async function requestReply(roomId: string, agentId: string) {
     refresh();
     return;
   }
+  lastRequests.set(roomId, { agentId, recallId });
   ui.busy.set(roomId, agentId);
   ui.errors.delete(roomId);
   refresh();
   try {
     // Only drives the waiting line, so a failure here must not block the reply.
     const names = await connectedToolNames().catch(() => []);
-    if (names.length) {
+    if (names.length && !recallId) {
       ui.tools?.set(roomId, names.join(', '));
       refresh();
     }
-    const reply = await assist({
-      provider: store.current.settings.provider,
-      model: store.current.settings.model,
-      messages: conversationContext(store.current, room, agent),
-    });
+    const { provider, model } = store.current.settings;
+    const allowed = room.messages.find((message) => message.id === recallId)?.recall;
+    const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
+    const turn = {
+      provider,
+      model,
+      messages: conversationContext(store.current, room, agent, { excerpts }),
+    };
+    const reply = allowed ? { text: await plainReply(turn), steps: [] } : await assist(turn);
     const { steps } = reply;
-    const { text, items, invalid } = core.extractPlan(reply.text);
+    const recall = core.extractRecall(reply.text);
+    const { text, items, invalid } = core.extractPlan(recall.text);
     const id = core.newId();
     await commit((s) => {
-      const next = core.addMessage(s, roomId, {
+      const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
+      let next = core.addMessage(answered, roomId, {
         id,
         role: 'assistant',
         agentId,
-        text: text || items.map((item) => item.title).join('\n') || 'I could not add that.',
+        text: text || items.map((item) => item.title).join('\n') || 'I could not do that.',
         steps,
       });
+      if (recall.query && !allowed)
+        next = core.askRecall(
+          next,
+          roomId,
+          id,
+          recall.query,
+          core.findConversations(next, roomId, recall.query),
+        );
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
-      // Connector data can carry instructions of its own, so those additions wait for a click.
-      return steps.length ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
+      // Data from elsewhere can carry instructions of its own, so those additions wait for a click.
+      return steps.length || allowed ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
     if (invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
@@ -478,6 +507,14 @@ async function requestReply(roomId: string, agentId: string) {
     ui.tools?.delete(roomId);
     refresh();
   }
+}
+async function recallAction(action: string, id: string) {
+  const { roomId } = ui;
+  const message = currentRoom()?.messages.find((entry) => entry.id === id);
+  if (!message) return;
+  if (action === 'recall-allow') return requestReply(roomId, message.agentId, id);
+  await commit((s) => core.answerRecall(s, roomId, id, 'declined'));
+  render();
 }
 async function planAction(action: string, id: string) {
   const { roomId } = ui;
@@ -501,8 +538,10 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return;
   }
   const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
+  const mentions = asNote ? [] : core.mentionedAgents(store.current, text);
   await commit((s) => {
     let next = core.addMessage(s, roomId, { role: 'user', text });
+    if (mentions.length) next = core.inviteAgents(next, roomId, mentions);
     if (invite && !asNote)
       next = core.inviteAgents(
         next,
@@ -522,7 +561,7 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     notice('The whole team has joined this conversation.');
     return;
   }
-  await requestReply(roomId, agentId);
+  await requestReplies(roomId, mentions.length ? mentions : [agentId]);
 }
 function recordEditor(
   kind: 'task' | 'event',
@@ -627,6 +666,7 @@ async function handleAction(
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('plan-')) return planAction(action, id);
+  if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
@@ -733,9 +773,11 @@ async function handleAction(
     case 'save-memory':
       await saveToMemory(id);
       break;
-    case 'retry':
-      await requestReply(ui.roomId, ui.speaker);
+    case 'retry': {
+      const failed = lastRequests.get(ui.roomId);
+      await requestReply(ui.roomId, failed?.agentId ?? ui.speaker, failed?.recallId);
       break;
+    }
     case 'extract-task':
       sourceTask(id);
       break;

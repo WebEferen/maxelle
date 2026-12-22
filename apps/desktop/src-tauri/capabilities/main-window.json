@@ -17,6 +17,7 @@
     "allow-voice-stop",
     "allow-voice-discard",
     "allow-voice-transcribe",
+    "allow-voice-on-device",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]

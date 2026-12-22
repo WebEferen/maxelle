@@ -62,6 +62,14 @@ async function isolatedTurn(run: (root: string, work: string) => Promise<string>
   }
 }
 
+/** Profiles created by a sign-in on the vendor's own page. Tokens stay with the vendor CLI. */
+export interface SignedInProfiles {
+  profile(provider: 'codex-sdk' | 'claude-sdk'): Promise<string | undefined>;
+  withCodex<T>(run: (home: string) => Promise<T>): Promise<T>;
+  environment(extra: Record<string, string>): Record<string, string>;
+  codexStore: string;
+}
+
 function transcript(messages: readonly ModelMessage[]): string {
   // SDK runs are stateless. The workspace holds the canonical speaker history.
   return JSON.stringify(messages);
@@ -69,13 +77,14 @@ function transcript(messages: readonly ModelMessage[]): string {
 
 export function claudeAdapter(
   load: ClaudeLoader = () => import('@anthropic-ai/claude-agent-sdk'),
+  profiles?: SignedInProfiles,
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
     async generate({ model, messages }, { signal }) {
+      const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
-      if (!key)
-        throw new Error('Set ANTHROPIC_API_KEY for the Maxelle process to use Claude Agent SDK.');
+      if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
       const { query } = await load();
       return isolatedTurn(async (root, work) => {
         const abortController = new AbortController();
@@ -101,10 +110,14 @@ export function claudeAdapter(
               persistSession: false,
               abortController,
               env: {
-                ...childEnvironment(root),
+                ...(profiles && signedIn
+                  ? profiles.environment({ CLAUDE_CONFIG_DIR: signedIn })
+                  : {
+                      ...childEnvironment(root),
+                      ...(key ? { ANTHROPIC_API_KEY: key } : {}),
+                      CLAUDE_CONFIG_DIR: root,
+                    }),
                 PATH: [dirname(process.execPath), process.env.PATH ?? ''].join(delimiter),
-                ANTHROPIC_API_KEY: key,
-                CLAUDE_CONFIG_DIR: root,
               },
             },
           });
@@ -124,18 +137,33 @@ export function claudeAdapter(
   };
 }
 
-export function codexAdapter(load: CodexLoader = () => import('@openai/codex-sdk')): ModelAdapter {
+export function codexAdapter(
+  load: CodexLoader = () => import('@openai/codex-sdk'),
+  profiles?: SignedInProfiles,
+): ModelAdapter {
   return {
     id: 'codex-sdk',
     async generate({ model, messages }, { apiKey, signal }) {
+      const signedIn = await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
-      if (!key) throw new Error('Add an OpenAI API key or set CODEX_API_KEY for Maxelle.');
+      if (!signedIn && !key)
+        throw new Error('Sign in with ChatGPT or add an OpenAI API key in Settings.');
       const { Codex } = await load();
-      return isolatedTurn(async (root, work) => {
+      const turn = async (root: string, work: string, home?: string) => {
         const codex = new Codex({
-          apiKey: key,
-          env: { ...childEnvironment(root), CODEX_HOME: join(root, 'codex') },
+          // The plan the person chose to sign in with wins over a key saved for something else.
+          ...(home === undefined && key ? { apiKey: key } : {}),
+          env:
+            profiles && home !== undefined
+              ? profiles.environment({ CODEX_HOME: home })
+              : { ...childEnvironment(root), CODEX_HOME: join(root, 'codex') },
           config: {
+            ...(profiles && home !== undefined
+              ? {
+                  cli_auth_credentials_store: profiles.codexStore,
+                  history: { persistence: 'none' },
+                }
+              : {}),
             features: { shell_tool: false, unified_exec: false },
             mcp_servers: {},
             web_search: 'disabled',
@@ -152,7 +180,12 @@ export function codexAdapter(load: CodexLoader = () => import('@openai/codex-sdk
         });
         const result = await thread.run(transcript(messages), { signal });
         return result.finalResponse;
-      });
+      };
+      return isolatedTurn((root, work) =>
+        profiles && signedIn
+          ? profiles.withCodex((home) => turn(root, work, home))
+          : turn(root, work),
+      );
     },
   };
 }

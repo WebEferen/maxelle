@@ -29,7 +29,7 @@ export interface ModelRegistry {
 }
 
 const idPattern = /^[a-z][a-z0-9-]{0,48}$/;
-const modelPattern = /^[a-zA-Z0-9_.:/-]{1,160}$/;
+const modelPattern = /^[a-zA-Z0-9_.:/[\]-]{1,160}$/;
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
