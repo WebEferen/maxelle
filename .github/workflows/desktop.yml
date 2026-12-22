@@ -99,7 +99,9 @@ jobs:
           path: apps/desktop/.voice-models
           key: voice-models-${{ hashFiles('scripts/voice-models.ts') }}
           enableCrossOsArchive: true
+      # The tar of Windows itself hangs on .tar.bz2. Under bash the one from Git is found first.
       - name: Stage Node, dependency tree and vendor CLIs
+        shell: bash
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
         run: cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml

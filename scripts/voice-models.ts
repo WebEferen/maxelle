@@ -60,7 +60,7 @@ export async function stageVoiceModels(target: string): Promise<void> {
       const unpacked = spawnSync(
         'tar',
         ['-xjf', 'model.tar.bz2', ...model.files.map((file) => `${model.name}/${file}`)],
-        { cwd: work, stdio: 'inherit', windowsHide: true },
+        { cwd: work, stdio: 'inherit', windowsHide: true, timeout: 600_000 },
       );
       if (unpacked.error) throw unpacked.error;
       if (unpacked.status !== 0) throw new Error('Could not unpack ' + model.name);
