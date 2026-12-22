@@ -22,7 +22,15 @@ export interface AccountControl {
   cancel(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
   logout(provider: 'codex-sdk' | 'claude-sdk'): Promise<void>;
 }
+/** Tasks that act in a browser or in other apps. One runs at a time. */
+export interface ControlEndpoints {
+  start(input: JsonObject): Promise<{ id: string }>;
+  status(id: string): object;
+  answer(id: string, ask: string, allowed: boolean): void;
+  stop(id: string): void;
+}
 export interface ServerOptions {
+  control?: ControlEndpoints;
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
@@ -102,6 +110,7 @@ export async function startServer({
   assist,
   listModels,
   accounts,
+  control,
   host = '127.0.0.1',
   port = 47831,
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
@@ -177,6 +186,18 @@ export async function startServer({
             throw new ApiError(503, 'The model runtime is not available in this process.');
           const body = asObject(await readBody(req, 196608));
           return send(res, 200, await modelResult(() => assist(body, gateway)));
+        }
+        if (path === '/v1/control' && req.method === 'POST' && control)
+          return send(res, 200, await control.start(asObject(await readBody(req, 196608))));
+        const task = /^\/v1\/control\/([0-9a-f-]{36})(?:\/(answer|stop))?$/.exec(path);
+        if (task?.[1] && control) {
+          const [, id, operation] = task;
+          if (req.method === 'GET' && !operation) return send(res, 200, control.status(id));
+          if (req.method !== 'POST' || !operation) throw new ApiError(405, 'Unsupported method.');
+          const body = asObject(await readBody(req, 4096));
+          if (operation === 'stop') control.stop(id);
+          else control.answer(id, String(body.ask), body.allowed === true);
+          return send(res, 200, control.status(id));
         }
         if (path === '/v1/models/list' && req.method === 'POST' && listModels)
           return send(res, 200, await listModels(asObject(await readBody(req, 4096))));

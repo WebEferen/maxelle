@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>Maxelle is working</title>
+    <link rel="stylesheet" href="./design-system/controls.css" />
+    <link rel="stylesheet" href="./banner.css" />
+    <script type="module" src="./banner.js"></script>
+  </head>
+  <body>
+    <main id="banner" hidden>
+      <img src="./assets/maxelle-avatar.png" alt="" width="34" height="34" />
+      <div class="copy">
+        <strong id="head"></strong>
+        <p id="step" role="status"></p>
+      </div>
+      <div class="buttons">
+        <button type="button" class="jx-button" data-answer="stop">Stop</button>
+        <button type="button" class="jx-button" data-answer="decline" hidden></button>
+        <button
+          type="button"
+          class="jx-button jx-button--primary"
+          data-answer="allow"
+          hidden
+        ></button>
+      </div>
+    </main>
+  </body>
+</html>

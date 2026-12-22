@@ -1,0 +1,60 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #fff;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 8px;
+  padding: 12px 14px;
+  border: 1px solid #ffffff2e;
+  border-top-color: #ffffff52;
+  border-radius: 20px;
+  background: linear-gradient(140deg, #ffffff14, transparent 45%), #171717f2;
+  box-shadow: 0 6px 14px #0008;
+}
+#banner[hidden],
+.buttons [hidden] {
+  display: none;
+}
+#banner img {
+  border-radius: 50%;
+}
+#banner[data-asks] .buttons {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+strong {
+  font-size: 13.5px;
+}
+p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #c6c6c6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+.buttons .jx-button {
+  min-height: 32px;
+  padding: 4px 14px;
+  font-size: 13px;
+}

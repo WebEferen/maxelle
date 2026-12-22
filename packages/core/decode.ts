@@ -1,3 +1,4 @@
+import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
@@ -144,6 +145,13 @@ function recall(value: unknown): MessageRecall {
     ? { state: v.state, query: string(v.query, 'message.recall.query', 200), roomIds }
     : invalid('message.recall.roomIds');
 }
+function control(value: unknown): MessageControl {
+  const v = object(value, 'message.control');
+  if (v.state !== 'asked' && v.state !== 'allowed' && v.state !== 'declined')
+    return invalid('message.control.state');
+  if (v.target !== 'browser' && v.target !== 'computer') return invalid('message.control.target');
+  return { state: v.state, target: v.target, task: required(v.task, 'message.control.task', 1000) };
+}
 function learned(value: unknown): MessageMemory {
   const v = object(value, 'message.memory');
   if (v.state !== 'saved' && v.state !== 'proposed' && v.state !== 'undone')
@@ -174,6 +182,7 @@ function message(value: unknown): Message {
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
     ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
     ...(v.recall === undefined ? {} : { recall: recall(v.recall) }),
+    ...(v.control === undefined ? {} : { control: control(v.control) }),
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };

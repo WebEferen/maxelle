@@ -1,0 +1,106 @@
+/* A task that is running in a browser or in other apps. */
+.control-live {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 460px);
+  margin-top: 14px;
+  padding: 12px 12px 14px 16px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 20px;
+  background: linear-gradient(140deg, rgb(255 255 255 / 9%), rgb(255 255 255 / 2%));
+}
+.control-live[data-asks] {
+  border-color: rgb(255 255 255 / 46%);
+}
+.control-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.control-head strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.control-mark {
+  display: grid;
+  color: #d9d9d9;
+}
+.control-live ol {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.control-live li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: #a9a9a9;
+}
+.control-live li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.control-live li[data-now] {
+  color: #fff;
+}
+.control-live li i {
+  justify-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6f6f6f;
+}
+.control-live li[data-now] i {
+  background: #fff;
+}
+.control-ask {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.control-answers {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-right: 4px;
+}
+.access-list {
+  margin: 0;
+  list-style: none;
+}
+.access-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #d6d6d6;
+  font-size: 13px;
+}
+.access-on svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .control-live li[data-now] i {
+    animation: control-now 1.3s ease-in-out infinite;
+  }
+  .access-on svg {
+    animation: control-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes control-now {
+  50% {
+    box-shadow: 0 0 0 6px rgb(255 255 255 / 14%);
+  }
+}
+@keyframes control-in {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}

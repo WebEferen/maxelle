@@ -62,6 +62,10 @@ export interface AssistantConsents {
   cloudMemory: boolean;
   /** Lets agents save notes after a turn. Missing means yes. */
   agentMemory?: boolean;
+  /** Lets agents offer tasks in a browser. Missing means yes, because every task asks. */
+  browserControl?: boolean;
+  /** Lets agents offer tasks in the apps of this computer. Missing means no. */
+  computerControl?: boolean;
 }
 export interface AssistantState {
   onboardedAt: string;

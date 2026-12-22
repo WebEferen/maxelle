@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { startServer, ApiError } from '../integrations/server.js';
-import { createRegistry, type ModelReply } from '../providers/registry.js';
+import { createRegistry, type ModelReply, type ToolAccess } from '../providers/registry.js';
 import { openaiAdapter, ollamaAdapter } from '../providers/api.js';
 import { claudeAdapter, codexAdapter } from '../providers/agents.js';
 import {
@@ -14,6 +14,9 @@ import {
 import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAssist } from './assist.js';
+import { Browser } from '../control/browser.js';
+import { createControl } from '../control/runs.js';
+import { controlSurfaces } from '../control/surfaces.js';
 
 const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
 const accounts = createAccounts(join(dataDir, 'accounts'));
@@ -44,10 +47,14 @@ const publicErrors = new Set([
   'Invalid message in conversation.',
   'Provider returned no usable text.',
   'Unknown provider.',
+  'The task took too many steps.',
   'Invalid provider or model.',
 ]);
 
-async function modelReply(input: unknown): Promise<ModelReply> {
+async function modelReply(
+  input: unknown,
+  task?: { tools: ToolAccess; signal: AbortSignal },
+): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
     input !== null &&
@@ -58,7 +65,8 @@ async function modelReply(input: unknown): Promise<ModelReply> {
   try {
     return await registry.reply(input, {
       ...(validKey === undefined ? {} : { apiKey: validKey }),
-      signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(90_000)]),
+      ...(task ? { tools: task.tools } : {}),
+      signal: AbortSignal.any([shutdown.signal, task?.signal ?? AbortSignal.timeout(90_000)]),
     });
   } catch (error) {
     if (error instanceof Error && publicErrors.has(error.message))
@@ -107,9 +115,18 @@ async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }>
   }
 }
 
+const browser = new Browser({
+  profile: join(dataDir, 'browser'),
+  headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
+});
+const control = createControl(
+  (input, tools, signal) => modelReply(input, { tools, signal }),
+  controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN),
+);
 const server = await startServer({
-  modelReply,
-  assist: createAssist(modelReply),
+  modelReply: (input) => modelReply(input),
+  assist: createAssist((input) => modelReply(input)),
+  control,
   dataDir,
   listModels,
   accounts,
@@ -121,7 +138,8 @@ async function stop(): Promise<void> {
   stopping = true;
   shutdown.abort();
   accounts.close();
-  await server.close();
+  // The host waits a moment only, so nothing here waits for another.
+  await Promise.allSettled([control.close(), browser.close(), server.close()]);
   process.exitCode = 0;
 }
 for (const name of ['SIGTERM', 'SIGINT'] as const) process.once(name, stop);

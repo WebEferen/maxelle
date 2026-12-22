@@ -1,4 +1,6 @@
 import {
+  controlInstruction,
+  controlTargets,
   learningOn,
   memoryInstruction,
   planInstruction,
@@ -101,20 +103,26 @@ export function conversationContext(
   workspace: Workspace,
   room: Room,
   agent: Agent,
-  { now = new Date(), excerpts = '' }: { now?: Date; excerpts?: string } = {},
+  {
+    now = new Date(),
+    excerpts = '',
+    task = '',
+  }: { now?: Date; excerpts?: string; task?: string } = {},
 ): ModelMessage[] {
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
     .filter(Boolean);
   const notes = notesFor(workspace, room.id, agent);
+  const targets = controlTargets(workspace);
   const instruction = [
     `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,
     `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
-    planInstruction(now),
+    ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
-    ...(excerpts ? [] : [recallInstruction]),
-    ...(learningOn(workspace) ? [memoryInstruction(room, notes)] : []),
+    ...(excerpts || task ? [] : [recallInstruction]),
+    ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets)]),
+    ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
     'User-provided profile: ' + JSON.stringify(workspace.profile),
     ...(notes.length
       ? [
@@ -125,5 +133,6 @@ export function conversationContext(
   ].join('\n');
   const history = recentMessages(workspace, room);
   if (excerpts) history.push({ role: 'user', content: excerpts });
+  if (task) history.push({ role: 'user', content: 'Carry this out now: ' + task });
   return [{ role: 'system', content: instruction }, ...history];
 }

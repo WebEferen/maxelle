@@ -1,6 +1,7 @@
 import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
+import { controlCard, liveControl } from './control-card.js';
 import { micButton } from './mic.js';
 import {
   unreadCount,
@@ -350,6 +351,7 @@ function thread(s: Workspace, room: Room) {
         '</div>' +
         planCard(s, m) +
         recallCard(s, m) +
+        controlCard(s, m) +
         memoryCard(s, m) +
         stepStrip(m.steps) +
         messageTools(m, saved.has(m.id)) +
@@ -402,6 +404,7 @@ function replyError(raw: string) {
     e(problem.text) +
     '</span>' +
     (problem.retry ? button('retry', 'Retry', '', 'studio-text') : '') +
+    (problem.access ? button('control-access', 'Open permissions', '', 'studio-text') : '') +
     (problem.chooseModel ? button('go', 'Choose model', 'settings', 'studio-text') : '') +
     '</div>'
   );
@@ -412,6 +415,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const speaker = agents.find((a) => a.id === ui.speaker) || agents[0];
   const busy = ui.busy.has(room.id);
   const error = ui.errors.get(room.id);
+  const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
   const intro =
     '<div class="room-silence">' +
@@ -431,15 +435,17 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     roomMenu(room) +
     '</header><div class="chat-thread" id="thread" role="log" aria-label="Messages">' +
     (thread(s, room) || intro) +
-    (busy
-      ? '<div class="turn-wait" role="status"><img class="speaking-art" src="' +
-        agentArt(activeAgent) +
-        '" alt="">' +
-        e(ownName(s, activeAgent)) +
-        ' is responding…' +
-        (ui.tools?.has(room.id) ? ' Connected tools: ' + e(ui.tools.get(room.id)) : '') +
-        '</div>'
-      : '') +
+    (live
+      ? liveControl(ownName(s, activeAgent), live)
+      : busy
+        ? '<div class="turn-wait" role="status"><img class="speaking-art" src="' +
+          agentArt(activeAgent) +
+          '" alt="">' +
+          e(ownName(s, activeAgent)) +
+          ' is responding…' +
+          (ui.tools?.has(room.id) ? ' Connected tools: ' + e(ui.tools.get(room.id)) : '') +
+          '</div>'
+        : '') +
     (error && !busy ? replyError(error) : '') +
     '</div>' +
     composer({

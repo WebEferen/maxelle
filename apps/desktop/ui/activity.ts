@@ -21,6 +21,8 @@ export interface ActivityContext extends DialogContext {
   go(page: Page): void;
   openRoom(id: string): void;
   editRecord(kind: 'task' | 'event', id: string): void;
+  /** Asks the system to let agents work in other apps. */
+  allowControl?(): Promise<void>;
   requestNotifications?(): Promise<string>;
 }
 
@@ -302,11 +304,17 @@ export async function activitySubmit(form: HTMLFormElement, ctx: ActivityContext
   find(`[data-action="assist-note-edit"][data-id="${escape(id)}"]`)?.focus();
 }
 
+let openSection = '';
+function markSection() {
+  for (const link of globalThis.document.querySelectorAll<HTMLElement>('.set-nav button'))
+    if (link.dataset.id === openSection) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+}
 export function showSection(id: string) {
   const section = find('#set-' + id);
   if (!section) return;
-  for (const link of globalThis.document.querySelectorAll('.set-nav button'))
-    link.toggleAttribute('aria-current', (link as HTMLElement).dataset.id === id);
+  openSection = id;
+  markSection();
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   section.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   section.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
@@ -330,6 +338,9 @@ function readSeen(): string[] {
  */
 export function activityRendered(ctx: ActivityContext, page: Page) {
   if (page !== 'activity') movedMeetings = [];
+  // The markup always starts at the first section, so a redraw needs the mark back.
+  if (page !== 'settings') openSection = '';
+  else if (openSection) markSection();
   const state = ctx.getState();
   const items = forYouItems(state, ctx.assistant, new Date());
   const keys = newsKeys(items);

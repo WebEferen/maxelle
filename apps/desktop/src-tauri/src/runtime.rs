@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 const ORIGIN: &str = "http://127.0.0.1:47831";
+const CONTROL: &str = "/v1/control";
 const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
@@ -142,7 +143,7 @@ impl Process {
         if let Some(mut child) = self.child.take() {
             // Closing the parent pipe lets the runtime clean up SDK children first.
             drop(child.stdin.take());
-            for _ in 0..20 {
+            for _ in 0..60 {
                 if matches!(child.try_wait(), Ok(Some(_))) {
                     return;
                 }
@@ -161,6 +162,10 @@ impl Process {
             .current_dir(resources)
             .env("MAXELLE_INTEGRATIONS_DIR", state_dir)
             .env("MAXELLE_NATIVE_CHILD", "1")
+            .env(
+                "MAXELLE_CONTROL_BIN",
+                std::env::current_exe().unwrap_or_default(),
+            )
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .stdin(Stdio::piped())
@@ -227,12 +232,16 @@ fn route(method: &str, path: &str) -> Option<Method> {
     };
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "integrations" | "inbox" | "accounts"]) => Some(Method::GET),
-        ("POST", ["", "v1", "integrations"] | ["", "v1", "assist"]) => Some(Method::POST),
+        ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
         (
             "POST",
             ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
         ) => Some(Method::POST),
+        ("GET", ["", "v1", "control", id]) if valid_id(id) => Some(Method::GET),
+        ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
+            Some(Method::POST)
+        }
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
         ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call"]) if valid_id(id) => {
             Some(Method::POST)
@@ -242,7 +251,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
 }
 
 fn is_model_route(path: &str) -> bool {
-    matches!(path, "/v1/models/reply" | "/v1/assist")
+    matches!(path, "/v1/models/reply" | "/v1/assist" | CONTROL)
 }
 
 fn validate_model_request(body: &Value) -> Result<&str, String> {
@@ -324,7 +333,15 @@ pub async fn runtime_request(
         return Err("This route does not accept a request body.".into());
     }
     let model_key = if is_model_route(&path) {
-        attach_model_credential(body.as_mut().ok_or("Expected a model request.")?).await?
+        let request = body.as_mut().ok_or("Expected a model request.")?;
+        let target = (path == CONTROL)
+            .then(|| request.as_object_mut()?.remove("target"))
+            .flatten();
+        let key = attach_model_credential(request).await?;
+        if let Some(target) = target {
+            request["target"] = target;
+        }
+        key
     } else if path == "/v1/models/list" {
         attach_listing_credential(body.as_mut().ok_or("Expected a provider.")?).await?
     } else {
@@ -469,6 +486,7 @@ mod tests {
     fn only_model_routes_receive_the_provider_credential() {
         assert!(is_model_route("/v1/models/reply"));
         assert!(is_model_route("/v1/assist"));
+        assert!(is_model_route("/v1/control"));
         for path in [
             "/v1/integrations",
             "/v1/integrations/a/call",
@@ -490,12 +508,18 @@ mod tests {
             ("POST", "/v1/integrations/a-1/call"),
             ("POST", "/v1/models/reply"),
             ("POST", "/v1/assist"),
+            ("POST", "/v1/control"),
+            ("GET", "/v1/control/a-1"),
+            ("POST", "/v1/control/a-1/answer"),
+            ("POST", "/v1/control/a-1/stop"),
         ] {
             assert!(route(verb, path).is_some());
         }
         for (verb, path) in [
             ("GET", "/v1/models/reply"),
             ("GET", "/v1/assist"),
+            ("GET", "/v1/control"),
+            ("POST", "/v1/control/a-1/run"),
             ("POST", "/v1/assist/x"),
             ("POST", "/v1/integrations/a/secrets"),
             ("GET", "http://other.example/v1/inbox"),

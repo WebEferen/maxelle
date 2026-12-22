@@ -289,6 +289,11 @@ a.jx-button {
   border-radius: 14px;
   background: #000;
 }
+.trailer-note {
+  margin: 10px 4px 2px;
+  font-size: 13px;
+  color: var(--jx-ink-muted);
+}
 
 .decides,
 .today,

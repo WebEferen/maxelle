@@ -1,0 +1,637 @@
+use super::is_closed;
+use serde_json::{json, Value};
+use std::os::windows::process::CommandExt;
+use std::process::Command;
+use std::time::{Duration, Instant};
+use uiautomation::core::UICacheRequest;
+use uiautomation::patterns::{
+    UIExpandCollapsePattern, UIInvokePattern, UISelectionItemPattern, UITogglePattern,
+    UIValuePattern,
+};
+use uiautomation::types::{ControlType, Handle, TreeScope, UIProperty};
+use uiautomation::{UIAutomation, UIElement};
+use windows::core::{w, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS,
+    VIRTUAL_KEY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SetCursorPos,
+    SetForegroundWindow, SM_CXSCREEN,
+};
+
+const MAX_ELEMENTS: usize = 420;
+const ESCAPE: u16 = 0x1B;
+const NO_WINDOW: u32 = 0x0800_0000;
+
+struct Element {
+    ui: UIElement,
+    role: &'static str,
+    x: i32,
+    y: i32,
+}
+pub struct Host {
+    automation: Option<UIAutomation>,
+    elements: Vec<Element>,
+    window: isize,
+    scale: f64,
+    escape_down: bool,
+    quiet_until: Instant,
+}
+struct Front {
+    window: HWND,
+    exe: String,
+}
+
+fn nap(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+fn exe_of(window: HWND) -> String {
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return String::new();
+        };
+        let mut path = [0u16; 1024];
+        let mut size = path.len() as u32;
+        let found = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(path.as_mut_ptr()),
+            &mut size,
+        );
+        let _ = CloseHandle(process);
+        if found.is_err() {
+            return String::new();
+        }
+        let path = String::from_utf16_lossy(&path[..size as usize]);
+        path.rsplit('\\').next().unwrap_or("").to_string()
+    }
+}
+fn front() -> Result<Front, String> {
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_invalid() {
+        return Err("No app is in front.".into());
+    }
+    let mut exe = exe_of(window);
+    // Store apps share one frame process; the app itself is the window inside.
+    if exe.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+        if let Ok(inner) =
+            unsafe { FindWindowExW(Some(window), None, w!("Windows.UI.Core.CoreWindow"), None) }
+        {
+            exe = exe_of(inner);
+        }
+    }
+    Ok(Front { window, exe })
+}
+fn send(inputs: &[INPUT]) -> Result<(), String> {
+    let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() {
+        Ok(())
+    } else {
+        Err("Windows did not let the input through.".into())
+    }
+}
+fn keyboard(key: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(key),
+                wScan: scan,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+fn mouse(flags: MOUSE_EVENT_FLAGS, data: i32) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx: 0,
+                dy: 0,
+                mouseData: data as u32,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }
+}
+fn powershell(script: &str, name: &str) -> Option<String> {
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("MAXELLE_NAME", name)
+        .creation_flags(NO_WINDOW)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+fn lines(value: &str) -> String {
+    let kept: Vec<_> = value.lines().map(str::trim_end).collect();
+    kept.join("\n").chars().take(3000).collect()
+}
+fn clean(value: &str, most: usize) -> String {
+    let joined = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    if joined.chars().count() > most {
+        joined.chars().take(most - 1).chain(['…']).collect()
+    } else {
+        joined
+    }
+}
+fn role_name(kind: ControlType) -> Option<&'static str> {
+    Some(match kind {
+        ControlType::Button | ControlType::SplitButton => "button",
+        ControlType::CheckBox => "checkbox",
+        ControlType::RadioButton => "radio",
+        ControlType::ComboBox => "combobox",
+        ControlType::Edit | ControlType::Document => "textbox",
+        ControlType::Hyperlink => "link",
+        ControlType::MenuItem => "menuitem",
+        ControlType::TabItem => "tab",
+        ControlType::Slider => "slider",
+        ControlType::Spinner => "stepper",
+        ControlType::ListItem | ControlType::TreeItem | ControlType::DataItem => "row",
+        _ => return None,
+    })
+}
+
+impl Host {
+    pub fn new() -> Self {
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        Self {
+            automation: UIAutomation::new().ok(),
+            elements: Vec::new(),
+            window: 0,
+            scale: 1.0,
+            escape_down: false,
+            quiet_until: Instant::now(),
+        }
+    }
+    pub fn tick(&mut self) {}
+    /// True once when the person presses Escape anywhere.
+    pub fn escaped(&mut self) -> bool {
+        let down =
+            unsafe { GetAsyncKeyState(i32::from(ESCAPE)) } < 0 && Instant::now() > self.quiet_until;
+        let pressed = down && !self.escape_down;
+        self.escape_down = down;
+        pressed
+    }
+
+    pub fn handle(&mut self, request: &Value) -> Result<Value, String> {
+        let reference = request["ref"].as_u64().unwrap_or(0) as usize;
+        match request["op"].as_str().unwrap_or("") {
+            "look" => self.look(),
+            "apps" => Ok(self.apps()),
+            "open" => self.open(request["name"].as_str().unwrap_or("")),
+            "press" => self.press(reference, request["double"] == true),
+            "point" => {
+                self.guard()?;
+                let x = request["x"].as_f64().ok_or("Missing x.")? * self.scale;
+                let y = request["y"].as_f64().ok_or("Missing y.")? * self.scale;
+                self.click(x as i32, y as i32, request["double"] == true)?;
+                Ok(Value::Null)
+            }
+            "type" => self.type_text(
+                reference,
+                request["text"].as_str().unwrap_or(""),
+                request["add"] == true,
+            ),
+            "key" => self.key(request["key"].as_str().unwrap_or("")),
+            "scroll" => self.scroll(reference, request["screens"].as_f64().unwrap_or(1.0)),
+            "resume" => self.resume(),
+            "screenshot" => self.screenshot(),
+            _ => Err("Unknown operation.".into()),
+        }
+    }
+
+    fn automation(&self) -> Result<&UIAutomation, String> {
+        self.automation
+            .as_ref()
+            .ok_or_else(|| "UI Automation is not available.".into())
+    }
+    fn element(&self, reference: usize) -> Result<&Element, String> {
+        reference
+            .checked_sub(1)
+            .and_then(|index| self.elements.get(index))
+            .ok_or_else(|| format!("There is no element {reference}. Look again."))
+    }
+    /// Input goes to whatever is in front, so it must still be the window the model saw.
+    fn guard(&self) -> Result<(), String> {
+        let front = front()?;
+        if front.exe.is_empty() || is_closed(&front.exe) {
+            return Err("This app is off limits for agents.".into());
+        }
+        if front.window.0 as isize != self.window {
+            return Err(format!("{} came to the front. Look again.", front.exe));
+        }
+        Ok(())
+    }
+
+    fn apps(&self) -> Value {
+        let list = powershell(
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + '.exe' + [char]9 + $_.MainWindowTitle }",
+            "",
+        )
+        .unwrap_or_default();
+        let names: Vec<_> = list
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .filter(|(exe, _)| !is_closed(exe))
+            .map(|(exe, title)| format!("{} ({})", exe.trim_end_matches(".exe"), title.trim()))
+            .collect();
+        json!(names)
+    }
+
+    fn open(&mut self, name: &str) -> Result<Value, String> {
+        let name = name.trim();
+        if name.is_empty() || name.contains(['\\', '/', '*', '?', '[', '\0']) {
+            return Err("Give the name of an app.".into());
+        }
+        let id = powershell(
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $a=Get-StartApps; $m=@($a | Where-Object { $_.Name -eq $env:MAXELLE_NAME }) + @($a | Where-Object { $_.Name -like ($env:MAXELLE_NAME + '*') }); if ($m.Count) { $m[0].AppID }",
+            name,
+        )
+        .ok_or_else(|| format!("There is no app called {name}."))?;
+        let target = id.rsplit('\\').next().unwrap_or("").to_lowercase();
+        let system = [
+            "windowsterminal",
+            "powershell",
+            "immersivecontrolpanel",
+            "controlpanel",
+        ];
+        if is_closed(&target) || system.iter().any(|word| id.to_lowercase().contains(word)) {
+            return Err(format!("{name} is off limits for agents."));
+        }
+        let before = unsafe { GetForegroundWindow() };
+        Command::new("explorer.exe")
+            .arg(format!("shell:AppsFolder\\{id}"))
+            .spawn()
+            .map_err(|_| "Could not open the app.")?;
+        let end = Instant::now() + Duration::from_secs(6);
+        while Instant::now() < end {
+            nap(80);
+            let now = unsafe { GetForegroundWindow() };
+            if !now.is_invalid() && now != before {
+                nap(250);
+                self.window = unsafe { GetForegroundWindow() }.0 as isize;
+                self.elements.clear();
+                break;
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    /// Brings back the window the model was working in.
+    fn resume(&mut self) -> Result<Value, String> {
+        // Windows lets a process change the front window only right after input.
+        let _ = send(&[
+            keyboard(0x12, 0, KEYBD_EVENT_FLAGS(0)),
+            keyboard(0x12, 0, KEYEVENTF_KEYUP),
+        ]);
+        let _ = unsafe { SetForegroundWindow(HWND(self.window as *mut _)) };
+        nap(150);
+        Ok(Value::Null)
+    }
+
+    fn cache(&self) -> uiautomation::Result<UICacheRequest> {
+        let request = self
+            .automation
+            .as_ref()
+            .ok_or_else(|| uiautomation::Error::new(-1, "unavailable"))?
+            .create_cache_request()?;
+        for property in [
+            UIProperty::Name,
+            UIProperty::ControlType,
+            UIProperty::BoundingRectangle,
+            UIProperty::IsEnabled,
+            UIProperty::IsOffscreen,
+            UIProperty::IsPassword,
+            UIProperty::HasKeyboardFocus,
+            UIProperty::ValueValue,
+        ] {
+            request.add_property(property)?;
+        }
+        Ok(request)
+    }
+
+    fn look(&mut self) -> Result<Value, String> {
+        self.elements.clear();
+        self.window = 0;
+        let front = front()?;
+        if front.exe.is_empty() || is_closed(&front.exe) {
+            return Ok(json!({ "app": front.exe, "closed": true, "items": [] }));
+        }
+        let failed = |_| "Could not read this window.".to_string();
+        let automation = self.automation()?;
+        let root = automation
+            .element_from_handle(Handle::from(front.window))
+            .map_err(failed)?;
+        let title = root.get_name().unwrap_or_default();
+        let all = root
+            .find_all_build_cache(
+                TreeScope::Descendants,
+                &automation.get_control_view_condition().map_err(failed)?,
+                &self.cache().map_err(failed)?,
+            )
+            .map_err(failed)?;
+        self.window = front.window.0 as isize;
+        let mut items = Vec::new();
+        let mut cut = false;
+        for ui in all {
+            if items.len() >= MAX_ELEMENTS {
+                cut = true;
+                break;
+            }
+            let Ok(kind) = ui.get_cached_control_type() else {
+                continue;
+            };
+            let Ok(area) = ui.get_cached_bounding_rectangle() else {
+                continue;
+            };
+            if ui.is_cached_offscreen().unwrap_or(false)
+                || area.get_right() <= area.get_left()
+                || area.get_bottom() <= area.get_top()
+            {
+                continue;
+            }
+            let name = ui.get_cached_name().unwrap_or_default();
+            let Some(role) = role_name(kind) else {
+                let words = clean(&name, 600);
+                if kind == ControlType::Text && !words.is_empty() {
+                    items.push(json!({ "text": words }));
+                }
+                continue;
+            };
+            let secret = ui.is_cached_password().unwrap_or(false);
+            let role = if secret { "password" } else { role };
+            let value = if secret {
+                String::new()
+            } else {
+                ui.get_cached_property_value(UIProperty::ValueValue)
+                    .and_then(|value| value.get_string())
+                    .unwrap_or_default()
+            };
+            self.elements.push(Element {
+                role,
+                x: (area.get_left() + area.get_right()) / 2,
+                y: (area.get_top() + area.get_bottom()) / 2,
+                ui: ui.clone(),
+            });
+            items.push(json!({
+                "ref": self.elements.len(),
+                "role": role,
+                "name": clean(&name, 120),
+                "value": if role == "textbox" { lines(&value) } else { clean(&value, 80) },
+                "off": !ui.is_cached_enabled().unwrap_or(true),
+                "focused": ui.has_cached_keyboard_focus().unwrap_or(false),
+            }));
+        }
+        Ok(json!({
+            "app": front.exe.trim_end_matches(".exe"),
+            "window": clean(&title, 160), "items": items, "cut": cut,
+        }))
+    }
+
+    fn click(&self, x: i32, y: i32, double: bool) -> Result<(), String> {
+        unsafe { SetCursorPos(x, y) }.map_err(|_| "Cannot move the pointer.")?;
+        nap(12);
+        for _ in 0..if double { 2 } else { 1 } {
+            send(&[mouse(MOUSEEVENTF_LEFTDOWN, 0), mouse(MOUSEEVENTF_LEFTUP, 0)])?;
+            nap(20);
+        }
+        Ok(())
+    }
+
+    fn press(&mut self, reference: usize, double: bool) -> Result<Value, String> {
+        self.guard()?;
+        let element = self.element(reference)?;
+        let ui = &element.ui;
+        // Works without moving the pointer.
+        let done = !double
+            && match element.role {
+                "button" | "link" | "menuitem" => {
+                    ui.get_pattern::<UIInvokePattern>()
+                        .and_then(|p| p.invoke())
+                        .is_ok()
+                        || ui
+                            .get_pattern::<UIExpandCollapsePattern>()
+                            .and_then(|p| p.expand())
+                            .is_ok()
+                        || ui
+                            .get_pattern::<UITogglePattern>()
+                            .and_then(|p| p.toggle())
+                            .is_ok()
+                }
+                "checkbox" => ui
+                    .get_pattern::<UITogglePattern>()
+                    .and_then(|p| p.toggle())
+                    .is_ok(),
+                "radio" | "tab" => ui
+                    .get_pattern::<UISelectionItemPattern>()
+                    .and_then(|p| p.select())
+                    .is_ok(),
+                "combobox" => ui
+                    .get_pattern::<UIExpandCollapsePattern>()
+                    .and_then(|p| p.expand())
+                    .is_ok(),
+                _ => false,
+            };
+        if !done {
+            self.click(element.x, element.y, double)?;
+        }
+        Ok(Value::Null)
+    }
+
+    fn type_text(&mut self, reference: usize, value: &str, add: bool) -> Result<Value, String> {
+        self.guard()?;
+        const SECRET: &str = "Only the person fills in this field. Use hand_over.";
+        if reference > 0 {
+            let element = self.element(reference)?;
+            if element.role == "password" {
+                return Err(SECRET.into());
+            }
+            if element.ui.set_focus().is_err() {
+                self.click(element.x, element.y, false)?;
+            }
+            nap(30);
+            if !add && !value.contains('\n') {
+                let whole = element
+                    .ui
+                    .get_pattern::<UIValuePattern>()
+                    .and_then(|pattern| pattern.set_value(value));
+                if whole.is_ok() {
+                    return Ok(Value::Null);
+                }
+            }
+            self.chord(if add { "ctrl+end" } else { "ctrl+a" })?;
+            nap(20);
+        }
+        let secret = self
+            .automation()?
+            .get_focused_element()
+            .and_then(|focused| focused.is_password())
+            .unwrap_or(false);
+        if secret {
+            return Err(SECRET.into());
+        }
+        if value.is_empty() {
+            self.chord("backspace")?;
+        }
+        for line in value.split_inclusive('\n') {
+            let words = line.trim_end_matches(['\r', '\n']);
+            let units: Vec<u16> = words.encode_utf16().collect();
+            for part in units.chunks(32) {
+                let inputs: Vec<INPUT> = part
+                    .iter()
+                    .flat_map(|unit| {
+                        [
+                            keyboard(0, *unit, KEYEVENTF_UNICODE),
+                            keyboard(0, *unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+                        ]
+                    })
+                    .collect();
+                send(&inputs)?;
+                nap(6);
+            }
+            if line.ends_with('\n') {
+                self.chord("shift+enter")?;
+            }
+        }
+        nap(30);
+        Ok(Value::Null)
+    }
+
+    fn chord(&mut self, keys: &str) -> Result<(), String> {
+        let mut codes = Vec::new();
+        for part in keys.to_lowercase().split('+').map(str::trim) {
+            codes.push(match part {
+                "cmd" | "ctrl" | "control" | "meta" | "command" => 0x11,
+                "shift" => 0x10,
+                "alt" | "option" => 0x12,
+                key => key_code(key).ok_or_else(|| format!("Unknown key \"{keys}\"."))?,
+            });
+        }
+        if codes.contains(&ESCAPE) {
+            self.quiet_until = Instant::now() + Duration::from_millis(400);
+        }
+        let extended = |code: u16| {
+            if (0x21..=0x2E).contains(&code) {
+                KEYEVENTF_EXTENDEDKEY
+            } else {
+                KEYBD_EVENT_FLAGS(0)
+            }
+        };
+        let down = codes.iter().map(|code| keyboard(*code, 0, extended(*code)));
+        let up = codes
+            .iter()
+            .rev()
+            .map(|code| keyboard(*code, 0, extended(*code) | KEYEVENTF_KEYUP));
+        send(&down.chain(up).collect::<Vec<_>>())?;
+        nap(12);
+        Ok(())
+    }
+    fn key(&mut self, keys: &str) -> Result<Value, String> {
+        self.guard()?;
+        let wanted = keys.to_lowercase();
+        // Switching apps by keyboard would lead around the guard.
+        if wanted.contains("alt") && (wanted.contains("tab") || wanted.contains("esc"))
+            || wanted.contains("esc") && (wanted.contains("ctrl") || wanted.contains("cmd"))
+        {
+            return Err("Use open to switch apps.".into());
+        }
+        self.chord(keys)?;
+        Ok(Value::Null)
+    }
+
+    fn scroll(&mut self, reference: usize, screens: f64) -> Result<Value, String> {
+        self.guard()?;
+        let (x, y) = if reference > 0 {
+            let element = self.element(reference)?;
+            (element.x, element.y)
+        } else {
+            let area = self
+                .automation()?
+                .element_from_handle(Handle::from(front()?.window))
+                .and_then(|window| window.get_bounding_rectangle())
+                .map_err(|_| "There is no window to scroll.")?;
+            (
+                (area.get_left() + area.get_right()) / 2,
+                (area.get_top() + area.get_bottom()) / 2,
+            )
+        };
+        unsafe { SetCursorPos(x, y) }.map_err(|_| "Cannot scroll.")?;
+        let turns = (screens.clamp(-10.0, 10.0) * 6.0) as i32;
+        for _ in 0..turns.abs() {
+            send(&[mouse(MOUSEEVENTF_WHEEL, -120 * turns.signum())])?;
+            nap(8);
+        }
+        nap(120);
+        Ok(Value::Null)
+    }
+
+    fn screenshot(&mut self) -> Result<Value, String> {
+        self.guard()?;
+        let output = powershell(
+            "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $w=[Math]::Min(1440,$b.Width); $s=New-Object Drawing.Bitmap $i,$w,([int]($b.Height*$w/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); \"$w \" + [Convert]::ToBase64String($m.ToArray())",
+            "",
+        )
+        .ok_or("Could not take a picture of the screen.")?;
+        let (width, image) = output
+            .split_once(' ')
+            .ok_or("Could not take a picture of the screen.")?;
+        let width: f64 = width.parse().map_err(|_| "Could not read the picture.")?;
+        self.scale = f64::from(unsafe { GetSystemMetrics(SM_CXSCREEN) }) / width;
+        Ok(json!({ "image": image }))
+    }
+}
+
+fn key_code(name: &str) -> Option<u16> {
+    Some(match name {
+        "enter" | "return" => 0x0D,
+        "tab" => 0x09,
+        "space" => 0x20,
+        "backspace" => 0x08,
+        "escape" | "esc" => ESCAPE,
+        "pageup" => 0x21,
+        "pagedown" => 0x22,
+        "end" => 0x23,
+        "home" => 0x24,
+        "left" => 0x25,
+        "up" => 0x26,
+        "right" => 0x27,
+        "down" => 0x28,
+        "delete" => 0x2E,
+        "-" => 0xBD,
+        "=" => 0xBB,
+        "," => 0xBC,
+        "." => 0xBE,
+        "/" => 0xBF,
+        _ => {
+            let mut letters = name.bytes();
+            match (letters.next(), letters.next()) {
+                (Some(key), None) if key.is_ascii_alphanumeric() => {
+                    u16::from(key.to_ascii_uppercase())
+                }
+                _ => return None,
+            }
+        }
+    })
+}

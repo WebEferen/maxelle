@@ -9,7 +9,7 @@ test('a slash opens the list only at the start of a word', () => {
     assert.equal(slashQuery(text, text.length), null, text);
 });
 
-test('integrations come first, then their tools, then the built-in actions', () => {
+test('browser and computer come first, then integrations, their tools and the built-in actions', () => {
   const docs = {
     name: 'Docs',
     problem: '',
@@ -17,8 +17,8 @@ test('integrations come first, then their tools, then the built-in actions', () 
   };
   const all = slashChoices([docs], '');
   assert.deepEqual(
-    all.slice(0, 3).map((choice) => choice.title),
-    ['Docs', 'search_pages', 'Model and context'],
+    all.slice(0, 5).map((choice) => choice.title),
+    ['Use the browser', 'Use this computer', 'Docs', 'search_pages', 'Model and context'],
   );
   assert.equal(slashChoices([docs], 'search pages').length, 1);
   assert.equal(slashChoices([docs], 'search_pages')[0].insert, 'Use Docs search_pages: ');

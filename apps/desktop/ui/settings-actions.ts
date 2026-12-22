@@ -38,6 +38,11 @@ export async function settingChange(key: string, on: boolean, ctx: ActivityConte
     await ctx.commit((state) => core.setConsent(state, { cloudMemory: on }));
   } else if (key === 'agent-memory') {
     await ctx.commit((state) => core.setConsent(state, { agentMemory: on }));
+  } else if (key === 'control:browser') {
+    await ctx.commit((state) => core.setConsent(state, { browserControl: on }));
+  } else if (key === 'control:computer') {
+    await ctx.commit((state) => core.setConsent(state, { computerControl: on }));
+    if (on) await ctx.allowControl?.();
   } else return;
   refreshed(ctx);
 }

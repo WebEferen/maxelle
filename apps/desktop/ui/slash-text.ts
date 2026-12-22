@@ -13,6 +13,11 @@ export interface ChatConnector {
   problem: string;
 }
 
+const surfaces = [
+  ['browser', 'Use the browser', 'Find or do something on a website'],
+  ['computer', 'Use this computer', 'Do something in your apps'],
+] as const;
+
 const actions: (Omit<Choice, 'art'> & { words: string })[] = [
   { title: 'Model and context', detail: 'Provider, model and effort', command: 'panel-open' },
   { title: 'Memory', detail: 'What your agents remember', command: 'open-memory' },
@@ -20,12 +25,14 @@ const actions: (Omit<Choice, 'art'> & { words: string })[] = [
   { title: 'Create task', detail: 'Turn the draft into a task', command: 'composer-task' },
 ].map((item) => ({ ...item, words: item.title }));
 
-/** Integrations first, then their tools, then what the "+" menu offers. */
+/** Control first, then integrations, then their tools, then what the "+" menu offers. */
 export function slashChoices(connectors: readonly ChatConnector[], query: string): Choice[] {
   const wanted = query.toLocaleLowerCase();
   const fits = (...texts: string[]) =>
     texts.some((text) => text.toLocaleLowerCase().includes(wanted));
   const found: Choice[] = [];
+  for (const [art, title, detail] of surfaces)
+    if (fits(title)) found.push({ title, detail, insert: title + ': ', art: icon(art) });
   for (const { name, problem } of connectors)
     if (fits(name))
       found.push({

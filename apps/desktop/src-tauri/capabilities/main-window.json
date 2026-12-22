@@ -18,6 +18,10 @@
     "allow-voice-discard",
     "allow-voice-transcribe",
     "allow-voice-on-device",
+    "allow-permission-status",
+    "allow-permission-request",
+    "allow-permission-open",
+    "allow-control-banner",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]

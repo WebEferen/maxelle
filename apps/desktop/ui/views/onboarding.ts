@@ -5,9 +5,11 @@ import { learnableSources, switchRow } from './switches.js';
 import { modelChooser, providerNames, type ChooserState } from './models.js';
 import { micButton } from './mic.js';
 import type { ModelDraft } from '../accounts.js';
+import type { SystemPermissions } from '@maxelle/desktop-platform';
+import { controlSwitches, systemAccess } from './access.js';
 
 export interface OnboardingDraft extends ModelDraft {
-  step: 0 | 1 | 2 | 3;
+  step: 0 | 1 | 2 | 3 | 4;
   question: 0 | 1 | 2;
   replay: boolean;
   name: string;
@@ -16,9 +18,12 @@ export interface OnboardingDraft extends ModelDraft {
   sources: RoutineSource[];
   /** Sources change only when the person actually went through that question. */
   sourcesAnswered: boolean;
+  browser: boolean;
+  computer: boolean;
+  accessAnswered: boolean;
 }
 
-const stepNames = ['Your name', 'Model', 'About you', 'Summary'];
+const stepNames = ['Your name', 'Model', 'About you', 'Permissions', 'Summary'];
 export const questions = [
   'Who are you and what are you working on?',
   'What should I help with?',
@@ -103,6 +108,15 @@ function talkStep(draft: OnboardingDraft, dictation: boolean): string {
   );
 }
 
+function accessStep(draft: OnboardingDraft, system: SystemPermissions): string {
+  return (
+    '<h1 tabindex="-1">What may I do on this computer?</h1><p class="ob-lead">Nothing here is required. You can change it any time in Settings, Permissions.</p>' +
+    controlSwitches('onboard:', draft, system) +
+    systemAccess(system) +
+    footer(draft, next(), true)
+  );
+}
+
 function summaryStep(draft: OnboardingDraft): string {
   const provider = providerNames[draft.provider] ?? draft.provider;
   const item = (label: string, value: string) =>
@@ -115,6 +129,12 @@ function summaryStep(draft: OnboardingDraft): string {
     item('About you', draft.working) +
     item('Help with', draft.help) +
     item(
+      'May use',
+      [draft.browser ? 'A browser' : '', draft.computer ? 'Apps on this computer' : '']
+        .filter(Boolean)
+        .join(', ') || 'Nothing',
+    ) +
+    item(
       'Learns from',
       draft.sources.map((source) => sourceNames[source]).join(', ') || 'Nothing',
     ) +
@@ -123,7 +143,11 @@ function summaryStep(draft: OnboardingDraft): string {
   );
 }
 
-export function onboardingView(draft: OnboardingDraft, chooser: ChooserState): string {
+export function onboardingView(
+  draft: OnboardingDraft,
+  chooser: ChooserState,
+  system: SystemPermissions,
+): string {
   const body =
     draft.step === 0
       ? nameStep(draft)
@@ -131,7 +155,9 @@ export function onboardingView(draft: OnboardingDraft, chooser: ChooserState): s
         ? modelStep(draft, chooser)
         : draft.step === 2
           ? talkStep(draft, chooser.native)
-          : summaryStep(draft);
+          : draft.step === 3
+            ? accessStep(draft, system)
+            : summaryStep(draft);
   return (
     '<main class="onboarding" data-drafts><div class="ob-top">' +
     `<span class="ob-brand"><img src="./assets/maxelle-avatar.png" alt="" width="28" height="28">Maxelle</span>` +
@@ -139,9 +165,9 @@ export function onboardingView(draft: OnboardingDraft, chooser: ChooserState): s
       ? act('onboard-close', 'Close setup', { variant: 'icon', pictogram: 'close' })
       : '') +
     '</div><div class="ob-body">' +
-    `<div class="ob-progress" role="progressbar" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${draft.step + 1}" aria-label="Setup progress">` +
+    `<div class="ob-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${stepNames.length}" aria-valuenow="${draft.step + 1}" aria-label="Setup progress">` +
     stepNames.map((_, index) => `<i${index <= draft.step ? ' data-done' : ''}></i>`).join('') +
-    `</div><p class="ob-step">Step ${draft.step + 1} of 4 · ${stepNames[draft.step]}</p>` +
+    `</div><p class="ob-step">Step ${draft.step + 1} of ${stepNames.length} · ${stepNames[draft.step]}</p>` +
     `<form id="onboard-form" class="ob-form" data-key="step:${draft.step}:${draft.step === 2 ? draft.question : 0}">${body}</form></div></main>`
   );
 }

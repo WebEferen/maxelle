@@ -92,6 +92,12 @@ jobs:
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
         run: cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Drive a real app through the native helper
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+          MAXELLE_CONTROL_TEST="$(cygpath -m "$CARGO_TARGET_DIR/release/maxelle-desktop.exe")" node --test --test-reporter=spec .build/packages/control/computer.test.js
       # Without publisher secrets the app gets an ad hoc signature, enough for local testing.
       - name: Choose macOS signing identity
         if: runner.os == 'macOS'

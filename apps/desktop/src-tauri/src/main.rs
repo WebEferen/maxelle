@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod banner;
+mod control;
+mod permissions;
 mod provider;
 mod runtime;
 mod speech;
@@ -82,6 +85,9 @@ fn open_from_notification(app: &AppHandle, reminder_id: &str) {
 }
 
 fn main() {
+    if control::is_helper() {
+        return control::serve();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -99,6 +105,7 @@ fn main() {
             std::fs::create_dir_all(&directory)?;
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
             app.manage(store);
+            app.manage(banner::Banner::default());
             app.manage(runtime::IntegrationRuntime::new()?);
             runtime::IntegrationRuntime::resume_if_configured(app.handle().clone(), &directory);
             Ok(())
@@ -117,6 +124,12 @@ fn main() {
             voice::voice_discard,
             voice::voice_transcribe,
             voice::voice_on_device,
+            permissions::permission_status,
+            permissions::permission_request,
+            permissions::permission_open,
+            banner::control_banner,
+            banner::control_banner_state,
+            banner::control_banner_answer,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")
@@ -126,6 +139,7 @@ fn main() {
                     label, event: tauri::WindowEvent::Destroyed, ..
                 } if label == "main");
             if closing {
+                banner::close(app);
                 if let Some(runtime) = app.try_state::<runtime::IntegrationRuntime>() {
                     runtime.shutdown();
                 }

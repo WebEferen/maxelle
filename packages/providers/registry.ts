@@ -17,9 +17,24 @@ export interface ModelReply {
   text: string;
 }
 
+export interface ToolResult {
+  text: string;
+  /** JPEG, base64. */
+  image?: string;
+  failed?: boolean;
+}
+/** Tools for one task: called directly by API adapters, over MCP by vendor CLIs. */
+export interface ToolAccess {
+  url: string;
+  token: string;
+  list: readonly { name: string; description: string; inputSchema: Record<string, unknown> }[];
+  call(name: string, args: Record<string, unknown>): Promise<ToolResult>;
+}
+
 export interface ModelContext {
   apiKey?: string;
   signal: AbortSignal;
+  tools?: ToolAccess;
 }
 
 export interface ModelAdapter {
@@ -92,12 +107,13 @@ export function createRegistry(adapters: readonly ModelAdapter[]): ModelRegistry
   }
   return {
     ids: () => [...available.keys()],
-    async reply(request, { apiKey, signal } = {}) {
+    async reply(request, { apiKey, signal, tools } = {}) {
       const turn = validateTurn(request);
       const adapter = available.get(turn.provider);
       if (!adapter) throw new Error('Unknown provider.');
       const text = await adapter.generate(turn, {
         ...(apiKey === undefined ? {} : { apiKey }),
+        ...(tools === undefined ? {} : { tools }),
         signal: signal ?? AbortSignal.timeout(90_000),
       });
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {

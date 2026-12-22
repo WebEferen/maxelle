@@ -26,6 +26,8 @@ export function composer(config: ComposerConfig): string {
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
     items: [
       { label: 'Model and context', description: config.model, action: 'panel-open', id },
+      { label: 'Use the browser', action: 'composer-browser', id },
+      { label: 'Use this computer', action: 'composer-computer', id },
       { label: 'Use an integration', action: 'composer-integration', id },
       { label: 'Save as note', action: 'keep-note', id },
       { label: 'Create task from draft', action: 'composer-task', id },

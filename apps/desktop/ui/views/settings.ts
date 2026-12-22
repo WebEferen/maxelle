@@ -5,6 +5,8 @@ import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
 import { modelChooser, type ChooserState } from './models.js';
 import type { ModelDraft } from '../accounts.js';
+import type { SystemPermissions } from '@maxelle/desktop-platform';
+import { controlSwitches, systemAccess } from './access.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
@@ -144,7 +146,7 @@ function learningSection(s: Workspace): string {
   );
 }
 
-function permissionSection(s: Workspace, now: Date): string {
+function permissionSection(s: Workspace, now: Date, system: SystemPermissions): string {
   const { routines, consents } = assistantOf(s);
   const prepared = routines.answers
     .map((answer) => {
@@ -177,7 +179,15 @@ function permissionSection(s: Workspace, now: Date): string {
   return section(
     'permissions',
     'Permissions',
-    '<h3>Learn from</h3><p class="set-lead">Turning one off deletes the activity learned from it. Memory notes stay until you delete them.</p>' +
+    '<h3>Doing things for you</h3>' +
+      controlSwitches(
+        'control:',
+        { browser: consents.browserControl !== false, computer: consents.computerControl === true },
+        system,
+      ) +
+      '<h3>System permissions</h3>' +
+      systemAccess(system) +
+      '<h3>Learn from</h3><p class="set-lead">Turning one off deletes the activity learned from it. Memory notes stay until you delete them.</p>' +
       panel(
         learnableSources
           .map(([source, consequence]) =>
@@ -204,7 +214,7 @@ function permissionSection(s: Workspace, now: Date): string {
           consents.cloudMemory,
         ),
       ) +
-      '<p class="set-lead set-honest">Maxelle cannot watch your screen or act towards other people. Neither exists yet, so there is nothing to switch on.</p>',
+      '<p class="set-lead set-honest">Maxelle never watches your screen in the background. It looks only while a task you started is running.</p>',
   );
 }
 
@@ -244,6 +254,7 @@ export function settingsView(
   s: Workspace,
   draft: ModelDraft,
   chooser: ChooserState,
+  system: SystemPermissions = { platform: '', permissions: [] },
   now = new Date(),
 ) {
   return (
@@ -283,7 +294,7 @@ export function settingsView(
     modelSection(draft, chooser) +
     dictationSection(s) +
     learningSection(s) +
-    permissionSection(s, now) +
+    permissionSection(s, now, system) +
     notificationSection(s, now) +
     section(
       'setup',

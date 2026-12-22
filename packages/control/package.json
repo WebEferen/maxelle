@@ -1,0 +1,11 @@
+{
+  "name": "@maxelle/control",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser and computer control for Maxelle agents",
+  "exports": {},
+  "dependencies": {
+    "@maxelle/integrations": "0.1.0"
+  }
+}

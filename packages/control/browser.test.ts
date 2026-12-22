@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { Browser, browserTools, findBrowser } from './browser.js';
+import type { ControlAsk } from './contracts.js';
+
+const page = `<!doctype html><title>Shop</title><h1>Tea shop</h1>
+<label>Search <input id=q></label><button onclick="out.textContent='Found '+q.value">Find</button><p id=out></p>
+<select aria-label=Size onchange="picked.textContent='Size '+value"><option>Small<option>Large</select><p id=picked></p>
+<button onclick="out.textContent='bought'">Buy now</button>
+<input type=password aria-label=Secret>
+<button onclick="setTimeout(()=>{out.textContent='late news'},80)">Later</button>
+<button onclick="alert('hello')">Alert</button>
+<a href=/two target=_blank>Second page</a>
+<div id=host></div><script>host.attachShadow({mode:'open'}).innerHTML='<button>In shadow</button>';host.shadowRoot.querySelector('button').onclick=()=>out.textContent='shadow pressed'</script>
+<iframe srcdoc="<button onclick=&quot;parent.out.textContent='frame pressed'&quot;>In frame</button>"></iframe>
+<div style="height:4000px"></div><button>Far away</button>`;
+
+test(
+  'drives a real browser',
+  { skip: !findBrowser() && 'No supported browser is installed.' },
+  async (t) => {
+    const server = createServer((request, response) => {
+      response.setHeader('content-type', 'text/html');
+      response.end(request.url === '/two' ? '<title>Two</title><h1>Second</h1>' : page);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const profile = await mkdtemp(join(tmpdir(), 'maxelle-browser-'));
+    const browser = new Browser({ profile, headless: true });
+    t.after(async () => {
+      await browser.close();
+      server.close();
+      server.closeAllConnections();
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
+    const asks: ControlAsk[] = [];
+    let answer = false;
+    const context = {
+      signal: new AbortController().signal,
+      ask: async (ask: ControlAsk) => (asks.push(ask), answer),
+      step: () => {},
+    };
+    const [tool] = browserTools(browser);
+    const act = async (...actions: object[]) => (await tool.run({ actions }, context)).text;
+    let seen = await act({ do: 'open', url });
+    const ref = (name: string) => {
+      const found = new RegExp(`\\[(\\d+)\\] [a-z]+ "${name}"`).exec(seen);
+      assert.ok(found, `${name} in:\n${seen}`);
+      return Number(found[1]);
+    };
+    assert.match(seen, /# Tea shop/);
+    assert.doesNotMatch(seen, /Far away/, 'content far below waits for a scroll');
+
+    seen = await act(
+      { do: 'type', ref: ref('Search'), text: 'green tea' },
+      { do: 'click', ref: ref('Find') },
+      { do: 'select', ref: ref('Size'), option: 'large' },
+    );
+    assert.match(seen, /Found green tea/);
+    assert.match(seen, /Size Large/);
+    assert.equal(asks.length, 0);
+
+    seen = await act({ do: 'click', ref: ref('Buy now') });
+    assert.match(seen, /said no/);
+    assert.doesNotMatch(seen, /bought/);
+    assert.match(asks[0].text, /Buy now.*127\.0\.0\.1/);
+    answer = true;
+    assert.match(await act({ do: 'click', ref: ref('Buy now') }), /bought/);
+
+    assert.match(await act({ do: 'type', ref: ref('Secret'), text: 'x' }), /Only the person/);
+    assert.match(await act({ do: 'click', ref: ref('Later') }), /late news/);
+    assert.match(await act({ do: 'click', ref: ref('Alert') }), /alert: "hello"/);
+    assert.match(await act({ do: 'click', ref: ref('In shadow') }), /shadow pressed/);
+    assert.match(await act({ do: 'click', ref: ref('In frame') }), /frame pressed/);
+    assert.match(await act({ do: 'scroll', screens: 9 }), /Far away/);
+    assert.match(await act({ do: 'click', ref: 9999 }), /no longer on the page/);
+
+    const second = await act({ do: 'click', ref: ref('Second page') });
+    assert.match(second, /Tabs: .*2 \(current\)/);
+    assert.match(second, /# Second/);
+    assert.match(await act({ do: 'tab', index: 1 }), /# Tea shop|Shop/);
+    assert.ok((await browser.screenshot()).length > 1000);
+  },
+);

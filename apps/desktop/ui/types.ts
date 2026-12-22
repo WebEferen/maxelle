@@ -1,4 +1,5 @@
 import type { Source, Workspace } from '@maxelle/core';
+import type { LiveControl } from './control.js';
 
 export const routes = [
   'team',
@@ -26,6 +27,7 @@ export interface UIState {
   busy: Map<string, string>;
   errors: Map<string, string>;
   tools?: Map<string, string>;
+  control?: { of(roomId: string): LiveControl | undefined };
   hasKey: boolean;
   source: Source | null;
 }

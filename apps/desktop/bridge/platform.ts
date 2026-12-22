@@ -372,6 +372,93 @@ export async function voiceStop(): Promise<{ durationMs: number }> {
 
 export const voiceDiscard = (): Promise<void> => callVoid('voice_discard');
 
+export interface ControlAsk {
+  id: string;
+  kind: 'approve' | 'hand-over';
+  text: string;
+}
+export interface ControlStatus {
+  id: string;
+  state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+  steps: string[];
+  ask?: ControlAsk | undefined;
+  text: string;
+}
+const controlStates = ['running', 'waiting', 'done', 'failed', 'stopped'] as const;
+function decodeControl(value: unknown): ControlStatus {
+  if (!record(value) || typeof value.id !== 'string' || typeof value.text !== 'string')
+    return unexpected('task status');
+  const state = controlStates.find((entry) => entry === value.state);
+  if (!state || !Array.isArray(value.steps)) return unexpected('task status');
+  const { ask } = value;
+  return {
+    id: value.id,
+    state,
+    text: value.text,
+    steps: value.steps.filter((step: unknown) => typeof step === 'string'),
+    ...(record(ask) && typeof ask.id === 'string' && typeof ask.text === 'string'
+      ? {
+          ask: {
+            id: ask.id,
+            text: ask.text,
+            kind: ask.kind === 'hand-over' ? ('hand-over' as const) : ('approve' as const),
+          },
+        }
+      : {}),
+  };
+}
+export async function controlStart(
+  target: 'browser' | 'computer',
+  { provider, model, messages, effort }: ModelTurn,
+): Promise<{ id: string }> {
+  const value = await integrationRequest('POST', '/v1/control', {
+    target,
+    provider,
+    model,
+    messages,
+    ...(effort ? { effort } : {}),
+  });
+  if (!record(value) || typeof value.id !== 'string') return unexpected('task');
+  return { id: value.id };
+}
+export const controlStatus = async (id: string): Promise<ControlStatus> =>
+  decodeControl(await integrationRequest('GET', '/v1/control/' + id));
+export const controlAnswer = async (id: string, ask: string, allowed: boolean): Promise<void> =>
+  void (await integrationRequest('POST', `/v1/control/${id}/answer`, { ask, allowed }));
+export const controlStop = async (id: string): Promise<void> =>
+  void (await integrationRequest('POST', `/v1/control/${id}/stop`));
+
+/** The small window above other apps. Null hides it. */
+export const controlBanner = (state: Record<string, unknown> | null): Promise<void> =>
+  callVoid('control_banner', { state });
+export async function onControlAnswer(handler: (answer: string) => void): Promise<void> {
+  await globalThis.__TAURI__?.event?.listen?.('control-answer', (event) => {
+    if (typeof event.payload === 'string') handler(event.payload);
+  });
+}
+
+export interface SystemPermissions {
+  platform: string;
+  permissions: { id: string; state: 'granted' | 'denied' | 'ask' }[];
+}
+export async function permissionStatus(): Promise<SystemPermissions> {
+  const value = await call('permission_status');
+  if (!record(value) || typeof value.platform !== 'string' || !Array.isArray(value.permissions))
+    return unexpected('permission_status');
+  return {
+    platform: value.platform,
+    permissions: value.permissions.map((entry: unknown) => {
+      if (!record(entry) || typeof entry.id !== 'string') return unexpected('permission_status');
+      const { id, state } = entry;
+      return { id, state: state === 'granted' || state === 'denied' ? state : 'ask' };
+    }),
+  };
+}
+export const permissionRequest = (kind: string): Promise<void> =>
+  callVoid('permission_request', { kind });
+export const permissionOpen = (kind: string): Promise<void> =>
+  callVoid('permission_open', { kind });
+
 export type VoiceEngine = 'device' | 'openai';
 /** Whether this computer can turn speech in the given language into text without the network. */
 export async function voiceOnDevice(language: string): Promise<boolean> {

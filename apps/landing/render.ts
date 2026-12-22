@@ -5,6 +5,7 @@ export const mediaFiles = [
   'background-poster.jpg',
   'trailer.mp4',
   'trailer-poster.jpg',
+  'trailer.vtt',
 ] as const;
 
 // Node runs this file unbuilt, so it cannot import escapeText from the design system.
@@ -28,7 +29,7 @@ function background(media: ReadonlySet<string>): string {
 
 function controls(media: ReadonlySet<string>): string {
   const trailer = media.has('trailer.mp4')
-    ? '<button class="jx-button jx-button--primary pill" type="button" id="trailer-open" aria-haspopup="dialog" hidden>Watch the trailer</button>'
+    ? '<button class="jx-button jx-button--primary pill" type="button" id="trailer-open" aria-haspopup="dialog" hidden>Watch the film</button>'
     : '';
   const pause = media.has('background.mp4')
     ? '<button class="jx-button jx-button--secondary pill" type="button" id="film-toggle" hidden>Play background</button>'
@@ -42,7 +43,11 @@ function dialog(media: ReadonlySet<string>): string {
     '<dialog class="trailer" id="trailer" aria-label="Maxelle trailer">' +
     '<form method="dialog"><button class="jx-button jx-button--secondary pill" type="submit">Close</button></form>' +
     `<video id="trailer-video" controls playsinline preload="none"${poster(media, 'trailer-poster.jpg')}>` +
-    '<source src="./media/trailer.mp4" type="video/mp4"></video></dialog>'
+    '<source src="./media/trailer.mp4" type="video/mp4">' +
+    (media.has('trailer.vtt')
+      ? '<track kind="captions" src="./media/trailer.vtt" srclang="en" label="English">'
+      : '') +
+    '</video><p class="trailer-note">Staged scenes. App screens show sample data.</p></dialog>'
   );
 }
 

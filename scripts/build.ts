@@ -21,8 +21,8 @@ export async function buildFrontend() {
       join(staged, 'design-system/controls.css'),
     );
     await build({
-      entryPoints: [join(ui, 'app.ts')],
-      outfile: join(staged, 'app.js'),
+      entryPoints: [join(ui, 'app.ts'), join(ui, 'banner.ts')],
+      outdir: staged,
       bundle: true,
       format: 'esm',
       platform: 'browser',

@@ -1,0 +1,296 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { setTimeout as pause } from 'node:timers/promises';
+import { ApiError } from '../integrations/errors.js';
+import { isObject, type JsonObject } from '../integrations/contracts.js';
+import { ToolError, type ControlContext, type ControlTool } from './contracts.js';
+import { isSecretField, looksLasting } from './guard.js';
+
+const maxActions = 12;
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+interface Item {
+  ref: number;
+  role: string;
+  name: string;
+}
+const permissionErrors: Record<string, string> = {
+  'permission:accessibility':
+    'Maxelle needs access to Accessibility first. Turn it on in Settings, Permissions.',
+  'permission:screen':
+    'There is no access to Screen Recording. Work with the text of the screen instead.',
+};
+/** In these apps Enter sends what was written. */
+const messengers =
+  /mail|outlook|slack|discord|whatsapp|telegram|signal|messenger|messages|wiadomo[sś]ci|teams|thunderbird|spark/i;
+
+export class Computer {
+  #child?: ChildProcess;
+  #waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+  #next = 0;
+  #items = new Map<number, Item>();
+  #app = '';
+  #pointed = new Set<string>();
+
+  readonly #executable: string | undefined;
+  readonly #escape: () => void;
+  readonly #launch: string[];
+
+  constructor(
+    executable: string | undefined,
+    escape: () => void,
+    launch: string[] = ['--maxelle-control'],
+  ) {
+    this.#executable = executable;
+    this.#escape = escape;
+    this.#launch = launch;
+  }
+
+  #process(): ChildProcess {
+    if (this.#child && this.#child.exitCode === null) return this.#child;
+    if (!this.#executable)
+      throw new ApiError(503, 'Controlling this computer works in the desktop app.');
+    const child = spawn(this.#executable, this.#launch, {
+      stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    const gone = () => {
+      for (const { reject } of this.#waiting.values())
+        reject(new ToolError('Control of this computer stopped.'));
+      this.#waiting.clear();
+      if (this.#child === child) this.#child = undefined;
+    };
+    child.once('error', gone);
+    child.once('exit', gone);
+    child.stdin.on('error', gone);
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      let message: unknown;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (!isObject(message)) return;
+      if (message.event === 'escape') return this.#escape();
+      const waiter = this.#waiting.get(Number(message.id));
+      this.#waiting.delete(Number(message.id));
+      const problem = text(message.error);
+      if (problem) waiter?.reject(new ToolError(permissionErrors[problem] ?? problem));
+      else waiter?.resolve(message.ok);
+    });
+    return (this.#child = child);
+  }
+
+  async #call(op: string, args: JsonObject = {}): Promise<unknown> {
+    const { stdin } = this.#process();
+    const id = ++this.#next;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#waiting.delete(id);
+        reject(new ToolError('The computer did not answer in time.'));
+      }, 20_000);
+      const settle =
+        <T>(next: (value: T) => void) =>
+        (value: T) => {
+          clearTimeout(timer);
+          next(value);
+        };
+      this.#waiting.set(id, { resolve: settle(resolve), reject: settle(reject) });
+      stdin?.write(JSON.stringify({ ...args, id, op }) + '\n');
+    });
+  }
+
+  /** Fails early with words the person understands when the system has not allowed control. */
+  async prepare(): Promise<void> {
+    try {
+      await this.#call('apps');
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(403, error instanceof Error ? error.message : 'Control is unavailable.');
+    }
+  }
+
+  async look(): Promise<string> {
+    const seen = await this.#call('look');
+    this.#items.clear();
+    if (!isObject(seen)) return 'The screen could not be read.';
+    this.#app = text(seen.app);
+    if (seen.closed) {
+      const apps = await this.#call('apps').catch(() => []);
+      return `${this.#app} is in front and is off limits. Open the app you need.\nRunning apps: ${Array.isArray(apps) ? apps.join(', ') : ''}`;
+    }
+    const lines = (Array.isArray(seen.items) ? seen.items : []).filter(isObject).map((item) => {
+      if (!item.ref) return text(item.text);
+      const [ref, role, name] = [Number(item.ref), text(item.role), text(item.name)];
+      this.#items.set(ref, { ref, role, name });
+      const state = [item.off ? 'off' : '', item.focused ? 'focused' : ''].filter(Boolean);
+      return (
+        `[${ref}] ${role} "${name}"` +
+        (item.value ? ` = ${text(item.value)}` : '') +
+        (state.length ? ` (${state.join(', ')})` : '')
+      );
+    });
+    return [
+      `App: ${this.#app}`,
+      `Window: ${text(seen.window)}`,
+      ...lines,
+      ...(seen.cut ? ['(More here. Scroll or use the search of the app.)'] : []),
+    ].join('\n');
+  }
+
+  async #permit(context: ControlContext, question: string): Promise<void> {
+    const allowed = await context.ask({ kind: 'approve', text: question });
+    if (!allowed)
+      throw new ToolError('The person said no to this step. Do not try it another way.');
+    await this.resume();
+  }
+  /** Answering happens in a window of Maxelle, so the app has to come back. */
+  async resume(): Promise<void> {
+    await this.#call('resume').catch(() => {});
+    await pause(150);
+  }
+
+  async act(action: JsonObject, context: ControlContext): Promise<void> {
+    const ref = Number(action.ref ?? 0);
+    const item = this.#items.get(ref);
+    if (ref && !item) throw new ToolError(`There is no element ${ref}. Look again.`);
+    const label = item?.name || item?.role || '';
+    switch (action.do) {
+      case 'open':
+        context.step('Opening ' + text(action.app));
+        await this.#call('open', { name: text(action.app) });
+        this.#items.clear();
+        return;
+      case 'click':
+        if (!item) {
+          const { x, y } = action;
+          if (typeof x !== 'number' || typeof y !== 'number')
+            throw new ToolError('Give ref, or x and y from the last screenshot.');
+          if (!this.#pointed.has(this.#app))
+            await this.#permit(context, `Click by position in ${this.#app || 'this app'}?`);
+          this.#pointed.add(this.#app);
+          context.step(`Clicking in ${this.#app}`);
+          await this.#call('point', { x, y, double: action.double === true });
+          return;
+        }
+        if (looksLasting(item.name) && item.role !== 'row')
+          await this.#permit(context, `Click "${label}" in ${this.#app}?`);
+        context.step(`Clicking "${label}"`);
+        await this.#call('press', { ref, double: action.double === true });
+        return;
+      case 'type':
+        if (item && isSecretField(item.role, item.name))
+          throw new ToolError('Only the person fills in this field. Use hand_over.');
+        if (item && !/^(?:textbox|combobox|stepper|row)$/.test(item.role))
+          throw new ToolError(`Element ${ref} is a ${item.role}, not a text field.`);
+        context.step(label ? `Typing into "${label}"` : 'Typing');
+        await this.#call('type', { ref, text: text(action.text), add: action.add === true });
+        if (action.enter) await this.#key('enter', context);
+        return;
+      case 'key':
+        await this.#key(text(action.key), context);
+        return;
+      case 'scroll':
+        await this.#call('scroll', { ref, screens: Number(action.screens ?? 1) || 1 });
+        return;
+      case 'wait':
+        await pause(Math.min(10, Math.max(0, Number(action.seconds ?? 1))) * 1000);
+        return;
+      default:
+        throw new ToolError('Unknown action.');
+    }
+  }
+  async #key(key: string, context: ControlContext): Promise<void> {
+    const sends = /enter|return/i.test(key) && messengers.test(this.#app);
+    const deletes = /delete|backspace/i.test(key) && /cmd|ctrl|shift/i.test(key);
+    if (sends) await this.#permit(context, `Send this in ${this.#app}?`);
+    else if (deletes) await this.#permit(context, `Press ${key} in ${this.#app}? It can delete.`);
+    context.step(`Pressing ${key}`);
+    await this.#call('key', { key });
+  }
+
+  async screenshot(): Promise<string> {
+    const taken = await this.#call('screenshot');
+    return isObject(taken) ? text(taken.image) : '';
+  }
+  close(): void {
+    this.#child?.stdin?.end();
+    this.#child = undefined;
+    this.#pointed.clear();
+  }
+}
+
+export function computerTools(computer: Computer): ControlTool[] {
+  return [
+    {
+      name: 'computer',
+      description:
+        'Acts in the apps of this computer and returns what the front window shows now, with a number for every control. ' +
+        'Send several actions at once whenever the next ones do not depend on seeing the result: it is much faster. ' +
+        'Send an empty list just to look.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['actions'],
+        properties: {
+          actions: {
+            type: 'array',
+            maxItems: maxActions,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['do'],
+              properties: {
+                do: {
+                  type: 'string',
+                  enum: ['open', 'click', 'type', 'key', 'scroll', 'wait'],
+                },
+                app: { type: 'string', description: 'For open: the name of the app.' },
+                ref: { type: 'integer', description: 'Number of the control.' },
+                double: { type: 'boolean', description: 'For click.' },
+                x: { type: 'number', description: 'For click without ref, from a screenshot.' },
+                y: { type: 'number', description: 'For click without ref, from a screenshot.' },
+                text: { type: 'string', description: 'For type. Replaces what is there.' },
+                add: { type: 'boolean', description: 'For type: add at the end instead.' },
+                enter: { type: 'boolean', description: 'For type: press Enter afterwards.' },
+                key: { type: 'string', description: 'For key, such as cmd+n, escape or down.' },
+                screens: { type: 'number', description: 'For scroll. Negative goes up.' },
+                seconds: { type: 'number', description: 'For wait.' },
+              },
+            },
+          },
+        },
+      },
+      async run(args, context) {
+        const actions = Array.isArray(args.actions) ? args.actions.slice(0, maxActions) : [];
+        let done = 0;
+        let problem = '';
+        for (const action of actions) {
+          context.signal.throwIfAborted();
+          if (!isObject(action)) throw new ToolError('Every action is an object.');
+          try {
+            await computer.act(action, context);
+            done++;
+          } catch (error) {
+            if (context.signal.aborted) throw error;
+            problem = `Action ${done + 1} (${text(action.do)}) failed: ${error instanceof Error ? error.message : 'unknown error'} ${done} of ${actions.length} actions were done.\n`;
+            break;
+          }
+        }
+        if (done) await pause(180);
+        context.signal.throwIfAborted();
+        return { text: problem + (await computer.look()) };
+      },
+    },
+    {
+      name: 'computer_screenshot',
+      description:
+        'A picture of the screen. Slow. Only when the list of controls does not show what you need.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      async run(_args, context) {
+        context.step('Looking at the screen');
+        return { text: 'The screen as a picture:', image: await computer.screenshot() };
+      },
+    },
+  ];
+}

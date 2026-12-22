@@ -1,12 +1,15 @@
 export interface ReplyProblem {
   text: string;
   chooseModel?: boolean;
+  /** Offers the way to the permissions in Settings. */
+  access?: boolean;
   retry: boolean;
 }
 
 export const previewReply = 'Model replies are available in the desktop app.';
 
 const known: readonly [RegExp, string, boolean?][] = [
+  [/could not get a reply/i, 'No reply came back. Check your connection and model.', true],
   [/^Sign in to Claude in Settings/, 'No reply: sign in to Claude in Settings.', true],
   [
     /^Sign in with ChatGPT/,
@@ -36,7 +39,6 @@ const known: readonly [RegExp, string, boolean?][] = [
     true,
   ],
   [/runtime/i, 'No reply: Maxelle’s local helper did not respond. Restart the app and try again.'],
-  [/could not get a reply/i, 'No reply came back. Check your connection and model.', true],
 ];
 
 /** Turns a provider or host error into one line without status codes or variable names. */
@@ -44,6 +46,10 @@ export function replyProblem(raw: string): ReplyProblem {
   if (raw === previewReply) return { text: 'Saved here. ' + previewReply, retry: false };
   // Workspace errors come from our own table and are already plain.
   if (/workspace/i.test(raw)) return { text: raw, retry: true };
+  const access = /^(Maxelle needs access to Accessibility|Turn on)/.exec(raw);
+  if (access) return { text: raw.replace(/ \(\d+\)$/, ''), access: true, retry: true };
+  if (/^(?:The task |Another task |No supported browser)/.test(raw))
+    return { text: raw.replace(/ \(\d+\)$/, ''), retry: true };
   const match = known.find(([pattern]) => pattern.test(raw));
   return match
     ? { text: match[1], chooseModel: match[2] ?? false, retry: true }

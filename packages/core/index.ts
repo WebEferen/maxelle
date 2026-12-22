@@ -25,6 +25,7 @@ export * from './overlaps.js';
 export * from './plan.js';
 export * from './mentions.js';
 export * from './recall.js';
+export * from './control.js';
 export * from './threads.js';
 export * from './automations.js';
 export * from './learning.js';

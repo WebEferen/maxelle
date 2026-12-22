@@ -13,6 +13,12 @@ fn main() {
         "voice_discard",
         "voice_transcribe",
         "voice_on_device",
+        "permission_status",
+        "permission_request",
+        "permission_open",
+        "control_banner",
+        "control_banner_state",
+        "control_banner_answer",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("cannot build Maxelle's desktop manifest");

@@ -1,5 +1,5 @@
 import type OpenAI from 'openai';
-import type { Ollama } from 'ollama';
+import type { Message, Ollama } from 'ollama';
 import { reasons } from './models.js';
 import type { ModelAdapter } from './registry.js';
 
@@ -8,10 +8,37 @@ const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: '
 type OpenAILoader = () => Promise<{ default: typeof OpenAI }>;
 type OllamaLoader = () => Promise<{ Ollama: typeof Ollama }>;
 
+const maxToolRounds = 80;
+const keptViews = 3;
+const omitted = '(An older view, left out.)';
+/** Every call returns the whole screen again, so old ones only cost time and money. */
+export function dropOldViews(messages: { role: string; content?: unknown }[]): void {
+  const views = messages.filter(
+    (message) =>
+      message.content !== omitted &&
+      (message.role === 'tool' ||
+        (Array.isArray(message.content) &&
+          message.content.some((part) => part.type === 'image_url'))),
+  );
+  const size = views.reduce((sum, { content }) => sum + JSON.stringify(content).length, 0);
+  // Dropping in batches keeps the start of the conversation the same, so providers can cache it.
+  if (size > 90_000) for (const view of views.slice(0, -keptViews)) view.content = omitted;
+}
+function decodeArguments(text: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text || '{}');
+    if (typeof value === 'object' && value !== null && !Array.isArray(value))
+      return value as Record<string, unknown>;
+  } catch {
+    /* Reported to the model by the tool. */
+  }
+  return {};
+}
+
 export function openaiAdapter(load: OpenAILoader = () => import('openai')): ModelAdapter {
   return {
     id: 'openai',
-    async generate({ model, messages, effort }, { apiKey, signal }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools }) {
       const key = apiKey ?? process.env.OPENAI_API_KEY;
       if (!key) throw new Error('Add an OpenAI API key in Settings.');
       const { default: OpenAI } = await load();
@@ -21,6 +48,49 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
         fetch: safeFetch,
         maxRetries: 0,
       });
+      if (tools) {
+        const thread: OpenAI.Chat.ChatCompletionMessageParam[] = [...messages];
+        for (let round = 0; round < maxToolRounds; round++) {
+          const { choices } = await client.chat.completions.create(
+            {
+              model,
+              messages: thread,
+              store: false,
+              max_completion_tokens: reasons(model) ? 16_384 : 2048,
+              ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
+              parallel_tool_calls: false,
+              tools: tools.list.map(({ name, description, inputSchema }) => ({
+                type: 'function' as const,
+                function: { name, description, parameters: inputSchema },
+              })),
+            },
+            { signal },
+          );
+          const message = choices[0]?.message;
+          const calls = message?.tool_calls ?? [];
+          if (!message || !calls.length) return message?.content || message?.refusal || '';
+          thread.push(message);
+          const images: string[] = [];
+          for (const call of calls) {
+            const made = call.type === 'function' ? call.function : undefined;
+            const result = await tools.call(
+              made?.name ?? '',
+              decodeArguments(made?.arguments ?? ''),
+            );
+            thread.push({ role: 'tool', tool_call_id: call.id, content: result.text });
+            if (result.image) images.push(result.image);
+          }
+          for (const image of images)
+            thread.push({
+              role: 'user',
+              content: [
+                { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image } },
+              ],
+            });
+          dropOldViews(thread);
+        }
+        throw new Error('The task took too many steps.');
+      }
       const output = await client.chat.completions.create(
         {
           model,
@@ -41,7 +111,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
 export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): ModelAdapter {
   return {
     id: 'ollama',
-    async generate({ model, messages }, { signal }) {
+    async generate({ model, messages }, { signal, tools }) {
       if (/[-:]cloud(?:$|:)/i.test(model))
         throw new Error('Choose a model downloaded to this computer.');
       const { Ollama } = await load();
@@ -60,6 +130,34 @@ export function ollamaAdapter(load: OllamaLoader = () => import('ollama')): Mode
         !Object.keys(metadata.model_info ?? {}).length
       ) {
         throw new Error('The local server did not confirm local model weights.');
+      }
+      if (tools) {
+        const thread: Message[] = [...messages];
+        for (let round = 0; round < maxToolRounds; round++) {
+          const { message } = await local.chat({
+            model,
+            messages: thread,
+            stream: false,
+            options: { num_predict: 2048, num_ctx: 32_768 },
+            tools: tools.list.map(({ name, description, inputSchema }) => ({
+              type: 'function',
+              function: { name, description, parameters: inputSchema },
+            })),
+          });
+          if (!message.tool_calls?.length) return message.content;
+          thread.push(message);
+          for (const { function: made } of message.tool_calls) {
+            const result = await tools.call(made.name, made.arguments);
+            thread.push({
+              role: 'tool',
+              content: result.text,
+              tool_name: made.name,
+              ...(result.image ? { images: [result.image] } : {}),
+            });
+          }
+          dropOldViews(thread);
+        }
+        throw new Error('The task took too many steps.');
       }
       const result = await local.chat({
         model,

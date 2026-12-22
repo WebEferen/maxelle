@@ -1,5 +1,6 @@
 import * as core from '@maxelle/core';
 import type { RoutineSource } from '@maxelle/emotion';
+import type { SystemPermissions } from '@maxelle/desktop-platform';
 import type { ActivityContext } from './activity.js';
 import { onboardingView, type OnboardingDraft } from './views/onboarding.js';
 import { learnableSources } from './views/switches.js';
@@ -32,8 +33,11 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
     model: state.settings.model,
     working: answer('working'),
     help: answer('help'),
+    browser: assistant.consents.browserControl !== false,
+    computer: assistant.consents.computerControl === true,
     sources: assistant.routines.enabled ? [...assistant.routines.sources] : [],
     sourcesAnswered: false,
+    accessAnswered: false,
     local: replay && state.settings.provider === 'ollama',
     custom: false,
   };
@@ -41,9 +45,13 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
 }
 
 /** Setup shows on first run and on replay. A named workspace is never forced into it. */
-export function onboardingScreen(state: core.Workspace, chooser: ChooserState): string | undefined {
+export function onboardingScreen(
+  state: core.Workspace,
+  chooser: ChooserState,
+  system: SystemPermissions,
+): string | undefined {
   if (!draft && !state.profile.name) startOnboarding(state, false);
-  return draft && onboardingView(draft, chooser);
+  return draft && onboardingView(draft, chooser, system);
 }
 export const onboardingActive = () => draft !== undefined;
 export const onboardingDraft = () => draft;
@@ -58,6 +66,11 @@ export function finishOnboardingState(
     provider: answers.provider,
     model: answers.model || fallbackModel(answers.provider),
   });
+  if (answers.accessAnswered)
+    next = core.setConsent(next, {
+      browserControl: answers.browser,
+      computerControl: answers.computer,
+    });
   const about = answers.working.trim();
   if (about && !next.profile.about) next = core.setProfile(next, { about });
   if (answers.sourcesAnswered)
@@ -94,7 +107,7 @@ function capture(form: HTMLFormElement, current: OnboardingDraft) {
 
 function forward(current: OnboardingDraft) {
   if (current.step === 2 && current.question < 2) current.question++;
-  else if (current.step < 3) current.step++;
+  else if (current.step < 4) current.step++;
 }
 
 function show(ctx: OnboardingContext) {
@@ -129,7 +142,8 @@ export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingCon
   if (current.step === 0 && !current.name) throw new Error('Enter your name.');
   if (current.step === 1) await leaveModelStep(form, current, ctx);
   if (current.step === 2 && current.question === 2) current.sourcesAnswered = true;
-  if (current.step < 3) {
+  if (current.step === 3) current.accessAnswered = true;
+  if (current.step < 4) {
     forward(current);
     show(ctx);
     return;
@@ -164,9 +178,18 @@ export async function onboardingAction(action: string, ctx: OnboardingContext) {
 }
 
 /** Returns false for controls that are not setup's source switches. */
-export function onboardingChange(target: Element): boolean {
+export function onboardingChange(target: Element, allowControl: () => void): boolean {
   if (!draft || !(target instanceof HTMLInputElement)) return false;
   const key = target.dataset.assist;
+  if (key === 'onboard:browser' || key === 'onboard:computer') {
+    const { checked } = target;
+    if (key === 'onboard:browser') draft.browser = checked;
+    else {
+      draft.computer = checked;
+      if (checked) allowControl();
+    }
+    return true;
+  }
   const source = learnableSources.find(([id]) => 'onboard:' + id === key)?.[0];
   if (!source) return false;
   // The switch already shows the answer, so nothing is redrawn and its motion completes.

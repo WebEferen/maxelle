@@ -23,7 +23,8 @@ export function createPainter(root: HTMLElement) {
       if (field && field.defaultValue === draft.base) field.value = draft.value;
     }
     focus?.(root);
-    window.scrollTo(0, scroll);
+    // Setting the same position again would cut a smooth scroll short.
+    if (window.scrollY !== scroll) window.scrollTo(0, scroll);
   };
 }
 

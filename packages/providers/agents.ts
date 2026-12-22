@@ -70,6 +70,10 @@ export interface SignedInProfiles {
   codexStore: string;
 }
 
+/** Longest wait for one tool, which includes the person's answer. */
+const toolSeconds = 900;
+const maxToolTurns = 80;
+
 function transcript(messages: readonly ModelMessage[]): string {
   // SDK runs are stateless. The workspace holds the canonical speaker history.
   return JSON.stringify(messages);
@@ -81,7 +85,7 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages, effort }, { signal }) {
+    async generate({ model, messages, effort }, { signal, tools }) {
       const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
       if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
@@ -93,22 +97,35 @@ export function claudeAdapter(
         if (signal.aborted) abort();
         try {
           const session = query({
-            prompt: transcript(messages),
+            prompt: transcript(tools ? messages.slice(1) : messages),
             options: {
               model,
+              ...(tools ? { systemPrompt: messages[0].content } : {}),
               // Claude has no level below low.
               ...(effort ? { effort: effort === 'minimal' ? ('low' as const) : effort } : {}),
               cwd: work,
               tools: [],
               settingSources: [],
-              mcpServers: {},
+              mcpServers: tools
+                ? {
+                    maxelle: {
+                      type: 'http',
+                      url: tools.url,
+                      headers: { Authorization: 'Bearer ' + tools.token },
+                      alwaysLoad: true,
+                    },
+                  }
+                : {},
+              ...(tools
+                ? { allowedTools: tools.list.map(({ name }) => 'mcp__maxelle__' + name) }
+                : {}),
               strictMcpConfig: true,
               permissionMode: 'dontAsk',
               canUseTool: async () => ({
                 behavior: 'deny',
                 message: 'Tools are disabled for chat.',
               }),
-              maxTurns: 1,
+              maxTurns: tools ? maxToolTurns : 1,
               persistSession: false,
               abortController,
               env: {
@@ -120,6 +137,8 @@ export function claudeAdapter(
                       CLAUDE_CONFIG_DIR: root,
                     }),
                 PATH: [dirname(process.execPath), process.env.PATH ?? ''].join(delimiter),
+                // A tool may wait for the person to answer.
+                ...(tools ? { MCP_TOOL_TIMEOUT: String(toolSeconds * 1000) } : {}),
               },
             },
           });
@@ -145,7 +164,7 @@ export function codexAdapter(
 ): ModelAdapter {
   return {
     id: 'codex-sdk',
-    async generate({ model, messages, effort }, { apiKey, signal }) {
+    async generate({ model, messages, effort }, { apiKey, signal, tools }) {
       const signedIn = await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
       if (!signedIn && !key)
@@ -155,10 +174,12 @@ export function codexAdapter(
         const codex = new Codex({
           // The plan the person chose to sign in with wins over a key saved for something else.
           ...(home === undefined && key ? { apiKey: key } : {}),
-          env:
-            profiles && home !== undefined
+          env: {
+            ...(profiles && home !== undefined
               ? profiles.environment({ CODEX_HOME: home })
-              : { ...childEnvironment(root), CODEX_HOME: join(root, 'codex') },
+              : { ...childEnvironment(root), CODEX_HOME: join(root, 'codex') }),
+            ...(tools ? { MAXELLE_TOOLS_TOKEN: tools.token } : {}),
+          },
           config: {
             ...(profiles && home !== undefined
               ? {
@@ -167,7 +188,17 @@ export function codexAdapter(
                 }
               : {}),
             features: { shell_tool: false, unified_exec: false },
-            mcp_servers: {},
+            mcp_servers: tools
+              ? {
+                  maxelle: {
+                    url: tools.url,
+                    bearer_token_env_var: 'MAXELLE_TOOLS_TOKEN',
+                    tool_timeout_sec: toolSeconds,
+                    default_tools_approval_mode: 'approve',
+                    required: true,
+                  },
+                }
+              : {},
             web_search: 'disabled',
           },
         });
@@ -181,7 +212,11 @@ export function codexAdapter(
           networkAccessEnabled: false,
           webSearchMode: 'disabled',
         });
-        const result = await thread.run(transcript(messages), { signal });
+        // Codex offers MCP tools only after a search, so naming them saves a wasted turn.
+        const found = tools
+          ? `\nYour tools are ${tools.list.map(({ name }) => name).join(', ')} from the server "maxelle". Find them with one tool_search call first. Use no other tools.`
+          : '';
+        const result = await thread.run(transcript(messages) + found, { signal });
         return result.finalResponse;
       };
       return isolatedTurn((root, work) =>

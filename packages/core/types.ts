@@ -1,4 +1,5 @@
 import type { MessagePlan } from './plan.js';
+import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import type { MessageMemory } from './learning.js';
 import type { AssistantState } from './assistant.js';
@@ -40,6 +41,7 @@ export interface Message {
   steps?: MessageStep[];
   plan?: MessagePlan;
   recall?: MessageRecall;
+  control?: MessageControl;
   memory?: MessageMemory;
   /** Written by a schedule, not by the person. */
   automated?: boolean;

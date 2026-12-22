@@ -101,6 +101,12 @@ export function decodeAssistant(value: unknown): AssistantState {
       ...(consents.agentMemory === undefined
         ? {}
         : { agentMemory: bool(consents.agentMemory, 'consents.agentMemory') }),
+      ...(consents.browserControl === undefined
+        ? {}
+        : { browserControl: bool(consents.browserControl, 'consents.browserControl') }),
+      ...(consents.computerControl === undefined
+        ? {}
+        : { computerControl: bool(consents.computerControl, 'consents.computerControl') }),
     },
     routines: {
       enabled: bool(routines.enabled, 'routines.enabled'),

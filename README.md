@@ -35,6 +35,8 @@
   </tr>
 </table>
 
+**You hand it over.** Ask for something that lives on a website or in another app, and an agent offers to do it. You press **Start**, watch each step, and can stop it at any moment. Before it buys, sends or deletes anything it asks.
+
 **You just say it.** Write _“I need to send the offer tomorrow at 2 pm”_ and it lands on your task list and in the calendar, with a reminder and an Undo button under the reply. Mention `@Name` to bring another agent into the conversation.
 
 ## You hold the leash
@@ -43,6 +45,7 @@
 - **Your activity stays on your computer.** Routines are recognized by a compiled engine that runs inside the app, with no network access. A local Ollama model can help pick the facts for a brief. A cloud model never does.
 - **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
 - **Conversations stay apart.** An agent that needs something from another chat asks first and shows which ones. Your answer covers that one reply.
+- **Doing things for you is a permission of its own.** Agents start nothing by themselves. They never type passwords or card numbers, and stay out of password managers, terminals and system settings. Escape stops them.
 - **Everything it did is listed**, with the reason and the records it used.
 - **It respects focus time and quiet hours**, and learns separately whether a brief was useful and whether it came at the right time.
 
@@ -79,9 +82,12 @@ npm run desktop
 | **Calendar and tasks**     | Day, week and month, filled in by hand or by asking. Tasks link to the event or the message they came from, and reminders follow a meeting when it moves. |
 | **Models**                 | Ollama on your computer, ChatGPT and Claude Console sign-in, or an OpenAI key. Model lists come from the provider.                                        |
 | **Connections**            | MCP tools in chat for GitHub, Jira, Linear, Microsoft Learn or your own server. Read only. Signed GitHub webhooks can turn a new issue into a task.       |
+| **Automations**            | A question an agent answers on a schedule while the app is open, in a conversation of its own.                                                            |
+| **Memory**                 | Agents save lasting preferences for everyone, one agent, one group or one chat. You see each note and can undo it.                                        |
+| **Browser and computer**   | A separate browser window (Chrome, Edge or Brave), and the apps on your Mac or Windows PC through the system's accessibility tools.                       |
 | **Dictation**              | On your Mac for languages macOS can recognize offline, or through OpenAI when you choose it.                                                              |
 
-**Not built yet:** a mobile app and handoff between devices, live voice calls, browser and computer use, and rescheduling with other people.
+**Not built yet:** a mobile app and handoff between devices, live voice calls, computer control on Linux, and rescheduling with other people.
 
 ## Choose a model
 
@@ -94,7 +100,7 @@ npm run desktop
 
 Pick a model from the provider's own list, or type its name. Maxelle never sees your password: sign-in runs in the vendor's command line tool, in a profile separate from any other login on your computer.
 
-A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result.
+A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result. While a task runs in the browser or another app, it receives the text on that page or window, and a picture when text is not enough.
 
 ## For developers
 
@@ -113,6 +119,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 | [`packages/core`](packages/core)                                                                   | Workspace data and pure state changes                           |
 | [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
 | [`packages/providers`](packages/providers)                                                         | Model adapters                                                  |
+| [`packages/control`](packages/control)                                                             | Browser and computer control, and the rules for asking first    |
 | [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service                             |
 | [`vendor`](vendor)                                                                                 | The routine engine as a versioned WebAssembly package           |
 

@@ -16,6 +16,7 @@ import {
   accountCancel,
   accountLogout,
   listModels,
+  onControlAnswer,
 } from '@maxelle/desktop-platform';
 import {
   integrationAction,
@@ -37,6 +38,8 @@ import { automationForm, automationsView, ideas } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
 import { createMentions } from './mentions.js';
+import { ControlRunner } from './control.js';
+import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
 import { installThreadDrag } from './thread-drag.js';
@@ -132,6 +135,15 @@ const accounts = new Accounts(
     : undefined,
   () => render(true),
 );
+const control = new ControlRunner((roomId) => {
+  if (ui.roomId === roomId && ui.page === 'room') render(true);
+});
+ui.control = control;
+const permissions = new Permissions(() => render(true));
+/** Turning control on is the moment the system question makes sense. */
+const allowControl = async () => {
+  if (native && !permissions.granted('accessibility')) await permissions.allow('accessibility');
+};
 let settingsModel: ModelDraft | undefined;
 const assistant = new Assistant({
   current: () => store.current,
@@ -268,6 +280,7 @@ function activityContext(): ActivityContext {
     go,
     openRoom,
     editRecord: recordEditor,
+    allowControl,
     requestNotifications,
   };
 }
@@ -420,10 +433,11 @@ function render(background = false) {
     postponed = true;
     return;
   }
-  const setup = onboardingScreen(store.current, chooserState());
+  const setup = onboardingScreen(store.current, chooserState(), permissions.state);
   if (setup) {
     paint(setup, background);
     rendered();
+    permissions.rendered(app);
     return;
   }
   let body;
@@ -445,7 +459,7 @@ function render(background = false) {
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'settings')
-    body = views.settingsView(store.current, settingsDraft(), chooserState());
+    body = views.settingsView(store.current, settingsDraft(), chooserState(), permissions.state);
   else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant), native);
   const page = ui.page === 'room' ? 'room:' + ui.roomId : ui.page;
   const held = page === renderedPage ? focusSelector(document.activeElement) : '';
@@ -468,6 +482,7 @@ function render(background = false) {
   bubbleRedrawn();
   threadsRendered(threadContext());
   activityRendered(activityContext(), ui.page);
+  permissions.rendered(app);
   rendered();
 }
 const homeArt = createHomeArt();
@@ -593,9 +608,16 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
   if (respond && text) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
 }
 // What Retry repeats in each conversation.
-const lastRequests = new Map<string, { agentId: string; recallId: string }>();
+type ControlTask = Pick<core.MessageControl, 'target' | 'task'>;
+const lastRequests = new Map<
+  string,
+  { agentId: string; recallId: string; control?: ControlTask }
+>();
 /** Mentioned agents answer one after another, so each sees what the previous one said. */
 async function requestReplies(roomId: string, agentIds: readonly string[]) {
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  const direct = core.directControl(room?.messages.at(-1)?.text ?? '');
+  if (direct) return runControl(roomId, agentIds[0] ?? 'maxelle', direct);
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
     if (ui.errors.has(roomId)) return;
@@ -641,7 +663,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
     const { steps } = reply;
     const learned = core.extractMemory(reply.text, known);
     const recall = core.extractRecall(learned.text);
-    const { text, items, invalid } = core.extractPlan(recall.text);
+    const offered = core.extractControl(
+      recall.text,
+      allowed ? [] : core.controlTargets(store.current),
+    );
+    const { text, items, invalid } = core.extractPlan(offered.text);
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -649,7 +675,10 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
         id,
         role: 'assistant',
         agentId,
-        text: text || items.map((item) => item.title).join('\n') || 'I could not do that.',
+        text:
+          text ||
+          items.map((item) => item.title).join('\n') ||
+          (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
       });
       if (learned.items.length && core.learningOn(next)) {
@@ -665,6 +694,7 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
           recall.query,
           core.findConversations(next, roomId, recall.query),
         );
+      if (offered.control) next = core.askControl(next, roomId, id, offered.control);
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
@@ -681,6 +711,79 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
     ui.tools?.delete(roomId);
     refresh();
   }
+}
+/** Carries out a task the person started, and writes down how it went. */
+async function runControl(
+  roomId: string,
+  agentId: string,
+  { target, task }: ControlTask,
+  messageId = '',
+) {
+  if (ui.busy.has(roomId)) return;
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  const agent = agentById(agentId);
+  if (!agent || !room) throw new Error('Choose a conversation participant.');
+  const refresh = () => {
+    if (ui.roomId === roomId && ui.page === 'room') render();
+  };
+  lastRequests.set(roomId, { agentId, recallId: '', control: { target, task } });
+  ui.busy.set(roomId, agentId);
+  ui.errors.delete(roomId);
+  try {
+    if (!native) throw new Error(previewReply);
+    if (!core.controlTargets(store.current).includes(target))
+      throw new Error(
+        `Turn on “${target === 'browser' ? 'Use a browser for me' : 'Use the apps on this computer'}” in Settings, Permissions.`,
+      );
+    if (messageId) await commit((s) => core.answerControl(s, roomId, messageId, 'allowed'));
+    refresh();
+    const { provider, model, effort } = store.current.settings;
+    const { state, steps, text } = await control.run(roomId, target, {
+      provider,
+      model,
+      ...(effort ? { effort } : {}),
+      messages: conversationContext(store.current, room, agent, { task }),
+    });
+    if (state === 'failed') throw new Error(text);
+    await commit((s) =>
+      core.addMessage(s, roomId, {
+        role: 'assistant',
+        agentId,
+        text: state === 'stopped' ? 'Stopped. Nothing more happens.' : text,
+        steps: steps.length
+          ? [
+              {
+                connector: target,
+                connectorName: target === 'browser' ? 'Browser' : 'This computer',
+                tool: steps.length === 1 ? '1 step' : steps.length + ' steps',
+                status: 'ok',
+                detail: steps.join('\n').slice(-600),
+              },
+            ]
+          : [],
+      }),
+    );
+    if (state === 'done' && (document.hidden || ui.roomId !== roomId || ui.page !== 'room'))
+      notice('The task is finished.', roomId);
+  } catch (err) {
+    ui.errors.set(roomId, messageText(err));
+  } finally {
+    ui.busy.delete(roomId);
+    refresh();
+  }
+}
+async function controlAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'control-answer') return control.answer(id);
+  if (action === 'control-access') {
+    await go('settings');
+    return activityAction('assist-section', 'permissions', activityContext());
+  }
+  const message = currentRoom()?.messages.find((entry) => entry.id === id);
+  if (!message?.control) return;
+  if (action === 'control-start') return runControl(roomId, message.agentId, message.control, id);
+  await commit((s) => core.answerControl(s, roomId, id, 'declined'));
+  render();
 }
 const runningAutomations = new Set<string>();
 async function runAutomation(id: string, scheduled: boolean) {
@@ -924,6 +1027,9 @@ async function handleAction(
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
+  if (action.startsWith('control-')) return controlAction(action, id);
+  if (action === 'access-allow') return permissions.allow(id);
+  if (action === 'access-open') return permissions.open(id);
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('automation-')) return automationAction(action, id);
@@ -995,6 +1101,12 @@ async function handleAction(
       render();
       notice('The whole team has joined this conversation.');
       break;
+    case 'composer-browser':
+    case 'composer-computer': {
+      const draft = id === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
+      setDraft(id, `Use ${action.endsWith('browser') ? 'the browser' : 'this computer'}: ${draft}`);
+      break;
+    }
     case 'keep-note': {
       const form = button.closest('form');
       // Lets the closing menu hand focus back before anything here moves it.
@@ -1036,6 +1148,10 @@ async function handleAction(
       break;
     case 'retry': {
       const failed = lastRequests.get(ui.roomId);
+      if (failed?.control) {
+        await runControl(ui.roomId, failed.agentId, failed.control);
+        break;
+      }
       await requestReply(ui.roomId, failed?.agentId ?? ui.speaker, failed?.recallId);
       break;
     }
@@ -1357,7 +1473,7 @@ function switchChanged(input: HTMLInputElement) {
 }
 document.addEventListener('change', (ev) => {
   if (!(ev.target instanceof Element)) return;
-  if (onboardingChange(ev.target)) return;
+  if (onboardingChange(ev.target, () => void allowControl().catch(fail))) return;
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist)
     return switchChanged(ev.target);
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.automation) {
@@ -1485,6 +1601,7 @@ async function init() {
   render();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
+  await onControlAnswer((answer) => void control.answer(answer).catch(fail));
   checkIssueRule();
   await checkReminders();
   void checkAutomations();

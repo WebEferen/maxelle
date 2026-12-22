@@ -13,6 +13,7 @@ const types: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.mp4': 'video/mp4',
+  '.vtt': 'text/vtt',
 };
 const port = Number(process.env.PORT ?? 4180);
 const server = createServer(async (req, res) => {
