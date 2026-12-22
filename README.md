@@ -14,7 +14,7 @@
   <img src="docs/media/maxelle-demo.gif" alt="Maxelle asks once whether to prepare a brief before the Monday product sync, prepares it, then proposes a new time for two overlapping meetings and waits for approval" width="860">
 </p>
 
-<p align="center"><sub>Recorded in the app with sample data.</sub></p>
+<p align="center"><sub>Recorded in the app with sample data. <a href="apps/landing/media/trailer.mp4">Watch the 50 second film</a> (staged scenes).</sub></p>
 
 ## What it feels like
 
@@ -32,6 +32,14 @@
   <tr>
     <td>A brief with its sources</td>
     <td>A proposal, and the button that decides</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/browser.png" alt="An agent using the browser stops and asks whether it may click Buy now, with Don't, Allow and Stop buttons"></td>
+    <td width="50%"><img src="docs/media/permissions.png" alt="Setup step with switches for browser and computer control and the state of each system permission"></td>
+  </tr>
+  <tr>
+    <td>It stops before it buys</td>
+    <td>You choose what it may touch</td>
   </tr>
 </table>
 
