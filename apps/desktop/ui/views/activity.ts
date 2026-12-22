@@ -342,6 +342,7 @@ export function homeNote(
       ? act('home-note-next', `${at + 1} of ${items.length}`, {
           id: item.key,
           variant: 'ghost',
+          pictogram: 'right',
           aria: `Next suggestion, ${at + 1} of ${items.length} shown`,
           className: 'home-note-next',
         })

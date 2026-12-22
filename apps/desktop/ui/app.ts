@@ -1294,7 +1294,8 @@ async function handleAction(
   if (action === 'access-reopen') return appReopen();
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
-  if (action.startsWith('automation-')) return automationAction(action, id);
+  if (action === 'habit-automate' || action.startsWith('automation-'))
+    return automationAction(action, id);
   if (action.startsWith('panel-')) return modelPanel.action(action, id);
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
