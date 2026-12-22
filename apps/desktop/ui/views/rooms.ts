@@ -1,4 +1,4 @@
-import type { Agent, Room, Workspace } from '@jinx/core';
+import type { Agent, Room, Workspace } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
   escapeText as e,
@@ -6,7 +6,7 @@ import {
   action as btn,
   button as controlButton,
   select,
-} from '@jinx/design-system';
+} from '@maxelle/design-system';
 import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
 
@@ -125,13 +125,13 @@ export function roomList(s: Workspace) {
   ).join('');
   const first =
     '<article class="studio-empty conversation-empty"><div class="empty-art" aria-hidden="true"><img src="' +
-    agentArt('jinx') +
+    agentArt('maxelle') +
     '" alt=""><img src="' +
     agentArt('mira') +
     '" alt=""></div>' +
     '<h2>Where should we start?</h2><p>Open a conversation with one agent or bring the whole team into the room.</p>' +
-    btn('start-with', 'Start with Jinx', {
-      id: 'jinx',
+    btn('start-with', 'Start with Maxelle', {
+      id: 'maxelle',
       className: 'studio-secondary',
       pictogram: 'chats',
     }) +

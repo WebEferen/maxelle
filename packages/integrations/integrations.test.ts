@@ -34,7 +34,7 @@ function firstText(result: unknown): string {
   return first.text;
 }
 async function fixture(t: TestContext, options: ServerOptions = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'jinx-test-'));
+  const dir = await mkdtemp(join(tmpdir(), 'maxelle-test-'));
   const start = () => startServer({ dataDir: dir, port: 0, ...options });
   let runtime = await start();
   const base = () => `http://127.0.0.1:${runtime.address.port}`;
@@ -101,7 +101,7 @@ test('real loopback HTTP accepts only signed webhook bytes, deduplicates across 
   );
   assert.equal((await app.request('POST', '/v1/integrations/gh-hook/test', {})).data.ok, false);
   const raw =
-    '{"action":"opened", "repository":{"full_name":"team/jinx"}, "issue":{"number":11,"body":"RAW_TEXT_SHOULD_NOT_PERSIST"}}';
+    '{"action":"opened", "repository":{"full_name":"team/maxelle"}, "issue":{"number":11,"body":"RAW_TEXT_SHOULD_NOT_PERSIST"}}';
   const sign = (text: string) =>
     'sha256=' + createHmac('sha256', secret).update(text).digest('hex');
   async function post(id: string, text: string, signature: string) {
@@ -126,7 +126,7 @@ test('real loopback HTTP accepts only signed webhook bytes, deduplicates across 
   assert.deepEqual(await (await post('d2', raw, sign(raw))).json(), { accepted: false });
   const events = records((await app.request('GET', '/v1/inbox')).data.events);
   assert.equal(events.length, 1);
-  assert.equal(events[0].summary, 'team/jinx · issues · opened · #11');
+  assert.equal(events[0].summary, 'team/maxelle · issues · opened · #11');
   assert.equal(events[0].deliveryId, 'd1');
   assert.equal((await app.request('POST', '/v1/integrations/gh-hook/test', {})).data.ok, true);
   for (const name of await readdir(app.dir)) {

@@ -1,4 +1,4 @@
-import { agendaForDay, type CalendarEvent, type Task, type Workspace } from '@jinx/core';
+import { agendaForDay, type CalendarEvent, type Task, type Workspace } from '@maxelle/core';
 import type { TaskScope } from '../types.js';
 import { evidencePanel } from '../issue-automation.js';
 import {
@@ -9,7 +9,7 @@ import {
   selectField,
   input,
   field,
-} from '@jinx/design-system';
+} from '@maxelle/design-system';
 import { dateKey, localDate, shiftDay, prettyDate, instantInput } from '../view-helpers.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
 
@@ -242,7 +242,7 @@ export function editorDialog(
       input({ type: 'datetime-local', name: 'reminder', value: instantInput(r.reminderAt || '') }),
     ) +
     (!s.settings.notifications
-      ? '<p class="small muted">Enable notifications in Settings to receive reminders while Jinx is open.</p>'
+      ? '<p class="small muted">Enable notifications in Settings to receive reminders while Maxelle is open.</p>'
       : '') +
     (task && record?.id ? evidencePanel(s, record.id) : '') +
     (r.source ? button('source', 'Open source conversation', r.source.roomId, 'text-button') : '') +

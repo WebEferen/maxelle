@@ -1,5 +1,5 @@
-import { providerDescriptors } from '@jinx/providers/catalog';
-import type { Workspace } from '@jinx/core';
+import { providerDescriptors } from '@maxelle/providers/catalog';
+import type { Workspace } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import { automationCard } from '../issue-automation.js';
 import {
@@ -10,12 +10,12 @@ import {
   field,
   selectField,
   titleBlock,
-} from '@jinx/design-system';
+} from '@maxelle/design-system';
 import { button, submit } from './shared.js';
 
 export function welcome(s: Workspace) {
   return (
-    '<main class="setup"><div class="setup-body"><img class="welcome-art" src="./assets/jinx.svg" alt=""><span class="eyebrow">Jinx</span><h1>What’s your name?</h1><p class="muted">This is how your team will address you.</p><form id="profile-form" class="stack">' +
+    '<main class="setup"><div class="setup-body"><img class="welcome-art" src="./assets/maxelle.svg" alt=""><span class="eyebrow">Maxelle</span><h1>What’s your name?</h1><p class="muted">This is how your team will address you.</p><form id="profile-form" class="stack">' +
     profileFields(s) +
     controlButton({
       type: 'submit',
@@ -95,7 +95,7 @@ export function settingsView(s: Workspace, ui: UIState, native: boolean) {
         '</div></form></div>'
       : '') +
     '</div>' +
-    '<div class="card stack"><h2>Reminders</h2><p class="small muted">While Jinx is open, it checks due reminders. Notifications display the task or event title.</p>' +
+    '<div class="card stack"><h2>Reminders</h2><p class="small muted">While Maxelle is open, it checks due reminders. Notifications display the task or event title.</p>' +
     button('notifications', notifications ? 'Turn off notifications' : 'Enable notifications') +
     '</div>' +
     automationCard(s, native) +
@@ -106,7 +106,7 @@ export function providerHint(provider: string, native: boolean) {
   if (!native)
     return 'You can save notes in the browser preview. Model replies and API keys are available in the desktop app.';
   if (provider === 'claude-sdk')
-    return 'Start Jinx with ANTHROPIC_API_KEY configured. Sending a turn shares your profile and recent conversation with Anthropic through the Claude Agent SDK.';
+    return 'Start Maxelle with ANTHROPIC_API_KEY configured. Sending a turn shares your profile and recent conversation with Anthropic through the Claude Agent SDK.';
   if (provider === 'codex-sdk')
     return 'Uses your saved OpenAI key or CODEX_API_KEY. Sending a turn shares your profile and recent conversation with OpenAI through the Codex SDK.';
   return provider === 'openai'

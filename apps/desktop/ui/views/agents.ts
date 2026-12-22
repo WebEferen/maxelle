@@ -1,5 +1,5 @@
-import type { Agent } from '@jinx/core';
-import { escapeText as e, field, input } from '@jinx/design-system';
+import type { Agent } from '@maxelle/core';
+import { escapeText as e, field, input } from '@maxelle/design-system';
 import { agentArt } from '../view-helpers.js';
 import { button, submit } from './shared.js';
 

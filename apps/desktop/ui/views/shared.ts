@@ -1,5 +1,5 @@
-import type { Agent, Workspace } from '@jinx/core';
-import { escapeText as e, action as btn, button as controlButton } from '@jinx/design-system';
+import type { Agent, Workspace } from '@maxelle/core';
+import { escapeText as e, action as btn, button as controlButton } from '@maxelle/design-system';
 import { agentArt } from '../view-helpers.js';
 
 export const button = (cmd: string, text: string, id = '', css = 'soft') =>
@@ -16,7 +16,7 @@ export const findAgent = (s: Workspace, id: string) => s.agents.find((a) => a.id
 
 export function face(agent: Agent | undefined, small = false) {
   const classes = 'studio-face' + (small ? ' studio-face-small' : '');
-  if (agent && ['jinx', 'mira', 'niko'].includes(agent.id))
+  if (agent && ['maxelle', 'mira', 'niko'].includes(agent.id))
     return '<span class="' + classes + '"><img alt="" src="' + agentArt(agent.id) + '"></span>';
   return (
     '<span class="' +

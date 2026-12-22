@@ -1,7 +1,7 @@
 use keyring::{Entry, Error as KeyError};
 use serde::Serialize;
 
-const KEY_SERVICE: &str = "app.jinx.team";
+const KEY_SERVICE: &str = "app.maxelle.desktop";
 const KEY_ACCOUNT: &str = "openai-api";
 const STORE_ERROR: &str = "Could not open the system credential store. Unlock it and try again.";
 const ABSENT_KEY: &str = "Add your OpenAI API key in Settings.";

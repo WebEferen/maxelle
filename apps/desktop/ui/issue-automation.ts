@@ -5,12 +5,12 @@ import {
   evidenceForTask,
   isGitHubWebhook,
   issueRule,
-} from '@jinx/core/rules';
-import type { ReceivedEvent, RuleSource } from '@jinx/core/rules';
-import type { Workspace } from '@jinx/core';
+} from '@maxelle/core/rules';
+import type { ReceivedEvent, RuleSource } from '@maxelle/core/rules';
+import type { Workspace } from '@maxelle/core';
 import type { IntegrationContext } from './types.js';
-import { integrationRequest } from '@jinx/desktop-platform';
-import { action, escapeText, selectField } from '@jinx/design-system';
+import { integrationRequest } from '@maxelle/desktop-platform';
+import { action, escapeText, selectField } from '@maxelle/design-system';
 
 let pollInProgress = false;
 let serviceUnavailable = false;
@@ -30,7 +30,7 @@ export function automationCard(state: Workspace, native: boolean) {
         '</p>'
       : '<p class="small muted">Rule is off.</p>') +
     (found && serviceUnavailable
-      ? '<p class="small muted">The local event service is unavailable. Jinx will check again.</p>'
+      ? '<p class="small muted">The local event service is unavailable. Maxelle will check again.</p>'
       : '') +
     (native
       ? '<div class="actions">' +

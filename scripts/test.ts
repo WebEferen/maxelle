@@ -9,17 +9,17 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 // Resolve these through Node's workspace package exports, outside the TS aliases
 // used by the desktop bundler. This detects missing files and transitive imports.
 const publicModules = {
-  '@jinx/core': 'createWorkspace',
-  '@jinx/core/rules': 'applyIssueInbox',
-  '@jinx/design-system': 'installControls',
-  '@jinx/providers': 'createRegistry',
-  '@jinx/providers/registry': 'validateTurn',
-  '@jinx/providers/catalog': 'providerDescriptors',
-  '@jinx/providers/api': 'openaiAdapter',
-  '@jinx/providers/agents': 'codexAdapter',
-  '@jinx/integrations': 'startServer',
-  '@jinx/integrations/contracts': 'isConnectorKind',
-  '@jinx/integrations/catalog': 'createConnectorRegistry',
+  '@maxelle/core': 'createWorkspace',
+  '@maxelle/core/rules': 'applyIssueInbox',
+  '@maxelle/design-system': 'installControls',
+  '@maxelle/providers': 'createRegistry',
+  '@maxelle/providers/registry': 'validateTurn',
+  '@maxelle/providers/catalog': 'providerDescriptors',
+  '@maxelle/providers/api': 'openaiAdapter',
+  '@maxelle/providers/agents': 'codexAdapter',
+  '@maxelle/integrations': 'startServer',
+  '@maxelle/integrations/contracts': 'isConnectorKind',
+  '@maxelle/integrations/catalog': 'createConnectorRegistry',
 };
 for (const [specifier, symbol] of Object.entries(publicModules)) {
   const entry = import.meta.resolve(specifier);
@@ -28,7 +28,7 @@ for (const [specifier, symbol] of Object.entries(publicModules)) {
   assert.ok(typeof namespace === 'object' && namespace !== null && symbol in namespace, specifier);
 }
 assert.ok(
-  (await stat(fileURLToPath(import.meta.resolve('@jinx/design-system/controls.css')))).isFile(),
+  (await stat(fileURLToPath(import.meta.resolve('@maxelle/design-system/controls.css')))).isFile(),
 );
 
 const tests: string[] = [];

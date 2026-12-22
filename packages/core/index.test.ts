@@ -11,7 +11,7 @@ function conversation(): core.Workspace {
   const room = core.createRoom(start, {
     id: 'room-1',
     title: 'Walk',
-    agentIds: ['jinx'],
+    agentIds: ['maxelle'],
     createdAt: now,
   });
   return core.addMessage(room, 'room-1', {
@@ -31,7 +31,7 @@ test('profile and team conferencing preserve all messages', () => {
     role: 'Travel',
     instructions: 'Ask one question.',
   });
-  state = core.inviteAgents(state, 'room-1', ['jinx', 'mira', 'ada', 'mira']);
+  state = core.inviteAgents(state, 'room-1', ['maxelle', 'mira', 'ada', 'mira']);
   state = core.addMessage(state, 'room-1', {
     id: 'm2',
     role: 'assistant',
@@ -39,8 +39,8 @@ test('profile and team conferencing preserve all messages', () => {
     text: 'When are you leaving?',
     createdAt: now,
   });
-  assert.deepEqual(original.rooms[0].agentIds, ['jinx']);
-  assert.deepEqual(state.rooms[0].agentIds, ['jinx', 'mira', 'ada']);
+  assert.deepEqual(original.rooms[0].agentIds, ['maxelle']);
+  assert.deepEqual(state.rooms[0].agentIds, ['maxelle', 'mira', 'ada']);
   assert.deepEqual(
     state.rooms[0].messages.map((message) => message.id),
     ['message-1', 'm2'],
@@ -140,7 +140,7 @@ test('validation rejects invalid dates, reversed intervals and excludes secrets 
   for (const provider of ['claude-sdk', 'codex-sdk', 'custom-model'])
     assert.equal(core.setSettings(state, { provider }).settings.provider, provider);
   assert.equal(core.createWorkspace().profile.name, '');
-  assert.equal(core.createWorkspace().agents[0].name, 'Jinx');
+  assert.equal(core.createWorkspace().agents[0].name, 'Maxelle');
 });
 
 test('workspace decoder retains valid relations, limits fields, and restores the legacy reminder default', () => {

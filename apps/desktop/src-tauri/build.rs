@@ -14,5 +14,5 @@ fn main() {
         "voice_transcribe",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
-        .expect("cannot build Jinx's desktop manifest");
+        .expect("cannot build Maxelle's desktop manifest");
 }

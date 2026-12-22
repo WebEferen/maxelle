@@ -1,4 +1,4 @@
-import { createWorkspace, type Workspace } from '@jinx/core';
+import { createWorkspace, type Workspace } from '@maxelle/core';
 import { loadWorkspace, saveWorkspace } from '../bridge/platform.js';
 
 type Change = (workspace: Workspace) => Workspace;

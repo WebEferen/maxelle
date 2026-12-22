@@ -6,7 +6,7 @@ import {
   type InstalledIntegration,
   type InstallResult,
   type ReadTool,
-} from '@jinx/integrations/contracts';
+} from '@maxelle/integrations/contracts';
 
 function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
   return (

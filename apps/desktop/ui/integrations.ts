@@ -1,11 +1,11 @@
-import { integrationRequest, native } from '@jinx/desktop-platform';
+import { integrationRequest, native } from '@maxelle/desktop-platform';
 import {
   isObject,
   type ConnectorCatalogEntry,
   type InboxEvent,
   type InstalledIntegration,
   type ReadTool,
-} from '@jinx/integrations/contracts';
+} from '@maxelle/integrations/contracts';
 import {
   action,
   button as controlButton,
@@ -15,7 +15,7 @@ import {
   input as controlInput,
   titleBlock,
   toggle,
-} from '@jinx/design-system';
+} from '@maxelle/design-system';
 import type { IntegrationContext } from './types.js';
 import {
   confirmRemoval,
@@ -109,7 +109,7 @@ export async function loadIntegrations(ctx: IntegrationContext): Promise<void> {
   } catch {
     if (generation !== request) return;
     status = 'failed';
-    problem = 'Jinx could not reach the integrations service on this computer.';
+    problem = 'Maxelle could not reach the integrations service on this computer.';
   }
   ctx.render();
 }
@@ -332,7 +332,7 @@ function showWebhookSetup(ctx: IntegrationContext, record: InstalledIntegration,
     'Configure the webhook',
     `<div class="integration-detail"><p>${github ? 'In your repository settings, add a webhook that forwards signed GitHub events to this route.' : 'Configure the event sender to deliver signed events to this route.'} Remote senders require a public HTTPS ingress.</p>
     <div><strong>Payload route</strong><code>${e(record.webhookPath)}</code></div>
-    <p class="small muted">${github ? 'Select application/json and the GitHub event types you want to receive.' : 'Use the signing format specified by the event sender and the Jinx integration.'}</p>
+    <p class="small muted">${github ? 'Select application/json and the GitHub event types you want to receive.' : 'Use the signing format specified by the event sender and the Maxelle integration.'}</p>
     ${field('Signing secret · shown once', controlInput({ type: 'password', attrs: { id: 'integration-once-secret', readonly: true, autocomplete: 'off' } }))}
     <div class="integration-detail-actions">${button('reveal-secret', 'Show secret')}${button('copy-secret', 'Copy secret')}${action('close', 'Done', { className: 'primary' })}</div></div>`,
   );

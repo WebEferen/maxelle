@@ -1,5 +1,5 @@
-import type { Agent, Workspace } from '@jinx/core';
-import { button, escapeText as e, icon, menu } from '@jinx/design-system';
+import type { Agent, Workspace } from '@maxelle/core';
+import { button, escapeText as e, icon, menu } from '@maxelle/design-system';
 import { agentArt, dateKey, prettyDate } from './view-helpers.js';
 
 type AgendaRow = {
@@ -24,7 +24,7 @@ type PlannerSection = {
 
 function portrait(agent: Agent, className: string): string {
   const known = [agent.id, agent.name.toLowerCase()].find((id) =>
-    ['jinx', 'mira', 'niko'].includes(id),
+    ['maxelle', 'mira', 'niko'].includes(id),
   );
   if (known) return `<img class="${className}" src="${agentArt(known)}" alt="" draggable="false">`;
   const initial = Array.from((agent?.name || 'A').trim())[0] || 'A';

@@ -43,5 +43,5 @@ server.on('error', (error) => {
 server.listen(port, '127.0.0.1', () => {
   const address = server.address();
   if (address && typeof address !== 'string')
-    console.log('Jinx · http://127.0.0.1:' + address.port);
+    console.log('Maxelle · http://127.0.0.1:' + address.port);
 });

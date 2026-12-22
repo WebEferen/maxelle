@@ -52,7 +52,7 @@ function childEnvironment(dir: string): Record<string, string> {
 }
 
 async function isolatedTurn(run: (root: string, work: string) => Promise<string>): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'jinx-model-'));
+  const root = await mkdtemp(join(tmpdir(), 'maxelle-model-'));
   try {
     const work = join(root, 'work');
     await Promise.all([mkdir(work), mkdir(join(root, 'scratch')), mkdir(join(root, 'codex'))]);
@@ -75,7 +75,7 @@ export function claudeAdapter(
     async generate({ model, messages }, { signal }) {
       const key = process.env.ANTHROPIC_API_KEY;
       if (!key)
-        throw new Error('Set ANTHROPIC_API_KEY for the Jinx process to use Claude Agent SDK.');
+        throw new Error('Set ANTHROPIC_API_KEY for the Maxelle process to use Claude Agent SDK.');
       const { query } = await load();
       return isolatedTurn(async (root, work) => {
         const abortController = new AbortController();
@@ -129,7 +129,7 @@ export function codexAdapter(load: CodexLoader = () => import('@openai/codex-sdk
     id: 'codex-sdk',
     async generate({ model, messages }, { apiKey, signal }) {
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
-      if (!key) throw new Error('Add an OpenAI API key or set CODEX_API_KEY for Jinx.');
+      if (!key) throw new Error('Add an OpenAI API key or set CODEX_API_KEY for Maxelle.');
       const { Codex } = await load();
       return isolatedTurn(async (root, work) => {
         const codex = new Codex({

@@ -16,7 +16,7 @@ const navigation = [
   ],
 ] as const satisfies readonly (readonly (readonly [NavigationPage, string])[])[];
 
-const preference = 'jinx.navigation.expanded';
+const preference = 'maxelle.navigation.expanded';
 export function readSidebarPreference(): boolean {
   try {
     return localStorage.getItem(preference) === 'true';
@@ -52,8 +52,8 @@ export function desktopShell(page: Page, expanded: boolean, content: string): st
     .join('');
   return `<div class="workspace-shell" data-expanded="${expanded}">
     <aside class="dock-slot" aria-label="Workspace"><div class="workspace-dock">
-      <button class="dock-brand" data-action="go" data-id="team" aria-label="Jinx home">
-        <img src="./assets/jinx-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Jinx</span>
+      <button class="dock-brand" data-action="go" data-id="team" aria-label="Maxelle home">
+        <img src="./assets/maxelle-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Maxelle</span>
       </button>
       <nav class="dock-navigation" id="workspace-navigation" aria-label="Main navigation">${groups}</nav>
       <button type="button" class="dock-link dock-toggle" data-action="toggle-sidebar" aria-label="${name}"

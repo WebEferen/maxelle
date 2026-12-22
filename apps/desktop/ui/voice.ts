@@ -1,5 +1,5 @@
-import { voiceStart, voiceStop, voiceDiscard, voiceTranscribe } from '@jinx/desktop-platform';
-import { action as button } from '@jinx/design-system';
+import { voiceStart, voiceStop, voiceDiscard, voiceTranscribe } from '@maxelle/desktop-platform';
+import { action as button } from '@maxelle/design-system';
 import type { VoiceContext } from './types.js';
 
 type VoicePhase =
@@ -84,7 +84,7 @@ export async function voiceAction(action: string, ctx: VoiceContext) {
       active.phase = 'recording';
       ctx.modal(
         'Recording…',
-        '<div class="turn-wait"><img class="speaking-art" src="./assets/jinx.svg" alt=""><span>Microphone active · up to ' +
+        '<div class="turn-wait"><img class="speaking-art" src="./assets/maxelle.svg" alt=""><span>Microphone active · up to ' +
           Number(maxSeconds) +
           ' seconds</span></div><div class="actions">' +
           button('close', 'Discard') +

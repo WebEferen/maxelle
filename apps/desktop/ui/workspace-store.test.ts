@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWorkspace, setProfile, type Workspace } from '@jinx/core';
+import { createWorkspace, setProfile, type Workspace } from '@maxelle/core';
 import type { SavedWorkspace, Revision } from '../bridge/platform.js';
 import { WorkspaceStore } from './workspace-store.js';
 

@@ -41,7 +41,7 @@ impl Store {
             0 => migration.execute_batch(SCHEMA)?,
             1 => (),
             _ => {
-                return Err(io::Error::other("Jinx requires a newer app for this database").into())
+                return Err(io::Error::other("Maxelle requires a newer app for this database").into())
             }
         }
         migration.commit()?;

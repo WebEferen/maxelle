@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Workspace, native reminders and user-configured models for the bundled Jinx UI.",
+  "description": "Workspace, native reminders and user-configured models for the bundled Maxelle UI.",
   "windows": [
     "main"
   ],

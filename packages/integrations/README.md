@@ -1,6 +1,6 @@
-# Jinx integrations
+# Maxelle integrations
 
-Jinx can call read-only MCP tools and receive signed webhooks. The desktop app launches a bundled Node runtime on `127.0.0.1:47831`. Open **Integrations** to configure a source, test the connection, inspect tools or review incoming events.
+Maxelle can call read-only MCP tools and receive signed webhooks. The desktop app launches a bundled Node runtime on `127.0.0.1:47831`. Open **Integrations** to configure a source, test the connection, inspect tools or review incoming events.
 
 ## Run from source
 
@@ -9,16 +9,16 @@ Use Node.js 24 or later. From the monorepo root, these commands start the standa
 ```sh
 npm ci --include=optional
 npm run compile
-npm start --workspace @jinx/integrations
+npm start --workspace @maxelle/integrations
 ```
 
 The standalone service and the desktop runtime use the same port. Stop the standalone service before opening the desktop app. For a desktop development build, `npm run runtime:prepare` stages the model adapters, MCP SDK and Node executable for the build machine’s platform. Distributed installers contain this prepared runtime. `npm test` includes the signed webhook and Streamable HTTP protocol tests.
 
 ## Add an MCP service
 
-**GitHub MCP** accepts a scoped GitHub bearer token. **Microsoft Learn** supports anonymous documentation queries. Choose **Custom MCP** for a server with its own public HTTPS endpoint. Jinx uses Streamable HTTP, requires port 443, pins each connection to a validated public DNS answer and rejects redirects, URL credentials, query strings and fragments. The bearer for an installed source stays in runtime memory and can be re-entered after restart. OAuth flows and local stdio transports require a new adapter.
+**GitHub MCP** accepts a scoped GitHub bearer token. **Microsoft Learn** supports anonymous documentation queries. Choose **Custom MCP** for a server with its own public HTTPS endpoint. Maxelle uses Streamable HTTP, requires port 443, pins each connection to a validated public DNS answer and rejects redirects, URL credentials, query strings and fragments. The bearer for an installed source stays in runtime memory and can be re-entered after restart. OAuth flows and local stdio transports require a new adapter.
 
-For a reusable preset, point `JINX_CONNECTORS_FILE` to an absolute JSON file and restart the process that launches the runtime. Replace the illustrative host and tool name with values supplied by the service operator.
+For a reusable preset, point `MAXELLE_CONNECTORS_FILE` to an absolute JSON file and restart the process that launches the runtime. Replace the illustrative host and tool name with values supplied by the service operator.
 
 ```json
 [
@@ -48,7 +48,7 @@ The SQLite inbox retains the newest 500 normalized events across sources. The ru
 
 ## Local control API
 
-The desktop bridge reads `control-token` from the `integrations` directory inside Tauri’s app data directory. The standalone service defaults to `.jinx/integrations` under the current user’s home directory and honors `JINX_INTEGRATIONS_DIR`. Both keep `integrations.sqlite3` there. POSIX permissions are `0700` for the directory and `0600` for the token and database. On Windows, use a directory with a user-private ACL. Control requests require a local `Host`, no `Origin` header and `Authorization: Bearer <control-token>`. Webhooks authenticate separately. [Native bridge](../../apps/desktop/src-tauri/src/runtime.rs)
+The desktop bridge reads `control-token` from the `integrations` directory inside Tauri’s app data directory. The standalone service defaults to `.maxelle/integrations` under the current user’s home directory and honors `MAXELLE_INTEGRATIONS_DIR`. Both keep `integrations.sqlite3` there. POSIX permissions are `0700` for the directory and `0600` for the token and database. On Windows, use a directory with a user-private ACL. Control requests require a local `Host`, no `Origin` header and `Authorization: Bearer <control-token>`. Webhooks authenticate separately. [Native bridge](../../apps/desktop/src-tauri/src/runtime.rs)
 
 | Method and path | Request or result |
 | --- | --- |

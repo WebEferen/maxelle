@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Jinx uses the microphone when you start dictating a message.</string>
+	<string>Maxelle uses the microphone when you start dictating a message.</string>
 </dict>
 </plist>

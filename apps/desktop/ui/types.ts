@@ -1,4 +1,4 @@
-import type { Source, Workspace } from '@jinx/core';
+import type { Source, Workspace } from '@maxelle/core';
 
 export const routes = ['team', 'chats', 'calendar', 'tasks', 'integrations', 'settings'] as const;
 export type NavigationPage = (typeof routes)[number];

@@ -1,5 +1,5 @@
-import type { Agent, Room, Workspace } from '@jinx/core';
-import type { ModelMessage } from '@jinx/providers/registry';
+import type { Agent, Room, Workspace } from '@maxelle/core';
+import type { ModelMessage } from '@maxelle/providers/registry';
 
 export function conversationContext(
   workspace: Workspace,

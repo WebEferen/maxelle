@@ -23,8 +23,8 @@ export { parseWorkspace } from './decode.js';
 // are UTC instants; travelling never changes when an existing reminder fires.
 const initialAgents: Agent[] = [
   {
-    id: 'jinx',
-    name: 'Jinx',
+    id: 'maxelle',
+    name: 'Maxelle',
     role: 'Coordinator',
     instructions: 'Clarify ideas, ask about intent, and involve the right teammates.',
   },

@@ -1,10 +1,10 @@
-<img src="docs/brand/jinx-avatar.png" alt="Jinx" width="104">
+<img src="docs/brand/maxelle-avatar.png" alt="Maxelle" width="104">
 
-# Jinx
+# Maxelle
 
-Jinx 0.1.1 is a desktop app for a personal team of AI assistants. Start a conversation with Mira, invite Jinx or Niko into the same room, and turn a message into a task. Give the task a date and it appears on the calendar with a link back to its source. Rooms, profiles and the planner are stored on your computer.
+Maxelle 0.1.1 is a desktop app for a personal team of AI assistants. Start a conversation with Mira, invite Maxelle or Niko into the same room, and turn a message into a task. Give the task a date and it appears on the calendar with a link back to its source. Rooms, profiles and the planner are stored on your computer.
 
-![Jinx desktop workspace and agent, conversation, planner and integration controls](docs/media/jinx-desktop.gif)
+![Maxelle desktop workspace and agent, conversation, planner and integration controls](docs/media/maxelle-desktop.gif)
 
 ## Try the workspace
 
@@ -46,9 +46,9 @@ The webhook receiver listens on loopback. GitHub needs an HTTPS ingress that for
 
 | Settings option | Configuration |
 | --- | --- |
-| **Ollama** | Start Ollama locally and download a model, such as `ollama pull llama3.2`. Jinx verifies that the local daemon reports model weights. |
+| **Ollama** | Start Ollama locally and download a model, such as `ollama pull llama3.2`. Maxelle verifies that the local daemon reports model weights. |
 | **OpenAI API** | Save an OpenAI key in Settings and select a Chat Completions–compatible model. The desktop stores the key in the OS credential store. |
-| **Claude Agent SDK** | Set `ANTHROPIC_API_KEY` in the environment that launches Jinx. Select an available Claude model or alias. |
+| **Claude Agent SDK** | Set `ANTHROPIC_API_KEY` in the environment that launches Maxelle. Select an available Claude model or alias. |
 | **Codex SDK** | Use the saved OpenAI key or supply `CODEX_API_KEY` to the process. Select a model available to that API account. |
 
 When you send a cloud turn, the service receives the profile, instructions for the selected agent and recent room history. Saving a note makes no immediate model request. The note becomes part of the room history for subsequent turns.

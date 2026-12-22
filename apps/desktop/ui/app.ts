@@ -1,4 +1,4 @@
-import * as core from '@jinx/core';
+import * as core from '@maxelle/core';
 import {
   native,
   providerStatus,
@@ -7,8 +7,8 @@ import {
   reply,
   notifyReminder,
   requestNotifications,
-} from '@jinx/desktop-platform';
-import { providerDescriptors } from '@jinx/providers/catalog';
+} from '@maxelle/desktop-platform';
+import { providerDescriptors } from '@maxelle/providers/catalog';
 import {
   integrationAction,
   integrationSubmit,
@@ -21,13 +21,13 @@ import { homeView } from './home.js';
 import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
 import * as views from './views.js';
 
-import type { Task, CalendarEvent, Workspace } from '@jinx/core';
+import type { Task, CalendarEvent, Workspace } from '@maxelle/core';
 import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js';
 import { isNavigationPage } from './types.js';
 import { desktopShell, readSidebarPreference, writeSidebarPreference } from './navigation.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext } from './conversation-context.js';
-import { installControls } from '@jinx/design-system';
+import { installControls } from '@maxelle/design-system';
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -42,8 +42,8 @@ const ui: UIState = {
   native,
   page: 'team',
   roomId: '',
-  selected: 'jinx',
-  speaker: 'jinx',
+  selected: 'maxelle',
+  speaker: 'maxelle',
   day: dateKey(),
   scope: 'open',
   drafts: new Map<string, string>(),
@@ -266,7 +266,7 @@ async function checkReminders() {
       if (!store.current.settings.notifications) break;
       await notifyReminder({
         reminderId: item.id,
-        title: 'Jinx · ' + (item.kind === 'task' ? 'Task' : 'Event'),
+        title: 'Maxelle · ' + (item.kind === 'task' ? 'Task' : 'Event'),
         body: item.title,
       });
       await commit((s) => core.markReminderDelivered(s, item.id));
@@ -631,7 +631,7 @@ window.addEventListener('focus', () => {
   checkIssueRule();
 });
 window.addEventListener('storage', (ev) => {
-  if (!native && (ev.key === null || ev.key?.startsWith('jinx.'))) checkReminders();
+  if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
 });
 async function init() {
   await store.load();

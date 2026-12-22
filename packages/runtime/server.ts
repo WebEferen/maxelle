@@ -17,8 +17,8 @@ const publicErrors = new Set([
   'Add an OpenAI API key in Settings.',
   'Choose a model downloaded to this computer.',
   'The local server did not confirm local model weights.',
-  'Set ANTHROPIC_API_KEY for the Jinx process to use Claude Agent SDK.',
-  'Add an OpenAI API key or set CODEX_API_KEY for Jinx.',
+  'Set ANTHROPIC_API_KEY for the Maxelle process to use Claude Agent SDK.',
+  'Add an OpenAI API key or set CODEX_API_KEY for Maxelle.',
   'Conversation exceeds the context limit.',
   'Send between 1 and 96 messages.',
   'Invalid message in conversation.',
@@ -60,7 +60,7 @@ async function modelReply(input: unknown): Promise<ModelReply> {
 }
 
 const server = await startServer({ modelReply });
-process.stdout.write('JINX_RUNTIME_READY\n');
+process.stdout.write('MAXELLE_RUNTIME_READY\n');
 let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
@@ -70,7 +70,7 @@ async function stop(): Promise<void> {
   process.exitCode = 0;
 }
 for (const name of ['SIGTERM', 'SIGINT'] as const) process.once(name, stop);
-if (process.env.JINX_NATIVE_CHILD === '1') {
+if (process.env.MAXELLE_NATIVE_CHILD === '1') {
   process.stdin.resume();
   process.stdin.on('end', stop);
 }

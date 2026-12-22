@@ -124,7 +124,7 @@ function decodeManifest(entry: unknown): McpDefinition {
 
 export function createConnectorRegistry(
   additional: readonly ConnectorDefinition[] = [],
-  manifestFile = process.env.JINX_CONNECTORS_FILE,
+  manifestFile = process.env.MAXELLE_CONNECTORS_FILE,
 ): ConnectorRegistry {
   const manifests = new Map<string, ConnectorManifest>();
   function register(value: ConnectorDefinition) {

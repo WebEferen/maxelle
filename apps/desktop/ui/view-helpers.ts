@@ -1,5 +1,5 @@
-import { escapeText } from '@jinx/design-system';
-import type { Agent } from '@jinx/core';
+import { escapeText } from '@maxelle/design-system';
+import type { Agent } from '@maxelle/core';
 
 export {
   action,
@@ -15,8 +15,8 @@ export {
   selectField,
   titleBlock,
   toggle,
-} from '@jinx/design-system';
-export type { IconName } from '@jinx/design-system';
+} from '@maxelle/design-system';
+export type { IconName } from '@maxelle/design-system';
 
 export function dateKey(date: Date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -51,7 +51,7 @@ export function instantInput(iso: string): string {
 }
 
 export function agentArt(id?: string): string {
-  return './assets/' + (id === 'mira' || id === 'niko' ? id : 'jinx') + '.svg';
+  return './assets/' + (id === 'mira' || id === 'niko' ? id : 'maxelle') + '.svg';
 }
 
 export function avatar(agent?: Pick<Agent, 'id'>): string {

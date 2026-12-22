@@ -133,7 +133,7 @@ async function materializeLinks(directory: string, modules: string): Promise<voi
 
 async function checkVendors(target: string): Promise<void> {
   const node = join(target, nodeName);
-  const scratch = await mkdtemp(join(tmpdir(), 'jinx-sdk-check-'));
+  const scratch = await mkdtemp(join(tmpdir(), 'maxelle-sdk-check-'));
   const localHome = join(scratch, 'home');
   const temp = join(scratch, 'tmp');
   await Promise.all([mkdir(localHome), mkdir(temp)]);

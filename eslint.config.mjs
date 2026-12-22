@@ -21,7 +21,7 @@ export default defineConfig([
           patterns: [
             {
               group: [
-                '@jinx/*',
+                '@maxelle/*',
                 'node:*',
                 '../*',
                 'openai',
@@ -53,9 +53,9 @@ export default defineConfig([
                 '@anthropic-ai/*',
                 '@openai/*',
                 '@modelcontextprotocol/*',
-                '@jinx/runtime',
-                '@jinx/providers/api',
-                '@jinx/providers/agents',
+                '@maxelle/runtime',
+                '@maxelle/providers/api',
+                '@maxelle/providers/agents',
               ],
               message: 'Call the platform bridge for privileged operations.',
             },

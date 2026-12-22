@@ -69,7 +69,7 @@ export async function startServer({
   modelReply,
   host = '127.0.0.1',
   port = 47831,
-  dataDir = process.env.JINX_INTEGRATIONS_DIR || join(homedir(), '.jinx', 'integrations'),
+  dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
   createMcpClient,
   connectorManifests,
 }: ServerOptions = {}): Promise<RunningServer> {

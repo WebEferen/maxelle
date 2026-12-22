@@ -21,8 +21,8 @@ const event = (id: string, change: Partial<ReceivedEvent> = {}): ReceivedEvent =
   type: 'issues',
   action: 'opened',
   receivedAt: later,
-  repository: 'team/jinx',
-  summary: 'team/jinx · issues · opened · #11',
+  repository: 'team/maxelle',
+  summary: 'team/maxelle · issues · opened · #11',
   ...change,
 });
 const enable = (state = createWorkspace()) => configureIssueRule(state, config, [hook], start);
@@ -48,7 +48,7 @@ test('only new issues.opened from the selected, still installed source generate 
   assert.equal(state.tasks.length, 0);
   assert.equal(next.tasks.length, 1);
   assert.equal(next.tasks[0].agentId, 'mira');
-  assert.equal(next.tasks[0].title, 'Review team/jinx issue #11');
+  assert.equal(next.tasks[0].title, 'Review team/maxelle issue #11');
   const evidence = evidenceForTask(next, next.tasks[0].id);
   assert.ok(evidence);
   assert.equal(evidence.deliveryId, 'ok');

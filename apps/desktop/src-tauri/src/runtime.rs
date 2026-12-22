@@ -1,4 +1,4 @@
-//! The renderer can access only the bundled Jinx service and the routes below.
+//! The renderer can access only the bundled Maxelle service and the routes below.
 use reqwest::{redirect::Policy, Client, Method};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 const ORIGIN: &str = "http://127.0.0.1:47831";
-const READY: &[u8] = b"JINX_RUNTIME_READY";
+const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -73,7 +73,7 @@ impl IntegrationRuntime {
             .join("integrations");
         let mut process = self.process.lock().map_err(|_| "Runtime is unavailable.")?;
         if process.closing {
-            return Err("Jinx is closing.".into());
+            return Err("Maxelle is closing.".into());
         }
         let alive = if let Some(child) = process.child.as_mut() {
             child
@@ -134,7 +134,7 @@ fn runtime_assets(app: &AppHandle) -> Result<PathBuf, String> {
             return Ok(staged);
         }
     }
-    Err("The bundled integration runtime is missing. Rebuild or reinstall Jinx.".into())
+    Err("The bundled integration runtime is missing. Rebuild or reinstall Maxelle.".into())
 }
 
 impl Process {
@@ -159,8 +159,8 @@ impl Process {
         command
             .arg(resources.join("server.js"))
             .current_dir(resources)
-            .env("JINX_INTEGRATIONS_DIR", state_dir)
-            .env("JINX_NATIVE_CHILD", "1")
+            .env("MAXELLE_INTEGRATIONS_DIR", state_dir)
+            .env("MAXELLE_NATIVE_CHILD", "1")
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .stdin(Stdio::piped())
@@ -178,7 +178,7 @@ impl Process {
         self.child = Some(child);
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let reader = std::thread::Builder::new()
-            .name("jinx-runtime-readiness".into())
+            .name("maxelle-runtime-readiness".into())
             .spawn(move || {
                 if let Some(output) = output {
                     let mut stream = BufReader::new(output);

@@ -1,4 +1,4 @@
-# Jinx engineering architecture
+# Maxelle engineering architecture
 
 Version 0.1.1 ships one desktop client. The Tauri window renders a TypeScript UI in the system WebView. Rust handles device services. A supervised Node process gives the official model and MCP SDKs their native runtime. A browser preview uses the same screens and domain reducers with its own local database.
 

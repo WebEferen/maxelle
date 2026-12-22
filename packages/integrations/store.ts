@@ -127,7 +127,7 @@ export function openStore(dir: string, registry: ConnectorRegistry): Integration
   }
   function signingSecret(source: IntegrationRecord): string {
     return createHmac('sha256', controlToken)
-      .update(`jinx:webhook:v1:${source.id}:${source.nonce}`)
+      .update(`maxelle:webhook:v1:${source.id}:${source.nonce}`)
       .digest('base64url');
   }
   function install(input: JsonObject): InstallResult {

@@ -21,25 +21,25 @@
     "declaration": true,
     "baseUrl": ".",
     "paths": {
-      "@jinx/core": [
+      "@maxelle/core": [
         "packages/core/index.ts"
       ],
-      "@jinx/core/rules": [
+      "@maxelle/core/rules": [
         "packages/core/rules.ts"
       ],
-      "@jinx/design-system": [
+      "@maxelle/design-system": [
         "packages/design-system/controls.ts"
       ],
-      "@jinx/providers/catalog": [
+      "@maxelle/providers/catalog": [
         "packages/providers/catalog.ts"
       ],
-      "@jinx/providers/registry": [
+      "@maxelle/providers/registry": [
         "packages/providers/registry.ts"
       ],
-      "@jinx/desktop-platform": [
+      "@maxelle/desktop-platform": [
         "apps/desktop/bridge/platform.ts"
       ],
-      "@jinx/integrations/contracts": [
+      "@maxelle/integrations/contracts": [
         "packages/integrations/contracts.ts"
       ]
     },

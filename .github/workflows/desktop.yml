@@ -92,8 +92,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          dpkg-deb -x "$(find target-desktop/release/bundle/deb -name '*.deb' -print -quit)" "$RUNNER_TEMP/jinx-deb"
-          nodebin=$(find "$RUNNER_TEMP/jinx-deb" -path '*/runtime/node' -type f -print -quit)
+          dpkg-deb -x "$(find target-desktop/release/bundle/deb -name '*.deb' -print -quit)" "$RUNNER_TEMP/maxelle-deb"
+          nodebin=$(find "$RUNNER_TEMP/maxelle-deb" -path '*/runtime/node' -type f -print -quit)
           test -x "$nodebin"
           cd "$(dirname "$nodebin")"
           ./node --input-type=module -e "await import('@openai/codex-sdk'); await import('@anthropic-ai/claude-agent-sdk')"
@@ -110,7 +110,7 @@ jobs:
           node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude --version
       - uses: actions/upload-artifact@v4
         with:
-          name: Jinx-${{ matrix.label }}
+          name: Maxelle-${{ matrix.label }}
           path: ${{ matrix.artifact }}
           if-no-files-found: error
           retention-days: 7

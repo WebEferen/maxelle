@@ -1,5 +1,5 @@
-import { parseWorkspace, type Workspace } from '@jinx/core';
-import type { ModelTurn } from '@jinx/providers/registry';
+import { parseWorkspace, type Workspace } from '@maxelle/core';
+import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
   core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
@@ -53,7 +53,7 @@ function workspaceSnapshot(value: unknown): SavedWorkspace {
 }
 
 async function call(command: string, args?: Record<string, unknown>): Promise<unknown> {
-  if (!invoke) throw new Error('This feature needs the Jinx desktop application.');
+  if (!invoke) throw new Error('This feature needs the Maxelle desktop application.');
   return invoke(command, args);
 }
 
@@ -66,10 +66,10 @@ function previewDatabase(): Promise<IDBDatabase> {
   if (connection) return connection;
   connection = new Promise<IDBDatabase>((resolve, reject) => {
     if (!globalThis.indexedDB) {
-      reject(new Error('Local storage is unavailable. Open Jinx in its desktop application.'));
+      reject(new Error('Local storage is unavailable. Open Maxelle in its desktop application.'));
       return;
     }
-    const request = indexedDB.open('jinx-desktop-preview', 1);
+    const request = indexedDB.open('maxelle-desktop-preview', 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore('workspace');
       request.result.createObjectStore('receipts');

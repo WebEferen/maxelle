@@ -97,7 +97,7 @@ fn main() {
             voice::voice_transcribe,
         ])
         .build(tauri::generate_context!())
-        .expect("cannot start Jinx")
+        .expect("cannot start Maxelle")
         .run(|app, event| {
             let closing = matches!(&event, tauri::RunEvent::Exit)
                 || matches!(&event, tauri::RunEvent::WindowEvent {

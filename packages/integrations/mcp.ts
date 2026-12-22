@@ -184,7 +184,7 @@ export async function openMcpClient(
     fetch: transportFetch(url, deadline),
     requestInit: { headers },
   });
-  const client = new Client({ name: 'jinx-desktop', version: '0.1.0' }, { capabilities: {} });
+  const client = new Client({ name: 'maxelle-desktop', version: '0.1.0' }, { capabilities: {} });
   try {
     await client.connect(transport, { timeout: 10000 });
     return client;
