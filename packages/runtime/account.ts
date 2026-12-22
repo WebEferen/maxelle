@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { parseWorkspace } from '../core/index.js';
+import { parseWorkspace, reminders, type Workspace } from '../core/index.js';
 import { cloud } from '../sync/cloud.js';
 import { freshState, synchronize, type SyncAnswer, type SyncState } from '../sync/engine.js';
 import { createCode, openKeys } from '../sync/seal.js';
+import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 import { openInBrowser } from '../integrations/sign-in.js';
@@ -55,7 +56,7 @@ export function createAccount({
   let error = '';
   let renewal: Promise<Session> | undefined;
   let running = false;
-  let pending: { ticket: string; state: SyncState } | undefined;
+  let pending: { ticket: string; state: SyncState; workspace: Workspace } | undefined;
 
   const read = <T>(name: string): T | undefined => {
     const value = vault.get('account:' + name, cloud.origin);
@@ -68,7 +69,7 @@ export function createAccount({
   };
   const forgetCopy = () => {
     pending = undefined;
-    drop('code', 'state');
+    drop('code', 'state', 'alerts');
   };
 
   async function token(body: Record<string, string>): Promise<JsonObject> {
@@ -177,6 +178,27 @@ export function createAccount({
     }
   }
 
+  /** Tells the service when to wake the phone. What the reminder says is sealed. */
+  async function plan(workspace: Workspace): Promise<void> {
+    const now = new Date().toISOString();
+    const next = reminders(workspace)
+      .filter(({ at }) => at > now)
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .slice(0, limits.alerts);
+    const mark = createHash('sha256').update(JSON.stringify(next)).digest('base64url');
+    const code = read<string>('code');
+    if (!code || read('alerts') === mark) return;
+    const keys = await openKeys(code);
+    const alerts = await Promise.all(
+      next.map(async ({ id, kind, recordId, title, at }) => {
+        const name = await keys.name('alert:' + id);
+        return { id: name, due: at, sealed: await keys.seal(name, { kind, recordId, title, at }) };
+      }),
+    );
+    await call('POST', '/api/alerts', { proof: keys.proof, alerts });
+    write('alerts', mark);
+  }
+
   const steps: Record<string, (body: JsonObject) => unknown> = {
     'sign-in'() {
       if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
@@ -233,7 +255,7 @@ export function createAccount({
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
         error = '';
         const ticket = randomUUID();
-        pending = { ticket, state: result.state };
+        pending = { ticket, state: result.state, workspace: result.workspace };
         const changed = result.workspace !== workspace;
         return { ticket, changed, ...(changed ? { workspace: result.workspace } : {}) };
       } catch (reason) {
@@ -253,10 +275,13 @@ export function createAccount({
      * The workspace is saved, so this is what both sides agree on. Remembering it earlier would
      * make records that never reached the workspace look deleted.
      */
-    keep(body) {
+    async keep(body) {
       if (pending && pending.ticket === body.ticket) {
-        write('state', pending.state);
+        const { state, workspace } = pending;
+        write('state', state);
         pending = undefined;
+        // The data is safe already. Reminders for the phone go again with the next change.
+        await plan(workspace).catch(() => {});
       }
       return { ok: true };
     },

@@ -247,6 +247,7 @@ const cloud = new CloudSync({
   sync: cloudSync,
   keep: cloudKeep,
   current: () => store.current,
+  visible: () => document.hasFocus(),
   replace: async (before, next) => {
     let replaced = false;
     // Not through commit: what another device did is not this person's activity here.
@@ -1979,6 +1980,7 @@ async function init() {
   if (native) {
     updates.start();
     void cloud.start();
+    window.addEventListener('focus', () => cloud.returned());
   }
   await onFocus({
     mode(on) {

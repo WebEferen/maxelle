@@ -53,7 +53,7 @@ export const limits = {
   push: 200,
   account: 50_000_000,
   alerts: 200,
-  alert: 4000,
+  alert: 3000,
   devices: 10,
 } as const;
 
@@ -205,6 +205,94 @@ export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ pl
     );
     return { planned: alerts.length };
   });
+}
+
+const pushToken = /^Expo(?:nent)?PushToken\[[\w-]{1,120}\]$/;
+
+/** Remembers where to send this person's notifications. */
+export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ saved: true }> {
+  const body = object(input);
+  const proof = token(body.proof);
+  const id = token(body.id);
+  if (typeof body.token !== 'string' || !pushToken.test(body.token)) return refuse();
+  const push = JSON.stringify({ token: body.token });
+  return inTransaction(sql, async () => {
+    await account(sql, user, proof, false);
+    // A phone belongs to whoever signed in on it last.
+    await sql.query("delete from devices where push->>'token' = $1", [body.token]);
+    await sql.query(
+      `insert into devices (user_id, id, push) values ($1, $2, $3::jsonb)
+       on conflict (user_id, id) do update set push = excluded.push, created_at = now()`,
+      [user, id, push],
+    );
+    await sql.query(
+      `delete from devices where user_id = $1 and id not in
+       (select id from devices where user_id = $1 order by created_at desc limit $2)`,
+      [user, limits.devices],
+    );
+    return { saved: true };
+  });
+}
+
+export interface Push {
+  to: string;
+  title: string;
+  body: string;
+  sound: 'default';
+  priority: 'high';
+  mutableContent: true;
+  /** The phone opens this with the sync code and shows what is really due. */
+  data: { id: string; sealed: string };
+}
+/** Answers with the addresses that no longer exist. */
+export type SendPushes = (messages: Push[]) => Promise<string[]>;
+export const pushBatch = 100;
+
+/** Sends what is due. A failed send leaves the alert for the next run. */
+export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent: number }> {
+  let sent = 0;
+  for (let round = 0; round < 20; round++) {
+    const count = await inTransaction(sql, async () => {
+      const { rows } = await sql.query(
+        `delete from alerts where (user_id, id) in
+           (select user_id, id from alerts where due <= now() order by due limit $1 for update skip locked)
+         returning user_id, id, sealed, due > now() - interval '6 hours' as fresh`,
+        [pushBatch / limits.devices],
+      );
+      const fresh = rows.filter((row) => row.fresh);
+      if (!fresh.length) return rows.length;
+      const devices = (
+        await sql.query(
+          "select user_id, push->>'token' as token from devices where user_id = any($1::text[])",
+          [fresh.map((row) => row.user_id)],
+        )
+      ).rows;
+      const messages = fresh.flatMap((alert) =>
+        devices
+          .filter((device) => device.user_id === alert.user_id)
+          .map(
+            (device): Push => ({
+              to: String(device.token),
+              title: 'Maxelle',
+              body: 'You have a reminder.',
+              sound: 'default',
+              priority: 'high',
+              mutableContent: true,
+              data: { id: String(alert.id), sealed: String(alert.sealed) },
+            }),
+          ),
+      );
+      if (messages.length) {
+        const gone = await send(messages);
+        if (gone.length)
+          await sql.query("delete from devices where push->>'token' = any($1::text[])", [gone]);
+      }
+      sent += messages.length;
+      return rows.length;
+    });
+    if (!count) break;
+  }
+  return { sent };
 }
 
 export async function accountExists(sql: Sql, user: string): Promise<{ exists: boolean }> {

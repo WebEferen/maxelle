@@ -11,6 +11,7 @@ export interface CloudHost {
   /** Saves the merged workspace, unless the person changed something since `before`. */
   replace(before: Workspace, next: Workspace): Promise<boolean>;
   changed(): void;
+  visible(): boolean;
 }
 export interface CloudView extends CloudAccount {
   syncing: boolean;
@@ -20,6 +21,8 @@ export interface CloudView extends CloudAccount {
 
 const settle = 4000;
 const every = 60_000;
+/** The service sleeps between requests, so a window nobody looks at rarely wakes it. */
+const hidden = 30 * 60_000;
 const attempts = 4;
 
 /** Keeps this device and the encrypted copy in step while the person is signed in. */
@@ -47,6 +50,11 @@ export class CloudSync {
   /** After a change here. Several quick ones go together. */
   soon(): void {
     if (this.view.state === 'on' && !this.running) this.plan(this.delays.settle);
+  }
+
+  /** The person came back to the window. */
+  returned(): void {
+    if (this.view.state === 'on' && !this.running) this.plan(0);
   }
 
   private set(patch: Partial<CloudView>): void {
@@ -96,7 +104,7 @@ export class CloudSync {
     this.running ??= this.exchange().finally(() => {
       this.running = undefined;
       this.set({ syncing: false });
-      this.plan(this.delays.every);
+      this.plan(this.host.visible() ? this.delays.every : hidden);
     });
     return this.running;
   }

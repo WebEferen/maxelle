@@ -14,7 +14,16 @@ import {
 import { freshState, synchronize, type SyncRequest } from './engine.js';
 import { mergeRecord } from './records.js';
 import { createCode, openKeys, type Keys } from './seal.js';
-import { planAlerts, removeAccount, schema, synchronizeAccount, type Sql } from './service.js';
+import {
+  dispatchAlerts,
+  planAlerts,
+  removeAccount,
+  saveDevice,
+  type Push,
+  schema,
+  synchronizeAccount,
+  type Sql,
+} from './service.js';
 
 async function service() {
   const db = new PGlite();
@@ -210,6 +219,47 @@ test('accounts are apart, a wrong code is refused and leaving removes everything
       0,
       table,
     );
+});
+
+test('a due reminder reaches the phones of its owner once, sealed', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  await new Device(sql, keys).sync();
+  await new Device(sql, keys, createWorkspace(), 'user_2').sync();
+  const { proof } = keys;
+  const phone = (n: string) => `ExponentPushToken[${n}]`;
+  await saveDevice(sql, 'user_1', { proof, id: 'a', token: phone('one') });
+  await saveDevice(sql, 'user_1', { proof, id: 'b', token: phone('gone') });
+  await saveDevice(sql, 'user_2', { proof, id: 'a', token: phone('other') });
+  await assert.rejects(async () => saveDevice(sql, 'user_1', { proof, id: 'c', token: 'x' }), {
+    status: 400,
+  });
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const alert = async (id: string, minutes: number) => ({
+    id,
+    due: at(minutes),
+    sealed: await keys.seal(id, { title: 'Dentist' }),
+  });
+  await planAlerts(sql, 'user_1', {
+    proof,
+    alerts: [await alert('due', -1), await alert('later', 60), await alert('stale', -600)],
+  });
+  await assert.rejects(dispatchAlerts(sql, () => Promise.reject(new Error('offline'))));
+  const sent: Push[] = [];
+  const send = (messages: Push[]) => {
+    sent.push(...messages);
+    return Promise.resolve([phone('gone')]);
+  };
+  await dispatchAlerts(sql, send);
+  await dispatchAlerts(sql, send);
+  assert.deepEqual(sent.map(({ to }) => to).sort(), [phone('gone'), phone('one')]);
+  assert.ok(!JSON.stringify(sent).includes('Dentist'));
+  assert.deepEqual(await keys.open('due', sent[0]!.data.sealed), { title: 'Dentist' });
+  assert.deepEqual(
+    (await db.query<{ id: string }>('select id from alerts')).rows.map(({ id }) => id),
+    ['later'],
+  );
+  assert.equal((await db.query('select 1 from devices')).rows.length, 2);
 });
 
 test('a malformed request changes nothing', async () => {

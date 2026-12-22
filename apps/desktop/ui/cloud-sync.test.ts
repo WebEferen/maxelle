@@ -23,6 +23,7 @@ function setup(patch: Partial<CloudHost> = {}) {
         return Promise.resolve(same);
       },
       changed: () => {},
+      visible: () => true,
       ...patch,
     },
     later,
