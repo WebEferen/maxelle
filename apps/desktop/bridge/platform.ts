@@ -189,6 +189,69 @@ export async function connectedToolNames(): Promise<string[]> {
   );
 }
 
+export type AccountProvider = 'codex-sdk' | 'claude-sdk';
+export interface AccountStatus {
+  state: 'signed-out' | 'signing-in' | 'signed-in';
+  /** For example the plan name. Never an email address or a token. */
+  label: string;
+  /** A sign-in that ended without success, in words for the person. */
+  error: string;
+}
+export type AccountStatuses = Record<AccountProvider, AccountStatus>;
+export interface ModelOption {
+  id: string;
+  name: string;
+  description: string;
+  isDefault: boolean;
+}
+
+function accountStatus(value: unknown): AccountStatus {
+  if (
+    !record(value) ||
+    (value.state !== 'signed-out' && value.state !== 'signing-in' && value.state !== 'signed-in') ||
+    typeof value.label !== 'string' ||
+    typeof value.error !== 'string'
+  )
+    return unexpected('account status');
+  return {
+    state: value.state,
+    label: value.label.slice(0, 80),
+    error: value.error.slice(0, 300),
+  };
+}
+export async function accountStatuses(): Promise<AccountStatuses> {
+  const value = await integrationRequest('GET', '/v1/accounts');
+  if (!record(value)) return unexpected('account status');
+  return {
+    'codex-sdk': accountStatus(value['codex-sdk']),
+    'claude-sdk': accountStatus(value['claude-sdk']),
+  };
+}
+/** Opens the provider's own page in the system browser. Poll accountStatuses for the result. */
+export async function accountLogin(provider: AccountProvider): Promise<void> {
+  await integrationRequest('POST', `/v1/accounts/${provider}/login`);
+}
+export async function accountCancel(provider: AccountProvider): Promise<void> {
+  await integrationRequest('POST', `/v1/accounts/${provider}/cancel`);
+}
+export async function accountLogout(provider: AccountProvider): Promise<void> {
+  await integrationRequest('POST', `/v1/accounts/${provider}/logout`);
+}
+export async function listModels(provider: string): Promise<ModelOption[]> {
+  const value = await integrationRequest('POST', '/v1/models/list', { provider });
+  if (!record(value) || !Array.isArray(value.models)) return unexpected('model list');
+  return value.models.slice(0, 200).map((model: unknown) => {
+    if (!record(model) || typeof model.id !== 'string' || typeof model.name !== 'string')
+      return unexpected('model list');
+    return {
+      id: model.id,
+      name: model.name,
+      description: typeof model.description === 'string' ? model.description : '',
+      isDefault: model.isDefault === true,
+    };
+  });
+}
+
 /** Always uses the local Ollama adapter, which refuses cloud models. */
 export async function localReply(model: string, messages: ModelTurn['messages']): Promise<string> {
   const value = await integrationRequest('POST', '/v1/models/reply', {
@@ -274,8 +337,19 @@ export async function voiceStop(): Promise<{ durationMs: number }> {
 
 export const voiceDiscard = (): Promise<void> => callVoid('voice_discard');
 
-export async function voiceTranscribe(): Promise<string> {
-  const value = await call('voice_transcribe');
+export type VoiceEngine = 'device' | 'openai';
+/** Whether this computer can turn speech in the given language into text without the network. */
+export async function voiceOnDevice(language: string): Promise<boolean> {
+  if (!native) return false;
+  const value = await call('voice_on_device', { language });
+  return typeof value === 'boolean' ? value : unexpected('voice_on_device');
+}
+
+export async function voiceTranscribe(
+  engine: VoiceEngine = 'openai',
+  language = '',
+): Promise<string> {
+  const value = await call('voice_transcribe', { engine, language });
   if (typeof value !== 'string' || !value.trim()) return unexpected('voice_transcribe');
   return value;
 }
