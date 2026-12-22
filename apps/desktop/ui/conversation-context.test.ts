@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as core from '@maxelle/core';
+import { contextUsage, conversationContext, notesFor } from './conversation-context.js';
+
+const agentOf = (state: core.Workspace) => state.agents.find((agent) => agent.id === 'mira')!;
+
+test('the context display adds up to what is really sent', () => {
+  let state = core.createRoom(core.createWorkspace(), { id: 'r', title: 'T', agentIds: ['mira'] });
+  state = core.saveMemory(state, { id: 'n', text: 'Likes tea', scope: { kind: 'user' } });
+  for (let index = 0; index < 40; index++)
+    state = core.addMessage(state, 'r', { role: 'user', text: 'x'.repeat(1000) });
+  const usage = contextUsage(state, state.rooms[0], agentOf(state));
+  const sent = conversationContext(state, state.rooms[0], agentOf(state));
+  const size = sent.reduce((sum, message) => sum + message.content.length, 0);
+  assert.equal(usage.base + usage.noteSize + usage.messages, size);
+  assert.deepEqual([usage.notes, usage.sent, usage.total], [1, sent.length - 1, 40]);
+  assert.ok(usage.messages <= usage.limit);
+});
+
+test('with many notes the ones about the question are kept', () => {
+  let state = core.createRoom(core.createWorkspace(), { id: 'r', title: 'T', agentIds: ['mira'] });
+  const add = (id: string, text: string, day: number) => {
+    state = core.saveMemory(
+      state,
+      { id, text, scope: { kind: 'user' } },
+      new Date(Date.UTC(2026, 0, day)),
+    );
+  };
+  add('old', 'Allergic to peanuts', 1);
+  for (let index = 0; index < 25; index++) add('n' + index, 'Project number ' + index, index + 2);
+  state = core.addMessage(state, 'r', { role: 'user', text: 'Can I eat peanuts?' });
+  const notes = notesFor(state, 'r', agentOf(state));
+  assert.equal(notes.length, 20);
+  assert.ok(notes.some((note) => note.id === 'old'));
+});
+
+test('agents are told about memory only while learning is on', () => {
+  const state = core.createRoom(core.createWorkspace(), {
+    id: 'r',
+    title: 'T',
+    agentIds: ['mira'],
+  });
+  const text = (from: core.Workspace) =>
+    conversationContext(from, from.rooms[0], agentOf(from))[0].content;
+  assert.match(text(state), /maxelle-memory/);
+  assert.doesNotMatch(text(core.setConsent(state, { agentMemory: false })), /maxelle-memory/);
+});

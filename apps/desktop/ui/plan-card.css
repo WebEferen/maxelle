@@ -65,3 +65,71 @@
 .recall-done {
   margin: 8px 0 0;
 }
+
+/* What an agent learned. Quiet, because the reply matters more. */
+.learned {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 460px);
+  margin-top: 12px;
+  font-size: 13px;
+}
+.learned p {
+  margin: 0;
+  color: #a9a9a9;
+}
+.learned ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.learned li {
+  display: flex;
+  gap: 9px;
+}
+.learned li > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: #d6d6d6;
+}
+.learned li span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.learned strong {
+  font-weight: 550;
+  line-height: 1.45;
+}
+.learned small {
+  color: #a9a9a9;
+}
+.learned div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.learned div > .text-button:first-child {
+  margin-left: -12px;
+}
+.learned .jx-button {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .learned li > svg {
+    animation: learned-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes learned-in {
+  from {
+    rotate: -90deg;
+    scale: 0.2;
+    opacity: 0;
+  }
+}

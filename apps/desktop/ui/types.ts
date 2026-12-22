@@ -6,6 +6,7 @@ export const routes = [
   'chats',
   'calendar',
   'tasks',
+  'automations',
   'integrations',
   'settings',
 ] as const;

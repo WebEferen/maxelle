@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ConnectorCatalogEntry, InstalledIntegration } from '@maxelle/integrations/contracts';
-import { needsToken, partStatus, services, tokenGuide } from './integration-catalog.js';
+import {
+  needsToken,
+  partStatus,
+  services,
+  serviceStatus,
+  tokenGuide,
+} from './integration-catalog.js';
 import { describeParameters, renderResult } from './integration-results.js';
 
 const entry = (id: string, kind: ConnectorCatalogEntry['kind'], requiresToken = false) => ({
@@ -78,6 +84,24 @@ test('status reports a lost token, failures and deliveries', () => {
   };
   assert.equal(partStatus(events, undefined, [delivery], time).label, 'Receiving events');
   assert.equal(partStatus({ role: 'tools' }, undefined, [], time).label, 'Not set up');
+});
+
+test('a tile puts a problem before what works and ignores parts not set up', () => {
+  const [github] = services(catalog, [
+    record('github', 'mcp', true),
+    record('github-webhook', 'github-webhook'),
+  ]);
+  const [tools, events] = github.parts;
+  const ok = { tone: 'ok', label: 'Receiving events', detail: '' } as const;
+  const failed = { tone: 'failed', label: 'Failed', detail: '' } as const;
+  const summary = [
+    { part: events, state: ok },
+    { part: tools, state: failed },
+  ];
+  assert.equal(serviceStatus(summary).label, 'Failed');
+  const unset = { part: { role: 'tools' as const }, state: failed };
+  assert.equal(serviceStatus([unset, summary[0]]).label, 'Receiving events');
+  assert.equal(serviceStatus([unset]).label, 'Not connected');
 });
 
 test('token instructions fall back to the connector help text', () => {

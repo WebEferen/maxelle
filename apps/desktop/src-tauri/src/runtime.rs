@@ -249,7 +249,7 @@ fn validate_model_request(body: &Value) -> Result<&str, String> {
     let fields = body.as_object().ok_or("Expected a model request.")?;
     if fields
         .keys()
-        .any(|key| !matches!(key.as_str(), "provider" | "model" | "messages"))
+        .any(|key| !matches!(key.as_str(), "provider" | "model" | "messages" | "effort"))
     {
         return Err(
             "The model request contains unsupported fields. Manage credentials in Settings.".into(),
@@ -422,6 +422,9 @@ mod tests {
     fn renderer_cannot_supply_or_override_model_credentials() {
         let valid = serde_json::json!({"provider":"openai","model":"small","messages":[{"role":"user","content":"Hi."}]});
         assert_eq!(validate_model_request(&valid).unwrap(), "openai");
+        let mut thorough = valid.clone();
+        thorough["effort"] = Value::String("high".into());
+        assert!(validate_model_request(&thorough).is_ok());
         for key in ["apiKey", "auth", "headers", "baseURL"] {
             let mut request = valid.clone();
             request[key] = Value::String("renderer-supplied".into());

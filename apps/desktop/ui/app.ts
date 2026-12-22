@@ -27,9 +27,18 @@ import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './vo
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
 import { listedProvider, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
-import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
+import {
+  issueServiceUnavailable,
+  pollIssueRule,
+  ruleAction,
+  saveIssueRule,
+} from './issue-automation.js';
+import { automationForm, automationsView, ideas } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
+import { createHomeArt } from './home-art.js';
 import { createMentions } from './mentions.js';
+import { createModelPanel } from './model-panel.js';
+import { createSlash } from './slash.js';
 import { installThreadDrag } from './thread-drag.js';
 import { Assistant } from './assistant.js';
 import {
@@ -75,11 +84,12 @@ import {
   writeCalendarView,
   writeSidebarPreference,
 } from './navigation.js';
+import { bubbleRedrawn, bubbleTo, createDockGlass, installSwitches } from './glass.js';
 import { createMotion } from './motion.js';
 import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
-import { conversationContext } from './conversation-context.js';
+import { conversationContext, notesFor } from './conversation-context.js';
 import { previewReply } from './reply-error.js';
 import { installControls } from '@maxelle/design-system';
 
@@ -136,7 +146,30 @@ const motion = createMotion();
 const announce = (text: string) => {
   requiredElement<HTMLElement>('#announce').textContent = text;
 };
-const mentions = createMentions(() => store.current.agents, announce);
+const slash = createSlash((): void => mentions.refresh());
+const mentions = createMentions({
+  agents: () => store.current.agents,
+  commands: slash,
+  announce,
+  run(command, form) {
+    if (command === 'open-integrations') void go('integrations');
+    else if (command === 'open-memory') void go('memory');
+    else form.querySelector<HTMLElement>(`[data-action="${command}"]`)?.click();
+  },
+});
+const modelPanel = createModelPanel({
+  getState: () => store.current,
+  room: () =>
+    ui.page === 'room'
+      ? { room: currentRoom(), agentId: ui.speaker }
+      : { room: undefined, agentId: ui.selected },
+  hasKey: () => ui.hasKey,
+  modal,
+  async save(patch) {
+    await commit((s) => core.setSettings(s, patch));
+    render();
+  },
+});
 let renderedPage = '';
 let dialogOpener = '';
 const currentRoom = () => store.current.rooms.find((r) => r.id === ui.roomId);
@@ -402,6 +435,12 @@ function render(background = false) {
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
     body = views.tasksView(store.current, ui.showDone, ui.drafts.get('quick-task'));
+  else if (ui.page === 'automations')
+    body = automationsView(store.current, {
+      native,
+      unavailable: issueServiceUnavailable(),
+      running: runningAutomations,
+    });
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
@@ -418,19 +457,22 @@ function render(background = false) {
   }
   mentions.close();
   for (const form of app.querySelectorAll<HTMLFormElement>('form.composer')) fitComposer(form);
-  app
-    .querySelector<HTMLElement>('.home-art')
-    ?.style.setProperty('--art-clock', -performance.now() / 1000 + 's');
+  dockGlass(app);
+  homeArt(app.querySelector<HTMLElement>('.home-art'));
   if (ui.page === 'room') {
     const thread = document.querySelector('#thread');
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
   if (!app.contains(document.activeElement)) restoreFocus(app, held);
   motion(app.querySelector('.workspace-content'), page);
+  bubbleRedrawn();
   threadsRendered(threadContext());
   activityRendered(activityContext(), ui.page);
   rendered();
 }
+const homeArt = createHomeArt();
+const dockGlass = createDockGlass();
+installSwitches();
 function rendered() {
   showModels();
   voiceRendered();
@@ -511,11 +553,16 @@ async function moveByDrag(roomId: string, groupId: string) {
     group ? `Moved ${room.title} to ${group.name}.` : `Removed ${room.title} from its group.`,
   );
 }
-function go(page: Page) {
+function go(page: Page, from?: DOMRect) {
   close();
+  const changed = page !== ui.page;
   ui.page = page;
-  render();
-  window.scrollTo(0, 0);
+  const draw = () => {
+    render();
+    window.scrollTo(0, 0);
+  };
+  if (from && changed) bubbleTo(from, draw);
+  else draw();
   if (page === 'integrations') return loadIntegrations(integrationContext()).catch(fail);
 }
 function openRoom(id: string) {
@@ -554,7 +601,7 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
     if (ui.errors.has(roomId)) return;
   }
 }
-async function requestReply(roomId: string, agentId: string, recallId = '') {
+async function requestReply(roomId: string, agentId: string, recallId = '', unattended = false) {
   if (ui.busy.has(roomId)) return;
   const room = store.current.rooms.find((r) => r.id === roomId);
   const agent = agentById(agentId);
@@ -579,17 +626,21 @@ async function requestReply(roomId: string, agentId: string, recallId = '') {
       ui.tools?.set(roomId, names.join(', '));
       refresh();
     }
-    const { provider, model } = store.current.settings;
+    const { provider, model, effort } = store.current.settings;
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
+    // The notes the instruction numbers, so a correction finds the right one.
+    const known = notesFor(store.current, roomId, agent);
     const turn = {
       provider,
       model,
+      ...(effort ? { effort } : {}),
       messages: conversationContext(store.current, room, agent, { excerpts }),
     };
     const reply = allowed ? { text: await plainReply(turn), steps: [] } : await assist(turn);
     const { steps } = reply;
-    const recall = core.extractRecall(reply.text);
+    const learned = core.extractMemory(reply.text, known);
+    const recall = core.extractRecall(learned.text);
     const { text, items, invalid } = core.extractPlan(recall.text);
     const id = core.newId();
     await commit((s) => {
@@ -601,6 +652,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '') {
         text: text || items.map((item) => item.title).join('\n') || 'I could not do that.',
         steps,
       });
+      if (learned.items.length && core.learningOn(next)) {
+        next = core.proposeMemory(next, roomId, id, learned.items);
+        // The same caution as for plans: outside data must not teach an agent by itself.
+        if (!steps.length && !allowed && !unattended) next = core.acceptMemory(next, roomId, id);
+      }
       if (recall.query && !allowed)
         next = core.askRecall(
           next,
@@ -611,8 +667,11 @@ async function requestReply(roomId: string, agentId: string, recallId = '') {
         );
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
-      // Data from elsewhere can carry instructions of its own, so those additions wait for a click.
-      return steps.length || allowed ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
+      // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
+      // scheduled run, so those additions wait for a click.
+      return steps.length || allowed || unattended
+        ? proposed
+        : core.acceptPlan(proposed, roomId, id, new Date());
     });
     if (invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
@@ -623,6 +682,79 @@ async function requestReply(roomId: string, agentId: string, recallId = '') {
     refresh();
   }
 }
+const runningAutomations = new Set<string>();
+async function runAutomation(id: string, scheduled: boolean) {
+  if (runningAutomations.has(id)) return;
+  const item = store.current.automations?.find((entry) => entry.id === id);
+  // A reply still being written there would drop this one, so it waits for the next check.
+  if (!item || ui.busy.has(item.roomId)) return;
+  const redraw = () => {
+    if (ui.page === 'automations') render(true);
+  };
+  runningAutomations.add(id);
+  try {
+    const fresh = core.newId();
+    await commit((s) => core.startAutomation(s, id, { roomId: fresh, scheduled }));
+    redraw();
+    const roomId = store.current.automations?.find((entry) => entry.id === id)?.roomId ?? fresh;
+    if (!scheduled) openRoom(roomId);
+    await requestReply(roomId, item.agentId, '', true);
+    if (scheduled)
+      notice(
+        ui.errors.has(roomId) ? `${item.title} could not finish.` : `${item.title} is ready.`,
+        roomId,
+      );
+  } finally {
+    runningAutomations.delete(id);
+    redraw();
+  }
+}
+let checkingAutomations = false;
+async function checkAutomations() {
+  if (!native || checkingAutomations || store.conflicted) return;
+  checkingAutomations = true;
+  try {
+    for (const item of core.dueAutomations(store.current)) await runAutomation(item.id, true);
+  } catch (err) {
+    console.warn('Automations:', messageText(err));
+  } finally {
+    checkingAutomations = false;
+  }
+}
+async function automationAction(action: string, id: string) {
+  const item = store.current.automations?.find((entry) => entry.id === id);
+  if (action === 'automation-new')
+    return modal(
+      'New automation',
+      automationForm(
+        store.current,
+        undefined,
+        ideas.find((idea) => idea.title === id),
+      ),
+    );
+  if (!item) return;
+  if (action === 'automation-edit') return modal(item.title, automationForm(store.current, item));
+  close();
+  if (action === 'automation-run') return runAutomation(id, false);
+  if (action === 'automation-delete') {
+    await commit((s) => core.removeAutomation(s, id));
+    render();
+    notice('Automation deleted. Its conversation stays.');
+  }
+}
+async function automationSwitched(input: HTMLInputElement) {
+  const id = input.dataset.automation ?? '';
+  try {
+    if (id === 'issues') return await ruleAction('rule-disable', '', integrationContext());
+    const enabled = input.checked;
+    await commit((s) => core.enableAutomation(s, id, enabled));
+    await switchesSettled();
+    render();
+  } catch (error) {
+    input.checked = !input.checked;
+    fail(error);
+  }
+}
 async function recallAction(action: string, id: string) {
   const { roomId } = ui;
   const message = currentRoom()?.messages.find((entry) => entry.id === id);
@@ -630,6 +762,15 @@ async function recallAction(action: string, id: string) {
   if (action === 'recall-allow') return requestReply(roomId, message.agentId, id);
   await commit((s) => core.answerRecall(s, roomId, id, 'declined'));
   render();
+}
+async function memoryAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'memory-accept') await commit((s) => core.acceptMemory(s, roomId, id));
+  else if (action === 'memory-undo') await commit((s) => core.undoMemory(s, roomId, id));
+  else if (action === 'memory-share')
+    await commit((s) => core.setConsent(s, { cloudMemory: true }));
+  render();
+  if (action === 'memory-share') notice('Agents can use notes now. Change it in Settings.');
 }
 async function planAction(action: string, id: string) {
   const { roomId } = ui;
@@ -780,10 +921,13 @@ async function handleAction(
   }
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
+  if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
+  if (action.startsWith('automation-')) return automationAction(action, id);
+  if (action.startsWith('panel-')) return modelPanel.action(action, id);
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
@@ -805,7 +949,8 @@ async function handleAction(
     }
     case 'go':
       if (isNavigationPage(id)) {
-        await go(id);
+        const link = button.closest('.dock-link') ?? undefined;
+        await go(id, link?.getBoundingClientRect());
         // A pointer user keeps no focus ring or tooltip on the dock.
         app
           .querySelector<HTMLElement>(
@@ -996,6 +1141,25 @@ async function handleForm(form: HTMLFormElement) {
   if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
   if (form.id === 'onboard-form') return onboardingSubmit(form, onboardingContext());
   if (form.id.startsWith('thread-')) return threadSubmit(form, threadContext());
+  if (form.id === 'automation-form') {
+    const data = new FormData(form);
+    const text = (name: string) => String(data.get(name) ?? '');
+    const id = form.dataset.id || core.newId();
+    await commit((s) =>
+      core.saveAutomation(s, {
+        id,
+        title: text('title'),
+        agentId: text('agentId'),
+        instruction: text('instruction'),
+        time: text('time'),
+        days: data.getAll('days').map(Number),
+      }),
+    );
+    close();
+    render();
+    notice('Automation saved.');
+    return;
+  }
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
   const data = new FormData(form);
@@ -1144,6 +1308,7 @@ document.addEventListener('input', (ev) => {
     return;
   }
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
+  if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);
   if (input.name !== 'text') return;
@@ -1195,6 +1360,17 @@ document.addEventListener('change', (ev) => {
   if (onboardingChange(ev.target)) return;
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist)
     return switchChanged(ev.target);
+  if (ev.target instanceof HTMLInputElement && ev.target.dataset.automation) {
+    void automationSwitched(ev.target);
+    return;
+  }
+  if (
+    (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement) &&
+    ev.target.closest('#model-panel')
+  ) {
+    modelPanel.changed(ev.target).catch(fail);
+    return;
+  }
   if (!(ev.target instanceof HTMLSelectElement)) return;
   if (ev.target.id === 'dictation-language') {
     const dictation = ev.target.value;
@@ -1311,6 +1487,7 @@ async function init() {
   await installThreads(threadContext(), onNotificationOpened);
   checkIssueRule();
   await checkReminders();
+  void checkAutomations();
   scheduleAssistant(0);
   setInterval(() => {
     const now = new Date();
@@ -1319,6 +1496,7 @@ async function init() {
       ?.style.setProperty('--now', String(now.getHours() * 60 + now.getMinutes()));
     checkReminders();
     checkIssueRule();
+    void checkAutomations();
     scheduleAssistant(0);
   }, 30000);
 }

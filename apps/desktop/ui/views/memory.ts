@@ -2,30 +2,31 @@ import { assistantOf, type MemoryNote, type MemoryScope, type Workspace } from '
 import { escapeText as e, field, selectField, titleBlock } from '@maxelle/design-system';
 import { act, plural } from './activity.js';
 
-export const memoryFilters = ['all', 'user', 'team', 'agent', 'room'] as const;
+export const memoryFilters = ['all', 'user', 'agent', 'group', 'room'] as const;
 export type MemoryFilter = (typeof memoryFilters)[number];
 const filterNames: Record<MemoryFilter, string> = {
   all: 'All',
-  user: 'You',
-  team: 'Team',
+  user: 'Global',
   agent: 'Agents',
+  group: 'Groups',
   room: 'Conversations',
 };
 
 export const scopeValue = (scope: MemoryScope) =>
-  scope.kind === 'agent' || scope.kind === 'room' ? `${scope.kind}:${scope.id}` : scope.kind;
+  'id' in scope ? `${scope.kind}:${scope.id}` : 'user';
 
 export function parseScope(value: string): MemoryScope {
   const [kind, ...rest] = value.split(':');
   const id = rest.join(':');
   if (kind === 'user' || kind === 'team') return { kind };
-  if ((kind === 'agent' || kind === 'room') && id) return { kind, id };
+  if ((kind === 'agent' || kind === 'group' || kind === 'room') && id) return { kind, id };
   throw new Error('Choose who this note is for.');
 }
 
 function scopeName(state: Workspace, scope: MemoryScope): string {
-  if (scope.kind === 'user') return 'You';
-  if (scope.kind === 'team') return 'Team';
+  if (scope.kind === 'user' || scope.kind === 'team') return 'Global';
+  if (scope.kind === 'group')
+    return state.roomGroups?.find((group) => group.id === scope.id)?.name ?? 'Deleted group';
   if (scope.kind === 'agent')
     return state.agents.find((agent) => agent.id === scope.id)?.name ?? 'Removed agent';
   return state.rooms.find((room) => room.id === scope.id)?.title ?? 'Deleted conversation';
@@ -37,7 +38,7 @@ function noteRow(state: Workspace, note: MemoryNote): string {
   return (
     `<li class="note" data-key="note:${e(note.id)}"><div class="note-text"><p>${e(note.text)}</p>` +
     `<p class="note-origin"><span class="note-scope">${e(scopeName(state, note.scope))}</span>${e(note.origin.label)}</p>` +
-    (note.scope.kind === 'agent'
+    (note.scope.kind === 'agent' && note.origin.kind !== 'agent'
       ? '<p class="note-hint">Not used in conversations with several agents.</p>'
       : '') +
     '</div><div class="note-actions">' +
@@ -62,7 +63,12 @@ function noteRow(state: Workspace, note: MemoryNote): string {
 
 export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): string {
   const { memory } = assistantOf(state);
-  const shown = memory.filter((note) => filter === 'all' || note.scope.kind === filter);
+  const shown = memory.filter(
+    (note) =>
+      filter === 'all' ||
+      note.scope.kind === filter ||
+      (filter === 'user' && note.scope.kind === 'team'),
+  );
   const group = (title: string, hint: string, notes: MemoryNote[]) =>
     notes.length
       ? `<section class="note-group"><h2>${title}</h2><p class="group-hint">${hint}</p><ul>${notes.map((note) => noteRow(state, note)).join('')}</ul></section>`
@@ -70,14 +76,15 @@ export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): stri
   const newest = [...shown].reverse();
   return (
     '<section class="page studio-page memory-page" data-key="page:memory">' +
-    '<div class="page-back">' +
-    act('assist-back', 'Activity', { variant: 'ghost', pictogram: 'left' }) +
-    '</div>' +
     titleBlock(
       'Memory',
       '',
-      act('assist-note-add', 'Add note', { variant: 'primary', pictogram: 'plus' }),
+      '<div class="head-actions">' +
+        act('assist-back', 'Activity', { variant: 'ghost', pictogram: 'left' }) +
+        act('assist-note-add', 'Add note', { variant: 'primary', pictogram: 'plus' }) +
+        '</div>',
     ) +
+    '<p class="page-lead">What your agents keep in mind. They save notes after a conversation teaches them something, and you can add, change or delete any of them.</p>' +
     '<div class="filters" role="group" aria-label="Filter notes by who they are for">' +
     memoryFilters
       .map((entry) =>
@@ -109,9 +116,12 @@ export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): stri
 
 export function noteDialog(state: Workspace, note?: MemoryNote): string {
   const options = [
-    { value: 'user', label: 'You' },
-    { value: 'team', label: 'Team' },
+    { value: 'user', label: 'Global: every agent' },
     ...state.agents.map((agent) => ({ value: 'agent:' + agent.id, label: 'Agent: ' + agent.name })),
+    ...(state.roomGroups ?? []).map((group) => ({
+      value: 'group:' + group.id,
+      label: 'Group: ' + group.name,
+    })),
     ...state.rooms.map((room) => ({
       value: 'room:' + room.id,
       label: 'Conversation: ' + room.title,

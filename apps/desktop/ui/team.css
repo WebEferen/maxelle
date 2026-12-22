@@ -22,8 +22,9 @@
   align-items: center;
   justify-content: center;
   height: clamp(150px, 40vh, 340px);
+  position: relative;
+  width: 100%;
   margin-bottom: -26px;
-  perspective: 900px;
   pointer-events: none;
 }
 .art-body {
@@ -54,21 +55,15 @@
 .art-body .art-piece:nth-child(2) {
   order: -1;
 }
-/* A band of light clipped to the shape. Dodge leaves the dark ground and lifts the dots. */
-.art-light {
+/* The canvas takes over the dots and is wider than the shape, so the grid has room. */
+.art-dots {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  mix-blend-mode: color-dodge;
-  -webkit-mask: var(--art-mask) center / contain no-repeat;
-  mask: var(--art-mask) center / contain no-repeat;
+  width: 100%;
+  height: 100%;
 }
-.art-light::before {
-  content: '';
-  position: absolute;
-  inset: -50%;
-  background: linear-gradient(105deg, transparent 38%, #9a9a9a 50%, transparent 62%);
-  translate: -60% 0;
+.home-art[data-live] .art-piece img {
+  opacity: 0;
 }
 .letter-portrait {
   display: grid;
@@ -128,42 +123,5 @@
   .team-below {
     min-height: 0;
     margin-top: 8px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  /* app.ts sets --art-clock so a redraw carries on where the last one was. */
-  .art-body {
-    animation: art-drift 14s ease-in-out var(--art-clock, 0s) infinite;
-  }
-  .art-light::before {
-    animation: art-light 17s ease-in-out var(--art-clock, 0s) infinite;
-  }
-  .art-piece {
-    transition: scale 600ms ease;
-  }
-  .team-workspace:focus-within .art-piece {
-    scale: 1.02;
-  }
-}
-[data-hidden] .art-body,
-[data-hidden] .art-light::before {
-  animation-play-state: paused;
-}
-@keyframes art-drift {
-  0%,
-  100% {
-    transform: translateY(5px) rotateY(-13deg) rotate(-4deg) scale(0.975);
-  }
-  50% {
-    transform: translateY(-7px) rotateY(13deg) rotate(5deg) scale(1.03);
-  }
-}
-@keyframes art-light {
-  0%,
-  100% {
-    translate: -45% -8%;
-  }
-  50% {
-    translate: 45% 8%;
   }
 }

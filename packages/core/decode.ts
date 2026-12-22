@@ -1,9 +1,13 @@
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
+import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
+import { efforts } from './types.js';
 import type {
   Agent,
+  Automation,
   CalendarEvent,
+  Effort,
   IssueAutomation,
   IssueRule,
   Message,
@@ -74,6 +78,9 @@ function profile(value: unknown): Profile {
   const v = object(value, 'profile');
   return { name: string(v.name, 'name', 100), about: string(v.about, 'about', 4000) };
 }
+function effort(value: unknown): Effort {
+  return efforts.find((level) => level === value) ?? invalid('effort');
+}
 function settings(value: unknown): Settings {
   const v = object(value, 'settings');
   const provider = required(v.provider, 'provider', 63);
@@ -83,6 +90,7 @@ function settings(value: unknown): Settings {
     model: required(v.model, 'model', 160),
     notifications: bool(v.notifications, 'notifications'),
     ...(v.dictation === undefined ? {} : { dictation: required(v.dictation, 'dictation', 10) }),
+    ...(v.effort === undefined ? {} : { effort: effort(v.effort) }),
   };
 }
 function agent(value: unknown): Agent {
@@ -136,6 +144,23 @@ function recall(value: unknown): MessageRecall {
     ? { state: v.state, query: string(v.query, 'message.recall.query', 200), roomIds }
     : invalid('message.recall.roomIds');
 }
+function learned(value: unknown): MessageMemory {
+  const v = object(value, 'message.memory');
+  if (v.state !== 'saved' && v.state !== 'proposed' && v.state !== 'undone')
+    return invalid('message.memory');
+  return {
+    state: v.state,
+    items: list(
+      v.items,
+      'message.memory',
+      (item) => decodeLearned(item) ?? invalid('message.memory'),
+    ),
+    refs: list(v.refs, 'message.memory', (ref) => {
+      const r = object(ref, 'message.memory');
+      return { id: id(r.id), before: string(r.before, 'message.memory', 600) };
+    }),
+  };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -149,6 +174,8 @@ function message(value: unknown): Message {
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
     ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
     ...(v.recall === undefined ? {} : { recall: recall(v.recall) }),
+    ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
+    ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
   };
 }
 function roomGroup(value: unknown): RoomGroup {
@@ -267,6 +294,28 @@ function automation(value: unknown, agents: Set<string>): IssueAutomation {
   );
   return { rule, receipts };
 }
+function scheduled(value: unknown, agents: Set<string>): Automation {
+  const v = object(value, 'automations');
+  const agentId = id(v.agentId);
+  if (!agents.has(agentId)) return invalid('automations.agentId');
+  const days = list(v.days, 'automations.days', (day) =>
+    typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6
+      ? day
+      : invalid('automations.days'),
+  );
+  return {
+    id: id(v.id),
+    title: required(v.title, 'automations.title', 80),
+    agentId,
+    instruction: required(v.instruction, 'automations.instruction', 4000),
+    days,
+    time: clock(v.time),
+    enabled: bool(v.enabled, 'automations.enabled'),
+    roomId: optionalString(v.roomId, id),
+    lastRun: optionalString(v.lastRun, civilDay),
+    since: instant(v.since),
+  };
+}
 export function parseWorkspace(value: unknown): Workspace {
   const v = object(value, 'workspace');
   if (v.version !== 1) return invalid('version');
@@ -307,5 +356,14 @@ export function parseWorkspace(value: unknown): Workspace {
       : { issueAutomation: automation(v.issueAutomation, agentIds) }),
     ...(v.assistant === undefined ? {} : { assistant: decodeAssistant(v.assistant) }),
     ...(roomGroups === undefined ? {} : { roomGroups }),
+    ...(v.automations === undefined
+      ? {}
+      : {
+          automations: distinct(
+            list(v.automations, 'automations', (item) => scheduled(item, agentIds)),
+            (item) => item.id,
+            'automations',
+          ),
+        }),
   };
 }

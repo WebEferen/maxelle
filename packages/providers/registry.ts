@@ -3,9 +3,13 @@ export interface ModelMessage {
   content: string;
 }
 
+export const efforts = ['minimal', 'low', 'medium', 'high'] as const;
+export type Effort = (typeof efforts)[number];
+
 export interface ModelTurn {
   provider: string;
   model: string;
+  effort?: Effort;
   messages: ModelMessage[];
 }
 
@@ -57,13 +61,20 @@ export function validateTurn(value: unknown): ModelTurn {
   ) {
     throw new Error('Invalid provider or model.');
   }
+  const effort = efforts.find((level) => level === value.effort);
+  if (value.effort !== undefined && !effort) throw new Error('Invalid effort.');
   if (!Array.isArray(value.messages) || !value.messages.length || value.messages.length > 96) {
     throw new Error('Send between 1 and 96 messages.');
   }
   const messages = value.messages.map(decodeMessage);
   const bytes = messages.reduce((total, message) => total + Buffer.byteLength(message.content), 0);
   if (bytes > 160000) throw new Error('Conversation exceeds the context limit.');
-  return { provider: value.provider, model: value.model, messages };
+  return {
+    provider: value.provider,
+    model: value.model,
+    messages,
+    ...(effort ? { effort } : {}),
+  };
 }
 
 // Credentials and cancellation belong to the host, separate from the persisted turn.

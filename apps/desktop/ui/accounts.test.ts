@@ -15,8 +15,8 @@ import { finishOnboardingState, startOnboarding } from './onboarding.js';
 import { modelChooser, type ChooserState } from './views/models.js';
 
 const models: ModelOption[] = [
-  { id: 'a', name: 'A', description: 'Small', isDefault: false },
-  { id: 'b', name: 'B <b>', description: '', isDefault: true },
+  { id: 'a', name: 'A', description: 'Small', isDefault: false, efforts: [] },
+  { id: 'b', name: 'B <b>', description: '', isDefault: true, efforts: [] },
 ];
 const out = { state: 'signed-out', label: '', error: '' } as const;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 15));

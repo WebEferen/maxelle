@@ -2,6 +2,7 @@ import type { Agent, Workspace } from '@maxelle/core';
 import { escapeText as e, icon, menu } from '@maxelle/design-system';
 import { agentArt, dateKey } from './view-helpers.js';
 import { composer } from './composer.js';
+import { modelLine } from './model-line.js';
 import { micButton } from './views/mic.js';
 
 function artId(agent: Agent): string | undefined {
@@ -18,7 +19,7 @@ function letter(agent: Agent): string {
 function piece(agent: Agent): string {
   const art = artId(agent);
   if (!art) return `<span class="art-piece">${letter(agent)}</span>`;
-  return `<span class="art-piece"><img src="${agentArt(art)}" alt="" draggable="false"><span class="art-light" style="--art-mask:url('${agentArt(art)}')"></span></span>`;
+  return `<span class="art-piece"><img src="${agentArt(art)}" alt="" draggable="false"></span>`;
 }
 
 function face(agent: Agent | undefined): string {
@@ -90,6 +91,7 @@ export function homeView(
         mic: dictation ? micButton('home') : '',
         placeholder: selected ? `Message ${selected.name}…` : 'Message your team…',
         maxLength: 16000,
+        model: modelLine(state),
         who: recipient(agents, selected),
         members: selected ? [selected.id] : agents.map((a) => a.id),
       })}

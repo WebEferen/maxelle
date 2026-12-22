@@ -1,19 +1,5 @@
 @import url('./team.css');
 
-.integrations-page {
-  width: min(100%, 1030px);
-  container: integrations / inline-size;
-}
-.integrations-page .page-head {
-  align-items: center;
-  margin-bottom: 13px;
-}
-.integration-intro {
-  max-width: 48ch;
-  color: #b9b9b9;
-  font-size: clamp(14px, 1.3vw, 16px);
-  line-height: 1.55;
-}
 .integration-loading,
 .integration-empty {
   color: #b0b0b0;
@@ -41,98 +27,155 @@
   line-height: 1.3;
   letter-spacing: -0.043em;
 }
-.integration-catalog {
+.connectors {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: 14px;
-  margin: 14px 0 0;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 12px;
+  margin: 14px -12px 0;
   padding: 0;
   list-style: none;
 }
-.service {
+.connector {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 18px;
-  border: 1px solid var(--jx-edge-soft);
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  min-height: 146px;
+  padding: 12px;
+  border: 1px solid transparent;
   border-radius: 20px;
-  background: linear-gradient(145deg, #1f1f1f, #171717 70%);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
 }
-.service-head {
-  display: flex;
-  gap: 14px;
-}
-.service-parts {
-  margin: auto 0 0;
-  padding: 0;
-  list-style: none;
-}
-.service-part {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 11px 0 0;
-  border-top: 1px solid #333;
-}
-.service-part + .service-part {
-  margin-top: 11px;
-}
-.service-state {
-  display: grid;
-  gap: 2px;
-  flex: 1 1 150px;
-  min-width: 0;
-  font-size: 13px;
+.connector strong {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
-.service-status {
+.connector-state,
+.connector-status strong {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #cfcfcf;
 }
-.service-status i {
+.connector-state {
+  margin-top: 4px;
+  color: #a9a9a9;
+  font-size: 12px;
+}
+.connector .integration-mark {
+  width: 58px;
+  height: 58px;
+  border-radius: 17px;
+  transition: scale 200ms ease;
+}
+.connector .integration-mark svg {
+  width: 28px;
+  height: 28px;
+}
+.connector-new .integration-mark {
+  border-style: dashed;
+  background: none;
+  box-shadow: none;
+}
+.connector:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.connector-state i,
+.connector-status i {
   flex: none;
   width: 8px;
   height: 8px;
   border: 1.5px solid #9d9d9d;
   border-radius: 50%;
 }
-[data-tone='ok'] .service-status i {
+.connector[data-tone='idle'] i {
+  display: none;
+}
+[data-tone='ok'] i {
   border-color: #f5f5f5;
   background: #f5f5f5;
 }
-[data-tone='warn'] .service-status i {
+[data-tone='warn'] i {
   border-color: #f5f5f5;
   background: linear-gradient(90deg, #f5f5f5 50%, transparent 50%);
 }
-[data-tone='failed'] .service-status {
-  color: #fff;
-  font-weight: 700;
-}
-[data-tone='failed'] .service-status i {
+[data-tone='failed'] i {
   border-color: #fff;
   border-radius: 1px;
   background: #fff;
   transform: rotate(45deg);
 }
-.service-state small {
-  font-size: 12px;
+.connector[data-tone='failed'] .connector-state,
+.connector[data-tone='warn'] .connector-state {
+  color: #fff;
 }
-.service-actions {
+.connector-window,
+.connector-part {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.connector-window {
+  gap: 20px;
+}
+.connector-intro {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 14px;
+  color: #c4c4c4;
+  font-size: 14px;
+  line-height: 1.5;
 }
-.service-actions .jx-button {
-  min-height: 32px;
-  padding: 5px 13px;
-  border-radius: 999px;
+.connector-intro p {
+  margin: 0;
+}
+.connector-part + .connector-part {
+  padding-top: 20px;
+  border-top: 1px solid #333;
+}
+.connector-part h3 {
+  font-size: 15px;
+}
+.connector-part p {
+  margin: 0;
+}
+.connector-part code {
+  color: #a9a9a9;
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.connector-status {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid #353535;
+  border-radius: 12px;
+  background: #121212;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.connector-status small {
+  color: #b0b0b0;
+  font-size: 12.5px;
+}
+.connector-guide summary {
+  width: fit-content;
+  color: #c9c9c9;
+  font-size: 13px;
+  cursor: pointer;
+}
+.connector-guide .guide-steps {
+  margin-top: 12px;
 }
 .integration-mark {
   flex: none;
@@ -157,31 +200,10 @@
   width: 24px;
   height: 24px;
 }
-.integration-copy {
-  min-width: 0;
-}
-.integration-copy h3 {
-  font-size: 18px;
-  line-height: 1.25;
-  letter-spacing: -0.04em;
-  overflow-wrap: anywhere;
-}
-.integration-copy p {
-  margin: 4px 0 0;
-  color: #b8b8b8;
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .integration-detail-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
-}
-.integrations-page .integration-custom {
-  min-height: 38px;
-  padding: 7px 15px;
-  font-size: 13px;
 }
 .integration-refresh {
   border: 1px solid transparent;
@@ -230,9 +252,20 @@
 .integration-tools li > div {
   min-width: 0;
 }
-.integration-tools li small,
+.integration-tools li > button {
+  flex: none;
+}
+.integration-tools li small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .tool-parameters small {
   display: block;
+}
+.integration-tools li small,
+.tool-parameters small {
   color: var(--muted);
 }
 .tool-parameters li {
@@ -355,19 +388,22 @@
   font-size: 13px;
   margin-top: -8px;
 }
-@container integrations (max-width:430px) {
-  .service {
-    padding: 14px;
-  }
-  .integrations-page .integration-custom {
-    font-size: 12px;
-    padding-inline: 11px;
-  }
-}
 @media (hover: hover) {
-  .integrations-page .integration-custom:hover:not(:disabled),
   .integration-refresh:hover:not(:disabled) {
     color: white;
     background-color: #353535;
+  }
+  .connector:hover:not(:disabled) {
+    border-color: var(--jx-edge-soft);
+    background: #1c1c1c;
+  }
+  .connector:hover:not(:disabled) .integration-mark {
+    scale: 1.05;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connector,
+  .connector .integration-mark {
+    transition: none;
   }
 }

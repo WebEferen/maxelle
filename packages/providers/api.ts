@@ -1,5 +1,6 @@
 import type OpenAI from 'openai';
 import type { Ollama } from 'ollama';
+import { reasons } from './models.js';
 import type { ModelAdapter } from './registry.js';
 
 const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: 'error' });
@@ -10,7 +11,7 @@ type OllamaLoader = () => Promise<{ Ollama: typeof Ollama }>;
 export function openaiAdapter(load: OpenAILoader = () => import('openai')): ModelAdapter {
   return {
     id: 'openai',
-    async generate({ model, messages }, { apiKey, signal }) {
+    async generate({ model, messages, effort }, { apiKey, signal }) {
       const key = apiKey ?? process.env.OPENAI_API_KEY;
       if (!key) throw new Error('Add an OpenAI API key in Settings.');
       const { default: OpenAI } = await load();
@@ -25,7 +26,9 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
           model,
           messages,
           store: false,
-          max_completion_tokens: 2048,
+          // Thinking counts towards this limit and would otherwise leave no room for the reply.
+          max_completion_tokens: reasons(model) ? 16_384 : 2048,
+          ...(effort && reasons(model) ? { reasoning_effort: effort } : {}),
         },
         { signal },
       );

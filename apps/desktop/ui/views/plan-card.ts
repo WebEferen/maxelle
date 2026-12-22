@@ -36,7 +36,9 @@ export function planCard(state: Workspace, message: Message): string {
     plan.state === 'added'
       ? ['Added', btn('plan-undo', 'Undo', { id: message.id })]
       : [
-          'Add this? It is based on data from a connected service.',
+          message.steps?.length
+            ? 'Add this? It is based on data from a connected service.'
+            : 'Add this?',
           btn('plan-accept', 'Add', { id: message.id, className: 'primary' }),
         ];
   return `<section class="plan-card" data-state="${plan.state}" aria-label="Tasks and events from this reply">

@@ -223,6 +223,7 @@ export function createAssist(
           provider: turn.provider,
           model: turn.model,
           messages,
+          ...(turn.effort ? { effort: turn.effort } : {}),
           ...(typeof input.apiKey === 'string' ? { apiKey: input.apiKey } : {}),
         }),
         signal,

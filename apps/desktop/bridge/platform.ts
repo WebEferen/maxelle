@@ -1,4 +1,11 @@
-import { parseSteps, parseWorkspace, type MessageStep, type Workspace } from '@maxelle/core';
+import {
+  efforts,
+  parseSteps,
+  parseWorkspace,
+  type Effort,
+  type MessageStep,
+  type Workspace,
+} from '@maxelle/core';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -174,8 +181,14 @@ export async function assist({
   provider,
   model,
   messages,
+  effort,
 }: ModelTurn): Promise<{ text: string; steps: MessageStep[] }> {
-  const value = await integrationRequest('POST', '/v1/assist', { provider, model, messages });
+  const value = await integrationRequest('POST', '/v1/assist', {
+    provider,
+    model,
+    messages,
+    ...(effort ? { effort } : {}),
+  });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
   return { text: value.text, steps: parseSteps(value.steps) };
@@ -203,6 +216,7 @@ export interface ModelOption {
   name: string;
   description: string;
   isDefault: boolean;
+  efforts: Effort[];
 }
 
 function accountStatus(value: unknown): AccountStatus {
@@ -248,13 +262,26 @@ export async function listModels(provider: string): Promise<ModelOption[]> {
       name: model.name,
       description: typeof model.description === 'string' ? model.description : '',
       isDefault: model.isDefault === true,
+      efforts: efforts.filter(
+        (level) => Array.isArray(model.efforts) && model.efforts.includes(level),
+      ),
     };
   });
 }
 
 /** One model call without connected tools, so private text cannot end up in a tool request. */
-export async function plainReply({ provider, model, messages }: ModelTurn): Promise<string> {
-  const value = await integrationRequest('POST', '/v1/models/reply', { provider, model, messages });
+export async function plainReply({
+  provider,
+  model,
+  messages,
+  effort,
+}: ModelTurn): Promise<string> {
+  const value = await integrationRequest('POST', '/v1/models/reply', {
+    provider,
+    model,
+    messages,
+    ...(effort ? { effort } : {}),
+  });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
   return value.text;

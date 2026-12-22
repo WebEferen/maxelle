@@ -91,7 +91,7 @@ export function tasksView(s: Workspace, showDone: boolean, draft = '') {
     '<section class="page studio-page work-page">' +
     studioHead(
       'To do',
-      btn('new-task', 'New task', { className: 'studio-secondary', pictogram: 'plus' }),
+      btn('new-task', 'New task', { className: 'studio-cta', pictogram: 'plus' }),
     ) +
     '<form id="quick-task-form" class="quick-add">' +
     icon('plus') +

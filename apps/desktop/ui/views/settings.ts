@@ -1,6 +1,5 @@
 import { assistantOf, type Workspace } from '@maxelle/core';
-import { automationCard } from '../issue-automation.js';
-import { escapeText as e, input, field, titleBlock } from '@maxelle/design-system';
+import { escapeText as e, input, field, select, titleBlock } from '@maxelle/design-system';
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
@@ -14,7 +13,6 @@ export const settingsSections = [
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
   ['notifications', 'Notifications'],
-  ['automation', 'Agent automation'],
   ['setup', 'Setup'],
 ] as const;
 
@@ -78,26 +76,26 @@ const languages = [
 ] as const;
 
 function dictationSection(s: Workspace): string {
-  const chosen = s.settings.dictation ?? '';
-  const options = languages
-    .map(
-      ([value, label]) =>
-        `<option value="${value}"${value === chosen ? ' selected' : ''}>${label}</option>`,
-    )
-    .join('');
   return section(
     'dictation',
     'Dictation',
     panel(
       '<div class="set-form">' +
-        field('Language you speak', `<select id="dictation-language">${options}</select>`) +
+        field(
+          'Language you speak',
+          select({
+            options: languages.map(([value, label]) => ({ value, label })),
+            value: s.settings.dictation ?? '',
+            attrs: { id: 'dictation-language' },
+          }),
+        ) +
         '<p class="set-hint">If this computer can transcribe the language, the recording stays here. Otherwise Maxelle asks before sending it to OpenAI with your saved key.</p></div>',
     ),
   );
 }
 
 function learningSection(s: Workspace): string {
-  const { attention, localModel, memory } = assistantOf(s);
+  const { attention, localModel, memory, consents } = assistantOf(s);
   return section(
     'learning',
     'Suggestions',
@@ -114,6 +112,12 @@ function learningSection(s: Workspace): string {
           'When Maxelle is in the background, a suggestion can show as a system notification with its title.',
           attention.notifications,
           !attention.enabled,
+        ) +
+        switchRow(
+          'agent-memory',
+          'Agents learn from conversations',
+          'After a reply an agent can save a lasting preference or fact. You see each note under the message and can undo it.',
+          consents.agentMemory !== false,
         ) +
         row(
           'Memory',
@@ -281,7 +285,6 @@ export function settingsView(
     learningSection(s) +
     permissionSection(s, now) +
     notificationSection(s, now) +
-    `<div class="set-section" id="set-automation">${automationCard(s, chooser.native)}</div>` +
     section(
       'setup',
       'Setup',

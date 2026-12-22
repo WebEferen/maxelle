@@ -1,11 +1,45 @@
 import type { Agent } from '@maxelle/core';
 import { escapeText as e } from '@maxelle/design-system';
 import { matchingAgents, mentionQuery } from './mention-text.js';
+import { slashQuery } from './slash-text.js';
 import { agentArt } from './view-helpers.js';
 
-/** The "@" agent picker under a composer. One is open at a time. */
-export function createMentions(agents: () => readonly Agent[], announce: (text: string) => void) {
-  let open: { field: HTMLTextAreaElement; start: number; found: Agent[]; index: number } | null =
+export interface Choice {
+  title: string;
+  detail: string;
+  /** Already safe markup for the picture on the left. */
+  art: string;
+  hint?: string;
+  /** Text put in place of what was typed. */
+  insert?: string;
+  /** Or an entry of the composer's own menu to run. */
+  command?: string;
+}
+
+function agentChoice(agent: Agent, members: readonly string[]): Choice {
+  return {
+    title: agent.name,
+    detail: agent.role,
+    art: ['maxelle', 'mira', 'niko'].includes(agent.id)
+      ? '<img src="' + agentArt(agent.id) + '" alt="">'
+      : '<span class="letter-portrait" aria-hidden="true">' +
+        e(Array.from(agent.name)[0]) +
+        '</span>',
+    hint: members.includes(agent.id) ? '' : 'will join',
+    insert: `@${agent.name} `,
+  };
+}
+
+interface Sources {
+  agents(): readonly Agent[];
+  commands(query: string): Choice[];
+  run(command: string, form: HTMLFormElement): void;
+  announce(text: string): void;
+}
+
+/** The "@" and "/" lists over a composer. One is open at a time. */
+export function createMentions({ agents, commands, run, announce }: Sources) {
+  let open: { field: HTMLTextAreaElement; start: number; found: Choice[]; index: number } | null =
     null;
 
   const listOf = (field: HTMLTextAreaElement) =>
@@ -22,32 +56,11 @@ export function createMentions(agents: () => readonly Agent[], announce: (text: 
   function draw() {
     const list = open && listOf(open.field);
     if (!open || !list) return;
-    const members = open.field.form?.dataset.members?.split(' ') ?? [];
     list.innerHTML = open.found
-      .map((agent, index) => {
-        const art = ['maxelle', 'mira', 'niko'].includes(agent.id);
-        return (
-          '<div role="option" class="mention-option" id="' +
-          e(list.id + '-' + index) +
-          '" data-index="' +
-          index +
-          '" aria-selected="' +
-          (index === open?.index) +
-          '">' +
-          (art
-            ? '<img src="' + agentArt(agent.id) + '" alt="">'
-            : '<span class="letter-portrait" aria-hidden="true">' +
-              e(Array.from(agent.name)[0]) +
-              '</span>') +
-          '<span><strong>' +
-          e(agent.name) +
-          '</strong><small>' +
-          e(agent.role) +
-          '</small></span>' +
-          (members.includes(agent.id) ? '' : '<em>will join</em>') +
-          '</div>'
-        );
-      })
+      .map(
+        (choice, index) =>
+          `<div role="option" class="mention-option" id="${e(list.id + '-' + index)}" data-index="${index}" aria-selected="${index === open?.index}">${choice.art}<span><strong>${e(choice.title)}</strong><small>${e(choice.detail)}</small></span>${choice.hint ? `<em>${e(choice.hint)}</em>` : ''}</div>`,
+      )
       .join('');
     list.hidden = false;
     const active = list.id + '-' + open.index;
@@ -55,40 +68,53 @@ export function createMentions(agents: () => readonly Agent[], announce: (text: 
     list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }
 
+  function suggestions(field: HTMLTextAreaElement) {
+    if (field.selectionStart !== field.selectionEnd) return null;
+    const command = slashQuery(field.value, field.selectionStart);
+    if (command) return { start: command.start, found: commands(command.query) };
+    const typed = mentionQuery(field.value, field.selectionStart);
+    if (!typed) return null;
+    const members = field.form?.dataset.members?.split(' ') ?? [];
+    return {
+      start: typed.start,
+      found: matchingAgents(agents(), typed.query).map((agent) => agentChoice(agent, members)),
+    };
+  }
+
   function update(field: HTMLTextAreaElement) {
-    const typed =
-      field.selectionStart === field.selectionEnd
-        ? mentionQuery(field.value, field.selectionStart)
-        : null;
-    const found = typed ? matchingAgents(agents(), typed.query) : [];
-    if (!typed || !found.length) return close();
+    const next = suggestions(field);
+    if (!next?.found.length) return close();
     const fresh = !open;
     open = {
       field,
-      start: typed.start,
-      found,
-      index: fresh ? 0 : Math.min(open!.index, found.length - 1),
+      ...next,
+      index: fresh ? 0 : Math.min(open!.index, next.found.length - 1),
     };
     draw();
     if (fresh)
       announce(
-        `${found.length} ${found.length === 1 ? 'agent' : 'agents'}. Use arrows and Enter to mention.`,
+        `${next.found.length} ${next.found.length === 1 ? 'suggestion' : 'suggestions'}. Use arrows and Enter to choose.`,
       );
   }
 
   function pick(index: number) {
-    const agent = open?.found[index];
-    if (!open || !agent) return;
+    const choice = open?.found[index];
+    if (!open || !choice) return;
     const { field, start } = open;
     close();
-    field.setRangeText(`@${agent.name} `, start, field.selectionStart, 'end');
+    field.setRangeText(choice.insert ?? '', start, field.selectionStart, 'end');
     field.focus();
     field.dispatchEvent(new Event('input', { bubbles: true }));
+    if (choice.command && field.form) run(choice.command, field.form);
   }
 
   return {
     update,
     close,
+    /** The list was loaded or changed while it is open. */
+    refresh() {
+      if (open) update(open.field);
+    },
     /** True when the key belonged to the picker and must not reach anything else. */
     keydown(event: KeyboardEvent): boolean {
       if (!open || event.target !== open.field || event.isComposing) return false;

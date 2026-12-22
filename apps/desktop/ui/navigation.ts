@@ -10,6 +10,7 @@ const navigation = [
   [
     ['calendar', 'Calendar'],
     ['tasks', 'Tasks'],
+    ['automations', 'Automations'],
   ],
   [
     ['integrations', 'Integrations'],
@@ -68,7 +69,7 @@ export function desktopShell(page: Page, expanded: boolean, content: string): st
     )
     .join('');
   return `<a class="skip-link" href="#main-content">Skip to content</a><div class="workspace-shell" data-expanded="${expanded}">
-    <aside class="dock-slot" aria-label="Workspace"><div class="workspace-dock">
+    <aside class="dock-slot" aria-label="Workspace"><div class="workspace-dock"><span class="dock-lens" aria-hidden="true"></span>
       <button class="dock-brand" data-action="go" data-id="team" aria-label="Maxelle home">
         <img src="./assets/maxelle-avatar.png" alt="" width="34" height="34"><span aria-hidden="true">Maxelle</span>
       </button>

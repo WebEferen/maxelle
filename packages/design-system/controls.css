@@ -207,32 +207,66 @@
   clip-path: inset(50%);
 }
 .jx-toggle__track {
+  --jx-toggle-travel: 16px;
+  --jx-toggle-at: 0px;
   box-sizing: border-box;
-  display: inline-flex;
-  width: 32px;
-  height: 20px;
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 26px;
   flex: none;
-  align-items: center;
-  border: 1px solid #747474;
-  border-radius: 12px;
-  background: #242424;
+  border: 1px solid #6e6e6e;
+  border-radius: 13px;
+  background: #2a2a2a;
+  touch-action: pan-y;
+  transition:
+    background-color 260ms ease,
+    border-color 260ms ease;
 }
+/* A capsule that swells into clear glass while pressed, then springs to its side. */
 .jx-toggle__track::after {
   content: '';
-  width: 12px;
-  height: 12px;
-  margin-left: 3px;
-  border-radius: 50%;
-  background: #bcbcbc;
-  transition: transform 140ms ease;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 20px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #d2d2d2;
+  box-shadow: 0 1px 3px #0006;
+  transform: translateX(var(--jx-toggle-at));
+  transition:
+    transform 420ms cubic-bezier(0.3, 1.45, 0.45, 1),
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
 }
 .jx-toggle__control:checked + .jx-toggle__track {
+  --jx-toggle-at: var(--jx-toggle-travel);
   border-color: #ededed;
   background: #ededed;
 }
 .jx-toggle__control:checked + .jx-toggle__track::after {
-  transform: translateX(12px);
   background: #171717;
+}
+.jx-toggle__control:not(:disabled) + .jx-toggle__track:is(:active, [data-dragged])::after,
+.jx-toggle__control:not(:disabled):active + .jx-toggle__track::after {
+  border-color: #fff9;
+  background: #ffffff3d;
+  box-shadow:
+    inset 0 1px 3px #ffffff80,
+    0 3px 9px #0007;
+  transform: translateX(var(--jx-toggle-at)) scale(1.3, 1.36);
+}
+.jx-toggle__control:checked:not(:disabled) + .jx-toggle__track:is(:active, [data-dragged])::after,
+.jx-toggle__control:checked:not(:disabled):active + .jx-toggle__track::after {
+  border-color: #0005;
+  background: #8a8a8a5c;
+}
+.jx-toggle__track[data-dragged]::after {
+  transition-duration: 60ms, 220ms, 220ms, 220ms;
 }
 .jx-toggle__control:disabled ~ * {
   opacity: 0.48;
@@ -357,6 +391,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .jx-button,
+  .jx-toggle__track,
   .jx-toggle__track::after,
   .jx-menu__trigger::after {
     transition: none;

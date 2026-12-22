@@ -19,15 +19,37 @@ test('only models that can hold a conversation are offered, newest first', () =>
 
 test('a Codex model list drops hidden and malformed entries', () => {
   const data = [
-    { id: 'a', model: 'a', displayName: 'A', description: 'x', isDefault: true, hidden: false },
+    {
+      model: 'a',
+      displayName: 'A',
+      description: 'x',
+      isDefault: true,
+      supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'ultra' }],
+    },
     { id: 'b', model: 'b', hidden: true },
     { model: 7 },
     null,
   ];
   assert.deepEqual(decodeCodexModels({ data }), [
-    { id: 'a', name: 'A', description: 'x', isDefault: true },
+    { id: 'a', name: 'A', description: 'x', isDefault: true, efforts: ['low'] },
   ]);
   assert.deepEqual(decodeCodexModels('nope'), []);
+});
+
+test('effort is offered only to OpenAI models that think, and unknown levels are refused', () => {
+  const list = chatModels(['gpt-4o', 'gpt-5.2', 'gpt-5-chat-latest', 'o1-mini', 'o4-mini']);
+  assert.deepEqual(
+    list.filter((model) => model.efforts.length).map((model) => model.id),
+    ['o4-mini', 'gpt-5.2'],
+  );
+  const turn = {
+    provider: 'openai',
+    model: 'o4-mini',
+    messages: [{ role: 'user', content: 'Hi' }],
+  };
+  assert.equal(validateTurn({ ...turn, effort: 'high' }).effort, 'high');
+  assert.ok(!('effort' in validateTurn(turn)));
+  assert.throws(() => validateTurn({ ...turn, effort: 'ultra' }), /effort/);
 });
 
 test('model names from the Claude list are valid', () => {

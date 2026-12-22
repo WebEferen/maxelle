@@ -81,7 +81,7 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages }, { signal }) {
+    async generate({ model, messages, effort }, { signal }) {
       const signedIn = await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
       if (!signedIn && !key) throw new Error('Sign in to Claude in Settings.');
@@ -96,6 +96,8 @@ export function claudeAdapter(
             prompt: transcript(messages),
             options: {
               model,
+              // Claude has no level below low.
+              ...(effort ? { effort: effort === 'minimal' ? ('low' as const) : effort } : {}),
               cwd: work,
               tools: [],
               settingSources: [],
@@ -143,7 +145,7 @@ export function codexAdapter(
 ): ModelAdapter {
   return {
     id: 'codex-sdk',
-    async generate({ model, messages }, { apiKey, signal }) {
+    async generate({ model, messages, effort }, { apiKey, signal }) {
       const signedIn = await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
       if (!signedIn && !key)
@@ -171,6 +173,7 @@ export function codexAdapter(
         });
         const thread = codex.startThread({
           model,
+          ...(effort ? { modelReasoningEffort: effort } : {}),
           workingDirectory: work,
           skipGitRepoCheck: true,
           sandboxMode: 'read-only',

@@ -1,17 +1,22 @@
 import type { MessagePlan } from './plan.js';
 import type { MessageRecall } from './recall.js';
+import type { MessageMemory } from './learning.js';
 import type { AssistantState } from './assistant.js';
 
 export interface Profile {
   name: string;
   about: string;
 }
+/** How long a model may think. Missing means the provider decides. */
+export const efforts = ['minimal', 'low', 'medium', 'high'] as const;
+export type Effort = (typeof efforts)[number];
 export interface Settings {
   provider: string;
   model: string;
   notifications: boolean;
   /** Language spoken when dictating, such as pl-PL. Missing means the system language. */
   dictation?: string;
+  effort?: Effort;
 }
 export interface Agent {
   id: string;
@@ -35,6 +40,9 @@ export interface Message {
   steps?: MessageStep[];
   plan?: MessagePlan;
   recall?: MessageRecall;
+  memory?: MessageMemory;
+  /** Written by a schedule, not by the person. */
+  automated?: boolean;
 }
 export interface Room {
   id: string;
@@ -86,6 +94,23 @@ export interface Workspace {
   issueAutomation?: IssueAutomation;
   assistant?: AssistantState;
   roomGroups?: RoomGroup[];
+  automations?: Automation[];
+}
+/** An instruction one agent gets at a set time while the app is open. */
+export interface Automation {
+  id: string;
+  title: string;
+  agentId: string;
+  instruction: string;
+  /** 0 is Sunday, as in Date. */
+  days: number[];
+  time: string;
+  enabled: boolean;
+  roomId: string;
+  /** Local day of the last scheduled run. */
+  lastRun: string;
+  /** Runs planned before this moment are skipped. */
+  since: string;
 }
 export interface Reminder {
   id: string;
@@ -123,6 +148,7 @@ export interface MessageInput {
   agentId?: string;
   text: string;
   createdAt?: string | Date;
+  automated?: boolean;
   steps?: MessageStep[];
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };

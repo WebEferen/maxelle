@@ -2,11 +2,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { efforts, type Effort } from './registry.js';
+
 export interface ModelOption {
   id: string;
   name: string;
   description: string;
   isDefault: boolean;
+  /** Levels this model accepts. Empty when it has no such setting. */
+  efforts: Effort[];
 }
 type Lister = (context: { apiKey?: string; signal: AbortSignal }) => Promise<ModelOption[]>;
 
@@ -14,6 +18,11 @@ const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: '
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+const known = (levels: readonly unknown[]) => efforts.filter((level) => levels.includes(level));
+/** OpenAI's list does not say which models think, so this goes by name. */
+export const reasons = (model: string) =>
+  /^(?:o\d|gpt-(?:[5-9]|\d\d))/.test(model) && !/chat|^o1-(?:mini|preview)/.test(model);
 
 export function decodeCodexModels(value: unknown): ModelOption[] {
   const data = isRecord(value) && Array.isArray(value.data) ? value.data : [];
@@ -26,6 +35,13 @@ export function decodeCodexModels(value: unknown): ModelOption[] {
         name: text(model.displayName) || id,
         description: text(model.description),
         isDefault: model.isDefault === true,
+        efforts: known(
+          Array.isArray(model.supportedReasoningEfforts)
+            ? model.supportedReasoningEfforts.map((level) =>
+                isRecord(level) ? level.reasoningEffort : level,
+              )
+            : [],
+        ),
       },
     ];
   });
@@ -37,7 +53,13 @@ export function chatModels(ids: readonly string[]): ModelOption[] {
     .filter((id) => /^(?:gpt-|o\d|chatgpt-)/.test(id))
     .filter((id) => !/audio|image|realtime|transcribe|tts|search|instruct|embedding/.test(id))
     .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
-    .map((id) => ({ id, name: id, description: '', isDefault: false }));
+    .map((id) => ({
+      id,
+      name: id,
+      description: '',
+      isDefault: false,
+      efforts: reasons(id) ? known(['low', 'medium', 'high']) : [],
+    }));
 }
 
 export const openaiModels: Lister = async ({ apiKey, signal }) => {
@@ -69,6 +91,7 @@ export const ollamaModels: Lister = async ({ signal }) => {
       name: model.name,
       description: model.details?.parameter_size ?? '',
       isDefault: false,
+      efforts: [],
     }));
 };
 
@@ -101,6 +124,7 @@ export const claudeModels: Lister = async ({ signal }) => {
       name: model.displayName,
       description: model.description,
       isDefault: model.value === 'default',
+      efforts: model.supportsEffort ? known(model.supportedEffortLevels ?? []) : [],
     }));
   } finally {
     signal.removeEventListener('abort', stop);

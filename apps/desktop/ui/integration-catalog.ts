@@ -101,6 +101,16 @@ export function partStatus(
   return { tone: 'idle', label: 'Not checked', detail: '' };
 }
 
+/** The tile shows what needs attention first, then what works. */
+export function serviceStatus(parts: readonly { part: Part; state: PartStatus }[]): PartStatus {
+  const used = parts.filter(({ part }) => part.record).map(({ state }) => state);
+  for (const tone of ['failed', 'warn', 'ok'] as const) {
+    const found = used.find((state) => state.tone === tone);
+    if (found) return found;
+  }
+  return used[0] ?? { tone: 'idle', label: 'Not connected', detail: '' };
+}
+
 export interface TokenGuide {
   label: string;
   placeholder: string;

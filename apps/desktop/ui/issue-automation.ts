@@ -15,32 +15,7 @@ import { action, escapeText, selectField } from '@maxelle/design-system';
 let pollInProgress = false;
 let serviceUnavailable = false;
 
-export function automationCard(state: Workspace, native: boolean) {
-  const rule = issueRule(state);
-  const owner = state.agents.find((a) => a.id === rule?.agentId);
-  const found = rule?.enabled;
-  return (
-    '<section class="card stack"><h2>Agent automation</h2><strong>New GitHub issues</strong>' +
-    '<p class="small muted">While the desktop app is open, a newly opened issue from your selected webhook adds a local review task for your agent.</p>' +
-    (found
-      ? '<p>' +
-        escapeText(rule.sourceName) +
-        ' → ' +
-        escapeText(owner?.name || 'Assigned agent') +
-        '</p>'
-      : '<p class="small muted">Rule is off.</p>') +
-    (found && serviceUnavailable
-      ? '<p class="small muted">The local event service is unavailable. Maxelle will check again.</p>'
-      : '') +
-    (native
-      ? '<div class="actions">' +
-        action('rule-configure', found ? 'Edit rule' : 'Configure') +
-        (found ? action('rule-disable', 'Disable') : '') +
-        '</div>'
-      : '<p class="small muted">Open the desktop app to configure a live webhook rule.</p>') +
-    '</section>'
-  );
-}
+export const issueServiceUnavailable = () => serviceUnavailable;
 
 export function evidencePanel(state: Workspace, taskId: string) {
   const evidence = evidenceForTask(state, taskId);
@@ -135,8 +110,10 @@ async function editRule(ctx: IntegrationContext) {
       value: rule?.agentId || state.agents[0].id,
     }) +
     '<p class="small muted">New issues create one task each. Changing the source or owner starts a new interval. Earlier tasks keep their owner.</p>' +
-    '<div class="actions"><button type="submit" class="primary">' +
-    (rule?.enabled ? 'Save rule' : 'Enable rule') +
+    '<div class="actions form-actions">' +
+    (rule?.enabled ? action('rule-disable', 'Turn off', { className: 'text-button' }) : '') +
+    '<button type="submit" class="primary">' +
+    (rule?.enabled ? 'Save' : 'Turn on') +
     '</button></div></form>';
   ctx.modal('New GitHub issues', content);
 }
@@ -155,15 +132,16 @@ export async function saveIssueRule(form: HTMLFormElement, ctx: IntegrationConte
   serviceUnavailable = false;
   ctx.close();
   ctx.render();
-  ctx.notice('Agent rule enabled.');
+  ctx.notice('Automation is on.');
 }
 
 export async function ruleAction(name: string, id: string, ctx: IntegrationContext) {
   if (name === 'rule-configure' && ctx.native) return editRule(ctx);
   if (name === 'rule-disable') {
     await ctx.commit(disableIssueRule);
+    ctx.close();
     ctx.render();
-    ctx.notice('Agent rule disabled.');
+    ctx.notice('Automation is off.');
     return;
   }
   if (name === 'rule-evidence') {

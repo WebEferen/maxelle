@@ -116,6 +116,16 @@ export function deleteRoomGroup(
   const base = deleteRooms ? removeRooms(state, members) : state;
   return {
     ...base,
+    ...(base.assistant
+      ? {
+          assistant: {
+            ...base.assistant,
+            memory: base.assistant.memory.filter(
+              ({ scope }) => scope.kind !== 'group' || scope.id !== id,
+            ),
+          },
+        }
+      : {}),
     rooms: base.rooms.map((room) => (room.groupId === id ? ungroup(room) : room)),
     roomGroups: base.roomGroups?.filter((group) => group.id !== id),
   };

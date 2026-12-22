@@ -1,4 +1,5 @@
 import { planCard } from './plan-card.js';
+import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
 import { micButton } from './mic.js';
 import {
@@ -26,6 +27,7 @@ import {
 import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
 import { composer } from '../composer.js';
+import { modelLine } from '../model-line.js';
 import { renderMarkdown, renderPlain } from '../markdown.js';
 import { replyProblem } from '../reply-error.js';
 
@@ -348,6 +350,7 @@ function thread(s: Workspace, room: Room) {
         '</div>' +
         planCard(s, m) +
         recallCard(s, m) +
+        memoryCard(s, m) +
         stepStrip(m.steps) +
         messageTools(m, saved.has(m.id)) +
         '</article>'
@@ -445,6 +448,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       value: ui.drafts.get(room.id) || '',
       placeholder: 'Message ' + speaker.name + '…',
       maxLength: 12000,
+      model: modelLine(s),
       who: speakerControl(agents, speaker),
       members: room.agentIds,
       mic: ui.native ? micButton('chat:' + room.id) : '',

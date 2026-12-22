@@ -10,9 +10,10 @@ export type MemoryScope =
   | { kind: 'user' }
   | { kind: 'team' }
   | { kind: 'agent'; id: string }
+  | { kind: 'group'; id: string }
   | { kind: 'room'; id: string };
 export interface MemoryOrigin {
-  kind: 'you' | 'answer' | 'routine' | 'onboarding';
+  kind: 'you' | 'agent' | 'answer' | 'routine' | 'onboarding';
   label: string;
   /** A routine ID, so forgetting the note also forgets the behaviour. */
   ref: string;
@@ -59,6 +60,8 @@ export interface AssistantAction {
 export interface AssistantConsents {
   /** Lets memory notes accompany a message sent to a cloud provider. */
   cloudMemory: boolean;
+  /** Lets agents save notes after a turn. Missing means yes. */
+  agentMemory?: boolean;
 }
 export interface AssistantState {
   onboardedAt: string;
@@ -118,6 +121,9 @@ export function patchAssistant(state: Workspace, patch: Partial<AssistantState>)
   return { ...state, assistant: { ...assistantOf(state), ...patch } };
 }
 
+export const setConsent = (state: Workspace, patch: Partial<AssistantConsents>): Workspace =>
+  patchAssistant(state, { consents: { ...assistantOf(state).consents, ...patch } });
+
 function newestActivity(records: ActivityRecord[], now: Date): ActivityRecord[] {
   const oldest = new Date(now.getTime() - assistantLimits.activityDays * 86_400_000).toISOString();
   return records.filter((record) => record.at >= oldest).slice(-assistantLimits.activity);
@@ -161,7 +167,7 @@ export function observeActivity(before: Workspace, after: Workspace, now = new D
     const previous = new Map(before.rooms.map((room) => [room.id, room.messages.length]));
     for (const room of after.rooms) {
       const fresh = room.messages.slice(previous.get(room.id) ?? 0);
-      const own = fresh.filter((message) => message.role === 'user').at(-1);
+      const own = fresh.filter((message) => message.role === 'user' && !message.automated).at(-1);
       if (own) add('threads', own.id, room.title);
     }
   }
@@ -182,6 +188,8 @@ function checkScope(state: Workspace, scope: MemoryScope): MemoryScope {
     throw new Error('This agent no longer exists.');
   if (scope.kind === 'room' && !state.rooms.some((room) => room.id === scope.id))
     throw new Error('This conversation no longer exists.');
+  if (scope.kind === 'group' && !state.roomGroups?.some((group) => group.id === scope.id))
+    throw new Error('This group no longer exists.');
   return scope;
 }
 
@@ -229,9 +237,11 @@ export function visibleMemory(
   if (target.cloud && !assistant.consents.cloudMemory) return [];
   const room = state.rooms.find((entry) => entry.id === target.roomId);
   if (!room?.agentIds.includes(target.agentId)) return [];
-  return assistant.memory.filter(({ scope, status }) => {
+  return assistant.memory.filter(({ scope, status, origin }) => {
     if (status !== 'confirmed') return false;
-    if (scope.kind === 'agent') return scope.id === target.agentId && room.agentIds.length === 1;
+    if (scope.kind === 'agent')
+      return scope.id === target.agentId && (room.agentIds.length === 1 || origin.kind === 'agent');
+    if (scope.kind === 'group') return scope.id === room.groupId;
     return scope.kind === 'room' ? scope.id === room.id : true;
   });
 }

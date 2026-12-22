@@ -188,7 +188,7 @@ test('memory groups guesses apart and explains agent notes', () => {
   const html = memoryPage(state);
   assert.match(html, /Confirmed[\s\S]*known[\s\S]*Guesses[\s\S]*maybe/);
   assert.match(html, /Not used in conversations with several agents/);
-  assert.equal(memoryPage(state, 'team').includes('known'), false);
+  assert.equal(memoryPage(state, 'group').includes('known'), false);
   assert.deepEqual(parseScope('agent:mira'), { kind: 'agent', id: 'mira' });
   assert.throws(() => parseScope('agent:'), /Choose/);
 });

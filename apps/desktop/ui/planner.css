@@ -36,7 +36,6 @@
   display: inline-flex;
   gap: 3px;
   padding: 3px;
-  border: 1px solid var(--jx-edge-soft);
   border-radius: 999px;
   background: #1c1c1c;
 }
@@ -54,15 +53,11 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  margin-bottom: 20px;
+  margin-bottom: 6px;
   padding: 0 15px;
-  border: 1px solid var(--jx-edge-soft);
-  border-radius: 14px;
-  background: var(--jx-field-fill);
+  border-radius: 999px;
+  background: #1e1e1e;
   color: var(--jx-ink-muted);
-}
-.quick-add:focus-within {
-  border-color: #8d8d8d;
 }
 .quick-add:has(input:focus-visible) {
   outline: 2px solid var(--jx-focus);
@@ -71,19 +66,16 @@
 .quick-add input#quick-task {
   flex: 1;
   min-width: 0;
-  min-height: 48px;
+  min-height: 42px;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
 }
 .work-group ul {
-  margin: 0;
+  margin: 0 -12px;
   padding: 0;
   list-style: none;
-}
-.work-group h2 {
-  min-height: 24px;
 }
 .work-count {
   color: #aaa;
@@ -178,18 +170,11 @@
   gap: 12px;
   padding-bottom: 12px;
 }
-.week-sheet {
-  border: 1px solid var(--jx-edge-soft);
-  border-radius: 18px;
-  background: #151515;
-}
 .week-top {
   position: sticky;
   z-index: 3;
   top: 0;
-  border-bottom: 1px solid var(--jx-edge);
-  border-radius: 18px 18px 0 0;
-  background: #1a1a1a;
+  background: #121212;
 }
 .week-head,
 .week-allday,
@@ -248,8 +233,8 @@
   min-height: 24px;
   overflow: hidden;
   padding: 3px 6px;
-  border: 1px dashed #8a8a8a;
   border-radius: 7px;
+  background: #ffffff14;
   color: #ededed;
   font-size: 11px;
   text-align: left;
@@ -333,16 +318,15 @@
   min-height: 24px;
   overflow: hidden;
   padding: 3px 4px;
-  border: 1px solid #6d6d6d;
   border-radius: 8px;
-  background: linear-gradient(150deg, #3d3d3d, #2a2a2a);
+  background: #3a3a3a;
   color: #f5f5f5;
   line-height: 1.25;
   text-align: left;
   container-type: inline-size;
 }
 .week-event:hover {
-  border-color: #b5b5b5;
+  background: #4a4a4a;
 }
 .week .week-event:focus-visible {
   z-index: 2;
@@ -414,4 +398,125 @@ dialog .form-actions {
   margin: 0 -4px -8px;
   padding: 10px 4px 8px;
   background: #181818;
+}
+
+/* Automations */
+.auto-group {
+  margin-top: 18px;
+}
+.auto-group h2 {
+  margin: 0;
+  color: #a4a4a4;
+  font-size: 12px;
+  line-height: 28px;
+  letter-spacing: 0;
+}
+.auto-group ul {
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+.auto-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 12px;
+  border-radius: 14px;
+}
+.auto-row:hover,
+.auto-row:focus-within {
+  background: #ffffff0b;
+}
+.auto-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 8px 12px;
+  border-radius: inherit;
+  text-align: left;
+}
+.auto-open .studio-face {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.auto-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: #ffffff0f;
+}
+.auto-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.auto-copy strong {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.auto-copy > span {
+  color: #a9a9a9;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.is-off .studio-face:not(.auto-mark) {
+  opacity: 0.5;
+}
+.auto-toggle {
+  flex: none;
+}
+.auto-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.auto-days legend {
+  margin-bottom: 7px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.auto-days label {
+  position: relative;
+}
+.auto-days input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.auto-days span {
+  display: grid;
+  place-items: center;
+  min-width: 50px;
+  min-height: 34px;
+  border-radius: 999px;
+  background: #ffffff0d;
+  color: #bdbdbd;
+  font-size: 13px;
+}
+.auto-days input:checked + span {
+  background: #ececec;
+  color: #141414;
+  font-weight: 650;
+}
+.auto-days input:focus-visible + span {
+  outline: 2px solid var(--jx-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auto-days span {
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
 }

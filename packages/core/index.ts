@@ -18,6 +18,7 @@ import type {
   Reminder,
 } from './types.js';
 export type * from './types.js';
+export { efforts } from './types.js';
 export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './overlaps.js';
@@ -25,6 +26,8 @@ export * from './plan.js';
 export * from './mentions.js';
 export * from './recall.js';
 export * from './threads.js';
+export * from './automations.js';
+export * from './learning.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
@@ -124,6 +127,10 @@ function dictationLanguage(value: string): string {
 
 export function setSettings(state: Workspace, patch: Partial<Settings>): Workspace {
   const values = { ...state.settings, ...patch };
+  const sameModel =
+    values.provider === state.settings.provider && values.model === state.settings.model;
+  // Another model may not know the level that was chosen for this one.
+  const effort = sameModel || 'effort' in patch ? values.effort : undefined;
   if (typeof values.provider !== 'string' || !/^[a-z][a-z0-9-]{0,62}$/.test(values.provider))
     throw new Error('Invalid model provider ID.');
   return {
@@ -133,6 +140,7 @@ export function setSettings(state: Workspace, patch: Partial<Settings>): Workspa
       model: text(values.model, 'Model', 160, true),
       notifications: boolean(values.notifications),
       ...(values.dictation ? { dictation: dictationLanguage(values.dictation) } : {}),
+      ...(effort ? { effort } : {}),
     },
   };
 }
@@ -206,7 +214,7 @@ export function inviteAgents(state: Workspace, roomId: string, ids: string[]): W
 export function addMessage(
   state: Workspace,
   roomId: string,
-  { id, role, agentId = '', text: content, createdAt, steps }: MessageInput,
+  { id, role, agentId = '', text: content, createdAt, steps, automated }: MessageInput,
 ): Workspace {
   return {
     ...state,
@@ -221,6 +229,7 @@ export function addMessage(
         text: text(content, 'Message', 32000, true),
         createdAt: instant(createdAt),
         ...(steps?.length && role === 'assistant' ? { steps: parseSteps(steps) } : {}),
+        ...(automated && role === 'user' ? { automated } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

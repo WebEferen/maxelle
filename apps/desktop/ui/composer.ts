@@ -10,6 +10,8 @@ export interface ComposerConfig {
   who: string;
   /** Agents already taking part; mentioning anyone else is shown as joining. */
   members: readonly string[];
+  /** The model in use, shown under its menu entry. */
+  model: string;
   busy?: boolean;
   /** The dictation control, where the app can record. */
   mic?: string;
@@ -23,6 +25,7 @@ export function composer(config: ComposerConfig): string {
     className: 'composer-add',
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
     items: [
+      { label: 'Model and context', description: config.model, action: 'panel-open', id },
       { label: 'Use an integration', action: 'composer-integration', id },
       { label: 'Save as note', action: 'keep-note', id },
       { label: 'Create task from draft', action: 'composer-task', id },
@@ -37,7 +40,7 @@ export function composer(config: ComposerConfig): string {
     e(config.members.join(' ')) +
     '"' +
     (busy ? ' data-busy' : '') +
-    '><div class="mention-list" role="listbox" aria-label="Agents to mention" id="' +
+    '><div class="mention-list" role="listbox" aria-label="Suggestions" id="' +
     e(id) +
     '-mentions" hidden></div><textarea' +
     (inputId ? ' id="' + e(inputId) + '"' : '') +

@@ -35,7 +35,9 @@ export async function settingChange(key: string, on: boolean, ctx: ActivityConte
     }
     await ctx.assistant.configureAttention({ notifications: on });
   } else if (key === 'cloud-memory') {
-    await ctx.commit((state) => core.patchAssistant(state, { consents: { cloudMemory: on } }));
+    await ctx.commit((state) => core.setConsent(state, { cloudMemory: on }));
+  } else if (key === 'agent-memory') {
+    await ctx.commit((state) => core.setConsent(state, { agentMemory: on }));
   } else return;
   refreshed(ctx);
 }

@@ -15,10 +15,6 @@
 .activity-page {
   container: activity / inline-size;
 }
-.activity-page .page-head,
-.memory-page .page-head {
-  margin-bottom: clamp(18px, 3.4vh, 34px);
-}
 .activity-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -471,12 +467,6 @@
 }
 
 /* Memory */
-.memory-page {
-  width: min(100%, 780px);
-}
-.page-back {
-  margin: 0 0 10px -8px;
-}
 .filters {
   display: flex;
   flex-wrap: wrap;

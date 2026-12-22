@@ -52,8 +52,10 @@ function list<T>(value: unknown, field: string, max: number, read: (item: Raw) =
 
 function scope(value: unknown): MemoryScope {
   const v = object(value, 'memory.scope');
-  const kind = oneOf(v.kind, ['user', 'team', 'agent', 'room'], 'memory.scope');
-  return kind === 'agent' || kind === 'room' ? { kind, id: id(v.id, 'memory.scope') } : { kind };
+  const kind = oneOf(v.kind, ['user', 'team', 'agent', 'group', 'room'], 'memory.scope');
+  return kind === 'agent' || kind === 'group' || kind === 'room'
+    ? { kind, id: id(v.id, 'memory.scope') }
+    : { kind };
 }
 function source(value: unknown): BriefSource {
   const v = object(value, 'brief.source');
@@ -94,7 +96,12 @@ export function decodeAssistant(value: unknown): AssistantState {
     ...createAssistant(),
     onboardedAt: maybeInstant(v.onboardedAt, 'onboardedAt'),
     localModel: text(v.localModel, 'localModel', 160),
-    consents: { cloudMemory: bool(consents.cloudMemory, 'consents.cloudMemory') },
+    consents: {
+      cloudMemory: bool(consents.cloudMemory, 'consents.cloudMemory'),
+      ...(consents.agentMemory === undefined
+        ? {}
+        : { agentMemory: bool(consents.agentMemory, 'consents.agentMemory') }),
+    },
     routines: {
       enabled: bool(routines.enabled, 'routines.enabled'),
       sources: sources.map((item) => oneOf(item, kinds.source, 'routines.sources')),
@@ -170,7 +177,11 @@ export function decodeAssistant(value: unknown): AssistantState {
         text: text(r.text, 'memory.text', 600),
         status: oneOf(r.status, ['confirmed', 'inferred'], 'memory.status'),
         origin: {
-          kind: oneOf(origin.kind, ['you', 'answer', 'routine', 'onboarding'], 'memory.origin'),
+          kind: oneOf(
+            origin.kind,
+            ['you', 'agent', 'answer', 'routine', 'onboarding'],
+            'memory.origin',
+          ),
           label: text(origin.label, 'memory.origin', 600),
           ref: text(origin.ref, 'memory.origin', 128),
         },
