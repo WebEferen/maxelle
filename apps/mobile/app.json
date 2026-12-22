@@ -49,6 +49,12 @@
           "imageWidth": 96
         }
       ]
-    ]
+    ],
+    "owner": "moxxylabs",
+    "extra": {
+      "eas": {
+        "projectId": "cd880885-aa12-4323-acab-a2c3c1c2a9ef"
+      }
+    }
   }
 }

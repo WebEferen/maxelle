@@ -15,7 +15,7 @@ export async function userOf(authorization: string | null, keys: JWTVerifyGetKey
     if (
       claims?.sub &&
       (claims.client_id === cloud.desktopClient ||
-        (cloud.mobileClient !== '' && claims.client_id === cloud.mobileClient) ||
+        claims.client_id === cloud.mobileClient ||
         (claims.client_id === undefined && claims.azp === cloud.origin))
     )
       return claims.sub;

@@ -1,4 +1,4 @@
-/** Creates the tables and registers the desktop app for sign-in. Safe to run again. */
+/** Creates the tables and registers the desktop and phone apps for sign-in. Safe to run again. */
 import { Client } from 'pg';
 import { schema } from '../packages/sync/service.ts';
 
@@ -14,9 +14,11 @@ const { rows } = await db.query<{ name: string }>(
 await db.end();
 console.log('Tables:', rows.map(({ name }) => name).join(', '));
 
-const wanted = {
-  name: 'Maxelle for desktop',
-  redirect_uris: ['http://127.0.0.1:47831/oauth/callback'],
+const apps = {
+  'Maxelle for desktop': 'http://127.0.0.1:47831/oauth/callback',
+  'Maxelle for phones': 'maxelle://sign-in',
+};
+const shared = {
   scopes: 'openid profile email offline_access',
   public: true,
   pkce_required: true,
@@ -39,6 +41,10 @@ async function clerk(method: string, body?: object): Promise<unknown> {
   return answer;
 }
 const { data } = (await clerk('GET')) as { data: App[] };
-const app = data.find(({ name }) => name === wanted.name) ?? ((await clerk('POST', wanted)) as App);
-console.log('Sign-in app:', app.client_id, 'public:', app.public, 'PKCE:', app.pkce_required);
-console.log('Returns to:', app.redirect_uris.join(', '));
+for (const [name, back] of Object.entries(apps)) {
+  const app =
+    data.find((entry) => entry.name === name) ??
+    ((await clerk('POST', { ...shared, name, redirect_uris: [back] })) as App);
+  console.log(name + ':', app.client_id, 'public:', app.public, 'PKCE:', app.pkce_required);
+  console.log('Returns to:', app.redirect_uris.join(', '));
+}
