@@ -4,6 +4,7 @@ import {
   isPicture,
   type DiffLine,
   type FileChange,
+  type FileInProgress,
   type MessageFile,
 } from '@maxelle/core';
 import { button, icon } from '@maxelle/design-system';
@@ -82,6 +83,17 @@ export const fileCards = (
 ): string =>
   files?.length && look
     ? `<ul class="file-list" aria-label="Files">${files.map((file) => card(file, look(file.id))).join('')}</ul>`
+    : '';
+
+/** Holds the place of a file while an agent still writes it. */
+export const ghostCards = (files: readonly FileInProgress[]): string =>
+  files.length
+    ? `<ul class="file-list">${files
+        .map(
+          ({ name, words, done }) =>
+            `<li class="file-card is-ghost"><span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
+        )
+        .join('')}</ul>`
     : '';
 
 /** Files waiting in a message box. */

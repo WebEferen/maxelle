@@ -80,6 +80,20 @@ export const fileInstruction = [
   'The first line holds the file name with its ending: .pdf, .md, .txt or .csv. For a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
 ].join('\n');
 
+export interface FileInProgress {
+  name: string;
+  words: number;
+  done: boolean;
+}
+/** The files a reply is writing right now, before they exist. */
+export function filesInProgress(draft: string): FileInProgress[] {
+  return Array.from(draft.matchAll(block), ([whole, , title = '', content = '']) => ({
+    name: fileName(title.replace(/^(?:name=)?["']?|["']$/g, '')) || 'Document',
+    words: content.match(/[\p{L}\p{N}]+/gu)?.length ?? 0,
+    done: closed.test(whole),
+  })).slice(0, fileLimits.perMessage);
+}
+
 /** Takes the files out of a reply. This goes first, because a document can contain any text. */
 export function extractFiles(reply: string): {
   text: string;

@@ -161,6 +161,14 @@ export async function threadAction(action: string, id: string, ctx: ThreadContex
       ctx.notice(muted ? 'Conversation muted.' : 'Conversation unmuted.');
       break;
     }
+    case 'thread-pin': {
+      const pinned = !requireRoom(ctx, id).pinned;
+      await ctx.commit((s) => core.setRoomPinned(s, id, pinned));
+      ctx.render();
+      focusElement('thread-menu-' + id);
+      ctx.notice(pinned ? 'Conversation pinned to the top.' : 'Conversation unpinned.');
+      break;
+    }
     case 'thread-delete':
       ctx.modal('Delete this conversation?', deleteRoomDialog(requireRoom(ctx, id)));
       break;

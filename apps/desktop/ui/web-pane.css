@@ -278,3 +278,44 @@ body[data-web-beside] .workspace-content {
     border-color: rgb(255 255 255 / 46%);
   }
 }
+
+/* Before the first page is there. */
+#web-pane[data-ghost] .web-expand {
+  display: none;
+}
+#web-pane:not([data-large]) .web-slot:has(> img[hidden]) {
+  background:
+    linear-gradient(#2c2c2c 0 0) 14px 16px / 45% 12px no-repeat,
+    linear-gradient(#242424 0 0) 14px 42px / calc(100% - 28px) 58px no-repeat,
+    linear-gradient(#242424 0 0) 14px 114px / 80% 9px no-repeat,
+    linear-gradient(#242424 0 0) 14px 131px / 88% 9px no-repeat,
+    linear-gradient(#242424 0 0) 14px 148px / 62% 9px no-repeat,
+    #141414;
+}
+#web-pane:not([data-large]) .web-slot:has(> img[hidden])::before,
+.ghost::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 16%) 50%, transparent 70%);
+  content: '';
+  transform: translateX(-100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #web-pane:not([data-large]) .web-slot:has(> img[hidden])::before,
+  .ghost::after {
+    animation: ghost-sweep 1.6s ease-in-out infinite;
+  }
+  .ghost-spin {
+    animation: ghost-turn 900ms linear infinite;
+  }
+}
+@keyframes ghost-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes ghost-turn {
+  to {
+    rotate: 1turn;
+  }
+}

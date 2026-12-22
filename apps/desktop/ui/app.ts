@@ -74,6 +74,7 @@ import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
 import { installThreadDrag } from './thread-drag.js';
+import { firstShown, part } from './views/rooms.js';
 import { Assistant } from './assistant.js';
 import {
   activityAction,
@@ -165,6 +166,7 @@ const ui: UIState = {
   calendarView: readCalendarView(),
   showDone: false,
   drafts: new Map<string, string>(),
+  since: new Map<string, number>(),
   busy: new Map<string, string>(),
   errors: new Map<string, string>(),
   tools: new Map<string, string>(),
@@ -708,7 +710,7 @@ function render(background = false) {
   const room = currentRoom();
   if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
   else if (ui.page === 'chats')
-    body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'));
+    body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'), ui.listed);
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
@@ -784,6 +786,39 @@ function render(background = false) {
   permissions.rendered(app);
   rendered();
 }
+/** Puts earlier messages above the ones on screen, which stay exactly where they are. */
+function showEarlier(byButton = false) {
+  const room = currentRoom();
+  const box = app.querySelector<HTMLElement>('#thread');
+  const first = box?.querySelector<HTMLElement>('[data-message]');
+  const from = room ? firstShown(room, ui.since) : 0;
+  if (!room || !box || !first || !from) return;
+  ui.since?.set(room.id, Math.max(0, from - part));
+  const fresh = document.createElement('template');
+  fresh.innerHTML = views.thread(store.current, room, ui);
+  const below = box.scrollHeight - box.scrollTop;
+  while (box.firstElementChild && box.firstElementChild !== first) box.firstElementChild.remove();
+  for (const node of [...fresh.content.children]) {
+    const same = node instanceof HTMLElement && node.dataset.message === first.dataset.message;
+    if (same) {
+      first.replaceWith(node);
+      break;
+    }
+    first.before(node);
+  }
+  box.scrollTop = box.scrollHeight - below;
+  follow.read(box);
+  if (byButton)
+    (box.querySelector<HTMLElement>('.earlier button') ?? box.querySelector('button'))?.focus({
+      preventScroll: true,
+    });
+}
+function showMoreRooms(byButton = false) {
+  const before = app.querySelectorAll('.log-entry').length;
+  ui.listed = (ui.listed ?? part) + part;
+  render();
+  if (byButton) app.querySelectorAll<HTMLElement>('.log-entry')[before]?.focus();
+}
 /** Offers the way down only while the person reads higher up. */
 function showLatest() {
   const button = app.querySelector<HTMLButtonElement>('[data-action="to-latest"]');
@@ -792,9 +827,15 @@ function showLatest() {
 document.addEventListener(
   'scroll',
   ({ target }) => {
+    if (target === document && ui.page === 'chats' && app.querySelector('.log-more')) {
+      const { scrollHeight } = document.documentElement;
+      if (scrollHeight - window.scrollY - window.innerHeight < 600) showMoreRooms();
+    }
     if (!(target instanceof HTMLElement) || target.id !== 'thread') return;
+    const up = !follow.following;
     follow.read(target);
     showLatest();
+    if (up && target.scrollTop < 400) showEarlier();
   },
   { capture: true, passive: true },
 );
@@ -887,6 +928,7 @@ async function moveByDrag(roomId: string, groupId: string) {
 function go(page: Page, from?: DOMRect) {
   close();
   const changed = page !== ui.page;
+  if (changed) ui.listed = part;
   ui.page = page;
   const draw = () => {
     render();
@@ -897,11 +939,14 @@ function go(page: Page, from?: DOMRect) {
   if (page === 'integrations' || page === 'automations')
     return loadIntegrations(integrationContext()).catch(fail);
 }
-function openRoom(id: string) {
+function openRoom(id: string, messageId = '') {
   const room = store.current.rooms.find((r) => r.id === id);
   if (!room) throw new Error('Conversation not found.');
   ui.roomId = id;
   ui.speaker = room.agentIds[0];
+  const wanted = messageId ? room.messages.findIndex((message) => message.id === messageId) : -1;
+  const newest = firstShown(room);
+  ui.since?.set(id, wanted < 0 ? newest : Math.min(newest, Math.max(0, wanted - 10)));
   go('room');
 }
 async function startRoom(text = '', respond = false, selected = ui.selected) {
@@ -1582,6 +1627,12 @@ async function handleAction(
       break;
     case 'assign-task':
       recordEditor('task', '', { agentId: id });
+      break;
+    case 'earlier':
+      showEarlier(true);
+      break;
+    case 'rooms-more':
+      showMoreRooms(true);
       break;
     case 'to-latest': {
       const thread = app.querySelector<HTMLElement>('#thread');

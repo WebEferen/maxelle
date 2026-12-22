@@ -1,7 +1,8 @@
-import type { Agent } from '@maxelle/core';
+import { filesInProgress, type Agent } from '@maxelle/core';
 import type { Draft } from '@maxelle/desktop-platform';
 import type { ThreadFollow } from './thread-follow.js';
 import { renderMarkdown } from './markdown.js';
+import { ghostCards } from './views/file-card.js';
 
 const pollMs = 120;
 const frameMs = 32;
@@ -35,6 +36,8 @@ interface Growing {
   ready: string;
   shown: number;
   thought: string;
+  /** Cards of the files it is writing. */
+  files: string;
   /** What the page shows of it now. */
   told: string;
 }
@@ -58,7 +61,7 @@ export class GrowingReply {
   }
 
   async follow<T>(roomId: string, draft: string, write: (draft: string) => Promise<T>): Promise<T> {
-    const reply: Growing = { ready: '', shown: 0, thought: '', told: '' };
+    const reply: Growing = { ready: '', shown: 0, thought: '', files: '', told: '' };
     this.#replies.set(roomId, reply);
     let reading = false;
     const poll = setInterval(() => {
@@ -67,14 +70,17 @@ export class GrowingReply {
       // Only a preview: the whole reply still arrives when this fails.
       this.#read(draft)
         .then(({ text, thought }) => {
-          if (text) reply.ready = visibleDraft(text);
+          if (text) {
+            reply.ready = visibleDraft(text);
+            reply.files = ghostCards(filesInProgress(text));
+          }
           if (thought) reply.thought = thought;
         })
         .catch(() => {})
         .finally(() => (reading = false));
     }, pollMs);
     const paint = setInterval(() => {
-      if (reply.shown >= reply.ready.length && reply.told === reply.thought) return;
+      if (reply.shown >= reply.ready.length && reply.told === reply.thought + reply.files) return;
       reply.shown = nextLength(reply.shown, reply.ready.length);
       this.#paint(roomId);
     }, frameMs);
@@ -93,19 +99,32 @@ export class GrowingReply {
     for (const roomId of this.#replies.keys()) this.#paint(roomId);
   }
 
+  /** Changes only the words of a card that is there, so its shimmer never restarts. */
+  #cards(place: HTMLElement, html: string): void {
+    const box = place.querySelector('.live-files');
+    if (!box) return;
+    const next = document.createElement('template');
+    next.innerHTML = html;
+    const cards = box.querySelectorAll('.file-copy');
+    const fresh = next.content.querySelectorAll('.file-copy');
+    if (cards.length !== fresh.length) box.replaceChildren(next.content);
+    else cards.forEach((card, index) => (card.innerHTML = fresh[index].innerHTML));
+  }
+
   #paint(roomId: string): void {
     const place = this.#root?.querySelector<HTMLElement>('[data-live]');
     const reply = this.#replies.get(roomId);
     const body = place?.querySelector('.msg-body');
     const mind = place?.querySelector('.live-thought');
     if (!place || !body || !mind || !reply || place.dataset.live !== roomId) return;
-    if (!reply.shown && !reply.thought) return;
+    if (!reply.shown && !reply.thought && !reply.files) return;
     const thread = place.closest('.chat-thread');
     if (thread) this.#follow.read(thread);
     place.hidden = false;
-    reply.told = reply.thought;
+    reply.told = reply.thought + reply.files;
+    this.#cards(place, reply.files);
     // The words of the reply take over once they come.
-    mind.textContent = reply.shown ? '' : lastThought(reply.thought);
+    mind.textContent = reply.shown || reply.files ? '' : lastThought(reply.thought);
     body.innerHTML = renderMarkdown(reply.ready.slice(0, reply.shown), 'live', this.#names);
     if (thread) this.#follow.settle(thread);
   }

@@ -64,6 +64,7 @@ export interface Room {
   groupId?: string;
   readAt?: string;
   muted?: boolean;
+  pinned?: boolean;
 }
 export interface RoomGroup {
   id: string;

@@ -71,6 +71,7 @@ function roomMenu(room: Room) {
     className: 'thread-menu',
     attrs: { id: 'thread-menu-' + room.id, 'aria-label': 'Options for ' + room.title },
     items: [
+      { label: room.pinned ? 'Unpin' : 'Pin to top', action: 'thread-pin', id: room.id },
       { label: 'Rename', action: 'thread-rename', id: room.id },
       { label: 'Move to group', action: 'thread-move', id: room.id },
       { label: room.muted ? 'Unmute' : 'Mute', action: 'thread-mute', id: room.id },
@@ -138,7 +139,13 @@ function roomRow(s: Workspace, room: Room) {
   );
 }
 
-function groupSection(s: Workspace, group: RoomGroup, rooms: Room[], collapsed: boolean) {
+function groupSection(
+  s: Workspace,
+  group: RoomGroup,
+  rooms: Room[],
+  collapsed: boolean,
+  take: (rooms: Room[]) => Room[],
+) {
   const unread = rooms.reduce((sum, room) => sum + (room.muted ? 0 : unreadCount(room)), 0);
   return (
     '<section class="log-group thread-group" data-group-id="' +
@@ -169,11 +176,21 @@ function groupSection(s: Workspace, group: RoomGroup, rooms: Room[], collapsed: 
     '</header>' +
     (collapsed
       ? ''
-      : rooms.map((room) => roomRow(s, room)).join('') ||
-        empty('No conversations here. Use a conversation menu to move one in.')) +
+      : rooms.length
+        ? take(rooms)
+            .map((room) => roomRow(s, room))
+            .join('')
+        : empty(
+            s.rooms.some((room) => room.groupId === group.id)
+              ? 'The conversations of this group are pinned.'
+              : 'No conversations here. Use a conversation menu to move one in.',
+          )) +
     '</section>'
   );
 }
+
+/** Conversations and messages come in parts of this size, so long histories open fast. */
+export const part = 40;
 
 /** Search appears once a list is long enough to need it. */
 const searchAfter = 8;
@@ -185,25 +202,43 @@ function matches(s: Workspace, room: Room, query: string) {
     .includes(query);
 }
 
-export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set(), search = '') {
+export function roomList(
+  s: Workspace,
+  collapsed: ReadonlySet<string> = new Set(),
+  search = '',
+  limit = part,
+) {
   const searchable = s.rooms.length > searchAfter;
   const query = searchable ? search.trim().toLocaleLowerCase() : '';
   const rooms = s.rooms
     .filter((room) => !query || matches(s, room, query))
     .sort((a, b) => Date.parse(latest(b)) - Date.parse(latest(a)));
+  let left = limit;
+  let cut = false;
+  const take = (list: Room[]) => {
+    const shown = list.slice(0, left);
+    left -= shown.length;
+    cut ||= shown.length < list.length;
+    return shown;
+  };
+  const top = take(rooms.filter((room) => room.pinned));
+  const pinned = top.length
+    ? '<section class="log-group"><h2>Pinned</h2>' +
+      top.map((room) => roomRow(s, room)).join('') +
+      '</section>'
+    : '';
   const groups = s.roomGroups ?? [];
   const grouped = groups
     .map((group) => {
-      const members = rooms.filter((room) => room.groupId === group.id);
+      const members = rooms.filter((room) => room.groupId === group.id && !room.pinned);
       // While searching, empty groups leave and folded ones open.
       return query && !members.length
         ? ''
-        : groupSection(s, group, members, !query && collapsed.has(group.id));
+        : groupSection(s, group, members, !query && collapsed.has(group.id), take);
     })
     .join('');
   const days = new Map<string, Room[]>();
-  for (const room of rooms) {
-    if (room.groupId) continue;
+  for (const room of take(rooms.filter((item) => !item.groupId && !item.pinned))) {
     const key = dateKey(new Date(latest(room)));
     const day = days.get(key);
     if (day) day.push(room);
@@ -219,6 +254,7 @@ export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set(
       '</section>',
   ).join('');
   const lines =
+    pinned +
     grouped +
     (ungrouped || (groups.length && !query)
       ? '<div class="log-ungrouped" data-group-id="">' +
@@ -256,7 +292,13 @@ export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set(
       : '') +
     '<div class="log-list">' +
     (lines || first) +
-    '</div></section>'
+    '</div>' +
+    (cut
+      ? '<div class="log-more">' +
+        btn('rooms-more', 'Show more', { className: 'studio-text' }) +
+        '</div>'
+      : '') +
+    '</section>'
   );
 }
 
@@ -314,14 +356,27 @@ function messageTools(m: Message, saved: boolean) {
   );
 }
 
-function thread(s: Workspace, room: Room, { connects, look }: UIState) {
+/** Where the shown part of a conversation starts. */
+export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
+  Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
+
+export function thread(s: Workspace, room: Room, { connects, look, since }: UIState) {
+  const from = firstShown(room, since);
+  const last = room.messages.length - 1;
   const saved = new Set(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
   const names = s.agents.map((a) => a.name);
   let previous: Message | undefined;
-  return room.messages
-    .map((m, index) => {
+  const earlier = from
+    ? '<div class="earlier">' +
+      btn('earlier', 'Earlier messages', { className: 'studio-text' }) +
+      '</div>'
+    : '';
+  const shown = room.messages
+    .slice(from)
+    .map((m, offset) => {
+      const index = from + offset;
       const assistant = m.role === 'assistant';
       const agent = findAgent(s, m.agentId);
       const day = dateKey(new Date(m.createdAt));
@@ -338,9 +393,11 @@ function thread(s: Workspace, room: Room, { connects, look }: UIState) {
         '<article class="msg ' +
         (assistant ? 'is-agent' : 'is-self') +
         (start ? ' is-start' : '') +
-        (index === room.messages.length - 1 ? ' is-latest' : '') +
-        '" data-motion="message:' +
+        (index === last ? ' is-latest' : '') +
+        '" data-message="' +
         e(m.id) +
+        // Only messages that can be new may enter with a motion.
+        (last - index < part ? '" data-motion="message:' + e(m.id) : '') +
         '">' +
         (assistant && start
           ? aboutFace(agent) +
@@ -369,6 +426,7 @@ function thread(s: Workspace, room: Room, { connects, look }: UIState) {
       );
     })
     .join('');
+  return earlier + shown;
 }
 
 function agentsButton(agents: Agent[]) {
@@ -455,7 +513,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           face(findAgent(s, activeAgent), true) +
           '<div class="msg-head"><strong>' +
           e(ownName(s, activeAgent)) +
-          '</strong></div><p class="live-thought"></p><div class="msg-body"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
+          '</strong></div><p class="live-thought"></p><div class="msg-body"></div><div class="live-files"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
           agentArt(activeAgent) +
           '" alt=""><span class="sr-only">' +
           e(ownName(s, activeAgent)) +
