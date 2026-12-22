@@ -7,8 +7,10 @@ import {
   renderChangelog,
   renderLanding,
   renderMissing,
+  renderPage,
   siteFiles,
 } from '../apps/landing/render.ts';
+import { operator, pages as textPages } from '../apps/landing/pages.ts';
 import { publicReleases } from '../apps/landing/releases.ts';
 import { roadmap } from '../apps/landing/roadmap.ts';
 
@@ -56,6 +58,12 @@ export async function buildLanding() {
       'index.html': renderLanding(template, media, roadmap, releases[0]),
       '404.html': renderMissing(),
       ...(releases.length ? { 'changelog.html': renderChangelog(releases) } : {}),
+      ...Object.fromEntries(
+        textPages(operator).map((page) => [
+          page.path + '.html',
+          renderPage(page, releases.length > 0),
+        ]),
+      ),
       ...siteFiles(releases.length > 0, new Date().toISOString().slice(0, 10)),
     };
     for (const [name, text] of Object.entries(pages)) await writeFile(join(staged, name), text);

@@ -1010,12 +1010,29 @@ a.jx-button {
   text-align: center;
 }
 .foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 24px;
-  padding-block: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 40px 24px;
+  padding-block: 64px 32px;
   border-top: 1px solid var(--jx-edge-soft);
+  font-size: 0.92rem;
+}
+.foot-brand {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  font: 630 2.2rem/1 var(--jx-font-display);
+  letter-spacing: -0.05em;
+  color: var(--jx-ink);
+}
+.foot-brand small {
+  font: 400 0.92rem var(--jx-font-body);
+  letter-spacing: 0;
+  color: var(--jx-ink-muted);
+}
+.foot-note {
+  grid-column: 1 / -1;
+  max-width: none;
   font-size: 0.82rem;
   color: var(--jx-ink-dim);
 }
@@ -1043,6 +1060,12 @@ a.jx-button {
   .tile-open,
   .border {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .foot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .foot-brand {
+    grid-column: 1 / -1;
   }
   .device,
   .outside {
@@ -1251,11 +1274,25 @@ a.jx-button {
   color: var(--jx-ink-muted);
 }
 .foot nav {
-  display: flex;
-  gap: 20px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 2px;
+}
+.foot nav strong {
+  margin-bottom: 6px;
+  font-weight: 650;
+  color: var(--jx-ink);
 }
 .foot a {
-  color: inherit;
+  padding-block: 5px;
+  color: var(--jx-ink-muted);
+  text-decoration: none;
+}
+.foot a:hover {
+  color: var(--jx-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
 }
 .plain {
   display: grid;
@@ -1267,6 +1304,34 @@ a.jx-button {
 .plain h1 {
   margin-bottom: 24px;
   font-size: clamp(2.8rem, 7vw, 5rem);
+}
+.plain-lead {
+  margin-bottom: 40px;
+  font-size: 1.15rem;
+}
+.plain section {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 12px 48px;
+  padding: clamp(24px, 3vw, 36px);
+  border-radius: 28px;
+  background: #1b1b1b;
+}
+.plain section + section {
+  margin-top: -10px;
+}
+.plain section h2 {
+  font-size: 1.45rem;
+  line-height: 1.2;
+}
+.plain section div {
+  display: grid;
+  gap: 10px;
+}
+@media (max-width: 860px) {
+  .plain section {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .plain article {
   display: grid;

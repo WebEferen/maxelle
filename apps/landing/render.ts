@@ -1,4 +1,5 @@
 import type { RoadmapNote } from './roadmap.ts';
+import { operator, pages, type Page } from './pages.ts';
 import { questions } from './questions.ts';
 import { repository, site, type Release } from './releases.ts';
 
@@ -165,10 +166,34 @@ function structuredData(release: Release | undefined, media: ReadonlySet<string>
   return `<script type="application/ld+json">${json.replaceAll('<', '\\u003c')}</script>`;
 }
 
-const footLinks = (release: Release | undefined) =>
-  release
-    ? `<nav aria-label="More"><a href="/changelog">Changelog</a><a href="https://github.com/${repository}">GitHub</a></nav>`
-    : '';
+const footer = (released: boolean) => {
+  const links = (title: string, items: readonly (readonly [string, string])[]) =>
+    `<nav aria-label="${title}"><strong>${title}</strong>${items.map(([href, name]) => `<a href="${href}">${name}</a>`).join('')}</nav>`;
+  return (
+    '<footer class="foot wrap"><p class="foot-brand">Maxelle<small>Ready before you ask.</small></p>' +
+    links('Maxelle', [
+      ['/#decides', 'How it decides'],
+      ['/#learns', 'How it learns'],
+      ['/#download', 'Get Maxelle'],
+      ...(released ? [['/changelog', 'Changelog'] as const] : []),
+    ]) +
+    links('Help', [
+      ['/#questions', 'Questions'],
+      ...pages(operator)
+        .filter(({ path }) => path === 'contact')
+        .map(({ path, name }) => ['/' + path, name] as const),
+      ['https://x.com/maxelle_ai', 'X'],
+      ...(released ? [['https://github.com/' + repository, 'GitHub'] as const] : []),
+    ]) +
+    links('Your data', [
+      ['/#privacy', 'What stays on your device'],
+      ...pages(operator)
+        .filter(({ path }) => path !== 'contact')
+        .map(({ path, name }) => ['/' + path, name] as const),
+    ]) +
+    '<p class="foot-note">No cookies, no analytics, no forms.</p></footer>'
+  );
+};
 
 /** Release notes are headings, bullets and links. Anything else stays plain text. */
 function notesHtml(notes: string): string {
@@ -191,6 +216,7 @@ const plainPage = (
   description: string,
   path: string,
   body: string,
+  released = false,
 ) => `<!doctype html>
 <html lang="en">
   <head>
@@ -208,9 +234,10 @@ const plainPage = (
   <body>
     <header class="bar">
       <a class="bar-brand" href="/"><img src="/assets/maxelle-icon.png" alt="" width="30" height="30" />Maxelle</a>
-      <a class="jx-button jx-button--secondary pill" href="/#download">Get Maxelle</a>
+      <a class="jx-button jx-button--primary pill" href="/#download">Get Maxelle</a>
     </header>
     <main class="plain wrap">${body}</main>
+    ${footer(released)}
   </body>
 </html>
 `;
@@ -227,6 +254,25 @@ export const renderChangelog = (releases: readonly Release[]): string =>
             `<article id="v${version}"><header><h2>${version}</h2><time datetime="${date}">${day(date)}</time></header>${notesHtml(notes)}</article>`,
         )
         .join(''),
+    true,
+  );
+
+const linked = (text: string) =>
+  e(text).replace(/\[([^\]]+)\]\(((?:https|mailto):[^\s)]+)\)/g, '<a href="$2">$1</a>');
+
+export const renderPage = (page: Page, released: boolean): string =>
+  plainPage(
+    page.title,
+    page.description,
+    page.path,
+    `<h1>${e(page.heading)}</h1><p class="plain-lead">${e(page.lead)}</p>` +
+      page.sections
+        .map(
+          ([heading, ...paragraphs]) =>
+            `<section><h2>${e(heading)}</h2><div>${paragraphs.map((text) => `<p>${linked(text)}</p>`).join('')}</div></section>`,
+        )
+        .join(''),
+    released,
   );
 
 export const renderMissing = (): string =>
@@ -239,12 +285,16 @@ export const renderMissing = (): string =>
 
 /** The small files search engines and assistants look for. */
 export function siteFiles(released: boolean, today: string): Record<string, string> {
-  const pages = released ? ['', 'changelog'] : [''];
+  const paths = [
+    '',
+    ...(released ? ['changelog'] : []),
+    ...pages(operator).map(({ path }) => path),
+  ];
   return {
     'robots.txt': `User-agent: *\nAllow: /\n\nSitemap: ${site}sitemap.xml\n`,
     'sitemap.xml':
       '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-      pages
+      paths
         .map((page) => `  <url><loc>${site}${page}</loc><lastmod>${today}</lastmod></url>\n`)
         .join('') +
       '</urlset>\n',
@@ -276,7 +326,7 @@ export function renderLanding(
     roadmap: finePrint(roadmap),
     questions: answers(),
     download: download(release),
-    'foot-links': footLinks(release),
+    footer: footer(!!release),
     'structured-data': structuredData(release, media),
   };
   return template.replace(/<!-- slot:([a-z-]+) -->/g, (_, name: string) => {

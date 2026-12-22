@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mediaFiles, renderChangelog, renderLanding, siteFiles } from './render.js';
+import { mediaFiles, renderChangelog, renderLanding, renderPage, siteFiles } from './render.js';
+import { pages } from './pages.js';
 import { readReleases } from './releases.js';
 
 const template =
@@ -43,9 +44,9 @@ const published = {
 };
 
 test('only files that exist publicly get a download link', () => {
-  const slot = '<!-- slot:download --><!-- slot:foot-links -->';
+  const slot = '<!-- slot:download --><!-- slot:footer -->';
   const before = renderLanding(slot, new Set(), []);
-  assert.doesNotMatch(before, /href=/);
+  assert.doesNotMatch(before, /\/download\/|\/changelog|github\.com/);
   const [release] = readReleases([{ ...published, draft: true }, published]);
   const after = renderLanding(slot, new Set(), [], release);
   assert.match(after, /href="\/download\/mac">Download<\/a><small>120 MB/);
@@ -66,4 +67,21 @@ test('structured data parses and the sitemap lists only pages that exist', () =>
   assert.equal(data['@graph'].length, 5);
   assert.doesNotMatch(siteFiles(false, '2027-01-04')['sitemap.xml']!, /changelog/);
   assert.match(siteFiles(true, '2027-01-04')['sitemap.xml']!, /maxelle\.ai\/changelog/);
+});
+
+test('the policy and the terms wait until it is known who runs Maxelle', () => {
+  assert.deepEqual(
+    pages({ name: '', email: '' }).map(({ path }) => path),
+    ['contact'],
+  );
+  const all = pages({ name: 'A & B', email: 'hi@example.com' });
+  assert.deepEqual(
+    all.map(({ path }) => path),
+    ['contact', 'privacy', 'terms'],
+  );
+  for (const page of all) {
+    const html = renderPage(page, false);
+    assert.match(html, /<a href="mailto:hi@example\.com">hi@example\.com<\/a>/);
+    assert.doesNotMatch(html, /A & B/);
+  }
 });

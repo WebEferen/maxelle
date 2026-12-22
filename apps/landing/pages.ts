@@ -1,0 +1,131 @@
+export interface Page {
+  path: string;
+  name: string;
+  title: string;
+  description: string;
+  heading: string;
+  lead: string;
+  sections: readonly (readonly [heading: string, ...paragraphs: string[]])[];
+}
+
+/** Who runs Maxelle. The privacy policy and the terms are published only once both are filled in. */
+export const operator = { name: '', email: '' };
+
+const updated = 'Last updated December 22, 2026.';
+
+export function pages({ name, email }: typeof operator): Page[] {
+  const contact: Page = {
+    path: 'contact',
+    name: 'Contact',
+    title: 'Contact: Maxelle',
+    description: 'How to reach the people behind Maxelle.',
+    heading: 'Say hello.',
+    lead: 'Questions, ideas and bug reports all end up with the people who build Maxelle.',
+    sections: [
+      ...(email
+        ? [
+            [
+              'Email',
+              `[${email}](mailto:${email})`,
+              'The best place for anything private.',
+            ] as const,
+          ]
+        : []),
+      ['On X', '[@maxelle_ai](https://x.com/maxelle_ai)', 'News, and short questions.'],
+      [
+        'Something broke?',
+        'Tell us your system, the version from Settings and what you did just before. Please leave out keys, passwords and private conversations.',
+      ],
+    ],
+  };
+  if (!name || !email) return [contact];
+  return [
+    contact,
+    {
+      path: 'privacy',
+      name: 'Privacy policy',
+      title: 'Privacy policy: Maxelle',
+      description: 'What Maxelle keeps on your computer, what leaves it and who receives it.',
+      heading: 'Privacy policy',
+      lead: updated,
+      sections: [
+        [
+          'The short version',
+          'Your workspace is stored on your computer. We run no accounts and no analytics, and we do not receive your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, or when the app looks for a new version.',
+        ],
+        [
+          'Who is responsible',
+          `${name} is responsible for this website and for the data described here as reaching us. Write to [${email}](mailto:${email}).`,
+        ],
+        [
+          'This website',
+          'It sets no cookies and has no analytics or forms. Vercel hosts it and handles technical data such as your IP address and browser type to deliver the page and keep it secure. Downloads come from GitHub, which receives the same kind of data. Our legal basis is our interest in running a working, secure website.',
+        ],
+        [
+          'What the app keeps on your computer',
+          'Conversations, profiles, tasks, calendar entries, memory notes and learned routines. API keys go to the credential store of your system. Keys for connected services are encrypted. We have no access to any of it.',
+        ],
+        [
+          'Cloud models',
+          'When a cloud model answers, the app sends the agent’s instructions, your profile, recent messages from that conversation and files you attach directly to the provider you picked. Memory notes are included only if you allow it. Recordings are sent for transcription only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
+        ],
+        [
+          'Browser and computer tasks',
+          'To carry out a task you started or set up, an agent reads the page or window it works in, and sometimes takes a picture of it. If a cloud model runs the task, that content goes to its provider.',
+        ],
+        [
+          'Connected services',
+          'The app talks directly to the services you connect and only reads from them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
+        ],
+        [
+          'New versions',
+          'The app asks maxelle.ai from time to time whether a new version exists, and downloads it from GitHub. These requests contain technical data such as your IP address and nothing from your workspace.',
+        ],
+        [
+          'When you write to us',
+          'We use your message and address to reply, and keep them for as long as the matter needs.',
+        ],
+        [
+          'Your rights',
+          `You can ask us for access to the personal data we hold about you, and for its correction, deletion, restriction or transfer. You can object to its use, and complain to the data protection authority where you live. Data in the app is in your hands: you can delete it there at any time.`,
+        ],
+        ['Changes', 'When this policy changes, the new version appears here with a new date.'],
+      ],
+    },
+    {
+      path: 'terms',
+      name: 'Terms',
+      title: 'Terms of use: Maxelle',
+      description: 'The terms for using the Maxelle app and website.',
+      heading: 'Terms of use',
+      lead: updated,
+      sections: [
+        [
+          'Who you agree with',
+          `Maxelle is provided by ${name}. By using the app or this website you accept these terms.`,
+        ],
+        [
+          'Using the app',
+          'You may install Maxelle and use it for private and business purposes. Do not use it to break the law, to harm others or to get into systems you have no right to use.',
+        ],
+        [
+          'AI makes mistakes',
+          'Replies can be wrong or incomplete. Check anything important before you rely on it. Maxelle does not replace medical, legal or financial advice.',
+        ],
+        [
+          'Tasks done for you',
+          'You decide what an agent may do and can stop it. Look at what it is about to buy, send or delete before you agree.',
+        ],
+        [
+          'Other services',
+          'Models and connected services belong to their providers. Their terms and prices apply to your use of them.',
+        ],
+        [
+          'No promises we cannot keep',
+          'Maxelle is young software and is provided as it is. Keep copies of anything you cannot lose. To the extent the law allows, we are not liable for losses that come from using it. Rights you have as a consumer stay as they are.',
+        ],
+        ['Contact', `Questions about these terms: [${email}](mailto:${email}).`],
+      ],
+    },
+  ];
+}
