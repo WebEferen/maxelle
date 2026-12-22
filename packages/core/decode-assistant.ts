@@ -181,7 +181,7 @@ export function decodeAssistant(value: unknown): AssistantState {
     briefs: list(v.briefs, 'briefs', assistantLimits.briefs, brief),
     actions: list(v.actions, 'actions', assistantLimits.actions, (r) => ({
       id: id(r.id, 'actions.id'),
-      kind: oneOf(r.kind, ['asked', 'prepared', 'discarded', 'suggested'], 'actions.kind'),
+      kind: oneOf(r.kind, ['asked', 'prepared', 'discarded', 'suggested', 'moved'], 'actions.kind'),
       title: text(r.title, 'actions.title', 600),
       reason: text(r.reason, 'actions.reason', 1000),
       data: (Array.isArray(r.data) && r.data.length <= 24 ? r.data : invalid('actions.data')).map(
@@ -189,5 +189,12 @@ export function decodeAssistant(value: unknown): AssistantState {
       ),
       at: instant(r.at, 'actions.at'),
     })),
+    ...(v.keptOverlaps === undefined
+      ? {}
+      : {
+          keptOverlaps: Array.isArray(v.keptOverlaps)
+            ? v.keptOverlaps.slice(-50).map((key) => text(key, 'keptOverlaps', 400))
+            : invalid('keptOverlaps'),
+        }),
   };
 }

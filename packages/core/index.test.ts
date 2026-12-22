@@ -81,6 +81,42 @@ test('a conversation task has one source and one agenda item on its due date', (
   assert.equal(core.removeEvent(state, 'e1').events.length, 0);
 });
 
+test('moving an event moves the reminders tied to it and nothing else', () => {
+  const at = (time: string) => new Date(`2026-12-22T${time}`).toISOString();
+  let state = core.addEvent(core.createWorkspace(), {
+    id: 'sync',
+    title: 'Product sync',
+    date: '2026-12-22',
+    start: '10:00',
+    end: '10:30',
+    reminderAt: at('09:45'),
+  });
+  for (const [id, eventId, done] of [
+    ['notes', 'sync', false],
+    ['closed', 'sync', true],
+    ['other', undefined, false],
+  ] as const)
+    state = core.addTask(state, { id, title: id, eventId, done, reminderAt: at('09:00') });
+
+  const renamed = core.updateEvent(state, 'sync', { title: 'Weekly sync' });
+  assert.equal(core.movedReminders(state, renamed), 0);
+
+  const moved = core.updateEvent(state, 'sync', { start: '14:00', end: '14:30' });
+  assert.equal(moved.events[0].reminderAt, at('13:45'));
+  assert.deepEqual(
+    moved.tasks.map((task) => task.reminderAt),
+    [at('13:00'), at('09:00'), at('09:00')],
+  );
+  assert.equal(core.movedReminders(state, moved), 2);
+
+  const chosen = core.updateEvent(state, 'sync', {
+    start: '14:00',
+    end: '14:30',
+    reminderAt: at('12:00'),
+  });
+  assert.equal(chosen.events[0].reminderAt, at('12:00'));
+});
+
 test('task and event reminders use UTC instants and persistent receipts', () => {
   let state = core.addTask(core.createWorkspace(), {
     id: 'task',

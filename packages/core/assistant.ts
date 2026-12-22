@@ -50,7 +50,7 @@ export interface Brief {
 /** What Maxelle did on its own, why, and which records it used. */
 export interface AssistantAction {
   id: string;
-  kind: 'asked' | 'prepared' | 'discarded' | 'suggested';
+  kind: 'asked' | 'prepared' | 'discarded' | 'suggested' | 'moved';
   title: string;
   reason: string;
   data: string[];
@@ -70,6 +70,8 @@ export interface AssistantState {
   memory: MemoryNote[];
   briefs: Brief[];
   actions: AssistantAction[];
+  /** Overlapping meetings the user chose to keep. */
+  keptOverlaps?: string[];
 }
 
 export const assistantLimits = {

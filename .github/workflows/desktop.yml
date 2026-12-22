@@ -3,6 +3,7 @@ name: Build desktop installers
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   pull_request:
     branches: [main]
@@ -11,6 +12,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -27,6 +32,7 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build:web
+      - run: npm run build:landing
       - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
 
   desktop:
@@ -84,6 +90,34 @@ jobs:
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
         run: cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
+      # Without publisher secrets the app gets an ad hoc signature, enough for local testing.
+      - name: Choose macOS signing identity
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$CERTIFICATE" ] || [ -z "$IDENTITY" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "::notice::No publisher certificate configured. Building an ad hoc signed app."
+            exit 0
+          fi
+          {
+            echo "APPLE_CERTIFICATE=$CERTIFICATE"
+            echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            if [ -n "$NOTARY_ID" ]; then
+              echo "APPLE_ID=$NOTARY_ID"
+              echo "APPLE_PASSWORD=$NOTARY_PASSWORD"
+              echo "APPLE_TEAM_ID=$NOTARY_TEAM"
+            fi
+          } >> "$GITHUB_ENV"
       - name: Build installer
         working-directory: apps/desktop
         run: npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles ${{ matrix.bundles }} -- --locked
@@ -108,6 +142,7 @@ jobs:
           ./node --input-type=module -e "await import('@openai/codex-sdk'); await import('@anthropic-ai/claude-agent-sdk')"
           ./node node_modules/@openai/codex/bin/codex.js --version
           node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude --version
+          codesign --verify --deep --strict "$GITHUB_WORKSPACE"/target-desktop/release/bundle/macos/*.app
       - uses: actions/upload-artifact@v4
         with:
           name: Maxelle-${{ matrix.label }}
@@ -115,3 +150,24 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Create a draft with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd installers
+          sha256sum -- * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes -- *

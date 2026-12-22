@@ -20,6 +20,7 @@ import type {
 export type * from './types.js';
 export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
+export * from './overlaps.js';
 export * from './threads.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
@@ -337,11 +338,38 @@ export function addEvent(state: Workspace, input: EventInput): Workspace {
     events: append(state.events, { ...eventValues(input), id: recordId(input.id) }),
   };
 }
+const startOf = (event: Pick<CalendarEvent, 'date' | 'start'>) =>
+  new Date(`${event.date}T${event.start}`).getTime();
+const shifted = (reminderAt: string, by: number) =>
+  new Date(Date.parse(reminderAt) + by).toISOString();
+
+/** Moving an event keeps its lead time: untouched reminders on it and on its open tasks move too. */
 export function updateEvent(state: Workspace, id: string, patch: EventPatch): Workspace {
+  const current = requireRecord(state.events, id);
+  const next: CalendarEvent = { ...eventValues({ ...current, ...patch }), id };
+  const by = startOf(next) - startOf(current);
+  if (by && next.reminderAt && next.reminderAt === current.reminderAt)
+    next.reminderAt = shifted(next.reminderAt, by);
+  const follows = (task: Task) => by && task.eventId === id && !task.done && task.reminderAt;
   return {
     ...state,
-    events: edit(state.events, id, (current) => ({ ...eventValues({ ...current, ...patch }), id })),
+    events: edit(state.events, id, () => next),
+    ...(state.tasks.some(follows)
+      ? {
+          tasks: state.tasks.map((task) =>
+            follows(task) ? { ...task, reminderAt: shifted(task.reminderAt, by) } : task,
+          ),
+        }
+      : {}),
   };
+}
+
+/** Reminders that differ between two states of the same records. */
+export function movedReminders(before: Workspace, after: Workspace): number {
+  const was = new Map([...before.tasks, ...before.events].map((r) => [r.id, r.reminderAt]));
+  return [...after.tasks, ...after.events].filter(
+    (r) => r.reminderAt && was.get(r.id) && was.get(r.id) !== r.reminderAt,
+  ).length;
 }
 export function removeEvent(state: Workspace, id: string): Workspace {
   return removeRecord(state, 'events', id);
