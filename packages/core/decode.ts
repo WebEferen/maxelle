@@ -5,6 +5,7 @@ import type {
   IssueAutomation,
   IssueRule,
   Message,
+  MessageStep,
   Profile,
   Room,
   RoomGroup,
@@ -90,6 +91,21 @@ function agent(value: unknown): Agent {
     instructions: string(v.instructions, 'agent.instructions', 4000),
   };
 }
+function step(value: unknown): MessageStep {
+  const v = object(value, 'message.step');
+  if (v.status !== 'ok' && v.status !== 'error') return invalid('message.step.status');
+  return {
+    connector: id(v.connector),
+    connectorName: required(v.connectorName, 'message.step.connectorName', 100),
+    tool: required(v.tool, 'message.step.tool', 180),
+    status: v.status,
+    detail: string(v.detail, 'message.step.detail', 600),
+  };
+}
+export function parseSteps(value: unknown): MessageStep[] {
+  const steps = list(value, 'message.steps', step);
+  return steps.length <= 12 ? steps : invalid('message.steps');
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -100,6 +116,7 @@ function message(value: unknown): Message {
     agentId: v.role === 'user' ? '' : id(v.agentId),
     text: required(v.text, 'message.text', 32000),
     createdAt: instant(v.createdAt),
+    ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
   };
 }
 function roomGroup(value: unknown): RoomGroup {

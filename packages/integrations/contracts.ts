@@ -18,6 +18,7 @@ export interface ConnectorCatalogEntry {
   url: string;
   description: string;
   requiresToken: boolean;
+  tokenHelp?: string;
 }
 
 export interface EventDetails {
@@ -46,6 +47,11 @@ export interface McpDefinition extends ManifestMetadata {
   url: string;
   readOnlyTools: Iterable<string>;
   headers?: Readonly<Record<string, string>>;
+  tokenHelp?: string;
+  /** A token shaped like email:api_token is sent as Basic auth. */
+  basicAuth?: boolean;
+  /** Accept any tool the server marks readOnlyHint true, as for a custom server. */
+  readOnlyHinted?: boolean;
 }
 
 export interface WebhookInput {
@@ -97,6 +103,18 @@ export interface ReadTool {
   description: string;
   inputSchema?: JsonObject;
   readOnly: true;
+}
+
+export interface ConnectorTools {
+  id: string;
+  name: string;
+  provider: string;
+  tools: ReadTool[];
+  error?: string;
+}
+export interface ConnectorGateway {
+  tools(): Promise<ConnectorTools[]>;
+  call(id: string, name: string, args: JsonObject): Promise<JsonObject>;
 }
 
 export interface IntegrationStore {

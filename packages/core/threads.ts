@@ -70,8 +70,29 @@ export function renameRoom(state: Workspace, id: string, title: string): Workspa
 }
 
 function removeRooms(state: Workspace, ids: Set<string>): Workspace {
+  const { assistant } = state;
+  const messages = new Set(
+    state.rooms.flatMap((room) => (ids.has(room.id) ? room.messages.map(({ id }) => id) : [])),
+  );
   return {
     ...state,
+    ...(assistant
+      ? {
+          assistant: {
+            ...assistant,
+            activity: assistant.activity.filter((record) => !messages.has(record.id)),
+            memory: assistant.memory.filter(
+              ({ scope }) => scope.kind !== 'room' || !ids.has(scope.id),
+            ),
+            briefs: assistant.briefs.map((brief) => ({
+              ...brief,
+              facts: brief.facts.filter(
+                ({ source }) => source.kind !== 'message' || !ids.has(source.roomId),
+              ),
+            })),
+          },
+        }
+      : {}),
     rooms: state.rooms.filter((room) => !ids.has(room.id)),
     // Tasks outlive their conversation; the decoder rejects a source that points nowhere.
     tasks: state.tasks.map((task) =>

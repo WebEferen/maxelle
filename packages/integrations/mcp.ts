@@ -179,7 +179,11 @@ export async function openMcpClient(
   }
   const url = checkUrl(source.url);
   const headers: Record<string, string> = { ...manifest?.headers };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token)
+    headers.Authorization =
+      manifest?.basicAuth && /^[^:@]+@[^:]+:./.test(token)
+        ? `Basic ${Buffer.from(token).toString('base64')}`
+        : `Bearer ${token}`;
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     fetch: transportFetch(url, deadline),
     requestInit: { headers },

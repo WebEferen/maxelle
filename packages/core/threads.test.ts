@@ -133,3 +133,19 @@ test('the decoder rejects malformed thread fields', () => {
   broken((copy) => (copy.roomGroups = [...state.roomGroups!, ...state.roomGroups!]));
   broken((copy) => (copy.roomGroups![0].name = ' '));
 });
+
+test('deleting a room also erases what the assistant learned from it', () => {
+  let state = core.setRoutineSources(core.createWorkspace(), true, ['calendar', 'threads']);
+  state = core.createRoom(state, { id: 'gone', agentIds: ['mira'] });
+  const before = state;
+  state = core.addMessage(state, 'gone', { id: 'said', role: 'user', text: 'Private' });
+  state = core.observeActivity(before, state);
+  state = core.saveMemory(state, {
+    id: 'note',
+    text: 'Room note',
+    scope: { kind: 'room', id: 'gone' },
+  });
+  assert.equal(core.assistantOf(state).activity.length, 1);
+  const { activity, memory } = core.assistantOf(core.deleteRoom(state, 'gone'));
+  assert.deepEqual([activity, memory], [[], []]);
+});

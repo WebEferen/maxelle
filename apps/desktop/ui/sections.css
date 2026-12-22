@@ -424,6 +424,59 @@
   width: 13px;
   height: 13px;
 }
+.turn-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 7px 0 4px;
+}
+.turn-step {
+  max-width: 100%;
+  border: 1px solid var(--jx-edge-soft);
+  border-radius: var(--jx-radius);
+  background: var(--jx-glass);
+  font-size: 11px;
+  color: var(--jx-ink-muted);
+}
+.turn-step summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  list-style: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.turn-step summary::-webkit-details-marker {
+  display: none;
+}
+.turn-step summary:hover {
+  background: var(--jx-hover);
+}
+.turn-step summary:focus-visible {
+  outline: 2px solid var(--jx-focus);
+}
+.turn-step strong {
+  color: var(--jx-ink);
+}
+.turn-step svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.turn-step[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.turn-step pre {
+  max-height: 130px;
+  margin: 0;
+  padding: 7px 9px;
+  overflow: auto;
+  border-top: 1px solid var(--jx-edge-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .room-composer {
   margin-top: 16px;
   position: relative;

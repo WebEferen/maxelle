@@ -1,4 +1,4 @@
-import { parseWorkspace, type Workspace } from '@maxelle/core';
+import { parseSteps, parseWorkspace, type MessageStep, type Workspace } from '@maxelle/core';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -170,11 +170,23 @@ export async function providerStatus(): Promise<{ hasKey: boolean }> {
 export const setApiKey = (key: string): Promise<void> => callVoid('set_api_key', { key });
 export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
 
-export async function reply({ provider, model, messages }: ModelTurn): Promise<string> {
-  const value = await integrationRequest('POST', '/v1/models/reply', { provider, model, messages });
+export async function assist({
+  provider,
+  model,
+  messages,
+}: ModelTurn): Promise<{ text: string; steps: MessageStep[] }> {
+  const value = await integrationRequest('POST', '/v1/assist', { provider, model, messages });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
-  return value.text;
+  return { text: value.text, steps: parseSteps(value.steps) };
+}
+
+export async function connectedToolNames(): Promise<string[]> {
+  const value = await integrationRequest('GET', '/v1/integrations');
+  if (!record(value) || !Array.isArray(value.integrations)) return unexpected('integrations');
+  return value.integrations.flatMap((entry: unknown) =>
+    record(entry) && entry.kind === 'mcp' && typeof entry.name === 'string' ? [entry.name] : [],
+  );
 }
 
 export async function requestNotifications(): Promise<NotificationState> {

@@ -1,4 +1,11 @@
-import { unreadCount, type Agent, type Room, type RoomGroup, type Workspace } from '@maxelle/core';
+import {
+  unreadCount,
+  type Agent,
+  type MessageStep,
+  type Room,
+  type RoomGroup,
+  type Workspace,
+} from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
   escapeText as e,
@@ -227,6 +234,26 @@ export function roomList(s: Workspace, collapsed: ReadonlySet<string> = new Set(
   );
 }
 
+function stepStrip(steps: readonly MessageStep[] | undefined) {
+  if (!steps?.length) return '';
+  const items = steps
+    .map(
+      (item) =>
+        '<details class="turn-step"><summary>' +
+        icon('mcp') +
+        '<span>' +
+        e(item.connectorName + ' · ' + item.tool) +
+        '</span>' +
+        (item.status === 'error' ? '<strong>Failed</strong>' : '') +
+        icon('right') +
+        '</summary><pre>' +
+        e(item.detail) +
+        '</pre></details>',
+    )
+    .join('');
+  return '<div class="turn-steps">' + items + '</div>';
+}
+
 export function roomView(s: Workspace, room: Room, ui: UIState) {
   const agents = peopleFor(s, room);
   const speaker = agents.find((a) => a.id === ui.speaker) || agents[0];
@@ -269,6 +296,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
         '<p class="turn-text">' +
         e(m.text) +
         '</p>' +
+        stepStrip(m.steps) +
         btn('extract-task', saved ? 'View task' : 'Create task', {
           id: m.id,
           className: 'turn-task',
@@ -318,7 +346,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
         agentArt(activeAgent) +
         '" alt="">' +
         e(ownName(s, activeAgent)) +
-        ' is responding…</div>'
+        ' is responding…' +
+        (ui.tools?.has(room.id) ? ' Connected tools: ' + e(ui.tools.get(room.id)) : '') +
+        '</div>'
       : '') +
     '</div>' +
     (error

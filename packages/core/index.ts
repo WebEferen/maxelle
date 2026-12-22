@@ -1,3 +1,4 @@
+import { parseSteps } from './decode.js';
 import type {
   Workspace,
   Agent,
@@ -17,7 +18,7 @@ import type {
   Reminder,
 } from './types.js';
 export type * from './types.js';
-export { parseWorkspace } from './decode.js';
+export { parseSteps, parseWorkspace } from './decode.js';
 export * from './assistant.js';
 export * from './threads.js';
 
@@ -195,7 +196,7 @@ export function inviteAgents(state: Workspace, roomId: string, ids: string[]): W
 export function addMessage(
   state: Workspace,
   roomId: string,
-  { id, role, agentId = '', text: content, createdAt }: MessageInput,
+  { id, role, agentId = '', text: content, createdAt, steps }: MessageInput,
 ): Workspace {
   return {
     ...state,
@@ -209,6 +210,7 @@ export function addMessage(
         agentId: role === 'assistant' ? agentId : '',
         text: text(content, 'Message', 32000, true),
         createdAt: instant(createdAt),
+        ...(steps?.length && role === 'assistant' ? { steps: parseSteps(steps) } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');
