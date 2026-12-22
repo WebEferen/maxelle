@@ -16,6 +16,8 @@ use cpal::{Device, SampleFormat, SizedSample, Stream, StreamConfig};
 use reqwest::{multipart, redirect::Policy, Client};
 use serde::Serialize;
 
+use crate::speech;
+
 const LIMIT: u64 = 45;
 const RETENTION: Duration = Duration::from_secs(300);
 const UNAVAILABLE: &str = "Dictation is unavailable. Restart the application.";
@@ -396,9 +398,27 @@ async fn upload(clip: Arc<Clip>, key: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn voice_transcribe() -> Result<String, String> {
+pub async fn voice_on_device(language: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || speech::available(&language))
+        .await
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub async fn voice_transcribe(engine: String, language: String) -> Result<String, String> {
+    if !matches!(engine.as_str(), "device" | "openai") {
+        return Err("Unknown dictation service.".into());
+    }
     let (id, clip) = ask(Command::Acquire).await?;
     let result = async {
+        // On-device dictation never falls back to the network.
+        if engine == "device" {
+            return tauri::async_runtime::spawn_blocking(move || {
+                speech::transcribe(&clip.wav(), &language)
+            })
+            .await
+            .map_err(|_| UNAVAILABLE.to_string())?;
+        }
         let key = super::provider::required_openai_key().await?;
         upload(clip, key).await
     }

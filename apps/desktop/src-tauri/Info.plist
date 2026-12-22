@@ -4,5 +4,7 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Maxelle uses the microphone when you start dictating a message.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Maxelle turns your dictation into text on this Mac.</string>
 </dict>
 </plist>

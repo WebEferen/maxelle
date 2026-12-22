@@ -2,6 +2,7 @@
 
 mod provider;
 mod runtime;
+mod speech;
 mod store;
 mod voice;
 
@@ -115,6 +116,7 @@ fn main() {
             voice::voice_stop,
             voice::voice_discard,
             voice::voice_transcribe,
+            voice::voice_on_device,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")

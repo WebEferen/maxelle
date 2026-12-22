@@ -4,7 +4,7 @@ import { access } from 'node:fs/promises';
 import type { CodexOptions, ThreadOptions } from '@openai/codex-sdk';
 import { createRegistry, type ModelAdapter, type ModelTurn } from './registry.js';
 import { ollamaAdapter, openaiAdapter } from './api.js';
-import { claudeAdapter, codexAdapter, type ClaudeQuery } from './agents.js';
+import { claudeAdapter, codexAdapter, type ClaudeQuery, type SignedInProfiles } from './agents.js';
 
 const input: ModelTurn = {
   provider: 'custom',
@@ -127,6 +127,52 @@ test('agent SDK adapters isolate working directories and normalize final text', 
     assert.equal(workdirs.length, 2);
     assert.notEqual(workdirs[0], workdirs[1]);
     for (const dir of workdirs) await assert.rejects(access(dir));
+  } finally {
+    if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = previous;
+  }
+});
+
+test('a signed-in account is used instead of a saved key', async () => {
+  const previous = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'fixture';
+  let turns = 0;
+  const profiles: SignedInProfiles = {
+    profile: async (provider) => '/profiles/' + provider,
+    withCodex: async (run) => {
+      turns++;
+      return run('/profiles/codex-sdk');
+    },
+    environment: (extra) => ({ HOME: '/home/person', ...extra }),
+    codexStore: 'keyring',
+  };
+  try {
+    const query: ClaudeQuery = async function* ({ options }) {
+      assert.equal(options?.env?.CLAUDE_CONFIG_DIR, '/profiles/claude-sdk');
+      assert.ok(!('ANTHROPIC_API_KEY' in options.env));
+      yield { type: 'result', subtype: 'success', is_error: false, result: 'Claude answer' };
+    };
+    class FixtureCodex {
+      constructor({ apiKey, env, config }: CodexOptions) {
+        assert.equal(apiKey, undefined);
+        assert.equal(env?.CODEX_HOME, '/profiles/codex-sdk');
+        assert.equal(config?.cli_auth_credentials_store, 'keyring');
+      }
+      startThread() {
+        return { run: async () => ({ finalResponse: 'Codex answer' }) };
+      }
+    }
+    const registry = createRegistry([
+      claudeAdapter(async () => ({ query }), profiles),
+      codexAdapter(async () => ({ Codex: FixtureCodex }), profiles),
+    ]);
+    assert.equal(
+      (await registry.reply({ ...input, provider: 'claude-sdk' })).text,
+      'Claude answer',
+    );
+    const codex = await registry.reply({ ...input, provider: 'codex-sdk' }, { apiKey: 'fixture' });
+    assert.equal(codex.text, 'Codex answer');
+    assert.equal(turns, 1);
   } finally {
     if (previous === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = previous;

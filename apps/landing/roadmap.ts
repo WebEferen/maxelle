@@ -6,6 +6,8 @@ export const roadmap: RoadmapColumn[] = [
     note: 'In the desktop app, run from source.',
     items: [
       'Agent conversations with four providers',
+      'Tasks and events added from a sentence',
+      'Reading another conversation only with consent',
       'Thread groups',
       'Tasks and calendar',
       'Reminders',
@@ -14,7 +16,7 @@ export const roadmap: RoadmapColumn[] = [
       'Calendar clashes, moved only when you approve',
       'Read-only MCP connections',
       'Signed GitHub webhook',
-      'Dictation',
+      'On-device dictation on macOS',
     ],
   },
   {
