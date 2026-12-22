@@ -392,14 +392,22 @@ export function installControls(root: Document | HTMLElement = document): () => 
     list[next]?.focus();
   }
 
+  // WebKit does not focus a clicked button. Focus would leave the menu, close it, and the click
+  // would then open it again.
+  function mousedown(event: Event): void {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-jx-trigger]')) return;
+    if (openGroup && groupOf(event.target) === openGroup) event.preventDefault();
+  }
   function focusin(event: Event): void {
     if (openGroup && event.target instanceof Node && !openGroup.contains(event.target)) close();
   }
+  root.addEventListener('mousedown', mousedown);
   root.addEventListener('click', click);
   root.addEventListener('keydown', keydown);
   root.addEventListener('focusin', focusin);
   const dispose = () => {
     close();
+    root.removeEventListener('mousedown', mousedown);
     root.removeEventListener('click', click);
     root.removeEventListener('keydown', keydown);
     root.removeEventListener('focusin', focusin);
