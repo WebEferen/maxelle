@@ -1,4 +1,5 @@
 const iconPaths = {
+  home: '<rect x="3.8" y="3.8" width="7" height="9.4" rx="2.1"/><rect x="13.2" y="3.8" width="7" height="5" rx="1.9"/><rect x="13.2" y="10.8" width="7" height="9.4" rx="2.1"/><rect x="3.8" y="15.2" width="7" height="5" rx="1.9"/>',
   mail: '<rect x="3.6" y="5.6" width="16.8" height="12.8" rx="3"/><path d="m4.6 7.8 5.7 4.3a2.8 2.8 0 0 0 3.4 0l5.7-4.3"/>',
   note: '<path d="M7 3.9h10a2.6 2.6 0 0 1 2.6 2.6v7.4l-6.2 6.2H7a2.6 2.6 0 0 1-2.6-2.6v-11A2.6 2.6 0 0 1 7 3.9z"/><path d="M19.4 13.9h-3.6a2.4 2.4 0 0 0-2.4 2.4v3.6M8.3 8.6h7.4m-7.4 3.6h4"/>',
   team: [
