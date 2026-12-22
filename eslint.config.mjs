@@ -3,7 +3,12 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig([
   {
-    files: ['apps/desktop/{bridge,ui}/**/*.ts', 'packages/*/*.ts', 'scripts/*.ts'],
+    files: [
+      'apps/desktop/{bridge,ui}/**/*.ts',
+      'packages/*/*.ts',
+      'scripts/*.ts',
+      'apps/landing/*.ts',
+    ],
     extends: [tseslint.configs.recommended],
     rules: {
       '@typescript-eslint/consistent-type-imports': 'error',
