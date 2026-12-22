@@ -8,6 +8,7 @@ import {
   connectedToolNames,
   notifyReminder,
   requestNotifications,
+  localReply,
   onNotificationOpened,
 } from '@maxelle/desktop-platform';
 import { providerDescriptors } from '@maxelle/providers/catalog';
@@ -20,6 +21,8 @@ import {
 import { voiceAction, voiceDialogClosed } from './voice.js';
 import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
 import { homeView } from './home.js';
+import { Assistant } from './assistant.js';
+import { activityAction, activitySubmit, activityView, type ActivityContext } from './activity.js';
 import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
 import * as views from './views.js';
 import {
@@ -65,6 +68,11 @@ const ui: UIState = {
   source: null,
 };
 const store = new WorkspaceStore();
+const assistant = new Assistant({
+  current: () => store.current,
+  commit,
+  ...(native ? { localReply } : {}),
+});
 let expanded = readSidebarPreference();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
@@ -103,7 +111,7 @@ function notice(text: string, openRoomId?: string) {
 async function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
   let before = store.current;
   await store.update(
-    (workspace) => reducer((before = workspace)),
+    (workspace) => core.observeActivity((before = workspace), reducer(workspace)),
     () => {
       document.querySelectorAll('.conflict-bar').forEach((el) => el.remove());
       const banner = document.createElement('div');
@@ -114,6 +122,49 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     },
   );
   threadsCommitted(threadContext(), before, store.current);
+  if (before !== store.current) scheduleAssistant();
+}
+/** Lets the engine look again after planner or conversation changes settle. */
+let lookAgain: ReturnType<typeof setTimeout> | undefined;
+function scheduleAssistant(delay = 400) {
+  clearTimeout(lookAgain);
+  lookAgain = setTimeout(() => {
+    runAssistant().catch((error: unknown) => console.warn('Assistant:', messageText(error)));
+  }, delay);
+}
+async function runAssistant() {
+  if (store.conflicted || !store.current.profile.name) return;
+  const foreground = document.visibilityState === 'visible' && document.hasFocus();
+  const before = JSON.stringify([assistant.view, assistant.currentBriefs().map((b) => b.id)]);
+  await assistant.tick(foreground);
+  const { suggestion } = assistant.view;
+  if (suggestion?.channel === 'notification' && suggestion.candidate) {
+    const { candidate } = suggestion;
+    await notifyReminder({
+      reminderId: 'suggestion:' + candidate.id,
+      title: candidate.title,
+      body: candidate.reason,
+    });
+    await assistant.suggestionShown(candidate, 'notification');
+    assistant.refresh(foreground);
+  }
+  const after = JSON.stringify([assistant.view, assistant.currentBriefs().map((b) => b.id)]);
+  if (before !== after && !dialog.open && (ui.page === 'activity' || ui.page === 'team')) render();
+}
+function activityContext(): ActivityContext {
+  return {
+    native,
+    assistant,
+    getState: () => store.current,
+    commit,
+    render,
+    modal,
+    close,
+    notice,
+    go,
+    openRoom,
+    editRecord: recordEditor,
+  };
 }
 function threadContext(): ThreadContext {
   return {
@@ -165,6 +216,7 @@ function render() {
   else if (ui.page === 'calendar') body = views.calendarView(store.current, ui.day);
   else if (ui.page === 'tasks') body = views.tasksView(store.current, ui.scope);
   else if (ui.page === 'integrations') body = integrationView();
+  else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'settings') body = views.settingsView(store.current, ui, native);
   else body = homeView(store.current, ui.selected);
   app.innerHTML = desktopShell(ui.page, expanded, body);
@@ -356,6 +408,7 @@ function sourceTask(id: string) {
     });
 }
 async function handleAction(action: string, id: string, button: HTMLButtonElement) {
+  if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
@@ -510,6 +563,7 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
   }
 }
 async function handleForm(form: HTMLFormElement) {
+  if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
   if (form.id.startsWith('thread-')) return threadSubmit(form, threadContext());
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
@@ -558,7 +612,13 @@ async function handleForm(form: HTMLFormElement) {
         reminderAt: local ? new Date(local).toISOString() : '',
       };
       if (kind === 'task') {
-        const task = { ...common, time: get('time'), agentId: get('agentId'), source: ui.source };
+        const task = {
+          ...common,
+          time: get('time'),
+          agentId: get('agentId'),
+          source: ui.source,
+          eventId: get('eventId'),
+        };
         await commit((s) => (id ? core.updateTask(s, id, task) : core.addTask(s, task)));
       } else if (kind === 'event') {
         const event = { ...common, start: get('start'), end: get('end') };
@@ -673,6 +733,7 @@ dialog.addEventListener('close', () => {
 window.addEventListener('focus', () => {
   checkReminders();
   checkIssueRule();
+  scheduleAssistant(0);
 });
 window.addEventListener('storage', (ev) => {
   if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
@@ -691,9 +752,11 @@ async function init() {
   await installThreads(threadContext(), onNotificationOpened);
   checkIssueRule();
   await checkReminders();
+  scheduleAssistant(0);
   setInterval(() => {
     checkReminders();
     checkIssueRule();
+    scheduleAssistant(0);
   }, 30000);
 }
 init().catch((err) => {

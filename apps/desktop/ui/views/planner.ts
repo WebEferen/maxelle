@@ -230,7 +230,28 @@ export function editorDialog(
       }),
     ) +
     (task
-      ? selectField('Assigned to', { name: 'agentId', options: assignees, value: r.agentId || '' })
+      ? selectField('Assigned to', {
+          name: 'agentId',
+          options: assignees,
+          value: r.agentId || '',
+        }) +
+        (s.events.length
+          ? selectField('For event', {
+              name: 'eventId',
+              options: [
+                { id: '', name: 'None' },
+                ...s.events
+                  .filter((event) => event.date >= dateKey() || event.id === r.eventId)
+                  .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+                  .slice(0, 60)
+                  .map((event) => ({
+                    id: event.id,
+                    name: `${event.title} (${prettyDate(event.date, { month: 'short', day: 'numeric' })}, ${event.start})`,
+                  })),
+              ],
+              value: r.eventId || '',
+            })
+          : '')
       : '') +
     '<div class="form-grid">' +
     field(task ? 'Due date' : 'Date', dateInput) +

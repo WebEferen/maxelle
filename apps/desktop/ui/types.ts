@@ -1,6 +1,14 @@
 import type { Source, Workspace } from '@maxelle/core';
 
-export const routes = ['team', 'chats', 'calendar', 'tasks', 'integrations', 'settings'] as const;
+export const routes = [
+  'team',
+  'activity',
+  'chats',
+  'calendar',
+  'tasks',
+  'integrations',
+  'settings',
+] as const;
 export type NavigationPage = (typeof routes)[number];
 export type Page = NavigationPage | 'room';
 export type TaskScope = 'all' | 'open' | 'done';

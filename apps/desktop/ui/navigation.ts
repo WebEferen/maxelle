@@ -4,6 +4,7 @@ import type { NavigationPage, Page } from './types.js';
 const navigation = [
   [
     ['team', 'Team'],
+    ['activity', 'Activity'],
     ['chats', 'Conversations'],
   ],
   [

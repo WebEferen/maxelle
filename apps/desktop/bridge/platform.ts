@@ -189,6 +189,17 @@ export async function connectedToolNames(): Promise<string[]> {
   );
 }
 
+/** Always uses the local Ollama adapter, which refuses cloud models. */
+export async function localReply(model: string, messages: ModelTurn['messages']): Promise<string> {
+  const value = await integrationRequest('POST', '/v1/models/reply', {
+    provider: 'ollama',
+    model,
+    messages,
+  });
+  if (!record(value) || typeof value.text !== 'string') return unexpected('local model reply');
+  return value.text;
+}
+
 export async function requestNotifications(): Promise<NotificationState> {
   if (native) {
     const result = await call('request_notifications');
