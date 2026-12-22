@@ -10,7 +10,7 @@ export const routes = [
   'settings',
 ] as const;
 export type NavigationPage = (typeof routes)[number];
-export type Page = NavigationPage | 'room';
+export type Page = NavigationPage | 'room' | 'memory';
 export type TaskScope = 'all' | 'open' | 'done';
 export interface UIState {
   native: boolean;

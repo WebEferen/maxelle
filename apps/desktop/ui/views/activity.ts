@@ -1,0 +1,370 @@
+import { assistantOf, type Brief, type BriefSection, type Workspace } from '@maxelle/core';
+import type { RoutineSource } from '@maxelle/emotion';
+import {
+  button as control,
+  escapeText as e,
+  icon,
+  titleBlock,
+  type ButtonVariant,
+  type IconName,
+} from '@maxelle/design-system';
+import type { Assistant } from '../assistant.js';
+import {
+  factSource,
+  factStatus,
+  forYouItems,
+  whyOf,
+  type ForYouItem,
+  type SourceRef,
+  type Why,
+} from '../activity-model.js';
+import { capitalize, relativeTime } from '../relative-time.js';
+
+export interface ActivityViewOptions {
+  now?: Date;
+  /** Item keys whose "Why this" is expanded. */
+  open?: ReadonlySet<string>;
+  logOpen?: boolean;
+}
+
+export const sourceNames: Record<RoutineSource, string> = {
+  calendar: 'Calendar',
+  tasks: 'Tasks',
+  threads: 'Conversations',
+  connectors: 'Connector events',
+  actions: 'Actions',
+};
+
+export function act(
+  name: string,
+  label: string,
+  {
+    id = '',
+    variant = 'secondary',
+    pictogram,
+    aria,
+    className = '',
+    attrs = {},
+  }: {
+    id?: string;
+    variant?: ButtonVariant;
+    pictogram?: IconName;
+    aria?: string;
+    className?: string;
+    attrs?: Record<string, string | boolean>;
+  } = {},
+): string {
+  return control({
+    label: variant === 'icon' ? '' : label,
+    variant,
+    icon: pictogram ? icon(pictogram) : '',
+    className: 'act ' + className,
+    attrs: {
+      'data-action': name,
+      'data-id': id,
+      ...(variant === 'icon' ? { 'aria-label': aria ?? label, title: label } : {}),
+      ...(aria && variant !== 'icon' ? { 'aria-label': aria } : {}),
+      ...attrs,
+    },
+  });
+}
+
+export function sourceChip(source: SourceRef, text = source.label): string {
+  const glyph = { task: 'tasks', event: 'calendar', message: 'chats', room: 'chats' } as const;
+  const kind = { task: 'Task', event: 'Event', message: 'Message in', room: 'Conversation' };
+  return (
+    `<button type="button" class="source-chip" data-action="assist-open-${source.kind}" data-id="${e(source.id)}" aria-label="Open ${kind[source.kind].toLowerCase()} ${e(source.label)}">` +
+    icon(glyph[source.kind]) +
+    `<span>${e(text)}</span></button>`
+  );
+}
+
+function disclosure(key: string, label: string, open: boolean, body: string): string {
+  const id = 'more-' + key.replace(/[^a-zA-Z0-9_-]/g, '-');
+  return (
+    `<button type="button" class="more-toggle" data-action="assist-why" data-id="${e(key)}" aria-expanded="${open}" aria-controls="${e(id)}"><span>${label}</span>${icon('right')}</button>` +
+    `<div class="more-body" id="${e(id)}"${open ? '' : ' hidden'}>${body}</div>`
+  );
+}
+const whyBody = (why: Why) =>
+  `<p>${e(why.reason)}</p>` +
+  (why.sources.length
+    ? `<div class="chips">${why.sources.map((source) => sourceChip(source)).join('')}</div>`
+    : '');
+
+const openTasks = (state: Workspace, brief: Brief) =>
+  brief.facts.filter((fact) => fact.section === 'open' && factStatus(state, fact) === 'current')
+    .length;
+export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+function card(
+  item: ForYouItem,
+  {
+    glyph,
+    title,
+    context,
+    actions,
+    extra = '',
+  }: { glyph: IconName; title: string; context: string; actions: string; extra?: string },
+): string {
+  return (
+    `<li class="for-item for-${item.kind}" data-key="${e(item.key)}">` +
+    `<span class="for-glyph">${icon(glyph)}</span>` +
+    `<div class="for-text"><h3 tabindex="-1">${title}</h3><p class="for-context">${context}</p></div>` +
+    `<div class="for-actions">${actions}</div>` +
+    (extra ? `<div class="for-more">${extra}</div>` : '') +
+    '</li>'
+  );
+}
+
+function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlySet<string>) {
+  const why = whyOf(state, item);
+  const extra = why ? disclosure(item.key, 'Why this', open.has(item.key), whyBody(why)) : '';
+  if (item.kind === 'ask') {
+    const { routine } = item;
+    const next = routine.next
+      ? ' · next ' +
+        relativeTime(new Date(`${routine.next.date}T${routine.next.start}`).toISOString(), now)
+      : '';
+    return card(item, {
+      glyph: 'activity',
+      title: `You usually prepare before ${e(routine.title)}.`,
+      context: `Want a private brief ready next time?<small>Seen before ${routine.seen} of the last ${routine.occurrences} meetings${e(next)}. If you say no, I remember and won’t ask again.</small>`,
+      actions:
+        act('assist-yes', 'Yes, prepare it', { id: routine.id, variant: 'primary' }) +
+        act('assist-no', 'No thanks', { id: routine.id, variant: 'ghost' }),
+      extra,
+    });
+  }
+  if (item.kind === 'brief') {
+    const { brief } = item;
+    const count = openTasks(state, brief);
+    return card(item, {
+      glyph: 'learn',
+      title: `Brief for ${e(brief.title)}`,
+      context: e(
+        [
+          capitalize(relativeTime(brief.startsAt, now)),
+          count ? plural(count, 'open task') : plural(brief.facts.length, 'note'),
+          item.opened ? 'opened' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+      actions: act('assist-brief', 'Open brief', {
+        id: brief.id,
+        variant: item.opened ? 'secondary' : 'primary',
+      }),
+      extra,
+    });
+  }
+  if (item.kind === 'suggestion') {
+    const { candidate } = item;
+    const event = state.events.find((entry) => entry.id === candidate.eventId);
+    const when = event
+      ? capitalize(relativeTime(new Date(`${event.date}T${event.start}`).toISOString(), now))
+      : '';
+    const primary = event
+      ? act('assist-accept', 'Open event', { id: candidate.id, variant: 'primary' })
+      : act('assist-accept', 'Review', { id: candidate.id, variant: 'primary' });
+    return card(item, {
+      glyph: 'clock',
+      title: e(candidate.title),
+      context: e([when, candidate.body].filter(Boolean).join(' · ')),
+      actions:
+        primary +
+        act('assist-snooze', 'Snooze 15 minutes', {
+          id: candidate.id,
+          variant: 'icon',
+          pictogram: 'clock',
+        }) +
+        act('assist-dismiss', 'Dismiss', {
+          id: candidate.id,
+          variant: 'icon',
+          pictogram: 'close',
+        }),
+      extra,
+    });
+  }
+  const { reminder } = item;
+  const due = item.kind === 'due';
+  const open_ = act(`assist-open-${reminder.kind}`, 'Open', {
+    id: reminder.recordId,
+    variant: 'secondary',
+    aria: 'Open ' + reminder.title,
+  });
+  const primary =
+    reminder.kind === 'task'
+      ? act('assist-done', 'Done', {
+          id: reminder.recordId,
+          variant: due ? 'primary' : 'secondary',
+          aria: 'Mark done: ' + reminder.title,
+        }) + act('assist-open-task', 'Open', { id: reminder.recordId, variant: 'ghost' })
+      : open_;
+  return card(item, {
+    glyph: 'bell',
+    title: e(reminder.title),
+    context: e(
+      `${reminder.kind === 'task' ? 'Task' : 'Event'} reminder · ${due ? 'due ' : ''}${relativeTime(reminder.at, now)}`,
+    ),
+    actions:
+      primary +
+      (due
+        ? act('assist-remind-later', 'Remind me in an hour', {
+            id: reminder.id,
+            variant: 'icon',
+            pictogram: 'clock',
+          }) +
+          act('assist-remind-dismiss', 'Dismiss reminder', {
+            id: reminder.id,
+            variant: 'icon',
+            pictogram: 'close',
+          })
+        : ''),
+  });
+}
+
+function emptyState(state: Workspace): string {
+  const { routines } = assistantOf(state);
+  if (!routines.enabled)
+    return (
+      '<div class="for-empty" data-key="empty:off"><span class="for-glyph">' +
+      icon('activity') +
+      '</span><h3>Learning is off</h3><p>Choose what Maxelle may learn from and it can have things ready before you need them. Reminders still show up here.</p>' +
+      act('assist-sources', 'Choose sources', { variant: 'primary' }) +
+      '</div>'
+    );
+  return (
+    '<div class="for-empty" data-key="empty:clear"><span class="for-glyph">' +
+    icon('check') +
+    '</span><h3>Nothing needs you right now</h3><p>Briefs, questions and reminders appear here when they are useful.</p></div>'
+  );
+}
+
+function aside(state: Workspace, now: Date, logOpen: boolean): string {
+  const { routines, memory, actions } = assistantOf(state);
+  const guesses = memory.filter((note) => note.status === 'inferred').length;
+  const sources = routines.enabled
+    ? routines.sources.map((source) => sourceNames[source]).join(', ')
+    : 'Off';
+  const log = actions
+    .slice(-12)
+    .reverse()
+    .map(
+      (entry) =>
+        `<li><strong>${e(entry.title)}</strong><time datetime="${e(entry.at)}">${e(capitalize(relativeTime(entry.at, now)))}</time><p>${e(entry.reason)}</p>` +
+        (entry.data.length
+          ? `<p class="log-data"><span>Used:</span> ${entry.data.map(e).join(' · ')}</p>`
+          : '') +
+        '</li>',
+    )
+    .join('');
+  return (
+    '<aside class="activity-side" aria-label="About Maxelle">' +
+    '<section><h2>Memory</h2>' +
+    `<button type="button" class="side-link" data-action="assist-memory" data-id=""><span>${memory.length ? plural(memory.length, 'note') : 'No notes yet'}${guesses ? `<small>${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to confirm</small>` : ''}</span>${icon('right')}</button></section>` +
+    '<section><h2>Learning from</h2>' +
+    `<button type="button" class="side-link" data-action="assist-sources" data-id=""><span>${e(sources)}</span>${icon('right')}</button></section>` +
+    '<section><h2 class="sr-only">Activity log</h2>' +
+    disclosure(
+      'log',
+      'What Maxelle did',
+      logOpen,
+      log ? `<ol class="action-log">${log}</ol>` : '<p>Nothing yet.</p>',
+    ) +
+    '</section></aside>'
+  );
+}
+
+export function activityPage(
+  state: Workspace,
+  assistant: Assistant,
+  { now = new Date(), open = new Set<string>(), logOpen = false }: ActivityViewOptions = {},
+): string {
+  const items = forYouItems(state, assistant, now);
+  const list = (entries: ForYouItem[]) =>
+    `<ul class="for-list">${entries.map((item) => itemView(state, item, now, open)).join('')}</ul>`;
+  const current = items.filter((item) => item.kind !== 'upcoming');
+  const upcoming = items.filter((item) => item.kind === 'upcoming');
+  const offNote =
+    !assistantOf(state).routines.enabled && items.length
+      ? `<p class="for-note">Learning is off. ${act('assist-sources', 'Choose sources', { variant: 'ghost' })}</p>`
+      : '';
+  return (
+    '<section class="page studio-page activity-page" data-key="page:activity">' +
+    titleBlock('Activity') +
+    '<div class="activity-grid"><div class="activity-main"><section aria-labelledby="for-you"><h2 id="for-you" tabindex="-1">For you</h2>' +
+    (current.length ? list(current) : emptyState(state)) +
+    offNote +
+    '</section>' +
+    (upcoming.length
+      ? '<section aria-labelledby="coming-up"><h2 id="coming-up">Coming up</h2>' +
+        list(upcoming) +
+        '</section>'
+      : '') +
+    '</div>' +
+    aside(state, now, logOpen) +
+    '</div></section>'
+  );
+}
+
+const sections: [BriefSection, string][] = [
+  ['agreed', 'Agreed'],
+  ['open', 'Still open'],
+  ['next', 'Next decision'],
+];
+const statusNames = {
+  current: '',
+  gone: 'Source deleted',
+  changed: 'Source changed since',
+  done: 'Done since',
+} as const;
+
+export function briefDialog(state: Workspace, brief: Brief, now = new Date()): string {
+  const rating = assistantOf(state).routines.ratings.find(
+    (entry) => entry.routineId === brief.routineId && entry.eventId === brief.eventId,
+  );
+  const body = sections
+    .map(([section, label]) => {
+      const facts = brief.facts.filter((fact) => fact.section === section);
+      const rows = facts
+        .map((fact) => {
+          const status = factStatus(state, fact);
+          const source = factSource(state, fact);
+          return (
+            `<li class="fact" data-status="${status}"><p>${e(fact.text)}</p><div class="fact-meta">` +
+            (source ? sourceChip(source, source.kind === 'task' ? 'Task' : source.label) : '') +
+            (status === 'current' ? '' : `<span class="fact-flag">${statusNames[status]}</span>`) +
+            '</div></li>'
+          );
+        })
+        .join('');
+      return `<section class="brief-section"><h3>${label}</h3>${rows ? `<ul>${rows}</ul>` : '<p class="brief-none">Nothing recorded.</p>'}</section>`;
+    })
+    .join('');
+  const choice = (name: string, value: string, label: string, on: boolean) =>
+    act(name, label, {
+      id: brief.id + '|' + value,
+      variant: 'ghost',
+      className: 'choice',
+      attrs: { 'aria-pressed': String(on) },
+    });
+  return (
+    `<div class="brief"><p class="brief-meta">${e(
+      [
+        'Starts ' + relativeTime(brief.startsAt, now),
+        'Prepared ' + relativeTime(brief.createdAt, now),
+        brief.method === 'local-model' ? 'Chosen by local model' : 'Chosen by rules',
+      ].join(' · '),
+    )}</p>${body}` +
+    '<div class="brief-feedback">' +
+    '<div role="group" aria-label="Was this useful?"><span>Was this useful?</span>' +
+    choice('assist-useful', 'yes', 'Yes', rating?.useful === true) +
+    choice('assist-useful', 'no', 'No', rating?.useful === false) +
+    '</div><div role="group" aria-label="Timing"><span>Timing</span>' +
+    choice('assist-timing', 'early', 'Too early', rating?.timing === 'early') +
+    choice('assist-timing', 'good', 'Right', rating?.timing === 'good') +
+    choice('assist-timing', 'late', 'Too late', rating?.timing === 'late') +
+    '</div></div></div>'
+  );
+}

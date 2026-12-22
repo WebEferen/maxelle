@@ -34,7 +34,7 @@ export function writeSidebarPreference(expanded: boolean): void {
 }
 
 export function desktopShell(page: Page, expanded: boolean, content: string): string {
-  const active = page === 'room' ? 'chats' : page;
+  const active = page === 'room' ? 'chats' : page === 'memory' ? 'activity' : page;
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
   const groups = navigation
     .map(

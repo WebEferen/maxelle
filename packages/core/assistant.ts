@@ -258,6 +258,7 @@ const excerpt = (text: string) => {
   const line = text.replace(/\s+/gu, ' ').trim();
   return line.length > 240 ? line.slice(0, 239) + '…' : line;
 };
+export { excerpt as briefExcerpt };
 
 export interface BriefCandidate extends BriefFact {
   key: string;

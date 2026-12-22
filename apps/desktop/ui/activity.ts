@@ -1,7 +1,18 @@
-import type { Workspace } from '@maxelle/core';
+import * as core from '@maxelle/core';
+import type { RoutineTiming } from '@maxelle/emotion';
+import type { Brief, Workspace } from '@maxelle/core';
 import type { Assistant } from './assistant.js';
 import type { DialogContext, Page } from './types.js';
-import { titleBlock } from './view-helpers.js';
+import { forYouItems, itemHeadline, newsKeys } from './activity-model.js';
+import { settingAction, settingSubmit } from './settings-actions.js';
+import { activityPage, briefDialog } from './views/activity.js';
+import {
+  memoryFilters,
+  memoryPage,
+  noteDialog,
+  parseScope,
+  type MemoryFilter,
+} from './views/memory.js';
 
 export interface ActivityContext extends DialogContext {
   assistant: Assistant;
@@ -12,8 +23,306 @@ export interface ActivityContext extends DialogContext {
   editRecord(kind: 'task' | 'event', id: string): void;
 }
 
-export function activityView(_state: Workspace, _assistant: Assistant): string {
-  return '<section class="page studio-page">' + titleBlock('Activity') + '</section>';
+const expanded = new Set<string>();
+let filter: MemoryFilter = 'all';
+
+export function activityView(state: Workspace, assistant: Assistant, now = new Date()): string {
+  return activityPage(state, assistant, { now, open: expanded, logOpen: expanded.has('log') });
 }
-export async function activityAction(_action: string, _id: string, _ctx: ActivityContext) {}
-export async function activitySubmit(_form: HTMLFormElement, _ctx: ActivityContext) {}
+export const memoryView = (state: Workspace) => memoryPage(state, filter);
+
+const find = (selector: string) => globalThis.document?.querySelector<HTMLElement>(selector);
+const escape = (value: string) => value.replace(/["\\]/g, '\\$&');
+
+/** After an item is answered, focus lands on the next one instead of the top of the page. */
+function focusAfter(ctx: ActivityContext, index: number) {
+  ctx.assistant.refresh(true);
+  ctx.render();
+  const items = globalThis.document?.querySelectorAll<HTMLElement>('.for-item');
+  const next = items?.[Math.min(index, items.length - 1)];
+  const target = next?.querySelector<HTMLElement>('.for-actions button') ?? find('#for-you');
+  target?.focus({ preventScroll: true });
+}
+const indexOfItem = (key: string) =>
+  Array.from(globalThis.document?.querySelectorAll<HTMLElement>('.for-item') ?? []).findIndex(
+    (item) => item.dataset.key === key,
+  );
+
+function briefById(ctx: ActivityContext, id: string): Brief {
+  const brief = core.assistantOf(ctx.getState()).briefs.find((entry) => entry.id === id);
+  if (!brief) throw new Error('This brief is no longer available.');
+  return brief;
+}
+function noteById(ctx: ActivityContext, id: string) {
+  const note = core.assistantOf(ctx.getState()).memory.find((entry) => entry.id === id);
+  if (!note) throw new Error('This note no longer exists.');
+  return note;
+}
+
+function toggle(id: string) {
+  const open = !expanded.delete(id);
+  if (open) expanded.add(id);
+  const button = find(`[data-action="assist-why"][data-id="${escape(id)}"]`);
+  button?.setAttribute('aria-expanded', String(open));
+  const body = button?.nextElementSibling;
+  if (!(body instanceof HTMLElement)) return;
+  body.hidden = !open;
+  body.toggleAttribute('data-enter', open);
+}
+
+function openMessage(ctx: ActivityContext, id: string) {
+  const [roomId = '', messageId = ''] = id.split('|');
+  ctx.close();
+  ctx.openRoom(roomId);
+  const turn = find(`[data-action="extract-task"][data-id="${escape(messageId)}"]`)?.closest(
+    'article',
+  );
+  if (!turn) return;
+  turn.classList.add('source-turn');
+  turn.scrollIntoView({ block: 'center' });
+}
+
+async function rate(ctx: ActivityContext, id: string, field: 'useful' | 'timing') {
+  const [briefId = '', value = ''] = id.split('|');
+  const brief = briefById(ctx, briefId);
+  await ctx.assistant.rateBrief(
+    brief,
+    field === 'useful' ? { useful: value === 'yes' } : { timing: value as RoutineTiming },
+  );
+  const pressed = find(`[data-action="assist-${field}"][data-id="${escape(id)}"]`);
+  for (const button of pressed?.parentElement?.querySelectorAll('button') ?? [])
+    button.setAttribute('aria-pressed', String(button === pressed));
+}
+
+export async function activityAction(action: string, id: string, ctx: ActivityContext) {
+  switch (action) {
+    case 'assist-why':
+      toggle(id);
+      break;
+    case 'assist-yes':
+    case 'assist-no': {
+      const routine = ctx.assistant.view.ask?.routine;
+      if (routine?.id !== id) return;
+      const index = indexOfItem('ask:' + id);
+      const allow = action === 'assist-yes';
+      await ctx.assistant.answer(id, routine.title, allow ? 'allow' : 'decline');
+      focusAfter(ctx, index);
+      ctx.notice(
+        allow
+          ? 'I’ll have a private brief ready before it.'
+          : 'Okay. I won’t ask about this again.',
+      );
+      break;
+    }
+    case 'assist-brief': {
+      const brief = briefById(ctx, id);
+      await ctx.assistant.openBrief(brief);
+      ctx.assistant.refresh(true);
+      ctx.render();
+      ctx.modal(brief.title, briefDialog(ctx.getState(), brief));
+      break;
+    }
+    case 'assist-useful':
+      await rate(ctx, id, 'useful');
+      break;
+    case 'assist-timing':
+      await rate(ctx, id, 'timing');
+      break;
+    case 'assist-accept':
+    case 'assist-snooze':
+    case 'assist-dismiss': {
+      const candidate = ctx.assistant.view.suggestion?.candidate;
+      if (candidate?.id !== id) return;
+      const index = indexOfItem('suggestion:' + id);
+      const response = action.slice('assist-'.length) as 'accept' | 'snooze' | 'dismiss';
+      await ctx.assistant.respond(candidate, response);
+      focusAfter(ctx, index);
+      if (response !== 'accept') return;
+      const taskId = candidate.taskIds[0];
+      if (candidate.eventId) ctx.editRecord('event', candidate.eventId);
+      else if (taskId) ctx.editRecord('task', taskId);
+      break;
+    }
+    case 'assist-done': {
+      const index = indexOfItem(
+        find(`[data-action="assist-done"][data-id="${escape(id)}"]`)?.closest<HTMLElement>(
+          '.for-item',
+        )?.dataset.key ?? '',
+      );
+      await ctx.commit((state) =>
+        state.tasks.some((task) => task.id === id)
+          ? core.updateTask(state, id, { done: true })
+          : state,
+      );
+      focusAfter(ctx, index);
+      break;
+    }
+    case 'assist-remind-later':
+    case 'assist-remind-dismiss': {
+      const reminder = core.dueReminders(ctx.getState()).find((item) => item.id === id);
+      if (!reminder) return;
+      const index = indexOfItem('due:' + id);
+      const later = new Date(Date.now() + 3_600_000).toISOString();
+      await ctx.commit((state) => {
+        if (action === 'assist-remind-dismiss') return core.markReminderDelivered(state, id);
+        return reminder.kind === 'task'
+          ? core.updateTask(state, reminder.recordId, { reminderAt: later })
+          : core.updateEvent(state, reminder.recordId, { reminderAt: later });
+      });
+      focusAfter(ctx, index);
+      break;
+    }
+    case 'assist-open-task':
+      ctx.editRecord('task', id);
+      break;
+    case 'assist-open-event':
+      ctx.editRecord('event', id);
+      break;
+    case 'assist-open-room':
+      ctx.close();
+      ctx.openRoom(id);
+      break;
+    case 'assist-open-message':
+      openMessage(ctx, id);
+      break;
+    case 'assist-memory':
+      filter = 'all';
+      ctx.go('memory');
+      find('.memory-page h1')?.setAttribute('tabindex', '-1');
+      find('.memory-page h1')?.focus({ preventScroll: true });
+      break;
+    case 'assist-back':
+      ctx.go('activity');
+      find('[data-action="assist-memory"]')?.focus({ preventScroll: true });
+      break;
+    case 'assist-sources':
+      ctx.go('settings');
+      showSection('permissions');
+      break;
+    case 'assist-section':
+      showSection(id);
+      break;
+    case 'assist-note-filter':
+      filter = memoryFilters.find((entry) => entry === id) ?? 'all';
+      ctx.render();
+      break;
+    case 'assist-note-add':
+      ctx.modal('Add note', noteDialog(ctx.getState()));
+      break;
+    case 'assist-note-edit':
+      ctx.modal('Edit note', noteDialog(ctx.getState(), noteById(ctx, id)));
+      break;
+    case 'assist-note-confirm': {
+      const note = noteById(ctx, id);
+      await ctx.commit((state) =>
+        core.saveMemory(state, { id, text: note.text, scope: note.scope, status: 'confirmed' }),
+      );
+      ctx.render();
+      find(`[data-action="assist-note-edit"][data-id="${escape(id)}"]`)?.focus();
+      break;
+    }
+    case 'assist-note-delete': {
+      const note = noteById(ctx, id);
+      const learned = note.origin.kind === 'routine' || note.origin.kind === 'answer';
+      ctx.modal(
+        'Delete this note?',
+        `<p class="note-preview"></p>` +
+          (learned
+            ? '<p class="small muted">Maxelle also forgets the routine behind it and what was recorded about it.</p>'
+            : '') +
+          '<div class="actions"><button type="button" class="jx-button jx-button--ghost act" data-action="close" data-id="">Cancel</button>' +
+          '<button type="button" class="jx-button jx-button--primary act" data-action="assist-note-delete-confirm">Delete</button></div>',
+      );
+      const preview = find('.note-preview');
+      if (preview) preview.textContent = note.text;
+      find('[data-action="assist-note-delete-confirm"]')?.setAttribute('data-id', id);
+      break;
+    }
+    case 'assist-note-delete-confirm':
+      await ctx.assistant.forget(id);
+      ctx.close();
+      ctx.assistant.refresh(true);
+      ctx.render();
+      find('[data-action="assist-note-add"]')?.focus();
+      break;
+    default:
+      await settingAction(action, id, ctx);
+  }
+}
+
+export async function activitySubmit(form: HTMLFormElement, ctx: ActivityContext) {
+  if (form.id !== 'assist-note-form') return settingSubmit(form, ctx);
+  const data = new FormData(form);
+  const id = form.dataset.id || core.newId();
+  const text = String(data.get('note') ?? '');
+  const scope = parseScope(String(data.get('scope') ?? ''));
+  await ctx.commit((state) => core.saveMemory(state, { id, text, scope }));
+  ctx.close();
+  ctx.render();
+  find(`[data-action="assist-note-edit"][data-id="${escape(id)}"]`)?.focus();
+}
+
+export function showSection(id: string) {
+  const section = find('#set-' + id);
+  if (!section) return;
+  for (const link of globalThis.document.querySelectorAll('.set-nav button'))
+    link.toggleAttribute('aria-current', (link as HTMLElement).dataset.id === id);
+  const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  section.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  section.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+}
+
+const seenKey = 'maxelle.activity.seen';
+const announced = new Set<string>();
+const shownSuggestions = new Set<string>();
+function readSeen(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]');
+    return Array.isArray(value) ? value.filter((key) => typeof key === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Runs after every draw: dock dot, polite announcement of new items, and the record that a
+ * suggestion actually reached the person on the Activity page.
+ */
+export function activityRendered(ctx: ActivityContext, page: Page) {
+  const state = ctx.getState();
+  const items = forYouItems(state, ctx.assistant, new Date());
+  const keys = newsKeys(items);
+  const foreground = document.visibilityState === 'visible' && document.hasFocus();
+  const seen = new Set(readSeen());
+  if (page === 'activity' && foreground) {
+    for (const key of keys) seen.add(key);
+    try {
+      localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-100)));
+    } catch {
+      /* The dot then returns after a restart. */
+    }
+    recordSuggestion(ctx);
+  }
+  const link = document.querySelector('.dock-link[data-id="activity"]');
+  const unseen = keys.some((key) => !seen.has(key));
+  link?.toggleAttribute('data-unread', unseen);
+  link?.setAttribute('aria-label', unseen ? 'Activity, something new' : 'Activity');
+  const fresh = items.filter((item) => keys.includes(item.key) && !announced.has(item.key));
+  for (const item of fresh) announced.add(item.key);
+  const region = document.getElementById('announce');
+  if (region && fresh.length) region.textContent = fresh.map(itemHeadline).join('. ');
+}
+
+function recordSuggestion(ctx: ActivityContext) {
+  const { suggestion } = ctx.assistant.view;
+  const candidate = suggestion?.candidate;
+  if (suggestion?.channel !== 'card' || !candidate || shownSuggestions.has(candidate.id)) return;
+  if (!find(`.for-item[data-key="${escape('suggestion:' + candidate.id)}"]`)) return;
+  shownSuggestions.add(candidate.id);
+  const { history } = core.assistantOf(ctx.getState()).attention;
+  if (history.some((entry) => entry.id === candidate.id && entry.channel === 'card')) return;
+  ctx.assistant.suggestionShown(candidate, 'card').catch((error: unknown) => {
+    shownSuggestions.delete(candidate.id);
+    console.warn('Suggestion:', error);
+  });
+}

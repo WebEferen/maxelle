@@ -22,7 +22,26 @@ import { voiceAction, voiceDialogClosed } from './voice.js';
 import { pollIssueRule, ruleAction, saveIssueRule } from './issue-automation.js';
 import { homeView } from './home.js';
 import { Assistant } from './assistant.js';
-import { activityAction, activitySubmit, activityView, type ActivityContext } from './activity.js';
+import {
+  activityAction,
+  activityRendered,
+  activitySubmit,
+  activityView,
+  memoryView,
+  type ActivityContext,
+} from './activity.js';
+import { waitingLine } from './activity-model.js';
+import {
+  onboardingAction,
+  onboardingActive,
+  onboardingChange,
+  onboardingScreen,
+  onboardingSubmit,
+  startOnboarding,
+  type OnboardingContext,
+} from './onboarding.js';
+import { settingChange } from './settings-actions.js';
+import { createPainter } from './stable-render.js';
 import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
 import * as views from './views.js';
 import {
@@ -52,6 +71,7 @@ const app = requiredElement<HTMLElement>('#app');
 const dialog = requiredElement<HTMLDialogElement>('#dialog');
 const dialogBody = requiredElement<HTMLElement>('#dialog-content');
 const toast = requiredElement<HTMLElement>('#toast');
+const paint = createPainter(app);
 const ui: UIState = {
   native,
   page: 'team',
@@ -135,7 +155,6 @@ function scheduleAssistant(delay = 400) {
 async function runAssistant() {
   if (store.conflicted || !store.current.profile.name) return;
   const foreground = document.visibilityState === 'visible' && document.hasFocus();
-  const before = JSON.stringify([assistant.view, assistant.currentBriefs().map((b) => b.id)]);
   await assistant.tick(foreground);
   const { suggestion } = assistant.view;
   if (suggestion?.channel === 'notification' && suggestion.candidate) {
@@ -148,8 +167,9 @@ async function runAssistant() {
     await assistant.suggestionShown(candidate, 'notification');
     assistant.refresh(foreground);
   }
-  const after = JSON.stringify([assistant.view, assistant.currentBriefs().map((b) => b.id)]);
-  if (before !== after && !dialog.open && (ui.page === 'activity' || ui.page === 'team')) render();
+  const busy = dialog.open || app.querySelector('.jx-menu__trigger[aria-expanded="true"]');
+  if (!busy && ['activity', 'memory', 'team'].includes(ui.page)) render(true);
+  else if (!onboardingActive()) activityRendered(activityContext(), ui.page);
 }
 function activityContext(): ActivityContext {
   return {
@@ -164,6 +184,16 @@ function activityContext(): ActivityContext {
     go,
     openRoom,
     editRecord: recordEditor,
+  };
+}
+function onboardingContext(): OnboardingContext {
+  return {
+    ...activityContext(),
+    hasKey: ui.hasKey,
+    keySaved: () => {
+      ui.hasKey = true;
+    },
+    startRoom: (text) => startRoom(text, true, store.current.agents[0]?.id ?? 'all'),
   };
 }
 function threadContext(): ThreadContext {
@@ -204,9 +234,11 @@ function fail(err: unknown) {
     box.hidden = false;
   } else notice(message);
 }
-function render() {
-  if (!store.current.profile.name) {
-    app.innerHTML = views.welcome(store.current);
+/** A background draw skips identical markup so nothing under the person moves. */
+function render(background = false) {
+  const setup = onboardingScreen(store.current, native);
+  if (setup) {
+    paint(setup, background);
     return;
   }
   let body;
@@ -217,9 +249,10 @@ function render() {
   else if (ui.page === 'tasks') body = views.tasksView(store.current, ui.scope);
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
+  else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'settings') body = views.settingsView(store.current, ui, native);
-  else body = homeView(store.current, ui.selected);
-  app.innerHTML = desktopShell(ui.page, expanded, body);
+  else body = homeView(store.current, ui.selected, waitingLine(store.current, assistant));
+  paint(desktopShell(ui.page, expanded, body), background);
   if (ui.page === 'team') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
@@ -229,6 +262,7 @@ function render() {
     if (thread) thread.scrollTop = thread.scrollHeight;
   }
   threadsRendered(threadContext());
+  activityRendered(activityContext(), ui.page);
 }
 function go(page: Page) {
   close();
@@ -408,7 +442,14 @@ function sourceTask(id: string) {
     });
 }
 async function handleAction(action: string, id: string, button: HTMLButtonElement) {
+  if (action === 'assist-replay') {
+    startOnboarding(store.current, true);
+    render();
+    window.scrollTo(0, 0);
+    return;
+  }
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
+  if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('thread-')) return threadAction(action, id, threadContext());
   if (action.startsWith('rule-')) return ruleAction(action, id, integrationContext());
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
@@ -564,6 +605,7 @@ async function handleAction(action: string, id: string, button: HTMLButtonElemen
 }
 async function handleForm(form: HTMLFormElement) {
   if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
+  if (form.id === 'onboard-form') return onboardingSubmit(form, onboardingContext());
   if (form.id.startsWith('thread-')) return threadSubmit(form, threadContext());
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
@@ -685,6 +727,20 @@ document.addEventListener('input', (ev) => {
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
 });
 document.addEventListener('change', (ev) => {
+  if (!(ev.target instanceof Element)) return;
+  if (onboardingChange(ev.target, onboardingContext())) return;
+  if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist) {
+    const { dataset, checked } = ev.target;
+    const done =
+      dataset.assist === 'reminders'
+        ? handleAction('notifications', '', document.createElement('button'))
+        : settingChange(dataset.assist ?? '', checked, activityContext());
+    done.catch((error: unknown) => {
+      render();
+      fail(error);
+    });
+    return;
+  }
   if (!(ev.target instanceof HTMLSelectElement)) return;
   if (ev.target.name === 'speaker') {
     ui.speaker = ev.target.value;
