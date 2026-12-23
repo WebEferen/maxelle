@@ -142,6 +142,28 @@ export function moveFormula(formula: string, own: string, move: Move): string {
   });
 }
 
+/** The formula of a total, reaching over rows that came right under the last row of its range. */
+export const stretchFormula = (
+  formula: string,
+  own: string,
+  sheet: string,
+  col: number,
+  last: number,
+  count: number,
+): string =>
+  eachReference(formula, (named, parts) => {
+    const [from, to] = parts;
+    const covers =
+      (named ?? own).toLowerCase() === sheet.toLowerCase() &&
+      from?.row !== undefined &&
+      from.col !== undefined &&
+      to?.col !== undefined &&
+      to.row === last &&
+      from.col <= col &&
+      to.col >= col;
+    return { parts: covers ? [from, { ...to, row: last + count }] : parts };
+  });
+
 /** The formula copied this far away. Addresses with $ stay. */
 export const offsetFormula = (formula: string, rows: number, cols: number): string =>
   eachReference(formula, (_, parts) => ({

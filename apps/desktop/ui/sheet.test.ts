@@ -190,6 +190,31 @@ test('typed text keeps what it means', () => {
     assert.equal(inputText(readInput(text, { formulas: true })), text, text);
 });
 
+test('a row an agent adds above a total is counted and looks like its neighbours', async () => {
+  Object.assign(globalThis, { document: { createElement: () => ({}) } });
+  const { book } = await calculating(openWorkbook(excelFile()));
+  book.look(sheetOf(book), 1, 1, { format: 'amount' });
+  const writer = new SheetWriter(excelFile(), undefined, {
+    changed() {},
+    moved() {},
+    failed: assert.fail,
+  });
+  Object.defineProperty(writer, 'book', { get: () => book });
+  writer
+    .session()
+    .follow('~~~~maxelle-cells insert rows after 2\nDeposit | 4800\nKey | 50\n~~~~\n');
+  assert.equal(book.cell(sheetOf(book), 4, 1)!.formula, 'SUM(B1:B4)');
+  assert.equal(shown(book, 4, 1), '7850');
+  assert.equal(shown(book, 2, 1), '4,800.00');
+  writer.takeBack();
+  assert.equal(shown(book, 2, 1), '3000');
+});
+
+test('a number typed with a decimal comma is a number where people write it so', () => {
+  assert.equal(readInput('2400,50', { decimalComma: true }).value, 2400.5);
+  assert.equal(readInput('2400,50').value, '2400,50');
+});
+
 test('one group of changes is taken back even after later writing', () => {
   const book = new Book();
   book.sheets.push(book.newSheet('S'));

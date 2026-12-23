@@ -26,6 +26,8 @@ import {
 } from './sheet-book.js';
 import { escapeText as e } from './view-helpers.js';
 
+const decimalComma = (1.5).toLocaleString().includes(',');
+
 const rowHeight = 26;
 const headWidth = 52;
 const columnWidth = 96;
@@ -349,7 +351,13 @@ export class SheetGrid {
     const { row, col } = editing.spot;
     if (keep && sheet && text !== inputText(sheet.cells.get(keyOf(row, col))))
       this.#context.change((rev) =>
-        this.#context.book.write(sheet, row, col, readInput(text, { formulas: true }), rev),
+        this.#context.book.write(
+          sheet,
+          row,
+          col,
+          readInput(text, { formulas: true, decimalComma }),
+          rev,
+        ),
       );
     else this.draw();
   }
@@ -441,7 +449,8 @@ export class SheetGrid {
           const item = rows[y % height]![x % width];
           const row = area.top + y;
           const col = area.left + x;
-          if (typeof item === 'string') book.write(sheet, row, col, readInput(item), rev);
+          if (typeof item === 'string')
+            book.write(sheet, row, col, readInput(item, { decimalComma }), rev);
           else if (!item) book.write(sheet, row, col, {}, rev);
           else {
             const cell: Cell = { ...item };

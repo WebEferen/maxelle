@@ -6,12 +6,15 @@ import {
   moveFormula,
   offsetFormula,
   shiftSpan,
+  stretchFormula,
   type SheetEdit,
 } from '@maxelle/core';
 import {
+  colOf,
   filled,
   keyOf,
   readInput,
+  rowOf,
   type Book,
   type Cell,
   type Group,
@@ -189,8 +192,28 @@ export class SheetWriter {
         const rows = edit.rows.map((row) => row.map((text) => text && meant(sheet, text)));
         book.shift(sheet, 'row', above + 1, rows.length);
         rows.forEach((row, y) =>
-          row.forEach((content, x) => content && put(sheet, above + 1 + y, x, content)),
+          row.forEach((content, x) => {
+            if (!content) return;
+            // Under a heading the look comes from the row below it.
+            const over = book.cell(sheet, above, x);
+            const like = over?.bold ? book.cell(sheet, above + 1 + rows.length, x) : over;
+            if (like && !like.bold)
+              book.set(sheet, above + 1 + y, x, {
+                ...(like.format ? { format: like.format } : {}),
+                ...(like.xf === undefined ? {} : { xf: like.xf }),
+                ...(like.italic ? { italic: true } : {}),
+              });
+            put(sheet, above + 1 + y, x, content);
+          }),
         );
+        for (const [key, cell] of [...sheet.cells]) {
+          if (cell.formula === undefined || rowOf(key) <= above + rows.length) continue;
+          const { name } = sheet;
+          const col = colOf(key);
+          const formula = stretchFormula(cell.formula, name, name, col, above, rows.length);
+          if (formula === cell.formula) continue;
+          put(sheet, rowOf(key), col, { formula });
+        }
         return true;
       }
       if (edit.kind === 'delete') {
