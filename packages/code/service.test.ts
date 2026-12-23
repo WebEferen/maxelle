@@ -130,7 +130,9 @@ test('the check decides, and without progress the person is asked', async (t) =>
   let asked = 0;
   for (;;) {
     const now = await view(code, task);
-    if (now.ask) {
+    if (now.ask?.kind === 'command') {
+      await act(code, 'answer', { task, ask: now.ask.id, answer: 'once' });
+    } else if (now.ask) {
       assert.equal(now.ask.kind, 'stall');
       assert.equal(now.round, 4);
       asked++;
@@ -242,7 +244,8 @@ test('commands ask, a yes for the project is remembered, and a no holds', async 
     const now = await view(code, task);
     if (now.ask) {
       asked.push(now.ask.command!);
-      const answer = asked.length === 1 ? 'project' : 'no';
+      const answer =
+        now.ask.command === 'node ok.js' ? (now.ask.remember ? 'project' : 'once') : 'no';
       await act(code, 'answer', { task, ask: now.ask.id, answer });
     } else if (now.state === 'review') break;
     await new Promise((resolve) => setTimeout(resolve, 20));

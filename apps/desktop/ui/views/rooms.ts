@@ -333,7 +333,10 @@ function sourceChips(s: Workspace, { id, sources }: Message) {
       return controlButton({
         className: 'msg-source',
         icon: icon('documents'),
-        label: title === undefined ? 'Deleted document' : title + (place ? ' · ' + place : ''),
+        label:
+          title === undefined
+            ? 'Document not on this computer'
+            : title + (place ? ' · ' + place : ''),
         disabled: title === undefined,
         attrs: { 'data-action': 'document-source', 'data-id': id + '|' + index },
       });

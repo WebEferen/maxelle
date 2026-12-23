@@ -5,7 +5,9 @@ import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 
 export async function folder(t: TestContext, files: Record<string, string> = {}): Promise<string> {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'mx-code-')));
+  // The usual one on Windows is in AppData, where no project may be.
+  const base = (process.platform === 'win32' && process.env.RUNNER_TEMP) || tmpdir();
+  const root = await realpath(await mkdtemp(join(base, 'mx-code-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   await write(root, files);
   return root;

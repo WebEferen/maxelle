@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { deletesOutside, judge, matches, splitCommand } from './commands.js';
 
-const copy = '/work/copy';
+const copy = resolve('/work/copy');
 const of = (line: string, network = false) => judge(line.split(' '), copy, network);
 
 test('what sends something out or installs always asks', () => {

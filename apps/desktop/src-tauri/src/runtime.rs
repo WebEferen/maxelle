@@ -344,11 +344,14 @@ fn validate_model_request(body: &Value) -> Result<&str, String> {
     if fields.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "provider" | "model" | "messages" | "effort" | "search"
+            "provider" | "model" | "messages" | "effort" | "search" | "guarded"
         )
     }) || fields
         .get("search")
         .is_some_and(|value| !value.is_boolean())
+        || fields
+            .get("guarded")
+            .is_some_and(|value| !value.is_string())
     {
         return Err("The model request contains unsupported fields.".into());
     }
@@ -650,6 +653,11 @@ mod tests {
         let mut searching = valid.clone();
         searching["search"] = Value::Bool(true);
         assert!(validate_model_request(&searching).is_ok());
+        let mut guarded = valid.clone();
+        guarded["guarded"] = Value::String("What the person wrote".into());
+        assert!(validate_model_request(&guarded).is_ok());
+        guarded["guarded"] = Value::Bool(false);
+        assert!(validate_model_request(&guarded).is_err());
         for key in ["apiKey", "auth", "headers", "baseURL", "search"] {
             let mut request = valid.clone();
             request[key] = Value::String("renderer-supplied".into());
