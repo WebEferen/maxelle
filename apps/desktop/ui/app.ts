@@ -134,7 +134,7 @@ import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { monthSection } from './views/usage.js';
-import { addList, defaultReady, keyForm } from './views/providers.js';
+import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -1159,8 +1159,11 @@ function focusProvider(id: string) {
 }
 async function providerAction(action: string, id: string) {
   if (action === 'provider-add') return modal('Add provider', addList(chooserState()));
+  if (action === 'provider-page') return takesKey(id) ? openLink(keyPages[id]) : undefined;
   if (action === 'provider-key')
-    return takesKey(id) ? modal(`Add your ${providerNames[id]}`, keyForm(id)) : undefined;
+    return takesKey(id)
+      ? modal(`Add your ${id === 'gemini' ? 'Gemini' : 'OpenAI'} API key`, keyForm(id))
+      : undefined;
   if (action !== 'provider-local') return;
   localAsked = true;
   close();

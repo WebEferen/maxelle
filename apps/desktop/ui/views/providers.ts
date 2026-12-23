@@ -144,9 +144,15 @@ export const addList = (state: ChooserState): string =>
     state,
   );
 
+/** Where a key is made. */
+export const keyPages: Record<KeyProvider, string> = {
+  openai: 'https://platform.openai.com/api-keys',
+  gemini: 'https://aistudio.google.com/apikey',
+};
+
 export const keyForm = (provider: KeyProvider): string =>
   `<form class="set-form" id="key-form" data-key="key:${provider}"><input type="hidden" name="provider" value="${provider}">` +
-  '<p class="set-hint">Kept in your system credential store, never in the workspace.</p>' +
+  `<p class="set-hint">Get a key opens ${provider === 'gemini' ? 'Google AI Studio' : 'the OpenAI platform'}. Copy the key there and paste it here. It is kept in your system credential store, never in the workspace.</p>` +
   field(
     'API key',
     input({
@@ -155,7 +161,9 @@ export const keyForm = (provider: KeyProvider): string =>
       attrs: { maxlength: 512, autocomplete: 'off', required: true },
     }),
   ) +
-  '<div class="set-save"><button type="submit" class="jx-button jx-button--primary act">Save key</button></div></form>';
+  '<div class="set-save">' +
+  act('provider-page', 'Get a key', { id: provider, variant: 'ghost' }) +
+  '<button type="submit" class="jx-button jx-button--primary act">Save key</button></div></form>';
 
 function defaultRow(saved: Choice, state: ChooserState): string {
   const ready = defaultReady(saved, state);
