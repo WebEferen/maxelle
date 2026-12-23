@@ -8,6 +8,7 @@ import {
 } from '@maxelle/core';
 import { renderMarkdown } from '../markdown.js';
 import { icon } from '@maxelle/design-system';
+import { xCard, type PostState } from './social.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
 const line = (label: string, value: string) =>
@@ -33,16 +34,17 @@ const change = (offer: ChangeOffer) =>
   )
     .map(({ label, value }) => line(e(label), value))
     .join('')}</dl></div>`;
-const whole = (offer: ActOffer) =>
+type Plain = Exclude<ActOffer, { kind: 'x' }>;
+const whole = (offer: Plain) =>
   offer.kind === 'mail' ? mail(offer) : offer.kind === 'event' ? event(offer) : change(offer);
 const glyphs = { mail: 'mail', event: 'calendar', change: 'edit' } as const;
 
-function head(offer: ActOffer): string {
+function head(offer: Plain): string {
   const title = offer.kind === 'mail' ? (offer.replyTo ? 'Answer' : 'Mail') : offer.title;
   return `<p class="act-head"><span class="plan-icon">${icon(glyphs[offer.kind])}</span><strong>${e(title)}</strong><small>${e(offer.serviceName)}</small></p>`;
 }
 
-function answers(id: string, offer: ActOffer): string {
+function answers(id: string, offer: Plain): string {
   const quiet = btn('act-decline', 'Not now', { id, className: 'text-button' });
   if (offer.kind === 'event')
     return quiet + btn('act-event', 'Add to calendar', { id, className: 'primary' });
@@ -58,7 +60,7 @@ function answers(id: string, offer: ActOffer): string {
   );
 }
 
-function note(offer: ActOffer): string {
+function note(offer: Plain): string {
   if (offer.kind === 'event' && offer.guests.length) return 'Guests get an invitation';
   return offer.kind === 'change' && offer.risky ? 'This may not be possible to undo' : '';
 }
@@ -76,7 +78,7 @@ export function questionFrom(answer: unknown): ServiceQuestion | undefined {
   const { id, title = '', text = '', choices } = question;
   return { id, title, text, choices };
 }
-function asking(id: string, offer: ActOffer, question: ServiceQuestion): string {
+function asking(id: string, offer: Plain, question: ServiceQuestion): string {
   const refusing = question.choices.findIndex(({ value }) => value.startsWith('DENY'));
   const answer = (index: number, className: string) =>
     btn('act-answer-' + index, question.choices[index].label, { id, className });
@@ -89,10 +91,16 @@ function asking(id: string, offer: ActOffer, question: ServiceQuestion): string 
 }
 
 /** A mail or an event an agent prepared, whole, with the people who get it. */
-export function actCard({ act, id }: Message, question?: ServiceQuestion): string {
+export function actCard(
+  message: Message,
+  question?: ServiceQuestion,
+  posting: PostState = {},
+): string {
+  const { act, id } = message;
   if (!act) return '';
   const { offer, state, verb } = act;
   if (state === 'declined') return '<p class="recall-done">You decided not to use this.</p>';
+  if (offer.kind === 'x') return xCard(message, offer, posting);
   const label = e('Prepared ' + (offer.kind === 'change' ? 'change: ' + offer.title : offer.kind));
   if (question && state === 'asked')
     return `<section class="plan-card act-card" data-state="proposed" aria-label="${label}">${head(offer)}${asking(id, offer, question)}</section>`;

@@ -319,8 +319,8 @@ export function createSocial({
     only(input, ['id', 'source', 'account', 'action', 'parts', 'pictures', 'target', 'when']);
     const id = safeId(input.id);
     const before = row(id);
-    // Failed means nothing was carried out, or only a part that is written down.
-    if (before && before.state !== 'failed') {
+    // In these states nothing was carried out, or only a part that is written down.
+    if (before && !['failed', 'missed', 'held'].includes(String(before.state))) {
       await send(id);
       return post(id);
     }
@@ -328,9 +328,14 @@ export function createSocial({
     const user = userOf(source, input.account);
     if (before) {
       if (before.account !== user.id) refuse('This was prepared for another account.', 409);
-      db.prepare("UPDATE posts SET state='waiting', scheduled=0, due=? WHERE id=?").run(now(), id);
-      await send(id);
-      return post(id);
+      if (decode(before).sent.length) {
+        db.prepare("UPDATE posts SET state='waiting', scheduled=0, due=? WHERE id=?").run(
+          now(),
+          id,
+        );
+        await send(id);
+        return post(id);
+      }
     }
     const action = (['post', 'reply', 'delete'] as const).find((entry) => entry === input.action);
     if (!action) refuse('Say what to do.');
@@ -346,6 +351,8 @@ export function createSocial({
         refuse('Pick a time within the next 90 days.');
     }
     const scheduled = input.when !== undefined;
+    // Approved by a person now, so it no longer counts for the automation that prepared it.
+    db.prepare('DELETE FROM posts WHERE id=?').run(id);
     insert(
       {
         id,

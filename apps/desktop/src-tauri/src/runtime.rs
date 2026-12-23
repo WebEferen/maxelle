@@ -941,8 +941,14 @@ mod tests {
     #[test]
     fn a_post_takes_only_its_own_fields() {
         let ok = |path: &str, body: Value| validate_social_request(path, &body).is_ok();
-        assert!(ok("/v1/social/post", serde_json::json!({"id":"a","parts":["x"]})));
-        assert!(!ok("/v1/social/post", serde_json::json!({"id":"a","automation":"b"})));
+        assert!(ok(
+            "/v1/social/post",
+            serde_json::json!({"id":"a","parts":["x"]})
+        ));
+        assert!(!ok(
+            "/v1/social/post",
+            serde_json::json!({"id":"a","automation":"b"})
+        ));
         assert!(!ok("/v1/social/auto", serde_json::json!({"apiKey":"s"})));
         assert!(!ok("/v1/social/post", serde_json::json!([])));
     }
