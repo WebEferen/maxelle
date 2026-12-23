@@ -5,7 +5,7 @@ declare module 'pdfmake/build/pdfmake.js' {
     footer?: (page: number, pages: number) => Content;
     pageBreakBefore?: (
       node: { headlineLevel?: number },
-      around: { getFollowingNodesOnPage(): unknown[] },
+      around: { getFollowingNodesOnPage(): unknown[]; getNodesOnNextPage(): unknown[] },
     ) => boolean;
     [key: string]: unknown;
   }
