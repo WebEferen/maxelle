@@ -2,7 +2,6 @@ import { getRandomBytes } from 'expo-crypto';
 import { fetch } from 'expo/fetch';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState } from 'react-native';
-import { cloud } from '../../../../packages/sync/cloud';
 import { files } from './files';
 import { notifier } from './notifier';
 import { secrets } from './secrets';
@@ -21,7 +20,7 @@ export const platform: Platform = {
   },
   random: (size) => getRandomBytes(size),
   fetch: (url, init) => fetch(url, init as Parameters<typeof fetch>[1]),
-  clientId: cloud.mobileClient,
+  syncAvailable: true,
   redirectUri: 'maxelle://sign-in',
   visible: () => AppState.currentState === 'active',
 };

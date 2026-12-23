@@ -39,7 +39,9 @@ import {
   appVersion,
   cloudCode,
   cloudBilling,
+  cloudEmail,
   cloudEnterCode,
+  cloudOtp,
   cloudKeep,
   cloudStatus,
   cloudComputer,
@@ -129,7 +131,8 @@ import {
 import { homeNote } from './views/activity.js';
 import { Updates } from './updates.js';
 import { CloudSync } from './cloud-sync.js';
-import { accountSection, codeDialog, eraseDialog } from './views/account.js';
+import { codeLength } from '../../../packages/sync/auth.js';
+import { accountSection, codeDialog, deleteDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { monthSection } from './views/usage.js';
 import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
@@ -561,6 +564,8 @@ const cloud = new CloudSync({
   step: cloudStep,
   pay: cloudBilling,
   enter: cloudEnterCode,
+  email: cloudEmail,
+  otp: cloudOtp,
   sync: async (workspace) => {
     const answer = await cloudSync(workspace);
     if (answer.keysChanged) Object.assign(ui, await providerStatus());
@@ -593,6 +598,9 @@ const cloud = new CloudSync({
   changed() {
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
+    // Nothing is drawn again under someone typing the code, so the button wakes up on its own.
+    else if (Date.now() >= (cloud.view.mail?.resendAt ?? Infinity))
+      app.querySelector('[data-action=cloud-resend]')?.removeAttribute('disabled');
   },
 });
 const waiting = new WaitingLine();
@@ -3131,9 +3139,24 @@ async function handleAction(
       dialog.close();
       await updates.act();
       break;
-    case 'cloud-sign-in':
+    case 'cloud-google':
+    case 'cloud-github':
+      await cloud.act(action === 'cloud-google' ? 'google' : 'github');
+      break;
     case 'cloud-cancel':
-      await cloud.act(action === 'cloud-sign-in' ? 'sign-in' : 'cancel');
+      await cloud.act('cancel');
+      break;
+    case 'cloud-resend':
+      if (cloud.view.mail) await cloud.email(cloud.view.mail.email);
+      break;
+    case 'cloud-delete':
+      modal('Delete your account?', deleteDialog());
+      break;
+    case 'cloud-delete-yes':
+      dialog.close();
+      await cloud.act('delete');
+      cloudPane?.hide();
+      notice('Your account is deleted. Everything stays on this device.');
       break;
     case 'cloud-leave':
       await cloud.act('leave');
@@ -3555,6 +3578,7 @@ async function handleForm(form: HTMLFormElement) {
     input?.blur();
     return render();
   }
+  if (form.id === 'cloud-email-form' || form.id === 'cloud-otp-form') return signInSubmit(form);
   if (form.id === 'connect-form') return connects.submit(form);
   if (form.id.startsWith('outside-')) return connectOutside(form);
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
@@ -3716,8 +3740,26 @@ document.addEventListener('click', (ev) => {
       delete button.dataset.pending;
     });
 });
+/** Moves the keyboard to what comes next: the code field, or the field to correct. */
+async function signInSubmit(form: HTMLFormElement): Promise<void> {
+  const typed = form.querySelector('input')?.value ?? '';
+  await (form.id === 'cloud-email-form' ? cloud.email(typed) : cloud.otp(typed));
+  render();
+  const next = app.querySelector<HTMLInputElement>(
+    '#cloud-otp-form input, #cloud-email-form input',
+  );
+  next?.focus();
+  next?.select();
+}
 document.addEventListener('input', (ev) => {
   const input = ev.target;
+  // A typed or pasted code goes by itself once it is whole.
+  if (input instanceof HTMLInputElement && input.form?.id === 'cloud-otp-form') {
+    const digits = input.value.replace(/\D/g, '').slice(0, codeLength);
+    if (digits !== input.value) input.value = digits;
+    if (digits.length === codeLength) input.form.requestSubmit();
+    return;
+  }
   if (
     input instanceof HTMLInputElement &&
     (input.id === 'room-search' || input.id === 'document-search')

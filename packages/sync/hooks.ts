@@ -62,28 +62,29 @@ export async function tendHooks(
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
     await sql.query(
-      'delete from hook_mail using hook_boxes where hook_mail.box = hook_boxes.id and hook_boxes.user_id = $1 and hook_mail.id = any($2::text[])',
+      'delete from maxelle.hook_mail using maxelle.hook_boxes where hook_mail.box = hook_boxes.id and hook_boxes.user_id = $1 and hook_mail.id = any($2::text[])',
       [user, got],
     );
     await sql.query(
-      'delete from hook_boxes where user_id = $1 and device = $2 and id <> all($3::text[])',
+      'delete from maxelle.hook_boxes where user_id = $1 and device = $2 and id <> all($3::text[])',
       [user, device, boxes],
     );
     await sql.query(
-      `insert into hook_boxes (id, user_id, device, open)
+      `insert into maxelle.hook_boxes (id, user_id, device, open)
        select unnest($3::text[]), $1, $2, $4
        on conflict (id) do update set open = excluded.open
        where hook_boxes.user_id = excluded.user_id and hook_boxes.device = excluded.device`,
       [user, device, boxes, open],
     );
-    await sql.query('delete from hook_mail where created_at < now() - make_interval(days => $1)', [
-      hookLimits.days,
-    ]);
+    await sql.query(
+      'delete from maxelle.hook_mail where created_at < now() - make_interval(days => $1)',
+      [hookLimits.days],
+    );
     const { rows } = await sql.query(
       `select id, box, sealed from (
          select m.id, m.box, m.sealed, m.created_at,
            sum(length(m.sealed)) over (order by m.created_at, m.id) - length(m.sealed) as before
-         from hook_mail m join hook_boxes b on b.id = m.box
+         from maxelle.hook_mail m join maxelle.hook_boxes b on b.id = m.box
          where b.user_id = $1 and b.device = $2
          order by m.created_at, m.id limit $3
        ) sized where before < $4 order by created_at, id`,
@@ -110,8 +111,8 @@ export async function leaveHook(
   const missing = () => new ServiceError(404, 'There is nothing at this address.');
   if (box.length > textLimit || !/^[A-Za-z0-9_-]{40,}$/.test(box)) throw missing();
   const { rows } = await sql.query(
-    `select open, (select count(*) from hook_mail where box = $1) as waiting
-     from hook_boxes where id = $1`,
+    `select open, (select count(*) from maxelle.hook_mail where box = $1) as waiting
+     from maxelle.hook_boxes where id = $1`,
     [box],
   );
   const [found] = rows;
@@ -122,7 +123,7 @@ export async function leaveHook(
   const id = crypto.randomUUID();
   // The computer may have taken the address away in the meantime.
   await sql.query(
-    `insert into hook_mail (id, box, sealed) select $1, id, $3 from hook_boxes where id = $2`,
+    `insert into maxelle.hook_mail (id, box, sealed) select $1, id, $3 from maxelle.hook_boxes where id = $2`,
     [id, box, await closeEnvelope(String(found.open), box, delivery)],
   );
   return { accepted: true };

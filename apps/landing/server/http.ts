@@ -2,24 +2,29 @@ import { createRemoteJWKSet } from 'jose';
 import { Pool } from 'pg';
 import { cloud } from '../../../packages/sync/cloud.ts';
 import { ServiceError, type Sql } from '../../../packages/sync/service.ts';
-import { userOf } from './identity.ts';
+import { connection } from './database.ts';
+import { accountFor, userOf, type Identity, type Keys } from './identity.ts';
 
 const maxBody = 4_000_000;
-const keys = createRemoteJWKSet(new URL('/.well-known/jwks.json', cloud.issuer));
+const keys: Keys = {
+  supabase: createRemoteJWKSet(new URL(cloud.auth + '/.well-known/jwks.json')),
+};
 let pool: Pool | undefined;
 
 export async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
   pool ??= new Pool({
-    connectionString: process.env.DATABASE_URL,
+    ...connection(process.env.SUPABASE_DATABASE_URL ?? ''),
     max: 3,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 8000,
   });
   const client = await pool.connect();
+  // Queries are unnamed and locks end with their transaction, as the transaction pooler needs.
+  const sql: Sql = {
+    query: (text, values) => client.query<Record<string, unknown>>(text, values),
+  };
   try {
-    return await work({
-      query: (text, values) => client.query<Record<string, unknown>>(text, values),
-    });
+    return await work(sql);
   } finally {
     client.release();
   }
@@ -38,16 +43,26 @@ function failure(error: unknown): Response {
 export function endpoint(
   work: (sql: Sql, user: string, body: unknown) => Promise<unknown>,
 ): (request: Request) => Promise<Response> {
-  return signedIn((user, body) => withDatabase((sql) => work(sql, user, body)));
+  return authenticated((identity, body) =>
+    withDatabase(async (sql) => work(sql, await accountFor(sql, identity), body)),
+  );
 }
 
 /** For slow work that must not hold a database connection all the time. */
 export function signedIn(
   work: (user: string, body: unknown) => Promise<unknown>,
 ): (request: Request) => Promise<Response> {
+  return authenticated(async (identity, body) =>
+    work(await withDatabase((sql) => accountFor(sql, identity)), body),
+  );
+}
+
+function authenticated(
+  work: (identity: Identity, body: unknown) => Promise<unknown>,
+): (request: Request) => Promise<Response> {
   return async (request) => {
     try {
-      const user = await userOf(request.headers.get('authorization'), keys);
+      const identity = await userOf(request.headers.get('authorization'), keys);
       let body: unknown;
       if (request.method === 'POST') {
         const text = await request.text();
@@ -58,7 +73,7 @@ export function signedIn(
           throw new ServiceError(400, 'This request is not valid.');
         }
       }
-      return json(200, await work(user, body));
+      return json(200, await work(identity, body));
     } catch (error) {
       return failure(error);
     }

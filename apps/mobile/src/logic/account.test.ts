@@ -1,19 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto';
+import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { addTask, createWorkspace, type Workspace } from '@maxelle/core';
-import { cloud } from '../../../../packages/sync/cloud.js';
 import { freshState, synchronize } from '../../../../packages/sync/engine.js';
 import { sendParcel } from '../../../../packages/sync/parcel.js';
 import { openKeys } from '../../../../packages/sync/seal.js';
+import { fakeAuth, schema } from '../../../../packages/sync/testing.js';
 import {
   accountExists,
   handParcel,
   planAlerts,
   saveDevice,
   removeAccount,
-  schema,
   synchronizeAccount,
   type Sql,
 } from '../../../../packages/sync/service.js';
@@ -54,44 +53,28 @@ function memory() {
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
-const idToken = (claims: object) =>
-  `a.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.c`;
 
-function phone(sql: Sql, clientId = 'phone_client') {
+function phone(sql: Sql, emailSignIn = true) {
   const store = memory();
   const seen: { url: string; body: string }[] = [];
-  let challenge = '';
+  const auth = fakeAuth();
   const account = createAccount({
-    clientId,
+    emailSignIn,
     redirectUri: 'maxelle://sign-in',
     ...store,
     random: (size) => randomBytes(size),
     async authorize(url) {
-      const query = new URL(url).searchParams;
-      challenge = query.get('code_challenge')!;
-      return `maxelle://sign-in?code=abc&state=${query.get('state')}`;
+      return 'maxelle://sign-in?' + auth.consent(url, 'ola').toString();
     },
     async request(url, init) {
       const body = String(init.body ?? '');
       seen.push({ url, body });
-      if (url === cloud.issuer + '/oauth/token') {
-        const sent = new URLSearchParams(body);
-        assert.equal(
-          createHash('sha256').update(sent.get('code_verifier')!).digest('base64url'),
-          challenge,
-        );
-        return json({
-          access_token: 'access',
-          refresh_token: 'refresh',
-          expires_in: 3600,
-          id_token: idToken({ sub: 'user_1', email: 'ola@example.com' }),
-        });
-      }
-      if (url.endsWith('/oauth/token/revoke')) return json({});
+      const answered = auth.handle(url, init);
+      if (answered) return answered;
       const user = 'user_1';
       const input = body ? JSON.parse(body) : undefined;
       if (url.endsWith('/api/account') && init.method === 'GET')
-        return json(await accountExists(sql, user));
+        return json({ ...(await accountExists(sql, user)), id: user });
       if (url.endsWith('/api/account')) return json(await removeAccount(sql, user));
       if (url.endsWith('/api/alerts')) return json(await planAlerts(sql, user, input));
       if (url.endsWith('/api/files')) return json(await handParcel(sql, user, input));
@@ -99,22 +82,58 @@ function phone(sql: Sql, clientId = 'phone_client') {
       return json(await synchronizeAccount(sql, user, input));
     },
   });
-  return { account, store, seen };
+  return { account, store, seen, auth };
 }
 
-test('without a client id the phone says syncing is not there and asks nobody', async () => {
+test('a code from an email signs the phone in, after a wrong one and not too often', async () => {
   const { db, sql } = await service();
-  const { account, seen } = phone(sql, '');
-  await assert.rejects(account.step('sign-in'), /not available on the phone yet/);
-  assert.equal((await account.status()).state, 'off');
+  const { account, auth } = phone(sql);
+  await assert.rejects(account.email('ola'), { status: 400 });
+  auth.mailBroken = true;
+  await assert.rejects(account.email('ola@example.com'), /The email could not be sent/);
+  auth.mailBroken = false;
+  assert.equal((await account.email('ola@example.com')).mail?.email, 'ola@example.com');
+  await assert.rejects(account.email('ola@example.com'), { status: 429 });
+  await assert.rejects(account.otp('000000'), /wrong or has expired/);
+  assert.equal((await account.status()).error, 'That code is wrong or has expired.');
+  auth.limited = true;
+  await assert.rejects(account.otp(auth.codeFor('ola@example.com')), /Wait 42 seconds/);
+  auth.limited = false;
+  const signed = await account.otp(auth.codeFor('ola@example.com'));
+  assert.deepEqual([signed.state, signed.mail, signed.error], ['on', undefined, '']);
+  await account.step('leave');
+  assert.equal(auth.sessionsOf('ola'), 0);
+  await db.close();
+});
+
+test('while the email sign-in is off the phone refuses it and asks nobody', async () => {
+  const { db, sql } = await service();
+  const { account, seen } = phone(sql, false);
+  await assert.rejects(account.email('ola@example.com'), { status: 404 });
+  await assert.rejects(account.otp('123456'), { status: 404 });
   assert.equal(seen.length, 0);
   await db.close();
+});
+
+test('a closed browser leaves the phone signed out without a complaint', async () => {
+  const store = memory();
+  const account = createAccount({
+    emailSignIn: true,
+    redirectUri: 'maxelle://sign-in',
+    ...store,
+    random: (size) => randomBytes(size),
+    authorize: () => Promise.resolve(undefined),
+    request: () => Promise.reject(new Error('offline')),
+  });
+  assert.equal((await account.step('github')).state, 'off');
+  assert.equal((await account.status()).error, '');
+  await assert.rejects(account.email('ola@example.com'), /Check your connection/);
 });
 
 test('a desktop reads what the phone synced, and the phone reads its changes', async () => {
   const { db, sql } = await service();
   const { account, seen } = phone(sql);
-  assert.deepEqual(await account.step('sign-in'), {
+  assert.deepEqual(await account.step('google'), {
     state: 'on',
     label: 'ola@example.com',
     error: '',
@@ -146,14 +165,14 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
   const send = (request: unknown) => synchronizeAccount(sql, 'user_1', request);
   const desktop = await synchronize(createWorkspace(), freshState(), keys, send);
   assert.equal(desktop.workspace.tasks[0]?.title, 'Water the plants');
-  assert.equal((await db.query('select id from alerts')).rows.length, 1);
+  assert.equal((await db.query('select id from maxelle.alerts')).rows.length, 1);
 
   const next: Workspace = addTask(desktop.workspace, { id: 't2', title: 'Call the vet' });
   await synchronize(next, desktop.state, keys, send);
   const back = await account.sync(onPhone, none);
   assert.deepEqual(back.workspace?.tasks.map((task) => task.id).sort(), ['t1', 't2']);
 
-  const stored = JSON.stringify((await db.query('select * from records')).rows);
+  const stored = JSON.stringify((await db.query('select * from maxelle.records')).rows);
   assert.doesNotMatch(stored, /Water the plants|Call the vet/);
   assert.doesNotMatch(seen.map(({ body }) => body).join(), new RegExp(code));
   await db.close();
@@ -162,13 +181,13 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
 test('a second phone needs the code, and a typing mistake is named', async () => {
   const { db, sql } = await service();
   const first = phone(sql).account;
-  await first.step('sign-in');
+  await first.step('google');
   const code = await first.reveal();
   const sent = await first.sync(createWorkspace(), none);
   await first.keep(sent.ticket);
 
   const second = phone(sql).account;
-  assert.equal((await second.step('sign-in')).state, 'code');
+  assert.equal((await second.step('google')).state, 'code');
   await assert.rejects(second.enter('AAAAA-BBBBB'), /typing mistake/);
   assert.equal((await second.enter(code.toLowerCase())).state, 'on');
   assert.equal((await second.step('leave')).state, 'off');
@@ -179,7 +198,7 @@ test('a second phone needs the code, and a typing mistake is named', async () =>
 test('API keys reach the phone sealed, and stay out when the switch is off', async () => {
   const { sql } = await service();
   const { account, seen } = phone(sql);
-  await account.step('sign-in');
+  await account.step('google');
   const keys = await openKeys(await account.reveal());
   const secret = 'sk-ant-from-the-computer';
   const computer = (values: Record<string, string>) =>
@@ -208,7 +227,7 @@ test('API keys reach the phone sealed, and stay out when the switch is off', asy
 test('takes a file the computer left, once', async () => {
   const { db, sql } = await service();
   const { account } = phone(sql);
-  await account.step('sign-in');
+  await account.step('google');
   const keys = await openKeys(await account.reveal());
   await account.keep((await account.sync(createWorkspace(), none)).ticket);
   const id = randomUUID();
@@ -222,7 +241,7 @@ test('takes a file the computer left, once', async () => {
 test('registers for pushes once for the same token and reminders', async () => {
   const { db, sql } = await service();
   const { account, seen } = phone(sql);
-  await account.step('sign-in');
+  await account.step('google');
   await account.keep((await account.sync(createWorkspace(), none)).ticket);
   const posts = () => seen.filter(({ url }) => url.endsWith('/api/devices')).length;
   const token = 'ExponentPushToken[abc]';
@@ -235,7 +254,7 @@ test('registers for pushes once for the same token and reminders', async () => {
   await account.unregister();
   await account.register('ExponentPushToken[def]', []);
   assert.equal(posts(), 4);
-  const { rows } = await db.query<{ push: { token: string } }>('select push from devices');
+  const { rows } = await db.query<{ push: { token: string } }>('select push from maxelle.devices');
   assert.deepEqual(
     rows.map(({ push }) => push.token),
     ['ExponentPushToken[def]'],
