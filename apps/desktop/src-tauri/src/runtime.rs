@@ -305,7 +305,8 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ) => Some(Method::POST),
         (
             "POST",
-            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase" | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
+            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
+            | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -397,7 +398,11 @@ fn validate_sync_request(body: &Value) -> Result<(), String> {
 }
 
 fn take_synced_key(reply: &mut Value) -> Option<Value> {
-    reply.as_object_mut()?.remove("apiKeys")?.get("openai").cloned()
+    reply
+        .as_object_mut()?
+        .remove("apiKeys")?
+        .get("openai")
+        .cloned()
 }
 
 async fn sync(app: AppHandle, method: Method, mut body: Value) -> Result<Value, String> {
