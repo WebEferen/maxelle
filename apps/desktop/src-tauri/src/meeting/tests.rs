@@ -93,6 +93,22 @@ fn a_meeting_does_not_start_without_the_microphone() {
 }
 
 #[test]
+fn a_permission_given_too_late_records_nothing() {
+    let (control, rx) = mpsc::sync_channel(8);
+    let (ready, opened) = mpsc::channel();
+    drop(opened);
+    let recorder =
+        thread::spawn(move || record(rx, control, Shared::new(), nothing, ready, |_| {}));
+    for _ in 0..100 {
+        if recorder.is_finished() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("still recording");
+}
+
+#[test]
 fn a_missing_computer_sound_is_told_and_the_meeting_goes_on() {
     let (control, rx) = mpsc::sync_channel(8);
     let (ready, opened) = mpsc::channel();

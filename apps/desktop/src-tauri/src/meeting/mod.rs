@@ -241,7 +241,10 @@ fn record(
         let mut state = shared.state();
         state.others = sources[1].heard();
     }
-    let _ = ready.send(true);
+    // The start gave up waiting for the permission, so nobody could stop this recording.
+    if ready.send(true).is_err() {
+        return;
+    }
     let mut pieces: Vec<Piece> = Vec::new();
     let mut paused = false;
     let mut checked = Instant::now();
@@ -435,7 +438,10 @@ fn begin(app: &AppHandle, id: String, language: String) -> Result<Status, String
                 |_, line| app.state::<Store>().add_meeting_line(&id, line).is_ok(),
             );
         })
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|_| {
+            let _ = control.try_send(Message::Stop);
+            UNAVAILABLE
+        })?;
     tauri::async_runtime::spawn(runtime::wake_hearing(app.clone()));
     let status = shared.status(&id);
     meetings.sessions().insert(id, Session { control, shared });
