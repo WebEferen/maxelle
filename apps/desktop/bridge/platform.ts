@@ -9,6 +9,7 @@ import {
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
+import { planOf, type Plan } from '../../../packages/sync/plan.js';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -223,6 +224,7 @@ export interface CloudAccount {
   error: string;
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
+  plan: Plan;
   /** This computer, as synced automations know it. */
   device?: Device;
 }
@@ -237,6 +239,7 @@ function cloudAccount(value: unknown): CloudAccount {
     label: String(label ?? ''),
     error: String(error ?? ''),
     keys: keys !== false,
+    plan: planOf(value.plan),
     ...(record(device) ? { device: { id: String(device.id), name: String(device.name) } } : {}),
   };
 }
@@ -252,12 +255,13 @@ export async function cloudCode(): Promise<string> {
 }
 export async function cloudSync(
   workspace: Workspace,
-): Promise<{ ticket: string; workspace?: Workspace; keysChanged: boolean }> {
+): Promise<{ ticket: string; workspace?: Workspace; keysChanged: boolean; plan: Plan }> {
   const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
   if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
   return {
     ticket: value.ticket,
     keysChanged: value.keysChanged === true,
+    plan: planOf(value.plan),
     ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
   };
 }

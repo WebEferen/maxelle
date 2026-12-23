@@ -31,6 +31,7 @@ async function world() {
   const seen: string[] = [];
   let count = 0;
   let lifetime = 86_400;
+  let plan: unknown;
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
@@ -63,14 +64,22 @@ async function world() {
       if (url.pathname === '/api/sync')
         return Response.json(await synchronizeAccount(sql, user, JSON.parse(String(init?.body))));
       return Response.json(
-        init?.method === 'DELETE' ? await removeAccount(sql, user) : await accountExists(sql, user),
+        init?.method === 'DELETE'
+          ? await removeAccount(sql, user)
+          : { ...(await accountExists(sql, user)), ...(plan ? { plan } : {}) },
       );
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
       return Response.json({ error: error.message }, { status: error.status });
     }
   };
-  return { request, seen, live, expireSoon: () => (lifetime = 1) };
+  return {
+    request,
+    seen,
+    live,
+    expireSoon: () => (lifetime = 1),
+    sell: (next: unknown) => (plan = next),
+  };
 }
 
 function device(request: typeof fetch, durable = true) {
@@ -122,6 +131,7 @@ test('the first device makes a code and the second one needs it', async () => {
     label: 'ann@example.com',
     error: '',
     keys: true,
+    plan: 'basic',
   });
   laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
   await laptop.sync();
@@ -169,6 +179,22 @@ test('API keys travel sealed, and only while the switch is on', async () => {
   assert.equal(await exchange(other, null), undefined);
   await other.account.act('keys-on', {});
   assert.deepEqual(await exchange(other, null), { openai: 'sk-from-the-laptop' });
+});
+
+test('the plan arrives with a sync, is not asked for every time, and leaves with the account', async () => {
+  const { request, seen, sell } = await world();
+  const laptop = device(request);
+  sell('premium');
+  await laptop.signIn('ann');
+  assert.equal(laptop.account.status().plan, 'basic');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'premium');
+  const asked = () => seen.filter((path) => path === '/api/account').length;
+  const before = asked();
+  await laptop.sync();
+  assert.equal(asked(), before);
+  await laptop.account.act('leave', {});
+  assert.equal(laptop.account.status().plan, 'basic');
 });
 
 test('the window waits until the sign-in is complete', async () => {

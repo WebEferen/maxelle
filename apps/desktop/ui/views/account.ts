@@ -4,6 +4,7 @@ import { pairText } from '../../../../packages/sync/pair.js';
 import type { CloudView } from '../cloud-sync.js';
 import { relativeTime } from '../relative-time.js';
 import { act } from './activity.js';
+import { planPanel } from './plan.js';
 import { switchRow } from './switches.js';
 
 const row = (title: string, hint: string, control = '', live = false) =>
@@ -20,6 +21,7 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
   if (state === 'off')
     return (
       what +
+      planPanel(view.plan) +
       '<div class="set-panel">' +
       row(
         'Use Maxelle on more than one device',
@@ -65,6 +67,7 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
     );
   return (
     what +
+    planPanel(view.plan) +
     '<div class="set-panel">' +
     row(
       label || 'Signed in',
@@ -93,11 +96,13 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
 }
 
 export const codeDialog = (code: string): string =>
-  '<p class="set-hint">On your phone, sign in to Maxelle and choose Scan the code. You can also type it.</p>' +
+  '<div class="cloud-pair"><p>Open Maxelle on your phone, sign in and choose Scan the code.</p>' +
   `<div class="cloud-qr" role="img" aria-label="QR code with your sync code">${renderSVG(pairText(code), { ecc: 'M', border: 4 })}</div>` +
+  '<details><summary>Enter it manually</summary>' +
   `<p class="cloud-code" translate="no">${e(code)}</p>` +
   '<p class="set-hint">Keep it in your password manager. Anyone with this code and your sign-in can read your data.</p>' +
-  `<div class="form-actions">${act('cloud-code-copy', 'Copy code', { variant: 'primary' })}</div>`;
+  act('cloud-code-copy', 'Copy code') +
+  '</details></div>';
 
 export const eraseDialog = (): string =>
   '<p>The encrypted copy is deleted from our servers and syncing stops on all your devices. What is on each device stays there. This cannot be undone.</p>' +

@@ -1,17 +1,21 @@
 import type { Workspace } from '@maxelle/core';
+import type { Plan } from '../../../packages/sync/plan.js';
 import type { CloudAccount, CloudStep } from '../bridge/platform.js';
 
 export interface CloudHost {
   status(): Promise<CloudAccount>;
   step(step: CloudStep): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
-  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace }>;
+  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan }>;
   keep(ticket: string): Promise<void>;
   current(): Workspace;
   /** Saves the merged workspace, unless the person changed something since `before`. */
   replace(before: Workspace, next: Workspace): Promise<boolean>;
   changed(): void;
   visible(): boolean;
+  /** Someone is talking to this computer from another device. */
+  lively(): boolean;
+  synced(): void;
 }
 export interface CloudView extends CloudAccount {
   syncing: boolean;
@@ -21,6 +25,7 @@ export interface CloudView extends CloudAccount {
 
 const settle = 4000;
 const every = 60_000;
+const talking = 6000;
 /** The service sleeps between requests, so a window nobody looks at rarely wakes it. */
 const hidden = 30 * 60_000;
 const attempts = 4;
@@ -32,6 +37,7 @@ export class CloudSync {
     label: '',
     error: '',
     keys: true,
+    plan: 'basic',
     syncing: false,
     last: '',
   };
@@ -108,19 +114,22 @@ export class CloudSync {
     if (this.view.state !== 'on') return Promise.resolve();
     clearTimeout(this.timer);
     if (asked) this.set({ syncing: true });
-    this.running ??= this.exchange().finally(() => {
+    this.running ??= this.exchange().then((done) => {
       this.running = undefined;
       this.set({ syncing: false });
-      this.plan(this.host.visible() ? this.delays.every : hidden);
+      this.plan(this.host.lively() ? talking : this.host.visible() ? this.delays.every : hidden);
+      if (done) this.host.synced();
     });
     return this.running;
   }
 
-  private async exchange(): Promise<void> {
+  private async exchange(): Promise<boolean> {
+    let done = false;
     try {
       for (let attempt = 0; attempt < attempts; attempt++) {
         const before = this.host.current();
-        const { ticket, workspace } = await this.host.sync(before);
+        const { ticket, workspace, plan } = await this.host.sync(before);
+        if (plan) this.set({ plan });
         if (workspace && !(await this.host.replace(before, workspace))) continue;
         await this.host.keep(ticket);
         // Something was typed meanwhile, so it goes with the next round.
@@ -128,6 +137,7 @@ export class CloudSync {
         break;
       }
       this.set({ error: '', last: new Date().toISOString() });
+      done = true;
     } catch (error) {
       const message = String(error instanceof Error ? error.message : error)
         .replace(/^Error: /, '')
@@ -135,5 +145,6 @@ export class CloudSync {
       const account = await this.host.status().catch(() => undefined);
       this.set({ ...account, error: account?.error || message });
     }
+    return done;
   }
 }

@@ -19,6 +19,7 @@ import type {
   IssueAutomation,
   IssueRule,
   Message,
+  MessageAsk,
   MessageStep,
   Profile,
   Room,
@@ -211,6 +212,18 @@ export function parseFiles(value: unknown): MessageFile[] {
 }
 export const parseWork = (value: unknown): MessageWork =>
   decodeWork(value) ?? invalid('message.work');
+function ask(value: unknown): MessageAsk {
+  const v = object(value, 'message.ask');
+  if (v.state !== 'waiting' && v.state !== 'working' && v.state !== 'failed')
+    return invalid('message.ask');
+  return {
+    state: v.state,
+    agentIds: list(v.agentIds, 'message.ask', id),
+    at: instant(v.at),
+    ...(v.by === undefined ? {} : { by: device(v.by) }),
+    ...(v.error === undefined ? {} : { error: string(v.error, 'message.ask', 300) }),
+  };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -231,6 +244,7 @@ function message(value: unknown): Message {
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
+    ...(v.ask === undefined || v.role !== 'user' ? {} : { ask: ask(v.ask) }),
   };
 }
 function roomGroup(value: unknown): RoomGroup {

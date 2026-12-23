@@ -44,6 +44,14 @@ export interface MessageStep {
   status: 'ok' | 'error';
   detail: string;
 }
+/** A question from the phone that a computer of the same person answers. */
+export interface MessageAsk {
+  state: 'waiting' | 'working' | 'failed';
+  agentIds: string[];
+  at: string;
+  by?: Device;
+  error?: string;
+}
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -61,6 +69,7 @@ export interface Message {
   work?: MessageWork;
   /** Written by a schedule, not by the person. */
   automated?: boolean;
+  ask?: MessageAsk;
 }
 export interface Room {
   id: string;

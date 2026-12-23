@@ -9,8 +9,10 @@ import {
   selectField,
   type IconName,
 } from '@maxelle/design-system';
+import type { Plan } from '../../../../packages/sync/plan.js';
 import { relativeTime } from '../relative-time.js';
 import { generalIdeas, toolIdeas, type Idea } from '../automation-ideas.js';
+import { premiumRow } from './plan.js';
 import { button, face, findAgent, studioHead, submit } from './shared.js';
 
 const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -70,6 +72,7 @@ export function automationsView(
     running = new Set<string>(),
     now = new Date(),
     device,
+    plan = 'basic',
   }: {
     native: boolean;
     connected?: ReadonlySet<string>;
@@ -78,6 +81,7 @@ export function automationsView(
     now?: Date;
     /** This computer. */
     device?: string | undefined;
+    plan?: Plan;
   },
 ): string {
   const items = s.automations ?? [];
@@ -112,6 +116,11 @@ export function automationsView(
     (left.length
       ? section('Ideas to start from', left.map((idea) => ideaRow(idea, 'plus')).join(''))
       : '') +
+    premiumRow(
+      plan,
+      'Run them with your computer off',
+      'Agents get their own computer in the cloud. Not open yet.',
+    ) +
     '</section>'
   );
 }

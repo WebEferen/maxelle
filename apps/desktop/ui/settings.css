@@ -337,9 +337,15 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.cloud-pair {
+  display: grid;
+  gap: 18px;
+  justify-items: center;
+  text-align: center;
+  container-type: inline-size;
+}
 .cloud-qr {
-  width: min(232px, 100%);
-  margin: 18px auto 0;
+  width: min(248px, 100%);
   border-radius: 14px;
   overflow: hidden;
 }
@@ -348,16 +354,116 @@
   width: 100%;
   height: auto;
 }
+.cloud-pair details {
+  width: 100%;
+}
+.cloud-pair summary {
+  width: fit-content;
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: var(--jx-ink-muted);
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  list-style: none;
+  cursor: pointer;
+}
+.cloud-pair summary::-webkit-details-marker {
+  display: none;
+}
+.cloud-pair summary:hover {
+  color: var(--jx-ink);
+}
 .cloud-code {
-  margin: 18px 0;
-  padding: 16px 18px;
+  margin: 8px 0 12px;
+  padding: 12px 8px;
   border: 1px solid #ffffff1f;
-  border-radius: 14px;
+  border-radius: 12px;
   font:
-    500 17px/1.6 ui-monospace,
+    500 clamp(9px, 3.7cqi, 13px)/1.5 ui-monospace,
     Menlo,
     Consolas,
     monospace;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
   user-select: all;
+}
+.cloud-pair .set-hint {
+  margin-bottom: 12px;
+}
+
+.plan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid #4a4a4a;
+  border-radius: 999px;
+  background: #2a2a2a;
+  color: #dcdcdc;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.plan-badge svg {
+  width: 12px;
+  height: 12px;
+}
+.plan-premium {
+  border-color: transparent;
+  background: linear-gradient(90deg, #ffd39a, #ff9e80);
+  color: #141414;
+}
+.plan-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 18px;
+  padding: 10px 16px;
+  border: 1px solid #353535;
+  border-radius: 16px;
+  background: #191919;
+  color: inherit;
+  text-align: left;
+}
+.plan-row:hover {
+  background: #202020;
+}
+.plan-dialog {
+  display: grid;
+  gap: 14px;
+}
+.plan-dialog ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-dialog li {
+  display: flex;
+  gap: 10px;
+}
+.plan-dialog li svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+.plan-price {
+  font-family: var(--jx-font-display, inherit);
+  font-size: 22px;
+}
+@media (forced-colors: active) {
+  .plan-badge {
+    border-color: currentColor;
+  }
 }
