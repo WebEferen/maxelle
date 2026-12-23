@@ -30,9 +30,16 @@ export default function Automations() {
     const next = nextRun(item, now);
     const agent = workspace.agents.find((entry) => entry.id === item.agentId)?.name;
     return [
-      [agent, `${daysText(item.days)} at ${item.time}`],
       [
-        next ? `Next ${dayLabel(dayKey(next), now).toLowerCase()}, ${clockTime(next)}` : 'Off',
+        item.flow ? 'Blocks' : agent,
+        item.days.length ? `${daysText(item.days)} at ${item.time}` : 'Only when you run it',
+      ],
+      [
+        next
+          ? `Next ${dayLabel(dayKey(next), now).toLowerCase()}, ${clockTime(next)}`
+          : item.days.length
+            ? 'Off'
+            : '',
         item.runsOn ? 'on ' + item.runsOn.name : 'waiting for your computer',
       ],
     ].map((line) => line.filter(Boolean).join(' · '));

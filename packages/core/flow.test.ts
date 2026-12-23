@@ -98,8 +98,14 @@ test('references read as numbers and are stored as ids', () => {
     ['a', 1],
     ['b', 2],
   ]);
-  assert.equal(core.shownText('See {{b}} and {{gone}}', numbers), 'See [Result 2] and [Missing result]');
-  assert.equal(core.storedText('See [Result 2] and [Result 9]', numbers), 'See {{b}} and [Result 9]');
+  assert.equal(
+    core.shownText('See {{b}} and {{gone}}', numbers),
+    'See [Result 2] and [Missing result]',
+  );
+  assert.equal(
+    core.storedText('See [Result 2] and [Result 9]', numbers),
+    'See {{b}} and [Result 9]',
+  );
 });
 
 test('what is missing is named per block', () => {
@@ -227,7 +233,13 @@ test('an agent drafts blocks and never guesses a service or tool', () => {
       title: 'Meetings',
       days: [1],
       steps: [
-        { id: 'e', type: 'read', service: 'cal', tool: 'list_events', args: { day: 'today', x: 1 } },
+        {
+          id: 'e',
+          type: 'read',
+          service: 'cal',
+          tool: 'list_events',
+          args: { day: 'today', x: 1 },
+        },
         {
           type: 'if',
           test: 'filled',
@@ -259,7 +271,10 @@ test('a draft that does not hold is refused, and ready blocks from a model are i
     [],
     'x',
     [{ type: 'shell' }],
-    [{ type: 'if', then: [] }, { type: 'task', title: 'after' }],
+    [
+      { type: 'if', then: [] },
+      { type: 'task', title: 'after' },
+    ],
     Array.from({ length: 31 }, () => ({ type: 'task', title: 'x' })),
   ])
     assert.equal(

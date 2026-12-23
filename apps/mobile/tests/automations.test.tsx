@@ -1,5 +1,5 @@
 import { fireEvent, screen } from 'expo-router/testing-library';
-import { saveAutomation, type Workspace } from '@maxelle/core';
+import { saveAutomation, saveFlow, type Workspace } from '@maxelle/core';
 import { controls, heightOf, nameOf, open, settle } from './app';
 import { fakePlatform, used } from './fake';
 
@@ -39,6 +39,22 @@ test('an automation is made on the phone and waits for a computer', async () => 
     { title: 'Morning plan', days: [1, 2, 3, 4, 5, 6], time: '07:15', web: true, enabled: true },
   ]);
   expect(screen.getByText(/waiting for your computer/)).toBeTruthy();
+});
+
+test('blocks are shown as a list and stay through a change', async () => {
+  const workspace = saveFlow(news(used()), 'news', {
+    flow: [{ id: 'a', type: 'task', title: 'Water the plants' }],
+    days: [],
+  });
+  const phone = fakePlatform({ workspace });
+  await open(phone.services, '/automation?id=news');
+  expect(screen.getByText('1. Add the task “Water the plants”')).toBeTruthy();
+  expect(screen.queryByLabelText('What should they do?')).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText('Name'), 'Garden');
+  await press('Save');
+  expect(phone.services.store.view.workspace.automations).toMatchObject([
+    { title: 'Garden', days: [], flow: [{ type: 'task', title: 'Water the plants' }] },
+  ]);
 });
 
 test('one is changed, switched off and deleted after a question', async () => {

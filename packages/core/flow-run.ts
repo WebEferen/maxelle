@@ -310,7 +310,7 @@ export function runText({ state, lines }: RunReport): string {
     '',
     ...lines.map(
       ({ number, label, state, note }) =>
-        `- Step ${number}, ${label.replace(/[[\]<>`*_#|]/g, ' ')}: ${state === 'failed' ? 'did not work' : note}`,
+        `- Step ${number}, ${label.replace(/\[(Result \d+)\]/g, '$1').replace(/[[\]<>`*_#|]/g, ' ')}: ${state === 'failed' ? 'did not work' : note}`,
     ),
   ].join('\n');
 }

@@ -1,7 +1,7 @@
 import {
   actInstruction,
   actNote,
-  automationInstruction,
+  automationInstructionFor,
   connectInstruction,
   controlInstruction,
   controlTargets,
@@ -17,6 +17,7 @@ import {
   visibleMemory,
   type ActTarget,
   type Agent,
+  type FlowService,
   type MemoryNote,
   type Room,
   type Workspace,
@@ -137,6 +138,7 @@ export function conversationContext(
     acts = [],
     cloud = false,
     document,
+    services,
   }: {
     now?: Date;
     excerpts?: string;
@@ -146,6 +148,8 @@ export function conversationContext(
     acts?: readonly ActTarget[];
     /** There is a cloud computer to offer. */
     cloud?: boolean;
+    /** Connected services and tools that blocks of an automation may name. */
+    services?: readonly FlowService[] | undefined;
     /** The document of this conversation. Its older versions stay out of the history. */
     document?: { title: string; text: string; files: readonly string[] };
   } = {},
@@ -163,7 +167,9 @@ export function conversationContext(
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
     ...(excerpts || task ? [] : [recallInstruction]),
-    ...(excerpts || task || unattended ? [] : [automationInstruction, connectInstruction]),
+    ...(excerpts || task || unattended
+      ? []
+      : [automationInstructionFor(services), connectInstruction]),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(document ? [editInstruction(document.title)] : []),
     ...(searches && !task && !excerpts ? [searchInstruction] : []),

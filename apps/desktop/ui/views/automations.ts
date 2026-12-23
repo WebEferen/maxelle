@@ -1,4 +1,12 @@
-import { modelStaysHere, nextRun, runsHere, type Automation, type Workspace } from '@maxelle/core';
+import {
+  flowProblems,
+  modelStaysHere,
+  nextRun,
+  runsHere,
+  type Automation,
+  type FlowService,
+  type Workspace,
+} from '@maxelle/core';
 import { issueRule } from '@maxelle/core/rules';
 import {
   action as btn,
@@ -38,17 +46,27 @@ function automationRow(
   now: Date,
   running: boolean,
   device: string | undefined,
+  services: readonly FlowService[] | undefined,
 ): string {
   const agent = findAgent(s, item.agentId);
   const next = nextRun(item, now);
   const where = item.browser ? 'In the browser' : item.web ? 'Uses the web' : '';
   const elsewhere = runsHere(item, device) ? '' : 'On ' + (item.runsOn?.name ?? '');
+  const agents = new Set(s.agents.map((entry) => entry.id));
+  const unfinished = !!item.flow && flowProblems(item.flow, { agents, services }).size > 0;
+  const byHand = !item.days.length;
   const status = running
     ? 'Working on it now'
-    : next
-      ? 'Next ' + relativeTime(next.toISOString(), now)
-      : 'Off';
-  return `<li class="auto-row${item.enabled ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([agent?.name ?? '', `${daysText(item.days)} at ${item.time}`, where, elsewhere, status].filter(Boolean).join(' · '))}</span></span></button>${toggle(item.id, item.title, item.enabled)}</li>`;
+    : unfinished
+      ? 'Needs attention'
+      : next
+        ? 'Next ' + relativeTime(next.toISOString(), now)
+        : byHand
+          ? ''
+          : 'Off';
+  const when = byHand ? 'Only when you run it' : `${daysText(item.days)} at ${item.time}`;
+  const what = item.flow ? 'Blocks' : (agent?.name ?? '');
+  return `<li class="auto-row${item.enabled || byHand ? '' : ' is-off'}" data-key="auto:${e(item.id)}"><button type="button" class="auto-open" data-action="automation-edit" data-id="${e(item.id)}">${face(agent)}<span class="auto-copy"><strong>${e(item.title)}</strong><span>${e([what, when, where, elsewhere, status].filter(Boolean).join(' · '))}</span></span></button>${byHand ? '' : toggle(item.id, item.title, item.enabled)}</li>`;
 }
 
 function issueRow(s: Workspace, native: boolean, unavailable: boolean): string {
@@ -73,6 +91,7 @@ export function automationsView(
     now = new Date(),
     device,
     plan = 'basic',
+    services,
   }: {
     native: boolean;
     connected?: ReadonlySet<string>;
@@ -82,6 +101,7 @@ export function automationsView(
     /** This computer. */
     device?: string | undefined;
     plan?: Plan;
+    services?: readonly FlowService[] | undefined;
   },
 ): string {
   const items = s.automations ?? [];
@@ -97,13 +117,21 @@ export function automationsView(
     '<section class="page studio-page auto-page">' +
     studioHead(
       'Automations',
-      btn('automation-new', 'New automation', { className: 'studio-cta', pictogram: 'plus' }),
+      '<div class="auto-new">' +
+        btn('flow-new', 'Build with blocks', {
+          className: 'studio-secondary',
+          pictogram: 'branch',
+        }) +
+        btn('automation-new', 'New automation', { className: 'studio-cta', pictogram: 'plus' }) +
+        '</div>',
     ) +
     '<p class="page-lead">Give an agent something to do at a set time. The result waits for you in a conversation. Runs happen while Maxelle is open.</p>' +
     (items.length
       ? section(
           'On a schedule',
-          items.map((item) => automationRow(s, item, now, running.has(item.id), device)).join(''),
+          items
+            .map((item) => automationRow(s, item, now, running.has(item.id), device, services))
+            .join(''),
         )
       : '') +
     // Nothing can happen there before GitHub is connected.
@@ -186,6 +214,7 @@ export function automationForm(
     '<div class="actions form-actions">' +
     (item
       ? button('automation-delete', 'Delete', item.id, 'text-button') +
+        button('flow-convert', 'Turn into blocks', item.id, 'text-button') +
         button('automation-run', 'Run now', item.id)
       : '') +
     submit('Save') +

@@ -1,4 +1,4 @@
-import { newId, removeAutomation, saveAutomation, type Workspace } from '@maxelle/core';
+import { flowLines, newId, removeAutomation, saveAutomation, type Workspace } from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -58,24 +58,44 @@ export default function AutomationForm() {
         maxLength={80}
         placeholder="Morning plan"
       />
-      <Field
-        label="What should they do?"
-        value={instruction}
-        onChangeText={setInstruction}
-        maxLength={4000}
-        multiline
-        placeholder="Help me plan today."
-      />
-      <Choices label="Agent">
-        {workspace.agents.map((agent) => (
-          <Choice
-            key={agent.id}
-            label={agent.name}
-            chosen={agentId === agent.id}
-            onPress={() => setAgentId(agent.id)}
+      {item?.flow ? (
+        <View style={{ gap: 6 }}>
+          <T kind="small">Blocks. Change them on your computer.</T>
+          <View role="list" accessibilityLabel="Blocks" style={{ gap: 6 }}>
+            {flowLines(item.flow, { agents: workspace.agents }).map((line) => (
+              <View key={line.id} role="listitem" style={{ paddingLeft: line.depth * 14 }}>
+                <T kind="note">
+                  {`${line.number}. ${line.branch ? (line.branch === 'yes' ? 'Yes: ' : 'No: ') : ''}${line.text}`}
+                </T>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : (
+        <>
+          <Field
+            label="What should they do?"
+            value={instruction}
+            onChangeText={setInstruction}
+            maxLength={4000}
+            multiline
+            placeholder="Help me plan today."
           />
-        ))}
-      </Choices>
+          <Choices label="Agent">
+            {workspace.agents.map((agent) => (
+              <Choice
+                key={agent.id}
+                label={agent.name}
+                chosen={agentId === agent.id}
+                onPress={() => setAgentId(agent.id)}
+              />
+            ))}
+          </Choices>
+        </>
+      )}
+      {item?.flow && !item.days.length ? (
+        <T kind="small">It runs only when you run it on your computer.</T>
+      ) : null}
       <Choices label="Days">
         {weekDays.map((day) => {
           const chosen = days.includes(day);
@@ -100,16 +120,18 @@ export default function AutomationForm() {
         keyboardType="numbers-and-punctuation"
         maxLength={5}
       />
-      <Choices label="Anything from the web?">
-        {webChoices.map((choice) => (
-          <Choice
-            key={choice.id}
-            label={choice.label}
-            chosen={web === choice.id}
-            onPress={() => setWeb(choice.id)}
-          />
-        ))}
-      </Choices>
+      {item?.flow ? null : (
+        <Choices label="Anything from the web?">
+          {webChoices.map((choice) => (
+            <Choice
+              key={choice.id}
+              label={choice.label}
+              chosen={web === choice.id}
+              onPress={() => setWeb(choice.id)}
+            />
+          ))}
+        </Choices>
+      )}
       <T kind="small">
         {item?.runsOn
           ? `Runs on ${item.runsOn.name}, by its clock. You can move it on another computer.`
