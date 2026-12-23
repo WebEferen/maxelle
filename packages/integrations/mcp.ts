@@ -266,7 +266,7 @@ function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
     502,
     error.code === 401
       ? 'Google did not accept the sign-in. In Google Cloud, open the OAuth client and turn on its use for an AI-powered agent, then sign in again.'
-      : 'Google did not give access. Sign in again and allow everything on the Google page.',
+      : 'Google did not give access. In Google Cloud, check that its API and its MCP API are both enabled. If they are, sign in again and allow everything on the Google page.',
   );
 }
 
