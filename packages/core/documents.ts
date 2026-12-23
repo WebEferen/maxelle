@@ -1,4 +1,4 @@
-import { decodeFile, type MessageFile } from './files.js';
+import { decodeFile, fileKind, type MessageFile } from './files.js';
 import type { Workspace } from './types.js';
 
 export interface DocumentVersion {
@@ -18,7 +18,7 @@ export interface WorkDocument {
 }
 
 export const documentLimits = { documents: 200, versions: 20, title: 120 } as const;
-/** Saves of one author this close together are one version. */
+/** Saves of the person this close together are one version. Each change of an agent is its own. */
 const sameSitting = 10 * 60_000;
 
 export const newestVersion = (document: WorkDocument): DocumentVersion => document.versions.at(-1)!;
@@ -67,12 +67,16 @@ export function saveVersion(
   file: MessageFile,
   by = '',
   now = new Date(),
+  /** Going back to an older version must not swallow the newest one. */
+  apart = false,
 ): Workspace {
   return change(state, id, (document) => {
     const last = newestVersion(document);
     const together =
+      !apart &&
+      !by &&
+      !last.by &&
       document.versions.length > 1 &&
-      last.by === by &&
       now.getTime() - Date.parse(last.at) < sameSitting;
     const [first, ...rest] = together ? document.versions.slice(0, -1) : document.versions;
     return {
@@ -101,6 +105,33 @@ export const deleteDocument = (state: Workspace, id: string): Workspace => ({
 /** The document a file in a conversation became. */
 export const documentOfFile = (state: Workspace, fileId: string): WorkDocument | undefined =>
   state.documents?.find(({ versions }) => versions.some(({ file }) => file.id === fileId));
+
+/** The document a conversation is about: the one changed last. */
+export const documentOfRoom = (state: Workspace, roomId: string): WorkDocument | undefined =>
+  state.documents
+    ?.filter((document) => document.roomId === roomId)
+    .reduce<
+      WorkDocument | undefined
+    >((last, next) => (last && newestVersion(last).at > newestVersion(next).at ? last : next), undefined);
+
+/** Word files an agent wrote in a conversation become documents, or versions of the ones there. */
+export function keepWritten(
+  state: Workspace,
+  roomId: string,
+  files: readonly MessageFile[],
+  by: string,
+  ids: () => string,
+  now = new Date(),
+): Workspace {
+  return files.reduce((next, file) => {
+    // A change made in the editor is a version already.
+    if (fileKind(file.name) !== 'docx' || documentOfFile(next, file.id)) return next;
+    const known = file.change && documentOfFile(next, file.change.from);
+    if (known) return saveVersion(next, known.id, file, by, now);
+    const title = file.name.replace(/\.docx$/i, '');
+    return addDocument(next, { id: ids(), title, roomId, file, by }, now);
+  }, state);
+}
 
 /** A document that cannot be read is left out, and its files stay on the disk. */
 export function decodeDocuments(value: unknown): WorkDocument[] {

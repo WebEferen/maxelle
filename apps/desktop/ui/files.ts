@@ -252,7 +252,20 @@ export class FileShelf {
     return before === undefined || after === undefined ? undefined : diffLines(before, after);
   }
 
+  /** Keeps a document from the editor. */
+  async keep(name: string, data: Uint8Array, text: string): Promise<MessageFile> {
+    return this.#save(name, await base64(new Blob([data as BlobPart])), { ...nothing, text });
+  }
+  async bytes(id: string): Promise<Uint8Array> {
+    const { data } = (await this.#host.request('GET', route(id))) as { data: string };
+    return fromBase64(data);
+  }
+
   async #make({ name, content }: WrittenFile): Promise<MessageFile> {
+    if (fileKind(name) === 'docx') {
+      const { wordFrom } = await import('./writer.js');
+      return this.keep(name, await wordFrom(content, navigator.language), content);
+    }
     if (fileKind(name) === 'pdf') {
       const { makePdf, readPdf } = await import('./documents.js');
       const pdf = await makePdf(content, name.replace(/\.pdf$/i, ''));

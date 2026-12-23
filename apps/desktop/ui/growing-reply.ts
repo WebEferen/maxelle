@@ -50,8 +50,15 @@ export class GrowingReply {
   readonly #follow: ThreadFollow;
   readonly #read: (draft: string) => Promise<Draft>;
 
-  constructor(read: (draft: string) => Promise<Draft>, follow: ThreadFollow) {
+  readonly #drafted: (roomId: string, text: string) => void;
+
+  constructor(
+    read: (draft: string) => Promise<Draft>,
+    follow: ThreadFollow,
+    drafted: (roomId: string, text: string) => void = () => {},
+  ) {
     this.#read = read;
+    this.#drafted = drafted;
     this.#follow = follow;
   }
 
@@ -73,6 +80,7 @@ export class GrowingReply {
           if (text) {
             reply.ready = visibleDraft(text);
             reply.files = ghostCards(filesInProgress(text));
+            this.#drafted(roomId, text);
           }
           if (thought) reply.thought = thought;
         })
@@ -109,6 +117,13 @@ export class GrowingReply {
     const fresh = next.content.querySelectorAll('.file-copy');
     if (cards.length !== fresh.length) box.replaceChildren(next.content);
     else cards.forEach((card, index) => (card.innerHTML = fresh[index].innerHTML));
+    // The page grows with the words, and its newest lines stay in view.
+    const pages = next.content.querySelectorAll('.paper');
+    box.querySelectorAll('.paper').forEach((page, index) => {
+      if (pages[index] && page.innerHTML !== pages[index].innerHTML)
+        page.innerHTML = pages[index].innerHTML;
+      page.scrollTop = page.scrollHeight;
+    });
   }
 
   #paint(roomId: string): void {

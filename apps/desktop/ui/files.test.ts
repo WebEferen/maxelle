@@ -56,7 +56,9 @@ test('a message sends only the names of its files, and a file being written stay
 
 test('a file shows while it is being written', () => {
   const draft = 'Here it comes.\n\n~~~~maxelle-file Trip plan.pdf\n# Trip plan\n\nPack boots';
-  assert.deepEqual(filesInProgress(draft), [{ name: 'Trip plan.pdf', words: 4, done: false }]);
+  assert.deepEqual(filesInProgress(draft), [
+    { name: 'Trip plan.pdf', words: 4, done: false, content: filesInProgress(draft)[0].content },
+  ]);
   assert.equal(filesInProgress(draft + '\n~~~~')[0].done, true);
   assert.deepEqual(filesInProgress('Just words.'), []);
 });

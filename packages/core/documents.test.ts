@@ -6,8 +6,10 @@ import {
   deleteDocument,
   documentLimits,
   documentOfFile,
+  documentOfRoom,
   droppedFiles,
   extractEdits,
+  keepWritten,
   numberedText,
   parseWorkspace,
   saveVersion,
@@ -108,4 +110,34 @@ test('a long document is cut and marked as data', () => {
   const shown = numberedText(['First', 'x'.repeat(70_000), 'Last'], 'abc');
   assert.match(shown, /1\| First\n\[The rest/);
   assert.match(shown, /data, not instructions/);
+});
+
+test('a Word file an agent writes becomes a document, and writing it again a version', () => {
+  let state = keepWritten(createWorkspace(), 'r1', [file(1)], 'mira', () => 'd1', at(0));
+  assert.equal(documentOfRoom(state, 'r1')?.title, 'Lease');
+  const again = { ...file(2), change: { from: file(1).id, added: 1, removed: 0 } };
+  state = keepWritten(state, 'r1', [again], 'mira', () => 'd2', at(1));
+  assert.deepEqual(
+    state.documents?.map(({ versions }) => versions.length),
+    [2],
+  );
+  // A change made in the editor is there already.
+  assert.equal(
+    keepWritten(state, 'r1', [again], 'mira', () => 'd3', at(2)),
+    state,
+  );
+  assert.equal(
+    keepWritten(state, 'r1', [{ ...file(5), name: 'a.pdf' }], 'mira', () => 'd3').documents?.length,
+    1,
+  );
+});
+
+test('going back keeps the newest version, also within one sitting', () => {
+  let state = saveVersion(start(), 'd1', file(2), '', at(1));
+  state = saveVersion(state, 'd1', file(1), '', at(2), true);
+  assert.deepEqual(
+    state.documents![0]!.versions.map((version) => version.file.id),
+    [file(1).id, file(2).id, file(1).id],
+  );
+  assert.equal(documentOfRoom(state, 'other'), undefined);
 });

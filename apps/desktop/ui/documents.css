@@ -1,0 +1,332 @@
+/* The editor of documents and the page that lists them. */
+#document-pane {
+  position: fixed;
+  z-index: 30;
+  inset: 12px 12px 12px var(--document-start, 100px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 24px;
+  background: linear-gradient(150deg, #2b2b2b, #1b1b1b 60%);
+  box-shadow:
+    0 18px 50px rgb(0 0 0 / 45%),
+    inset 0 1px rgb(255 255 255 / 12%);
+}
+#document-pane[hidden],
+.doc-change[hidden] {
+  display: none;
+}
+body[data-document-beside] .workspace-shell {
+  margin-right: calc(100vw - var(--document-start));
+}
+body[data-document-beside] .workspace-content {
+  padding-inline: 6px 18px;
+}
+#document-pane header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 4px 18px;
+}
+#document-pane .doc-title {
+  flex: 1;
+  min-width: 80px;
+  padding: 5px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #f4f4f4;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+#document-pane .doc-title:hover,
+#document-pane .doc-title:focus {
+  background: rgb(255 255 255 / 7%);
+}
+.doc-state {
+  min-width: 62px;
+  margin-right: 6px;
+  color: #b4b4b4;
+  font-size: 12.5px;
+  text-align: right;
+}
+#document-pane header .jx-button,
+.doc-change .jx-button {
+  min-height: 30px;
+  padding: 2px 12px;
+  font-size: 12.5px;
+}
+.doc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 14px 10px;
+}
+.doc-tools > i {
+  width: 1px;
+  height: 18px;
+  margin: 0 7px;
+  background: rgb(255 255 255 / 14%);
+}
+.doc-tools .web-tool {
+  font-size: 14.5px;
+}
+.doc-tools .web-tool:disabled {
+  opacity: 0.35;
+}
+.doc-tools .web-tool[aria-pressed='true'] {
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+}
+.doc-tools .jx-select__control {
+  min-height: 32px;
+  padding-block: 4px;
+  font-size: 13px;
+}
+.doc-change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 10px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 8%);
+  color: #ececec;
+  font-size: 13px;
+}
+.doc-change span {
+  flex: 1;
+}
+.doc-print {
+  min-height: 30px;
+  margin-left: auto;
+  padding: 2px 12px;
+  border-radius: 10px;
+  color: #c9c9c9;
+  font-size: 12.5px;
+}
+.doc-print:hover {
+  background: rgb(255 255 255 / 8%);
+}
+.doc-print[aria-pressed='true'] {
+  background: #ececec;
+  color: #111;
+}
+.doc-pages {
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+  background: #161616;
+}
+.doc-pages > .docx-editor {
+  margin-inline: auto;
+}
+.doc-wait {
+  display: none;
+  position: absolute;
+  inset: 50% 0 auto;
+  margin: 0;
+  color: #c9c9c9;
+  font-size: 13.5px;
+  text-align: center;
+}
+#document-pane[data-loading] .doc-wait {
+  display: block;
+}
+.doc-pages .docx-pages {
+  outline: none;
+}
+/* The editor turns the colours of the words around for a dark page. */
+.doc-pages .docx-page {
+  border-radius: 4px;
+  background: #242424;
+  box-shadow: 0 10px 30px -12px #000;
+  color: #000;
+}
+body[data-print-view] .doc-pages .docx-page {
+  background: #fff;
+}
+#document-pane .agent-change {
+  border-radius: 3px;
+  background: rgb(110 160 255 / 24%);
+}
+body[data-print-view] #document-pane .agent-change {
+  background: rgb(70 130 255 / 20%);
+}
+
+/* A small page. Its words are only a picture of the document, so they are out of the way of keys. */
+.paper {
+  overflow: hidden;
+  background: #242424;
+  color: #ececec;
+}
+body[data-print-view] .paper {
+  background: #fbfbfa;
+  color: #1c1c1c;
+}
+.paper .msg-body {
+  zoom: 0.5;
+  padding: 44px 48px;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.paper .msg-body :is(h1, h2, h3, h4, h5, h6, strong, a, li, th, td, code) {
+  color: inherit;
+}
+.paper :is(.md-h1, .md-h2, .md-h3) {
+  margin: 16px 0 6px;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.paper .md-h2 {
+  font-size: 20px;
+}
+.paper .md-h1 {
+  margin-top: 0;
+  font-size: 27px;
+}
+.paper :is(th, td) {
+  border-color: #808080;
+}
+.word-card {
+  display: grid;
+  gap: 0;
+  width: min(100%, 320px);
+  padding: 0;
+  overflow: hidden;
+}
+.word-card .paper {
+  height: 196px;
+  margin: 10px 10px 0;
+  border-radius: 8px 8px 0 0;
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+.word-card.is-ghost .paper {
+  mask-image: linear-gradient(transparent, #000 18%);
+}
+.word-foot {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.word-card:not(.is-ghost) {
+  position: relative;
+}
+/* The whole card opens the document. */
+.word-card .word-foot .file-open::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.word-card .word-foot .jx-button {
+  position: relative;
+}
+
+.doc-new {
+  display: flex;
+  gap: 8px;
+}
+.doc-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 26px 20px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-card {
+  position: relative;
+  min-width: 0;
+}
+.doc-card .paper {
+  height: 232px;
+  border-radius: 12px;
+  box-shadow: 0 10px 24px -14px #000;
+  transition: translate 180ms ease;
+}
+.doc-card:hover .paper {
+  translate: 0 -3px;
+}
+.doc-open {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 11px 40px 4px 4px;
+  text-align: left;
+}
+.doc-open::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.doc-open:focus-visible {
+  outline: none;
+}
+.doc-open:focus-visible::before {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+}
+.doc-open :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-open strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.doc-open span {
+  color: #b4b4b4;
+  font-size: 12.5px;
+}
+.doc-card > .jx-menu {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+}
+.doc-card .jx-menu__trigger {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+.doc-card .jx-menu__trigger::after {
+  display: none;
+}
+.doc-versions {
+  display: grid;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-versions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+}
+.doc-versions span {
+  display: grid;
+}
+.doc-versions small {
+  color: #b4b4b4;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #document-pane {
+    animation: document-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+@keyframes document-in {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}

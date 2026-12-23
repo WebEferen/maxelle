@@ -37,7 +37,21 @@ export async function buildFrontend() {
     await cp(join(pdf, 'legacy/build/pdf.worker.min.mjs'), join(staged, 'pdf/worker.js'));
     for (const name of await readdir(join(pdf, 'wasm')))
       if (!name.includes('quickjs')) await cp(join(pdf, 'wasm', name), join(staged, 'pdf', name));
+    const word = join(project, 'node_modules/@docx-editor.dev');
+    await cp(join(word, 'core/dist/editor.css'), join(staged, 'writer.css'));
+    await cp(join(word, 'core/dist/harfbuzz.wasm'), join(staged, 'harfbuzz.wasm'));
+    for (const name of await readdir(join(word, 'fonts/assets')))
+      await cp(join(word, 'fonts/assets', name), join(staged, 'assets', name));
     await mkdir(join(staged, 'licenses'));
+    for (const name of ['core', 'fonts']) {
+      const own = `docx-editor-${name}`;
+      await cp(join(word, name, 'LICENSE'), join(staged, 'licenses', own + '.txt'));
+      await cp(
+        join(word, name, 'THIRD_PARTY_NOTICES.md'),
+        join(staged, 'licenses', own + '-notices.txt'),
+      );
+      await cp(join(word, name, 'licenses'), join(staged, 'licenses', own), { recursive: true });
+    }
     for (const name of ['pdfjs-dist', 'pdfmake', 'marked', 'fflate']) {
       const source = join(project, 'node_modules', name);
       const file = (await readdir(source)).find((entry) => /^licen[cs]e/i.test(entry));

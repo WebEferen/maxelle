@@ -1,3 +1,6 @@
+import { Desk, fileNameOf, type EditSession } from './desk.js';
+import { DocumentPane } from './document-pane.js';
+import { documentsView, versionsView } from './views/documents.js';
 import { questionFrom, type ServiceQuestion } from './views/act-card.js';
 import * as core from '@maxelle/core';
 import {
@@ -153,7 +156,7 @@ import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
 import { previewReply, replyProblem } from './reply-error.js';
-import { FileShelf, pastedFiles } from './files.js';
+import { FileShelf, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
@@ -349,7 +352,11 @@ let shownNote = '';
 let noteAfter = '';
 /** The person's last message in the open conversation. A new one means they want to see the end. */
 let lastSent = '';
-const growing = new GrowingReply(replyDraft, follow);
+/** Agents writing in a document right now, by conversation. */
+const edits = new Map<string, EditSession>();
+const growing = new GrowingReply(replyDraft, follow, (roomId, text) =>
+  edits.get(roomId)?.follow(text),
+);
 const connects = new Connects({
   request: integrationRequest,
   commit,
@@ -365,6 +372,119 @@ const shelf = new FileShelf({
   failed: fail,
 });
 ui.look = (id) => shelf.look(id);
+const desk = new Desk({
+  current: () => store.current,
+  commit: (change) => dropFiles(() => commit(change)),
+  bytes: (id) => shelf.bytes(id),
+  keep: (name, data, text) => shelf.keep(name, data, text),
+  changed: (id) => documentPane?.moved(id),
+  failed: fail,
+});
+const documentById = (id: string) => {
+  const found = store.current.documents?.find((entry) => entry.id === id);
+  if (!found) throw new Error('This document is no longer here.');
+  return found;
+};
+const documentPane = native
+  ? new DocumentPane({
+      desk,
+      find: (id) => store.current.documents?.find((entry) => entry.id === id),
+      rename: (id, title) => commit((s) => core.renameDocument(s, id, title)),
+      versions: (id) => modal('Versions', versionsView(store.current, documentById(id))),
+      outside: async (id) =>
+        void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'open')),
+      beside: (roomId) => ui.page === 'room' && ui.roomId === roomId,
+      failed: fail,
+    })
+  : undefined;
+/** Opens it with its conversation. A document whose conversation is gone gets a new one. */
+async function openDocument(id: string) {
+  const { title, roomId: known } = documentById(id);
+  let roomId = known;
+  if (!store.current.rooms.some((room) => room.id === roomId)) {
+    roomId = core.newId();
+    const agentIds = [ui.selected === 'all' ? 'maxelle' : ui.selected];
+    await commit((s) =>
+      core.linkDocument(
+        core.createRoom(s, { id: roomId, title: title.slice(0, 80), agentIds }),
+        id,
+        roomId,
+      ),
+    );
+  }
+  if (ui.page !== 'room' || ui.roomId !== roomId) openRoom(roomId);
+  await documentPane?.open(id);
+}
+async function addDocument(title: string, data: Uint8Array, text: string) {
+  const id = core.newId();
+  const file = await shelf.keep(fileNameOf(title), data, text);
+  await commit((s) => core.addDocument(s, { id, title, roomId: '', file }));
+  await openDocument(id);
+}
+async function importDocument(source: File) {
+  if (source.size > core.fileLimits.bytes) throw new Error('Files can have up to 20 MB.');
+  const data = new Uint8Array(await source.arrayBuffer());
+  const title = source.name.replace(/\.[^.]+$/, '');
+  const { readWord, wordFrom } = await import('./writer.js');
+  if (core.fileKind(source.name) === 'docx') return addDocument(title, data, await readWord(data));
+  const text = decodeText(data, true) ?? '';
+  return addDocument(title, await wordFrom(text, navigator.language), text);
+}
+async function documentAction(action: string, id: string) {
+  if (!native) return notice('Open the desktop app to write documents.');
+  if (action === 'document-open') return openDocument(id);
+  if (action === 'document-file') {
+    const known = core.documentOfFile(store.current, id);
+    if (known) return openDocument(known.id);
+    const { id: fileId, name, size } = fileById(id);
+    const file = { id: fileId, name, size };
+    const made = core.newId();
+    const title = file.name.replace(/\.docx$/i, '');
+    await commit((s) => core.addDocument(s, { id: made, title, roomId: ui.roomId, file }));
+    return openDocument(made);
+  }
+  if (action === 'document-new') {
+    const { wordFrom } = await import('./writer.js');
+    return addDocument('Untitled document', await wordFrom('', navigator.language), '');
+  }
+  if (action === 'document-import') {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.docx,.md,.txt';
+    input.addEventListener('change', () => {
+      const [source] = input.files ?? [];
+      if (source) importDocument(source).catch(fail);
+    });
+    return input.click();
+  }
+  if (action === 'document-reveal')
+    return void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'reveal'));
+  if (action === 'document-delete')
+    return modal(
+      'Delete this document?',
+      `<p>“${e(documentById(id).title)}” and its versions go away for good. The conversation stays.</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
+    );
+  if (action === 'document-delete-yes') {
+    if ([...edits.values()].some((session) => session.id === id))
+      throw new Error('An agent is writing in this document. Wait until it is done.');
+    await desk.forget(id);
+    await dropFiles(() => commit((s) => core.deleteDocument(s, id)));
+    close();
+    return render();
+  }
+  if (action === 'document-restore') {
+    const [documentId = '', fileId = ''] = id.split('|');
+    if ([...edits.values()].some((session) => session.id === documentId))
+      throw new Error('An agent is writing in this document. Wait until it is done.');
+    await documentPane?.close();
+    const version = documentById(documentId).versions.find(({ file }) => file.id === fileId);
+    if (!version) throw new Error('This version is no longer here.');
+    await commit((s) => core.saveVersion(s, documentId, version.file, '', new Date(), true));
+    close();
+    await documentPane?.open(documentId);
+    notice('The older version is back.');
+  }
+}
 const homeBox = 'home';
 const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
 const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
@@ -805,6 +925,8 @@ function render(background = false) {
   if (ui.page === 'room' && room) body = views.roomView(store.current, room, ui);
   else if (ui.page === 'chats')
     body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'), ui.listed);
+  else if (ui.page === 'documents')
+    body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native);
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
@@ -954,6 +1076,7 @@ function rendered() {
   calls.rendered(ui.page === 'room' ? ui.roomId : '');
   webPane?.rendered();
   cloudPane?.rendered();
+  documentPane?.rendered();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1161,6 +1284,7 @@ async function requestReply(
   ui.busy.set(roomId, agentId);
   ui.errors.delete(roomId);
   refresh();
+  let editing: EditSession | undefined;
   try {
     // A failure here must not block the reply.
     const connected = await connectedTools().catch(() => []);
@@ -1170,6 +1294,9 @@ async function requestReply(
     const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
+    const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
+    editing = paper && (await desk.edit(paper.id, agentId).catch(() => undefined));
+    if (editing) edits.set(roomId, editing);
     const turn = {
       provider,
       model,
@@ -1181,6 +1308,15 @@ async function requestReply(
         spoken: calls.roomId === roomId,
         acts,
         cloud: hasCloudComputer(),
+        ...(paper && editing
+          ? {
+              document: {
+                title: paper.title,
+                text: editing.read(core.newId().slice(0, 8)),
+                files: paper.versions.map(({ file }) => file.id),
+              },
+            }
+          : {}),
       }),
     };
     const reply = allowed
@@ -1194,7 +1330,21 @@ async function requestReply(
       : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
-    const written = await makeFiles(roomId, reply.text);
+    editing?.follow(reply.text);
+    const changed = await editing?.end();
+    if (editing && paper) {
+      const { done, skipped, before } = editing;
+      documentPane?.agentChanged(paper.id, agent.name, done, before);
+      if (skipped)
+        notice(
+          `${skipped} ${skipped === 1 ? 'change did' : 'changes did'} not fit, because the document is different there now.`,
+        );
+    }
+    const written = await makeFiles(
+      roomId,
+      editing ? core.extractEdits(reply.text).text : reply.text,
+    );
+    if (changed) written.files.push(changed);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
     const offered = core.extractControl(recall.text, allowed ? [] : controlTargets());
@@ -1206,7 +1356,8 @@ async function requestReply(
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
-      let next = core.addMessage(answered, roomId, {
+      const kept = core.keepWritten(answered, roomId, written.files, agentId, core.newId);
+      let next = core.addMessage(kept, roomId, {
         id,
         role: 'assistant',
         agentId,
@@ -1216,7 +1367,11 @@ async function requestReply(
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (offer ? 'This is ready for you to check.' : '') ||
-          (offered.control ? 'I can do this for you.' : 'I could not do that.'),
+          (offered.control
+            ? 'I can do this for you.'
+            : changed
+              ? 'I changed the document.'
+              : 'I could not do that.'),
         steps,
         files: written.files,
         ...(work ? { work } : {}),
@@ -1224,7 +1379,8 @@ async function requestReply(
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
         // The same caution as for plans: outside data must not teach an agent by itself.
-        if (!steps.length && !allowed && !unattended) next = core.acceptMemory(next, roomId, id);
+        if (!steps.length && !allowed && !unattended && !editing)
+          next = core.acceptMemory(next, roomId, id);
       }
       if (recall.query && !allowed)
         next = core.askRecall(
@@ -1237,7 +1393,7 @@ async function requestReply(
       if (offered.control) next = core.askControl(next, roomId, id, offered.control);
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
       // scheduled run, so those additions wait for a click.
-      const waits = steps.length > 0 || allowed !== undefined || unattended;
+      const waits = steps.length > 0 || allowed !== undefined || unattended || !!editing;
       if (repeated.offer) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits) next = core.acceptAutomation(next, roomId, id);
@@ -1249,6 +1405,16 @@ async function requestReply(
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
+    // The agent wrote the whole document again, so the window shows the new one.
+    const open = documentPane?.id ?? '';
+    if (
+      written.files.some(
+        (f) => f !== changed && core.documentOfFile(store.current, f.id)?.id === open,
+      )
+    ) {
+      await desk.forget(open);
+      await documentPane?.again();
+    }
     if (!unattended) openItems.soon(roomId);
     if (linked.connect && from === 'here') connects.start(roomId, id, linked.connect);
     if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
@@ -1256,6 +1422,8 @@ async function requestReply(
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
   } finally {
+    edits.delete(roomId);
+    await editing?.end().catch(fail);
     ui.busy.delete(roomId);
     refresh();
   }
@@ -1777,6 +1945,7 @@ async function handleAction(
     return;
   }
   if (action.startsWith('file-')) return fileAction(action, id);
+  if (action.startsWith('document-')) return documentAction(action, id);
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
   if (action.startsWith('billing-')) return billingAction(action, id);
@@ -2525,7 +2694,10 @@ window.addEventListener('focus', () => {
   scheduleAssistant(0);
 });
 document.addEventListener('visibilitychange', showModels);
-window.addEventListener('pagehide', () => voiceEscape());
+window.addEventListener('pagehide', () => {
+  voiceEscape();
+  void desk.saveAll();
+});
 window.addEventListener('storage', (ev) => {
   if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
 });

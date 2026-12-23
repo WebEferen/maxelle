@@ -5,6 +5,7 @@ import {
   connectInstruction,
   controlInstruction,
   controlTargets,
+  editInstruction,
   fileInstruction,
   learningOn,
   memoryInstruction,
@@ -31,7 +32,11 @@ export type ContextMessage = ModelMessage & { files?: { id: string; name: string
 const historyLimit = 18000;
 
 /** The newest messages that fit, oldest first. */
-function recentMessages(workspace: Workspace, room: Room): ContextMessage[] {
+function recentMessages(
+  workspace: Workspace,
+  room: Room,
+  left: ReadonlySet<string>,
+): ContextMessage[] {
   const history: ContextMessage[] = [];
   let budget = historyLimit;
   for (const message of room.messages.slice(-32).reverse()) {
@@ -42,10 +47,13 @@ function recentMessages(workspace: Workspace, room: Room): ContextMessage[] {
     const content = (author ? author + ': ' : '') + message.text + actNote(message.act);
     if (history.length && content.length > budget) break;
     const excerpt = content.slice(-budget);
+    const files = (message.files ?? [])
+      .filter(({ id }) => !left.has(id))
+      .map(({ id, name }) => ({ id, name }));
     history.unshift({
       role: message.role,
       content: excerpt,
-      ...(message.files ? { files: message.files.map(({ id, name }) => ({ id, name })) } : {}),
+      ...(files.length ? { files } : {}),
     });
     budget -= excerpt.length;
     if (!budget) break;
@@ -128,6 +136,7 @@ export function conversationContext(
     spoken = false,
     acts = [],
     cloud = false,
+    document,
   }: {
     now?: Date;
     excerpts?: string;
@@ -137,6 +146,8 @@ export function conversationContext(
     acts?: readonly ActTarget[];
     /** There is a cloud computer to offer. */
     cloud?: boolean;
+    /** The document of this conversation. Its older versions stay out of the history. */
+    document?: { title: string; text: string; files: readonly string[] };
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -154,6 +165,7 @@ export function conversationContext(
     ...(excerpts || task ? [] : [recallInstruction]),
     ...(excerpts || task || unattended ? [] : [automationInstruction, connectInstruction]),
     ...(excerpts || spoken ? [] : [fileInstruction]),
+    ...(document ? [editInstruction(document.title)] : []),
     ...(searches && !task && !excerpts ? [searchInstruction] : []),
     ...(excerpts || task || !acts.length ? [] : [actInstruction(acts)]),
     ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets, searches)]),
@@ -171,7 +183,9 @@ export function conversationContext(
         ]
       : []),
   ].join('\n');
-  const history = recentMessages(workspace, room);
+  const history = recentMessages(workspace, room, new Set(document?.files));
+  const asked = history.findLast(({ role }) => role === 'user');
+  if (document && asked) asked.content += '\n\n' + document.text;
   if (excerpts) history.push({ role: 'user', content: excerpts });
   if (task) history.push({ role: 'user', content: 'Carry this out now: ' + task });
   return [{ role: 'system', content: instruction }, ...history];

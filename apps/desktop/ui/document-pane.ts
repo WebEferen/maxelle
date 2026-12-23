@@ -1,0 +1,215 @@
+import type { WorkDocument } from '@maxelle/core';
+import type { Desk, OpenDocument } from './desk.js';
+import type { Tool } from './writer.js';
+import { documentPane, paragraphStyles, saveText } from './views/documents.js';
+
+const printPreference = 'maxelle.documents.print';
+/** Documents look like the app until the person asks to see them as they print. */
+export function readPrintView(): boolean {
+  try {
+    return localStorage.getItem(printPreference) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+const chatWidth = 400;
+const splitFrom = 1080;
+
+interface PaneContext {
+  desk: Desk;
+  find(id: string): WorkDocument | undefined;
+  rename(id: string, title: string): Promise<void>;
+  versions(id: string): void;
+  outside(id: string): Promise<void>;
+  /** The conversation of the document is on the screen. */
+  beside(roomId: string): boolean;
+  failed(error: unknown): void;
+}
+
+/** The editor. It lives beside the page, because the page is drawn again all the time. */
+export class DocumentPane {
+  readonly #context: PaneContext;
+  readonly #root = document.createElement('section');
+  #copy: OpenDocument | undefined;
+  /** The one it shows or is about to show. */
+  #id = '';
+  /** What an agent did last, until the person keeps it, takes it back or writes on. */
+  #last: { before: string; changes: number } | undefined;
+
+  constructor(context: PaneContext) {
+    this.#context = context;
+    const root = this.#root;
+    root.id = 'document-pane';
+    root.hidden = true;
+    root.setAttribute('aria-label', 'Document');
+    root.innerHTML = documentPane();
+    window.document.body.append(root);
+    root.addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('button') : null;
+      if (button?.dataset.tool) this.#copy?.writer.use(button.dataset.tool as Tool);
+      if (button?.dataset.document) this.#act(button.dataset.document).catch(this.#context.failed);
+    });
+    // The words chosen in the document must stay chosen when a tool is clicked.
+    root.querySelector('.doc-tools')?.addEventListener('mousedown', (event) => {
+      if (!(event.target instanceof HTMLSelectElement)) event.preventDefault();
+    });
+    this.#find('.doc-style').addEventListener('change', (event) =>
+      this.#copy?.writer.setStyle((event.target as HTMLSelectElement).value),
+    );
+    const title = this.#find<HTMLInputElement>('.doc-title');
+    title.addEventListener('change', () => {
+      if (this.#id) void this.#context.rename(this.#id, title.value).catch(this.#context.failed);
+    });
+    title.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') title.blur();
+    });
+    addEventListener('resize', () => this.rendered());
+    this.#print(readPrintView());
+  }
+
+  get id(): string {
+    return this.#id;
+  }
+  #find<T extends HTMLElement>(selector: string): T {
+    const found = this.#root.querySelector<T>(selector);
+    if (!found) throw new Error('The document pane is incomplete.');
+    return found;
+  }
+
+  async open(id: string): Promise<void> {
+    if (this.#id === id) return this.rendered();
+    if (!window.document.querySelector('link[href="./writer.css"]')) {
+      const styles = window.document.createElement('link');
+      styles.rel = 'stylesheet';
+      styles.href = './writer.css';
+      window.document.head.append(styles);
+    }
+    const leaving = this.close();
+    this.#id = id;
+    this.#root.hidden = false;
+    this.#root.toggleAttribute('data-loading', true);
+    this.rendered();
+    try {
+      await leaving;
+      const copy = await this.#context.desk.take(id);
+      if (this.#id !== id) return await this.#context.desk.release(copy);
+      this.#copy = copy;
+      copy.writer.place.style.maxWidth = copy.writer.width + 'px';
+      this.#find('.doc-pages').replaceChildren(copy.writer.place);
+      this.#print(readPrintView());
+      this.#root.removeAttribute('data-loading');
+      this.moved(id);
+    } catch (error) {
+      if (this.#id === id) await this.close();
+      throw error;
+    }
+  }
+  /** Saves first, and the words stay on the screen until they are kept. */
+  async close(): Promise<void> {
+    const copy = this.#copy;
+    this.#copy = undefined;
+    this.#id = '';
+    this.#said('');
+    this.#root.hidden = true;
+    this.rendered();
+    if (copy) await this.#context.desk.release(copy);
+    if (!this.#copy) this.#find('.doc-pages').replaceChildren();
+  }
+  /** Loads the document once more after an older version came back. */
+  async again(): Promise<void> {
+    const id = this.#id;
+    if (!id) return;
+    await this.close();
+    await this.open(id);
+  }
+
+  /** Only the screen changes. The file always keeps its own colours. */
+  #print(on: boolean): void {
+    window.document.body.toggleAttribute('data-print-view', on);
+    this.#copy?.writer.place.classList.toggle('dark', !on);
+    this.#find('[data-document="print"]').ariaPressed = String(on);
+  }
+
+  async #act(action: string): Promise<void> {
+    if (action === 'close') {
+      await this.close();
+      return window.document.querySelector<HTMLElement>('#chat-compose textarea')?.focus();
+    }
+    if (action === 'print') {
+      const on = !readPrintView();
+      try {
+        localStorage.setItem(printPreference, String(on));
+      } catch {
+        /* Still applies until the document closes. */
+      }
+      return this.#print(on);
+    }
+    if (action === 'versions') return this.#context.versions(this.#id);
+    if (action === 'outside') {
+      if (this.#copy) await this.#context.desk.save(this.#copy);
+      return this.#context.outside(this.#id);
+    }
+    if (action === 'undo-agent') {
+      const { writer } = this.#copy ?? {};
+      const { before } = this.#last ?? {};
+      this.#said('');
+      for (let step = 0; writer && step < 60 && writer.text() !== before; step++)
+        writer.use('history.undo');
+    }
+    if (action === 'keep') this.#said('');
+  }
+
+  agentChanged(id: string, name: string, count: number, before: string): void {
+    const copy = this.#copy;
+    if (id !== copy?.id || !count) return;
+    this.#said(`${name} changed ${count} ${count === 1 ? 'place' : 'places'}.`);
+    this.#last = { before, changes: copy.changes };
+  }
+  #said(text: string): void {
+    this.#last = undefined;
+    if (!text) this.#copy?.writer.mark(new Set());
+    const bar = this.#find('.doc-change');
+    bar.hidden = !text;
+    this.#find('.doc-change span').textContent = text;
+  }
+
+  /** The bar follows the caret. */
+  moved(id: string): void {
+    const copy = this.#copy;
+    if (!copy || id !== copy.id) return;
+    if (this.#last && this.#last.changes !== copy.changes) this.#said('');
+    const { style, on, undo, redo } = copy.writer.state();
+    const active = new Set<string>(on);
+    for (const button of this.#root.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
+      const name = button.dataset.tool ?? '';
+      if (name === 'history.undo') button.disabled = !undo;
+      else if (name === 'history.redo') button.disabled = !redo;
+      else if (name !== 'table.insert') button.ariaPressed = String(active.has(name));
+    }
+    const known = paragraphStyles.some(([value]) => value === style);
+    this.#find<HTMLSelectElement>('.doc-style').value = known ? style : 'Normal';
+    const state = this.#find('.doc-state');
+    if (state.textContent !== saveText[copy.state]) state.textContent = saveText[copy.state];
+  }
+
+  /** The app was drawn again. Leaving the conversation closes the document. */
+  rendered(): void {
+    const found = this.#id ? this.#context.find(this.#id) : undefined;
+    const shown = !!found && this.#context.beside(found.roomId);
+    if (this.#id && !shown) return void this.close().catch(this.#context.failed);
+    const split = shown && innerWidth >= splitFrom;
+    const page = window.document;
+    if (shown) {
+      const dock = page.querySelector<HTMLElement>('.dock-slot');
+      const side = dock && dock.offsetHeight > dock.offsetWidth ? dock.offsetWidth : 12;
+      page.documentElement.style.setProperty(
+        '--document-start',
+        side + (split ? chatWidth : 0) + 'px',
+      );
+      const title = this.#find<HTMLInputElement>('.doc-title');
+      if (page.activeElement !== title) title.value = found.title;
+    }
+    page.body.toggleAttribute('data-document-beside', split);
+  }
+}

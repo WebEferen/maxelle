@@ -74,7 +74,23 @@ function card(file: MessageFile, look: Look | undefined): string {
     return `<li class="file-card is-missing"><span class="file-open"><span class="file-cover">${cover(name, '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>On another computer</small></span></span></li>`;
   if (isPicture(name))
     return `<li class="file-shot"><button type="button" data-action="file-preview" data-id="${e(id)}" aria-haspopup="dialog" aria-label="Preview ${e(name)}">${look ? cover(name, look.thumb) : ''}</button></li>`;
+  if (fileKind(name) === 'docx') return wordCard(file, look);
   return `<li class="file-card"><button type="button" class="file-open" data-action="${change ? 'file-changes' : 'file-preview'}" data-id="${e(id)}" aria-haspopup="dialog" title="${change ? 'See what changed' : 'Preview'}"><span class="file-cover">${cover(name, look?.thumb ?? '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>${e(change ? changeText(change) : `${kindName(name)}, ${sizeText(size)}`)}</small></span></button>${small('file-add', id, 'Add to chat', name, 'plus')}${small('file-reveal', id, revealLabel, name, 'open')}</li>`;
+}
+
+/** A page of a document, only to look at. Long ones show their start. */
+export const paper = (text: string): string =>
+  `<div class="paper" inert aria-hidden="true"><div class="msg-body">${renderMarkdown(text, 'paper')}</div></div>`;
+const pageText = (text: string) => (text.length > 2400 ? text.slice(0, 2400) + '…' : text);
+
+/** Opens in the editor of the app. A change to a document that is already here stays one line. */
+function wordCard({ id, name, change }: MessageFile, look: Look | undefined): string {
+  const title = name.replace(/\.docx$/i, '');
+  const about = change ? changeText(change) : 'Word document';
+  const open = `<button type="button" class="file-open" data-action="document-file" data-id="${e(id)}" title="Open"><span class="file-cover" aria-hidden="true">${cover(name, '')}</span><span class="file-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></button>${small('file-reveal', id, revealLabel, name, 'open')}`;
+  return change || !look?.text
+    ? `<li class="file-card">${open}</li>`
+    : `<li class="file-card word-card">${paper(pageText(look.text))}<div class="word-foot">${open}</div></li>`;
 }
 
 export const fileCards = (
@@ -90,8 +106,8 @@ export const ghostCards = (files: readonly FileInProgress[]): string =>
   files.length
     ? `<ul class="file-list">${files
         .map(
-          ({ name, words, done }) =>
-            `<li class="file-card is-ghost"><span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
+          ({ name, words, done, content }) =>
+            `<li class="file-card is-ghost${fileKind(name) === 'docx' ? ' word-card' : ''}">${fileKind(name) === 'docx' ? paper(content.slice(-2400)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
         )
         .join('')}</ul>`
     : '';

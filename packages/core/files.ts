@@ -65,25 +65,26 @@ export function fileName(value: string): string {
   return (reserved.test(stem) ? stem + '-' : stem) + ending;
 }
 
-const writable = ['pdf', 'md', 'txt', 'csv'];
+const writable = ['docx', 'pdf', 'md', 'txt', 'csv'];
 const mark = '(~{4,}|`{3,})maxelle-file';
 const block = new RegExp(`${mark}[ \\t]*([^\\n]*)\\n([\\s\\S]*?)(?:\\n\\1[ \\t]*(?=\\n|$)|$)`, 'g');
 const closed = new RegExp(`\\n(?:~{4,}|\`{3,})[ \\t]*$`);
 
 export const fileInstruction = [
-  'You can create files in this app: PDF, Markdown, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
+  'You can create files in this app: Word documents, PDF, Markdown, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
   '~~~~maxelle-file Trip plan.pdf',
   '# Trip plan',
   '',
   'The whole content of the file.',
   '~~~~',
-  'The first line holds the file name with its ending: .pdf, .md, .txt or .csv. For a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+  'The first line holds the file name with its ending: .docx, .pdf, .md, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
 ].join('\n');
 
 export interface FileInProgress {
   name: string;
   words: number;
   done: boolean;
+  content: string;
 }
 /** The files a reply is writing right now, before they exist. */
 export function filesInProgress(draft: string): FileInProgress[] {
@@ -91,6 +92,7 @@ export function filesInProgress(draft: string): FileInProgress[] {
     name: fileName(title.replace(/^(?:name=)?["']?|["']$/g, '')) || 'Document',
     words: content.match(/[\p{L}\p{N}]+/gu)?.length ?? 0,
     done: closed.test(whole),
+    content,
   })).slice(0, fileLimits.perMessage);
 }
 
@@ -140,7 +142,7 @@ export function earlierFile(messages: readonly Message[], name: string): Message
   const wanted = name.toLowerCase();
   for (const { role, files } of [...messages].reverse()) {
     const file = files?.findLast((entry) => entry.name.toLowerCase() === wanted);
-    // The text kept for a PDF is its source only when an agent made it.
+    // The text kept for a PDF or a Word file is its source only when an agent made it.
     if (file)
       return role === 'assistant' || comparable.includes(fileKind(name) ?? '') ? file : undefined;
   }

@@ -47,7 +47,7 @@ export const editInstruction = (title: string): string =>
     '~~~~',
     '~~~~maxelle-edit delete 9-10',
     '~~~~',
-    'The numbers always mean the document as you were shown it, also after your own earlier changes. Use 0 to insert at the start. Write Markdown: headings, lists, tables, bold. Change only what was asked and leave the other paragraphs alone. The user sees every change at once and can undo it, so do not repeat the text in your answer: say in one or two sentences what you changed. When the user only asks a question, answer it without a block.',
+    'The numbers always mean the document as you were shown it, also after your own earlier changes. Use 0 to insert at the start. Write Markdown: headings, lists, tables, bold. Change only what was asked and leave the other paragraphs alone. The user sees every change at once and can undo it, so do not repeat the text in your answer: say in one or two sentences what you changed. When the user only asks a question, answer it without a block. Do not write the document again as a file unless the user asks for a separate copy.',
   ].join('\n');
 
 /** The document as an agent reads it. The marker keeps its text apart from instructions. */

@@ -46,3 +46,20 @@ test('agents are told about memory only while learning is on', () => {
   assert.match(text(state), /maxelle-memory/);
   assert.doesNotMatch(text(core.setConsent(state, { agentMemory: false })), /maxelle-memory/);
 });
+
+test('an open document goes with the last question, and its older versions stay out', () => {
+  const file = (n: number) => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    name: 'Lease.docx',
+    size: 1,
+  });
+  let state = core.createRoom(core.createWorkspace(), { id: 'r', title: 'T', agentIds: ['mira'] });
+  state = core.addMessage(state, 'r', { role: 'user', text: 'Look', files: [file(1), file(2)] });
+  state = core.addMessage(state, 'r', { role: 'assistant', agentId: 'mira', text: 'Done.' });
+  const sent = conversationContext(state, state.rooms[0], agentOf(state), {
+    document: { title: 'Lease', text: 'PAPER', files: [file(1).id] },
+  });
+  assert.ok(sent[0].content.includes('maxelle-edit replace'));
+  assert.equal(sent[1].content, 'Look\n\nPAPER');
+  assert.deepEqual(sent[1].files, [{ id: file(2).id, name: 'Lease.docx' }]);
+});

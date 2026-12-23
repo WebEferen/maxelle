@@ -1,6 +1,7 @@
-// Loaded only when a document is opened or made. See documents-pane.ts.
+// Loaded only when a document is opened or made. See desk.ts.
 import {
   blankDocumentBytes,
+  commandForSlot,
   composeFontOrigins,
   createDocxEditor,
   type Editor,
@@ -78,6 +79,44 @@ const listLines = (item: Tokens.ListItem): undefined[] => [
   ),
 ];
 
+const toggles = [
+  'text.bold',
+  'text.italic',
+  'text.underline',
+  'list.bullet',
+  'list.numbered',
+] as const;
+export type Tool = (typeof toggles)[number] | 'history.undo' | 'history.redo' | 'table.insert';
+
+/** A Word document from the Markdown an agent wrote or the person brought. */
+export async function wordFrom(content: string, language: string): Promise<Uint8Array> {
+  const writer = new Writer(
+    undefined,
+    { author: 'Maxelle', language },
+    { changed() {}, moved() {} },
+  );
+  try {
+    await writer.ready();
+    const session = writer.session(writer.lines());
+    session.apply({ kind: 'insert', from: 0, to: 0, content });
+    session.end();
+    return await writer.save();
+  } finally {
+    writer.close();
+  }
+}
+
+/** The text of a Word file somebody brought. Fails when it is not one. */
+export async function readWord(data: Uint8Array): Promise<string> {
+  const writer = new Writer(data, { author: '', language: 'en' }, { changed() {}, moved() {} });
+  try {
+    await writer.ready();
+    return writer.text();
+  } finally {
+    writer.close();
+  }
+}
+
 export interface WriterEvents {
   /** The document is different now. */
   changed(): void;
@@ -86,11 +125,13 @@ export interface WriterEvents {
 }
 
 export class Writer {
-  readonly editor: Editor;
+  readonly editor: ReturnType<typeof createDocxEditor>;
   readonly #free: () => void;
 
+  /** Where it is drawn. It works off the page too, so an agent can write in a closed document. */
+  readonly place = document.createElement('div');
+
   constructor(
-    host: HTMLElement,
     data: Uint8Array | undefined,
     { author, language }: { author: string; language: string },
     events: WriterEvents,
@@ -103,18 +144,76 @@ export class Writer {
     });
     this.editor = editor;
     const off = [editor.on('change', events.changed), editor.on('selectionChange', events.moved)];
-    editor.attach(host);
+    this.place.className = 'docx-editor';
+    editor.attach(this.place);
     this.#free = () => {
       off.forEach((stop) => stop());
       editor.destroy();
     };
   }
 
+  /** The width of its page in pixels, so the place around it can hold it in the middle. */
+  get width(): number {
+    return ((this.editor.snapshot().pageSetup?.pageWidthTwips ?? 12_240) / 1440) * 96;
+  }
+
+  /** A long document opens in steps. */
+  async ready(): Promise<void> {
+    const end = Date.now() + 20_000;
+    while (Date.now() < end) {
+      const { isLoading, isOpening, parseError } = this.editor.snapshot();
+      if (parseError) throw new Error('This document could not be read.');
+      if (!isLoading && !isOpening && this.lines().length) return;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    throw new Error('This document could not be read.');
+  }
+
+  /** The paragraphs of the document itself, without headers, footers and notes. */
   lines(): Line[] {
-    return this.editor.getParagraphs().map(({ blockId, acceptedText }) => ({
-      id: blockId,
-      text: acceptedText,
-    }));
+    return this.editor
+      .getParagraphs()
+      .filter(({ blockId }) => !/^\/word\/(?:header|footer|footnotes|endnotes)/.test(blockId))
+      .map(({ blockId, acceptedText }) => ({ id: blockId, text: acceptedText }));
+  }
+  /** The words of the document, with headings marked, for search, previews and agents. */
+  text(): string {
+    const levels = new Map(this.editor.getOutline().map(({ blockId, level }) => [blockId, level]));
+    return this.lines()
+      .map(({ id, text }) => {
+        const level = levels.get(id);
+        return level === undefined ? text : '#'.repeat(Math.min(6, level + 1)) + ' ' + text;
+      })
+      .join('\n\n');
+  }
+  use(tool: Tool): void {
+    const command =
+      tool === 'table.insert'
+        ? ({ type: 'insertTable', rows: 3, cols: 3 } as Command)
+        : commandForSlot(tool);
+    if (command) this.editor.exec(command);
+    this.editor.focus();
+  }
+  setStyle(styleId: string): void {
+    this.editor.exec({ type: 'setParagraphStyle', styleId } as Command);
+    this.editor.focus();
+  }
+  /** What the bar shows: the style at the caret and the tools that are on. */
+  state(): { style: string; on: Tool[]; undo: boolean; redo: boolean } {
+    const { formatting, canUndo, canRedo } = this.editor.snapshot();
+    const on = toggles.filter((tool) => {
+      const command = commandForSlot(tool);
+      return !!command && this.editor.isActive(command);
+    });
+    return { style: formatting?.styleId ?? 'Normal', on, undo: !!canUndo, redo: !!canRedo };
+  }
+  /** Marks what an agent changed. The marks are only on the screen, never in the file. */
+  mark(ids: ReadonlySet<string>): void {
+    const ranges = this.lines()
+      .filter(({ id, text }) => ids.has(id) && text)
+      .map(({ id, text }) => ({ blockId: id, start: 0, length: text.length }));
+    if (ranges.length) this.editor.setHighlights('agent', ranges, { className: 'agent-change' });
+    else this.editor.clearHighlights('agent');
   }
   async save(): Promise<Uint8Array> {
     return new Uint8Array(await this.editor.save());
@@ -199,11 +298,13 @@ export class Writer {
     const html = markdown.parser(tokens);
     const wanted = styles(tokens);
     const before = first === undefined ? 0 : edit.kind === 'insert' ? first + 1 : first;
+    let listed: Command | undefined;
     if (edit.kind === 'delete') return this.#remove(now, first!, last!, group);
     if (edit.kind === 'insert') {
       const point = at(first ?? 0, first !== undefined);
       const empty = now.length === 1 && !now[0]!.text;
       if (!this.#select(point, point)) return false;
+      listed = this.#inList();
       if (!empty) {
         if (!this.#run({ type: 'splitParagraph' } as Command, group)) return false;
         const made = { blockId: this.lines()[before]!.id, offset: 0 };
@@ -212,15 +313,30 @@ export class Writer {
     } else if (!this.#select(at(first!, false), at(last!, true))) return false;
     if (!this.#run({ type: 'paste', text: edit.content, html } as Command, group)) return false;
     const after = this.lines();
-    wanted.forEach((styleId, index) => {
-      const made = after[before + index];
+    // Paragraphs of one style in a row are set together, which matters in a long document.
+    for (let start = 0; start < wanted.length; ) {
+      const styleId = wanted[start];
+      let end = start;
+      while (!listed && wanted[end + 1] === styleId && end + 1 < wanted.length) end++;
+      const [from, to] = [after[before + start], after[before + end]];
+      start = end + 1;
       // A changed paragraph keeps its own style, so an item of a list stays one.
-      if (!styleId || !made || (edit.kind === 'replace' && styleId === 'Normal')) return;
-      const point = { blockId: made.id, offset: 0 };
-      if (this.#select(point, point))
-        this.#run({ type: 'setParagraphStyle', styleId } as Command, group);
-    });
+      if (!styleId || !from || !to || (edit.kind === 'replace' && styleId === 'Normal')) continue;
+      const tail = { blockId: to.id, offset: to.text.length };
+      if (!this.#select({ blockId: from.id, offset: 0 }, tail)) continue;
+      this.#run({ type: 'setParagraphStyle', styleId } as Command, group);
+      // Text put in after an item of a list is not the next item. The editor cannot group this.
+      if (listed && this.editor.isActive(listed)) this.editor.exec(listed);
+    }
     return true;
+  }
+  /** What takes the paragraph with the caret out of its list, if it is in one. */
+  #inList(): Command | undefined {
+    for (const tool of ['list.bullet', 'list.numbered'] as const) {
+      const list = commandForSlot(tool);
+      if (list && this.editor.isActive(list)) return list;
+    }
+    return undefined;
   }
   #remove(
     now: readonly Line[],

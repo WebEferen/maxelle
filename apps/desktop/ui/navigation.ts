@@ -8,6 +8,7 @@ const navigation = [
     ['team', 'Team'],
     ['activity', 'Activity'],
     ['chats', 'Conversations'],
+    ['documents', 'Documents'],
   ],
   [
     ['calendar', 'Calendar'],

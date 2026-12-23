@@ -9,6 +9,7 @@ export const routes = [
   'team',
   'activity',
   'chats',
+  'documents',
   'calendar',
   'tasks',
   'automations',
