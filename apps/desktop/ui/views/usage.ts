@@ -3,12 +3,13 @@ import { escapeText as e } from '@maxelle/design-system';
 import {
   computerHours,
   dollar,
+  monthlyCreditsCarryOver,
   offers,
   type Billing,
+  type Minutes,
   type Plan,
 } from '../../../../packages/sync/plan.js';
 import type { AccountLimits } from '../../bridge/platform.js';
-import type { Minutes } from '../cloud-sync.js';
 import { act, plural } from './activity.js';
 import { limitsView, meter } from './limits.js';
 import { premiumRow } from './plan.js';
@@ -31,6 +32,10 @@ function duration(seconds: number): string {
   return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
+/** A word at four fifths of what there is, and another at the end. */
+const warning = (used: number, of: number) =>
+  used >= of ? ' All used up.' : used >= of * 0.8 ? ' Almost used up.' : '';
+
 const row = (title: string, hint: string, extra = '', action = '') =>
   `<div class="set-row"><span class="set-copy"><span class="set-title">${title}</span><span class="set-hint">${e(hint)}</span>${extra}</span>${action}</div>`;
 
@@ -41,20 +46,31 @@ function computerRow({ plan, signedIn, computerSeconds }: MonthUsage): string {
   const used = Math.max(0, hours * 3600 - computerSeconds);
   return row(
     'Cloud computer',
-    `${duration(hours * 3600 - used)} left this month. ${duration(used)} of ${hours} h used.`,
+    `${duration(hours * 3600 - used)} left this month. ${duration(used)} of ${hours} h used.${warning(used, hours * 3600)}`,
     meter(used, hours * 3600),
   );
 }
 
 /** A balance has no upper end, so it has no meter. */
 function creditRow({ plan, billing }: MonthUsage): string {
-  const sells = billing?.open === true && plan !== 'basic';
-  if (!billing || (!billing.credits && !sells)) return '';
+  if (!billing) return '';
+  const sells = billing.open && plan !== 'basic';
+  const { credits, spent = 0 } = billing;
+  if (!credits && !spent && !sells && !billing.models) return '';
+  const money = (amount: number) => '$' + (amount / dollar).toFixed(2);
   const monthly =
-    plan === 'ultimate' ? ` Ultimate adds $${offers.ultimate.modelsUsd} a month.` : '';
+    plan === 'ultimate'
+      ? ` Ultimate adds $${offers.ultimate.modelsUsd} a month.` +
+        (monthlyCreditsCarryOver ? '' : ' What is left of that does not carry over.')
+      : '';
+  // Less than a cent buys nothing.
+  const state = spent ? warning(spent, spent + (credits < dollar / 100 ? 0 : credits)) : '';
   return row(
     'Model credits',
-    `$${(billing.credits / dollar).toFixed(2)} left.${monthly}`,
+    `${money(credits)} left.${monthly}` +
+      (spent ? ` ${money(spent)} used on Maxelle models this month.` : '') +
+      state +
+      (state === ' All used up.' ? ' Your own key or plan still works.' : ''),
     '',
     sells ? act('billing-credits', 'Add credits') : '',
   );
@@ -68,7 +84,7 @@ export function monthSection(month: MonthUsage, now = new Date()): string {
     (minutes
       ? row(
           'Call and meeting minutes',
-          `${minutes.used} of ${minutes.included} used`,
+          `${minutes.used} of ${minutes.included} used${warning(minutes.used, minutes.included)}`,
           meter(minutes.used, minutes.included),
         )
       : '') +
