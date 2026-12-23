@@ -316,6 +316,9 @@ const certain: readonly PersonalKind[] = [
   'passport',
 ];
 
+/** The word before the name of a street, which the model often leaves out. */
+const street = /(?<!\p{L})(?:ul|al|os|pl)\. ?$/iu;
+
 export interface ModelSpan {
   start: number;
   end: number;
@@ -331,14 +334,17 @@ export function withModel(
   return async (unit) => {
     let rules = await findByRules(unit);
     const added: Found[] = [];
-    for (const { start, end, label } of read.get(unit) ?? []) {
-      const kind = Object.hasOwn(modelKinds, label) ? modelKinds[label]! : undefined;
+    for (const span of read.get(unit) ?? []) {
+      const kind = Object.hasOwn(modelKinds, span.label) ? modelKinds[span.label]! : undefined;
+      let { start, end } = span;
       if (!kind || [...unit.text.slice(start, end)].filter((sign) => word.test(sign)).length < 2)
         continue;
       const over = rules.filter((item) => item.start < end && item.end > start);
-      // Else the longer of the two stays, such as a whole address over its postcode.
-      if (over.some((item) => certain.includes(item.kind) || item.start < start || item.end > end))
-        continue;
+      if (over.some((item) => certain.includes(item.kind))) continue;
+      // Both saw a part of one value, such as a street with its postcode and town.
+      for (const item of over)
+        [start, end] = [Math.min(start, item.start), Math.max(end, item.end)];
+      if (kind === 'address') start -= street.exec(unit.text.slice(0, start))?.[0].length ?? 0;
       rules = rules.filter((item) => !over.includes(item));
       added.push({ kind, start, end });
     }
