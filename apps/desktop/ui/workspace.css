@@ -366,8 +366,11 @@ textarea {
 .workspace-shell[data-expanded='true'] .dock-link {
   border-radius: 13px;
 }
-.workspace-shell[data-expanded='true'] .dock-toggle .dock-glyph {
+/* The arrow points where the edge of the sidebar goes. */
+.workspace-shell[data-expanded='false'] .dock-toggle .dock-glyph path:last-child {
   transform: scaleX(-1);
+  transform-box: fill-box;
+  transform-origin: center;
 }
 .workspace-main {
   min-width: 0;
