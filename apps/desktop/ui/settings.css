@@ -647,6 +647,7 @@ dialog:has(.plan-compare) {
   padding-block: 16px;
 }
 .use-meter {
+  display: block;
   height: 4px;
   margin-top: 7px;
   overflow: hidden;
