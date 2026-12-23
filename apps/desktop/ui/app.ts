@@ -1354,11 +1354,11 @@ async function requestReply(
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
     // Their tools are named to an agent that drafts blocks. A slow service is not waited for.
-    if (!unattended && !allowed && connected.length)
-      await Promise.race([
-        flowServices.load().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 2500)),
-      ]);
+    if (!unattended && !allowed && connected.length) {
+      const known = !!flowServices.list;
+      const loaded = flowServices.load().catch(() => {});
+      if (!known) await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, 2500))]);
+    }
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
     const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
