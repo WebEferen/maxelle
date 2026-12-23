@@ -28,13 +28,6 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
   border-radius: 24px;
   translate: none;
 }
-/* Somebody is in control: the whole pane says so. */
-#cloud-pane[data-holder='you'] {
-  border: 2px solid #fff;
-}
-#cloud-pane[data-holder='agent'] {
-  border-color: rgb(255 255 255 / 60%);
-}
 #cloud-pane header {
   display: flex;
   align-items: center;
@@ -96,7 +89,7 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
 .cloud-wait[hidden] {
   display: none;
 }
-/* It takes the keys and shows nothing, so the focus is drawn around the page. */
+/* It takes the keys and shows nothing, so the focus is a fine line around the screen. */
 .cloud-keys {
   position: absolute;
   top: 0;
@@ -109,8 +102,8 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
   resize: none;
 }
 .cloud-screen:focus-within {
-  outline: 2px solid #fff;
-  outline-offset: -2px;
+  outline: 1px solid rgb(255 255 255 / 42%);
+  outline-offset: -1px;
 }
 .cloud-wait {
   position: absolute;
