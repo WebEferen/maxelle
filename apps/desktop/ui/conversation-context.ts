@@ -226,7 +226,7 @@ export function conversationContext(
   const history = recentMessages(workspace, room, new Set(document?.files));
   const asked = history.findLast(({ role }) => role === 'user');
   if (document && asked) asked.content += '\n\n' + document.text;
-  if (knowledge && !meeting && !task && asked) asked.content += '\n\n' + knowledge.data;
+  if (knowledge?.data && !meeting && !task && asked) asked.content += '\n\n' + knowledge.data;
   if (meeting) {
     const data = meetingMessage(
       meeting.title,

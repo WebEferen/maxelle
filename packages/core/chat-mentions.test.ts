@@ -94,8 +94,8 @@ test('a group shares the limit among its chats and says what was left out', () =
   );
   const given = core.chatContext(state, rooms)!;
   assert.ok(given.data.includes('Alpha notes') && given.data.includes('number 19'));
-  assert.ok(!given.data.includes('number 0 '));
-  assert.ok(given.data.includes('Not everything fit'));
+  assert.ok(!given.data.includes('number 1 '));
+  assert.ok(given.data.includes('Only parts are here'));
   assert.ok(given.data.length < core.chatLimits.total);
   assert.deepEqual(given.read, {
     chats: [
