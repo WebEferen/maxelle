@@ -8,7 +8,28 @@ import { action as btn, escapeText as e } from '../view-helpers.js';
 import { paper, revealLabel } from './file-card.js';
 import { findAgent, studioHead } from './shared.js';
 
-const empty = (text: string) => `<p class="empty">${e(text)}</p>`;
+const line = (x: number, y: number, width: number, shade = '#5c5c5c') =>
+  `<rect x="${x}" y="${y}" width="${width}" height="6" rx="3" fill="${shade}"/>`;
+const steps = [
+  ['Ask or start writing', 'Tell an agent what you need, or open a Word file you have.'],
+  ['Write side by side', 'The page stays next to the chat, and you both change it.'],
+  ['Keep or undo', 'Changes are marked, and earlier versions stay.'],
+] as const;
+
+/** A page two people work on: a request goes in, marked changes and older versions come out. */
+const emptyDocuments = `<div class="doc-empty"><svg viewBox="0 0 560 270" aria-hidden="true">
+  <defs><linearGradient id="doc-sheet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#343434"/><stop offset="1" stop-color="#222"/></linearGradient></defs>
+  <g fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"><path d="M136 100h58"/><path d="M366 150h58"/></g>
+  <rect x="8" y="76" width="126" height="48" rx="18" fill="#2d2d2d"/>${line(26, 92, 88, '#a6a6a6')}${line(26, 104, 58, '#6e6e6e')}
+  <g transform="rotate(5 280 135)"><rect x="204" y="22" width="152" height="214" rx="12" fill="#1c1c1c" stroke="#3a3a3a"/></g>
+  <rect x="200" y="22" width="160" height="222" rx="12" fill="url(#doc-sheet)" stroke="#5a5a5a"/>
+  ${line(220, 46, 78, '#ededed')}${line(220, 72, 118)}${line(220, 86, 104)}${line(220, 100, 112)}
+  <rect x="213" y="117" width="134" height="38" rx="7" fill="#fff" fill-opacity=".13"/>${line(220, 126, 112, '#f2f2f2')}${line(220, 140, 74, '#f2f2f2')}
+  ${line(220, 170, 108)}${line(220, 184, 60)}<rect x="285" y="179" width="2" height="16" rx="1" fill="#fff"/>
+  <image href="./assets/maxelle-head.png" x="334" y="116" width="40" height="40"/>
+  <rect x="289" y="194" width="38" height="20" rx="10" fill="#f0f0f0"/><text x="308" y="208" fill="#151515" font-size="11" font-weight="700" text-anchor="middle">You</text>
+  <g fill="#262626" stroke="#4a4a4a"><rect x="460" y="92" width="72" height="96" rx="9" opacity=".45"/><rect x="446" y="101" width="72" height="96" rx="9" opacity=".75"/><rect x="432" y="110" width="72" height="96" rx="9"/></g>${line(444, 126, 32, '#d8d8d8')}${line(444, 142, 46)}${line(444, 155, 38)}${line(444, 168, 44)}
+</svg><h2>Nothing written yet</h2><ol>${steps.map(([title, text]) => `<li><strong>${title}</strong><span>${text}</span></li>`).join('')}</ol></div>`;
 
 const when = (at: string, now: Date) => {
   const text = relativeTime(at, now);
@@ -54,16 +75,14 @@ export function documentsView(
   return `<section class="page studio-page doc-page">${studioHead(
     'Documents',
     native
-      ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
+      ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: '', variant: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
       : '',
   )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${
     documents.length
       ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now)).join('')}</ul>`
-      : empty(
-          native
-            ? 'No documents yet. Start a new one, open a Word file, or ask an agent to write one.'
-            : 'Open the desktop app to write documents.',
-        )
+      : native
+        ? emptyDocuments
+        : '<p class="empty">Open the desktop app to write documents.</p>'
   }</section>`;
 }
 
@@ -104,7 +123,7 @@ export function versionsView(state: Workspace, document: WorkDocument, now = new
     const name = index === 0 ? 'The newest version' : first ? 'The first version' : when(at, now);
     const about =
       index === 0 || first ? `${authorOf(state, by)}, ${when(at, now)}` : authorOf(state, by);
-    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: 'ghost' }) : ''}</li>`;
+    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' }) : ''}</li>`;
   });
   return `<p class="small muted">Going back adds a new version, so nothing is lost.</p><ul class="doc-versions">${rows.join('')}</ul>`;
 }

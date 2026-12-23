@@ -299,6 +299,50 @@ body[data-print-view] .paper {
 .doc-card .jx-menu__trigger::after {
   display: none;
 }
+.doc-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: min(600px, calc(100vh - 230px));
+  padding: 20px 0;
+  text-align: center;
+}
+.doc-empty svg {
+  width: min(560px, 100%);
+}
+.doc-empty h2 {
+  margin: 22px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+.doc-empty ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px clamp(14px, 3vw, 34px);
+  width: min(760px, 100%);
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 560px) {
+  .doc-empty ol {
+    grid-template-columns: 1fr;
+  }
+}
+.doc-empty li {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.doc-empty strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.doc-empty span {
+  color: #b4b4b4;
+  font-size: 13px;
+  line-height: 1.5;
+}
 .doc-versions {
   display: grid;
   gap: 2px;

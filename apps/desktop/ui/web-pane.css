@@ -293,7 +293,7 @@ body[data-web-beside] .workspace-content {
     #141414;
 }
 #web-pane:not([data-large]) .web-slot:has(> img[hidden])::before,
-.ghost::after {
+.file-cover.ghost::after {
   position: absolute;
   inset: 0;
   background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 16%) 50%, transparent 70%);
@@ -302,7 +302,7 @@ body[data-web-beside] .workspace-content {
 }
 @media (prefers-reduced-motion: no-preference) {
   #web-pane:not([data-large]) .web-slot:has(> img[hidden])::before,
-  .ghost::after {
+  .file-cover.ghost::after {
     animation: ghost-sweep 1.6s ease-in-out infinite;
   }
   .ghost-spin {
