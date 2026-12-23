@@ -191,7 +191,7 @@ export async function createCopy(
 /** Clears what a copy that could not be made left behind. */
 export async function clearCopy(taskDir: string): Promise<void> {
   for (const name of ['base', 'undo', 'ignore.git', 'manifest.json'])
-    await rm(join(taskDir, name), { recursive: true, force: true });
+    await rm(join(taskDir, name), { recursive: true, force: true, maxRetries: 10 });
 }
 
 async function sourceFiles(root: string, repo: boolean, taskDir: string): Promise<string[]> {

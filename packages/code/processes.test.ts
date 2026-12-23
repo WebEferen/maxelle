@@ -59,7 +59,7 @@ test('what a program leaves running goes when it ends', async () => {
 
 test('nothing stays when the runtime is killed', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'mx-orphan-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10 }));
   const module = pathToFileURL(fileURLToPath(new URL('./processes.js', import.meta.url))).href;
   const runtime = join(folder, 'runtime.mjs');
   await writeFile(

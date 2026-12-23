@@ -402,7 +402,7 @@ test('a chat stops even when its state cannot be saved', async (t) => {
   const { code, dir } = await open(t, hang);
   await start(code, root);
   await working;
-  await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 10 });
   await code.close();
   assert.ok(stopped);
 });
