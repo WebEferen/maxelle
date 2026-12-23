@@ -12,21 +12,23 @@ export const outsideNote = (name: string) =>
 const limit = 18000;
 
 /**
- * What the person wrote since this assistant last answered here, oldest first. Nothing an agent,
- * a schedule or a tool wrote is ever part of it.
+ * What the person wrote since this assistant last answered here, oldest first. Before its first
+ * answer that is only the newest message: the ones above were written before it was asked. Nothing
+ * an agent, a schedule or a tool wrote is ever part of it.
  */
 export function unsentWords(room: Room, agentId: string): string[] {
   const said: string[] = [];
   let budget = limit;
   for (let at = room.messages.length - 1; at >= 0 && said.length < 32 && budget > 0; at--) {
     const message: Message = room.messages[at]!;
-    if (message.agentId === agentId && message.outside) break;
+    if (message.agentId === agentId && message.outside) return said;
     if (message.role !== 'user' || message.automated || !message.text.trim()) continue;
     const text = message.text.slice(0, budget);
     budget -= text.length;
     said.unshift(text);
   }
-  return said;
+  const answered = room.messages.some((m) => m.agentId === agentId && m.outside);
+  return answered ? said : said.slice(-1);
 }
 
 export interface AssistantsBridge {

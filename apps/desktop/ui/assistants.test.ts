@@ -18,7 +18,16 @@ const say = (state: core.Workspace, text: string, automated = false) =>
   core.addMessage(state, 'room', { role: 'user', text, automated });
 
 test('only what the person wrote goes to another assistant', () => {
-  let state = say(conversation(), 'Mine.');
+  let state = say(conversation(), 'Before it was asked.');
+  state = say(state, 'First question.');
+  assert.deepEqual(unsentWords(state.rooms[0]!, 'hermes-agent'), ['First question.']);
+  state = core.addMessage(state, 'room', {
+    role: 'assistant',
+    agentId: 'hermes-agent',
+    text: outsideNote('Hermes Agent'),
+    outside: { from: 'hermes', text: 'An answer.' },
+  });
+  state = say(state, 'Mine.');
   state = core.addMessage(state, 'room', {
     role: 'assistant',
     agentId: 'maxelle',

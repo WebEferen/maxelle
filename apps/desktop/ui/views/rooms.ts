@@ -538,7 +538,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     '</button></div>' +
     agents
       .flatMap((agent) => otherAssistant(agent.model?.provider ?? '') ?? [])
-      .map(({ name }) => '<p class="hint">' + e(onlyYourWords(name)) + '</p>')
+      .map(({ name }) => '<p class="hint outside-hint">' + e(onlyYourWords(name)) + '</p>')
       .join('') +
     composer({
       id: 'chat-compose',

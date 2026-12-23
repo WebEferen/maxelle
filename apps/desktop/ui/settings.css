@@ -248,6 +248,10 @@
   line-height: 1.5;
   color: var(--jx-ink-muted);
 }
+.outside-hint {
+  margin: 0 0 8px;
+  padding-inline: 16px;
+}
 .model-chooser > .act {
   justify-self: start;
 }
