@@ -539,11 +539,22 @@ export async function importPptx(
             lose('pictures that cannot be shown here (such as EMF, SVG only or linked ones)');
             continue;
           }
-          if (
-            one(node, 'blipFill', 'srcRect') &&
-            Object.keys(one(node, 'blipFill', 'srcRect')!.attrs).length
-          )
-            lose('picture cropping');
+          const cut = one(node, 'blipFill', 'srcRect')?.attrs ?? {};
+          const crop = ['l', 't', 'r', 'b'].map((side) => Number(cut[side] ?? 0) / 100_000) as [
+            number,
+            number,
+            number,
+            number,
+          ];
+          if (crop.some((side) => side < 0)) lose('the empty margins around pictures');
+          const geometry = one(properties, 'prstGeom');
+          const preset = geometry?.attrs.prst;
+          if (preset && preset !== 'rect' && preset !== 'roundRect')
+            lose('the shapes pictures are cut to');
+          const rounding =
+            preset === 'roundRect'
+              ? Number(one(geometry, 'avLst', 'gd')?.attrs.fmla?.split(' ')[1] ?? 16_667) / 100_000
+              : 0;
           let file = files.get(target);
           if (!file) {
             if (files.size >= 200) {
@@ -562,6 +573,8 @@ export async function importPptx(
             type: 'image',
             file,
             ...px(raw),
+            crop,
+            radius: rounding * Math.min(px(raw).width, px(raw).height),
             rotation: turned(xfrm),
             ...(alpha === undefined ? {} : { opacity: Number(alpha) / 100_000 }),
           });

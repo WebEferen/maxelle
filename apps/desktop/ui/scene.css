@@ -147,6 +147,12 @@
 .scn-over {
   pointer-events: none;
 }
+.scn-ghost {
+  position: absolute;
+  max-width: none;
+  opacity: 0.35;
+  pointer-events: none;
+}
 .scn-view text {
   cursor: default;
 }

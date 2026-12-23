@@ -4,6 +4,7 @@ import {
   around,
   bounds,
   bulletIndent,
+  imageFrame,
   fonts,
   resolveColor,
   textPadding,
@@ -99,7 +100,35 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
       }
       const link = links.get(part) ?? `rId${links.size + 10}`;
       links.set(part, link);
-      return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${link}">${opacity < 1 ? `<a:alphaModFix amt="${Math.round(opacity * 100_000)}"/>` : ''}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${transform(item, fit)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+      const { visible, source } = imageFrame(item);
+      const fraction = (value: number) => Math.round(value * 100_000);
+      const crop = Object.entries({
+        l: fraction((visible.x - source.x) / source.width),
+        t: fraction((visible.y - source.y) / source.height),
+        r: fraction((source.x + source.width - visible.x - visible.width) / source.width),
+        b: fraction((source.y + source.height - visible.y - visible.height) / source.height),
+      })
+        .filter(([, value]) => value !== 0)
+        .map(([side, value]) => ` ${side}="${value}"`)
+        .join('');
+      // The picture takes the place of what is seen, turned around the middle of the item.
+      const off = turn(
+        visible.x + visible.width / 2 - item.width / 2,
+        visible.y + visible.height / 2 - item.height / 2,
+        item.rotation,
+      );
+      const seen = {
+        ...item,
+        x: item.x + item.width / 2 + off.x - visible.width / 2,
+        y: item.y + item.height / 2 + off.y - visible.height / 2,
+        width: visible.width,
+        height: visible.height,
+      };
+      const radius = Math.min(item.radius ?? 0, visible.width / 2, visible.height / 2);
+      const geometry = radius
+        ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${fraction(radius / Math.min(visible.width, visible.height))}"/></a:avLst></a:prstGeom>`
+        : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
+      return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${link}">${opacity < 1 ? `<a:alphaModFix amt="${Math.round(opacity * 100_000)}"/>` : ''}</a:blip>${crop ? `<a:srcRect${crop}/>` : ''}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${transform(seen, fit)}${geometry}</p:spPr></p:pic>`;
     }
     if (item.type === 'shape') {
       const line =

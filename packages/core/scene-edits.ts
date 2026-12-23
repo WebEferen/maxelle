@@ -176,6 +176,14 @@ export function applySceneOps(
     before.pages.flatMap(({ items }) => items.flatMap((i) => (i.type === 'image' ? [i.file] : []))),
   );
 
+  // What is known about the shape of a picture goes with every new place it is put.
+  const ratioOf = (file: unknown) =>
+    before.pages
+      .flatMap((page) => page.items)
+      .flatMap((item) =>
+        item.type === 'image' && item.file === file ? (item.ratio ?? []) : [],
+      )[0];
+
   const pageOf = (value: unknown): Page | undefined => {
     const id =
       typeof value === 'number' ? numbered[value - 1] : (pageAlias.get(String(value)) ?? value);
@@ -218,7 +226,11 @@ export function applySceneOps(
         height,
       };
     }
-    if (raw.type === 'image' && !files.has(String(raw.file))) return undefined;
+    if (raw.type === 'image') {
+      if (!files.has(String(raw.file))) return undefined;
+      const ratio = ratioOf(raw.file);
+      if (ratio) base = { fit: 'fill', ...base, ratio };
+    }
     const item = decodeItem(base, id);
     return item && fitted(item);
   };
@@ -325,6 +337,10 @@ export function applySceneOps(
           set.size ??= Math.round(
             typeScale[set.role as TextRole] * Math.min(page.width / 1280, page.height / 720),
           );
+        if (item.type === 'image' && set.file !== undefined && set.file !== item.file) {
+          set.ratio = ratioOf(set.file) ?? 0;
+          set.crop ??= [];
+        }
         if (item.type === 'text') {
           if (typeof set.text === 'string') Object.assign(set, parseMarks(set.text));
           // A style given to the whole text takes over from its parts.
@@ -334,7 +350,9 @@ export function applySceneOps(
         if (!next) skip('the change is not valid');
         else {
           // A patch must name the runs, or the old ones would stay.
-          const patch = { ...(next.type === 'text' ? { runs: [] } : {}), ...fitted(next) };
+          const cleared =
+            next.type === 'text' ? { runs: [] } : next.type === 'image' ? { crop: undefined } : {};
+          const patch = { ...cleared, ...fitted(next) };
           scene = changeItems(scene, page.id, new Map([[item.id, patch as ItemPatch]]));
         }
       }

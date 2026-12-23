@@ -58,6 +58,13 @@ export interface ShapeItem extends Placed {
 }
 export interface ImageItem extends Placed {
   type: 'image';
+  /** Width of the whole picture over its height, needed to fill and to fit. */
+  ratio?: number;
+  /** Absent, the picture is stretched to the box. */
+  fit?: 'fill' | 'fit';
+  /** How much is cut from the left, top, right and bottom, as parts of the whole. */
+  crop?: [number, number, number, number];
+  radius?: number;
   /** The id of a file kept with the document. */
   file: string;
 }
@@ -212,6 +219,27 @@ export const isSceneId = (value: unknown): value is string =>
   typeof value === 'string' && /^[\w-]{1,64}$/.test(value);
 
 /** One item with every field checked, or nothing when it cannot be shown. */
+/** At least a twentieth of a picture stays in each direction. */
+function decodeCrop(value: unknown): ImageItem['crop'] {
+  if (!Array.isArray(value)) return undefined;
+  const [a, b, c, d] = [0, 1, 2, 3].map((i) => {
+    const side: unknown = value[i];
+    return typeof side === 'number' && side > 0 ? Math.min(0.95, side) : 0;
+  }) as [number, number, number, number];
+  const sides: [number, number, number, number] = [a, b, c, d];
+  for (const [first, last] of [
+    [0, 2],
+    [1, 3],
+  ] as const) {
+    const cut = sides[first] + sides[last];
+    if (cut > 0.95) {
+      sides[first] *= 0.95 / cut;
+      sides[last] *= 0.95 / cut;
+    }
+  }
+  return sides.some(Boolean) ? sides : undefined;
+}
+
 export function decodeItem(value: unknown, id?: string): Item | undefined {
   const from = row(value);
   const own = id ?? from?.id;
@@ -273,8 +301,17 @@ export function decodeItem(value: unknown, id?: string): Item | undefined {
       radius: number(from.radius, 0, 0, side),
     };
   }
-  if (from.type === 'image' && isSceneId(from.file))
-    return { ...placed, type: 'image', file: from.file };
+  if (from.type === 'image' && isSceneId(from.file)) {
+    const image: ImageItem = { ...placed, type: 'image', file: from.file };
+    if (typeof from.ratio === 'number' && from.ratio > 0 && Number.isFinite(from.ratio))
+      image.ratio = Math.min(100, Math.max(0.01, from.ratio));
+    if (from.fit === 'fill' || from.fit === 'fit') image.fit = from.fit;
+    const crop = decodeCrop(from.crop);
+    if (crop) image.crop = crop;
+    if (typeof from.radius === 'number' && from.radius > 0)
+      image.radius = Math.min(sceneLimits.side, from.radius);
+    return image;
+  }
   return undefined;
 }
 

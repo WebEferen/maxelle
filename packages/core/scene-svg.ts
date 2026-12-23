@@ -1,5 +1,7 @@
 /** A page as SVG, used by the editor, the cards and the exports alike. */
-import { resolveColor, type FontName, type Item, type Page, type ThemeName } from './scene.js';
+import { imageFrame } from './scene-image.js';
+import { resolveColor } from './scene.js';
+import type { Box, FontName, Item, Page, ThemeName } from './scene.js';
 import { bulletIndent, linesHeight, textPadding, wrapText, type Measure } from './scene-text.js';
 
 export interface FontFace {
@@ -53,19 +55,32 @@ export interface SvgOptions {
   images?: ReadonlyMap<string, string>;
   /** Links that can be followed, for files that leave the app. */
   links?: boolean;
+  /** Tells apart the clips of drawings that share a document. */
+  ids?: string;
 }
 
 /** What an item draws, with its own left top corner at zero. */
-export function itemBody(item: Item, { theme, measure, images, links }: SvgOptions): string {
+export function itemBody(item: Item, options: SvgOptions): string {
+  const { theme, measure, images, links, ids } = options;
   const color = (value: string) => resolveColor(value, theme);
   const { width: w, height: h } = item;
   if (item.type === 'image') {
     const data = images?.get(item.file);
-    return data
-      ? `<image href="${xml(data)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none"/>`
-      : `<rect width="${n(w)}" height="${n(h)}" fill="#808080" fill-opacity="0.22"/>` +
-          `<path d="M${n(w * 0.3)} ${n(h * 0.65)}L${n(w * 0.45)} ${n(h * 0.45)}L${n(w * 0.55)} ${n(h * 0.55)}L${n(w * 0.62)} ${n(h * 0.48)}L${n(w * 0.72)} ${n(h * 0.65)}Z" fill="#808080" fill-opacity="0.6"/>`;
+    const { visible, source } = imageFrame(item);
+    const radius = Math.min(item.radius ?? 0, visible.width / 2, visible.height / 2);
+    const at = (box: Box) =>
+      `x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}"`;
+    const picture = data
+      ? `<image href="${xml(data)}" ${at(source)} preserveAspectRatio="none"/>`
+      : `<rect ${at(visible)} fill="${color('surface')}" stroke="${color('muted')}" stroke-dasharray="8 8"/>`;
+    const cut = (['x', 'y', 'width', 'height'] as const).some(
+      (key) => Math.abs(source[key] - visible[key]) > 0.01,
+    );
+    if (!cut && !radius) return picture;
+    const clip = `clip-${ids ?? ''}${item.id}`;
+    return `<clipPath id="${clip}"><rect ${at(visible)}${radius ? ` rx="${n(radius)}"` : ''}/></clipPath><g clip-path="url(#${clip})">${picture}</g>`;
   }
+
   if (item.type === 'shape') {
     const stroke =
       item.stroke === 'none' || !item.strokeWidth

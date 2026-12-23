@@ -88,12 +88,31 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
     items.every((entry) => entry.type === type) ? (item as Extract<Item, { type: T }>) : undefined;
   const text = all('text');
   const shape = all('shape');
+  const image = one ? all('image') : undefined;
   const row = (inner: string, label: string) =>
     `<div class="scn-row" role="group" aria-label="${label}">${inner}</div>`;
   return (
     `<h2>${one ? escapeText(itemLabel(item)) : `${items.length} items`}</h2>` +
     (one
       ? `<div class="scn-grid">${number('x', 'X', item.x)}${number('y', 'Y', item.y)}${number('width', 'W', item.width, 'min="1" aria-label="Width"')}${number('height', 'H', item.height, 'min="1" aria-label="Height"')}${number('rotation', 'Turn', item.rotation, 'aria-label="Rotation in degrees"')}${number('opacity', 'Opacity', (item.opacity ?? 1) * 100, 'min="0" max="100" aria-label="Opacity in percent"')}</div>`
+      : '') +
+    (image
+      ? `<div class="scn-grid">${pick('fit', 'Fit', image.fit ?? '', [
+          ['', 'Stretch'],
+          ['fill', 'Fill'],
+          ['fit', 'Fit'],
+        ])}${number('radius', 'Corner', image.radius ?? 0, 'min="0" aria-label="Corner radius"')}</div>` +
+        `<div class="scn-grid">${(['Left', 'Top', 'Right', 'Bottom'] as const)
+          .map((side, i) =>
+            number(
+              `crop.${i}`,
+              side,
+              (image.crop?.[i] ?? 0) * 100,
+              `min="0" max="95" aria-label="Cut from the ${side.toLowerCase()} in percent"`,
+            ),
+          )
+          .join('')}</div>` +
+        row(act('crop', 'Crop', drawn('M7 3v14h14M3 7h14v14')), 'Picture')
       : '') +
     (text
       ? `<div class="scn-grid">${pick(

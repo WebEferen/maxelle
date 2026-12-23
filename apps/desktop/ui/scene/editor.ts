@@ -50,6 +50,10 @@ import {
   xml,
   type Alignment,
   type Box,
+  type ImageItem,
+  cropTo,
+  imageFrame,
+  uncropped,
   type Item,
   type ItemPatch,
   type LayoutName,
@@ -103,6 +107,8 @@ type Drag =
       lines: { x: number[]; y: number[] };
     }
   | { kind: 'rotate'; item: Item; start: number }
+  /** An edge of what is seen of a picture, or with no edge the picture under it. */
+  | { kind: 'crop'; from: Point; item: ImageItem; hx: number; hy: number }
   | { kind: 'end'; item: Item; tip: 0 | 1; lines: { x: number[]; y: number[] } }
   | { kind: 'frame'; from: Point; page: Page; moved: boolean };
 
@@ -129,6 +135,9 @@ class SceneEditor implements SceneHandle {
   #selected = new Set<string>();
   /** The groups stepped into, the outermost first. Selecting happens among their parts. */
   #entered: string[] = [];
+  /** The picture being cropped. */
+  #cropping: string | undefined;
+  readonly #ghost: HTMLImageElement;
   #changed = new Set<string>();
   #past: Scene[] = [];
   #future: Scene[] = [];
@@ -240,7 +249,7 @@ class SceneEditor implements SceneHandle {
           '</div>') +
       '</nav>' +
       `<div class="scn-stage" tabindex="0" role="group" aria-describedby="scn-help">` +
-      '<svg class="scn-view" aria-hidden="true"><g></g></svg><svg class="scn-over" aria-hidden="true"></svg>' +
+      '<svg class="scn-view" aria-hidden="true"><g></g></svg><img class="scn-ghost" alt="" hidden><svg class="scn-over" aria-hidden="true"></svg>' +
       '<div class="scn-type" hidden contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Text of the item" spellcheck="true"></div>' +
       '<p class="sr-only" id="scn-help">Tab moves through items, arrows move them, Enter edits text, Delete removes. The list of items beside this area does the same.</p></div>' +
       '<aside class="scn-side" aria-label="Settings"><div class="scn-props"></div><h2 id="scn-items">Items</h2><ul class="scn-layers" role="listbox" aria-multiselectable="true" aria-labelledby="scn-items"></ul></aside>' +
@@ -257,6 +266,7 @@ class SceneEditor implements SceneHandle {
     this.#world = root.querySelector<SVGGElement>('.scn-view g')!;
     this.#over = root.querySelector<SVGSVGElement>('.scn-over')!;
     this.#type = find('.scn-type');
+    this.#ghost = find<HTMLImageElement>('.scn-ghost');
     this.#props = find('.scn-props');
     this.#layers = find('.scn-layers');
     this.#strip = find('.scn-pages ol');
@@ -579,6 +589,7 @@ class SceneEditor implements SceneHandle {
       }
     if (printing) {
       this.#over.innerHTML = svg;
+      this.#ghost.hidden = true;
       return;
     }
     const now = (item: Item) => this.#preview.get(item.id) ?? item;
@@ -597,9 +608,31 @@ class SceneEditor implements SceneHandle {
       svg += `<polygon class="scn-outline" points="${points(this.#corners(page, item))}"/>`;
     const handle = (at: Point, name: string, cursor: string) =>
       `<rect class="scn-handle" data-handle="${name}" x="${at.x - 5}" y="${at.y - 5}" width="10" height="10" rx="2" style="cursor:${cursor}"/>`;
-    const editable = !this.#options.readOnly && !this.#editing && picked.length > 0;
     const [only] = picked;
-    if (
+    const cropped =
+      this.#cropping && picked.length === 1 && only!.id === this.#cropping && only!.type === 'image'
+        ? only
+        : undefined;
+    this.#showGhost(page, cropped);
+    const editable = !this.#options.readOnly && !this.#editing && picked.length > 0 && !cropped;
+    if (cropped) {
+      const { visible } = imageFrame(cropped);
+      const at = (hx: number, hy: number) => {
+        const off = turn(
+          visible.x + ((hx + 1) * visible.width) / 2 - cropped.width / 2,
+          visible.y + ((hy + 1) * visible.height) / 2 - cropped.height / 2,
+          cropped.rotation,
+        );
+        return this.#screen(
+          page,
+          cropped.x + cropped.width / 2 + off.x,
+          cropped.y + cropped.height / 2 + off.y,
+        );
+      };
+      for (const hy of [-1, 0, 1])
+        for (const hx of [-1, 0, 1])
+          if (hx || hy) svg += handle(at(hx, hy), `crop:${hx}:${hy}`, 'crosshair');
+    } else if (
       editable &&
       picked.length === 1 &&
       only!.type === 'shape' &&
@@ -677,7 +710,7 @@ class SceneEditor implements SceneHandle {
       .map((page, index) => {
         let thumb = this.#thumbs.get(page);
         if (!thumb || !thumb.startsWith(`<!--${this.#scene.theme}-->`)) {
-          thumb = `<!--${this.#scene.theme}-->` + pageSvg(page, look);
+          thumb = `<!--${this.#scene.theme}-->` + pageSvg(page, { ...look, ids: 'small-' });
           this.#thumbs.set(page, thumb);
         }
         const on = page.id === this.#pageId;
@@ -716,6 +749,7 @@ class SceneEditor implements SceneHandle {
   /** Draws what depends on the selection only. */
   #pick(ids: Iterable<string>): void {
     this.#selected = new Set(ids);
+    if (this.#cropping && !this.#selected.has(this.#cropping)) this.#cropping = undefined;
     this.#panel();
     this.#overlay();
     const [item] = this.#items;
@@ -902,7 +936,9 @@ class SceneEditor implements SceneHandle {
       const box = at
         ? { x: at.x - width / 2, y: at.y - height / 2, width, height }
         : this.#middle(width, height);
-      const item = decodeItem({ id: idMaker(this.#scene)('i'), type: 'image', file: id, ...box });
+      const ratio = picture.naturalWidth / picture.naturalHeight;
+      const made = { id: idMaker(this.#scene)('i'), type: 'image', file: id, ratio, fit: 'fill' };
+      const item = decodeItem({ ...made, ...box });
       this.#entered = [];
       if (item) this.#insert([item]);
       this.#say('Image added');
@@ -988,6 +1024,56 @@ class SceneEditor implements SceneHandle {
     } else this.#commit(movePage(this.#scene, page.id, at + (action === 'up' ? -1 : 1)));
     if (!(document.activeElement as HTMLElement | null)?.dataset.act?.startsWith('page-'))
       this.#strip.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+  }
+
+  // Cropping in place.
+  #crop(id: string | undefined): void {
+    const item = this.#page.items.find((entry) => entry.id === id);
+    if (id && (this.#options.readOnly || item?.type !== 'image')) return;
+    this.#cropping = id;
+    if (id) this.#selected = new Set([id]);
+    this.#panel();
+    this.#overlay();
+    if (!id) return this.#say('Cropping done');
+    this.#stage.focus({ preventScroll: true });
+    this.#say('Cropping. Drag the edges or the picture, Escape finishes');
+  }
+  /** The whole picture, faintly, behind the part that is kept. */
+  #showGhost(page: Page, item: ImageItem | undefined): void {
+    const url = item && this.#images.get(item.file);
+    this.#ghost.hidden = !url;
+    if (!item || !url) return;
+    if (this.#ghost.getAttribute('src') !== url) this.#ghost.src = url;
+    const { source } = imageFrame(item);
+    const zoom = this.#zoom;
+    const centre = this.#screen(page, item.x + item.width / 2, item.y + item.height / 2);
+    const [dx, dy] = [source.x - item.width / 2, source.y - item.height / 2];
+    Object.assign(this.#ghost.style, {
+      left: `${centre.x + dx * zoom}px`,
+      top: `${centre.y + dy * zoom}px`,
+      width: `${source.width * zoom}px`,
+      height: `${source.height * zoom}px`,
+      transformOrigin: `${-dx * zoom}px ${-dy * zoom}px`,
+      transform: `rotate(${item.rotation}deg)`,
+    });
+  }
+  /** Fill and fit need to know the shape of the picture. */
+  async #fitImage(id: string, fit: string): Promise<void> {
+    const item = this.#page.items.find((entry) => entry.id === id);
+    if (item?.type !== 'image') return;
+    let { ratio } = item;
+    if (fit && !ratio) {
+      const picture = new Image();
+      picture.src = this.#images.get(item.file) ?? '';
+      try {
+        await picture.decode();
+      } catch {
+        return this.#say('This picture is not loaded yet.');
+      }
+      ratio = picture.naturalWidth / picture.naturalHeight;
+    }
+    const patch = { fit: (fit || undefined) as 'fill', ...(ratio ? { ratio } : {}) };
+    this.#commit(changeItems(this.#scene, this.#pageId, new Map([[id, patch]])));
   }
 
   // Writing in place.
@@ -1180,7 +1266,9 @@ class SceneEditor implements SceneHandle {
       // The captured pointer makes the stage the target, so the item is looked up by place.
       const under = document.elementFromPoint(event.clientX, event.clientY);
       const id = under?.closest<SVGElement>('[data-item]')?.dataset.item;
-      if (id && !this.#enter(id)) this.#write(id);
+      if (!id || this.#enter(id)) return;
+      if (this.#page.items.find((item) => item.id === id)?.type === 'image') this.#crop(id);
+      else this.#write(id);
     });
     stage.addEventListener(
       'wheel',
@@ -1282,6 +1370,7 @@ class SceneEditor implements SceneHandle {
     else if (act === 'present') this.#present();
     else if (act === 'delete') this.#remove();
     else if (act === 'group') this.#group();
+    else if (act === 'crop') this.#crop(this.#cropping ? undefined : this.#items[0]?.id);
     else if (act === 'ungroup') this.#ungroup();
     else if (act === 'duplicate') this.#duplicate();
     else if (act?.startsWith('page-')) {
@@ -1317,11 +1406,17 @@ class SceneEditor implements SceneHandle {
   #present(): void {
     this.#finishText();
     const at = this.#scene.pages.indexOf(this.#page);
-    this.#endShow = present(this.#root, this.#scene, at, this.#look, (last) => {
-      this.#endShow = undefined;
-      const page = this.#scene.pages[last];
-      if (page && this.#root.isConnected) this.#go(page.id);
-    });
+    this.#endShow = present(
+      this.#root,
+      this.#scene,
+      at,
+      { ...this.#look, ids: 'show-' },
+      (last) => {
+        this.#endShow = undefined;
+        const page = this.#scene.pages[last];
+        if (page && this.#root.isConnected) this.#go(page.id);
+      },
+    );
   }
   /** A value picked in the side panel. */
   #set(field: string, value: string, tag = ''): void {
@@ -1344,6 +1439,25 @@ class SceneEditor implements SceneHandle {
                 : {};
       if (Object.keys(patch).length)
         this.#commit(changePage(this.#scene, this.#pageId, patch), tag);
+      return;
+    }
+    const [only] = this.#items;
+    if (field === 'fit' && only) return void this.#fitImage(only.id, value);
+    if (field.startsWith('crop.')) {
+      if (only?.type !== 'image' || !value.trim() || !Number.isFinite(Number(value))) return;
+      const crop: [number, number, number, number] = [...(only.crop ?? uncropped)];
+      const side = Number(field.slice(5));
+      const share = Math.max(0, Math.min(0.95 - crop[(side + 2) % 4]!, Number(value) / 100));
+      // The box follows, so what is kept stays in its place and shape.
+      const { visible, source } = imageFrame(only);
+      let [left, top] = [visible.x, visible.y];
+      let [right, bottom] = [left + visible.width, top + visible.height];
+      if (side === 0) left = source.x + share * source.width;
+      else if (side === 1) top = source.y + share * source.height;
+      else if (side === 2) right = source.x + (1 - share) * source.width;
+      else bottom = source.y + (1 - share) * source.height;
+      const window = { x: left, y: top, width: right - left, height: bottom - top };
+      this.#patch(() => cropTo(only, window), tag);
       return;
     }
     const words = ['font', 'align', 'valign', 'color', 'fill', 'stroke'];
@@ -1546,9 +1660,13 @@ class SceneEditor implements SceneHandle {
       this.#fitted = false;
       this.#view();
     } else if (key === 'Delete' || key === 'Backspace') this.#remove();
+    else if ((key === 'Enter' || key === 'Escape') && this.#cropping && !this.#drag)
+      this.#crop(undefined);
     else if (key === 'Enter' && items.length) {
       if (wholeUnits(this.#page.items, this.#selected, this.#entered).length > 1) return;
-      if (!this.#enter(items[0]!.id)) this.#write(items[0]!.id);
+      if (this.#enter(items[0]!.id)) return stop();
+      if (items[0]!.type === 'image') this.#crop(items[0]!.id);
+      else this.#write(items[0]!.id);
     } else if (key === 'Escape' && this.#drag) this.#cancel();
     else if (key === 'Escape' && this.#entered.length) this.#leave();
     else if (key === 'Escape' && items.length) this.#pick([]);
@@ -1610,7 +1728,10 @@ class SceneEditor implements SceneHandle {
       const items = this.#items;
       const page = this.#page;
       const lines = this.#lines(page, this.#selected);
-      if (kind === 'turn') {
+      if (kind === 'crop') {
+        const item = items[0] as ImageItem;
+        this.#drag = { kind: 'crop', from, item, hx: Number(a), hy: Number(b) };
+      } else if (kind === 'turn') {
         const at = this.#local(page, from);
         const item = items[0]!;
         const start = Math.atan2(at.y - item.y - item.height / 2, at.x - item.x - item.width / 2);
@@ -1647,6 +1768,10 @@ class SceneEditor implements SceneHandle {
       else this.#overlay();
       if (readOnly) return;
       const items = this.#items;
+      if (this.#cropping === hit && items[0]?.type === 'image') {
+        this.#drag = { kind: 'crop', from, item: items[0], hx: 0, hy: 0 };
+        return;
+      }
       this.#drag = {
         kind: 'move',
         from,
@@ -1666,6 +1791,7 @@ class SceneEditor implements SceneHandle {
       }
       const kept = event.shiftKey ? new Set(this.#selected) : new Set<string>();
       if (!event.shiftKey) this.#entered = [];
+      this.#cropping = undefined;
       this.#drag = { kind: 'marquee', from, to: from, kept };
       this.#pick(kept);
     }
@@ -1716,7 +1842,28 @@ class SceneEditor implements SceneHandle {
       else this.#overlay();
       return;
     }
-    if (drag.kind === 'rotate') {
+    if (drag.kind === 'crop') {
+      const { item, hx, hy } = drag;
+      const pull = turn((to.x - drag.from.x) / zoom, (to.y - drag.from.y) / zoom, -item.rotation);
+      const { visible, source } = imageFrame(item);
+      let [left, top] = [visible.x, visible.y];
+      let [right, bottom] = [left + visible.width, top + visible.height];
+      const within = (value: number, low: number, high: number) =>
+        Math.max(low, Math.min(high, value));
+      if (hx < 0) left = within(left + pull.x, source.x, right - 8);
+      if (hx > 0) right = within(right + pull.x, left + 8, source.x + source.width);
+      if (hy < 0) top = within(top + pull.y, source.y, bottom - 8);
+      if (hy > 0) bottom = within(bottom + pull.y, top + 8, source.y + source.height);
+      const window = { x: left, y: top, width: right - left, height: bottom - top };
+      let patch = cropTo(item, window);
+      if (!hx && !hy) {
+        // The picture moves under its box, which stays.
+        const stay = cropTo(item, window);
+        patch = cropTo(item, { ...window, x: left - pull.x, y: top - pull.y });
+        patch = { ...patch, x: stay.x!, y: stay.y! };
+      }
+      this.#show({ ...item, ...patch } as Item, item);
+    } else if (drag.kind === 'rotate') {
       const { item } = drag;
       const at = this.#local(page, to);
       let angle =

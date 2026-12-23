@@ -61,6 +61,7 @@ export * from './document-edits.js';
 export * from './scene.js';
 export * from './scene-runs.js';
 export * from './scene-groups.js';
+export * from './scene-image.js';
 export * from './scene-text.js';
 export * from './scene-layouts.js';
 export * from './scene-svg.js';

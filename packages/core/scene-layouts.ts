@@ -185,6 +185,8 @@ export function layoutItems(
         type: 'image',
         id: nextId(),
         file: content.image.file,
+        ratio: content.image.ratio,
+        fit: 'fill',
         x: box.x + (box.width - width) / 2,
         y: box.y,
         width,

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { applySceneOps, blankScene, type Item, type Scene, type TextItem } from '@maxelle/core';
+import {
+  applySceneOps,
+  imageFrame,
+  type ImageItem,
+  blankScene,
+  type Item,
+  type Scene,
+  type TextItem,
+} from '@maxelle/core';
 import { importPptx, parseXml } from './pptx-import.js';
 import { pptxBytes } from './pptx.js';
 
@@ -250,4 +258,37 @@ test('groups go to pptx and come back', async () => {
     [2, 2, 1, 0],
   );
   assert.equal(items[0]!.groups![1], items[1]!.groups![1]);
+});
+
+test('cropped, fitted and rounded pictures keep their look', async () => {
+  const picture = {
+    id: 'a',
+    type: 'image' as const,
+    file: 'f1',
+    x: 100,
+    y: 100,
+    width: 400,
+    height: 200,
+    rotation: 0,
+    ratio: 1,
+    fit: 'fill' as const,
+    crop: [0.1, 0, 0, 0] as [number, number, number, number],
+    radius: 30,
+  };
+  const scene = blankScene('slides');
+  scene.pages[0]!.items = [picture];
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const data = pptxBytes(scene, new Map([['f1', { data: png, type: 'png' }]]));
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [now] = back.pages[0]!.items as ImageItem[];
+  const seen = imageFrame(now!);
+  const was = imageFrame(picture);
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    assert.ok(
+      Math.abs(seen.source[key] - was.source[key]) < 0.5,
+      key + JSON.stringify([now, seen, was]),
+    );
+  }
+  assert.ok(Math.abs(now!.radius! - 30) < 0.5);
 });
