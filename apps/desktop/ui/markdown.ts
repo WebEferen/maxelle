@@ -56,6 +56,14 @@ function inline(escaped: string, names: readonly string[]): string {
     .join('');
 }
 
+const ruler = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const cells = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, '')
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.trim().replaceAll('\\|', '|'));
+
 const listItem = /^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/;
 
 /** `id` keeps the Copy buttons of different messages apart. */
@@ -99,7 +107,31 @@ export function renderMarkdown(text: string, id: string, names: readonly string[
     );
     code = null;
   };
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let columns = 0;
+  for (const [index, line] of lines.entries()) {
+    if (columns) {
+      if (line.includes('|') && !ruler.test(line)) {
+        const row = cells(line).slice(0, columns);
+        while (row.length < columns) row.push('');
+        out.push(`<tr>${row.map((cell) => `<td>${inlineText(cell)}</td>`).join('')}</tr>`);
+        continue;
+      }
+      if (ruler.test(line)) continue;
+      out.push('</tbody></table></div>');
+      columns = 0;
+    }
+    if (!code && line.includes('|') && ruler.test(lines[index + 1] ?? '')) {
+      const head = cells(line);
+      if (head.length === cells(lines[index + 1] ?? '').length) {
+        flush();
+        columns = head.length;
+        out.push(
+          `<div class="md-table" tabindex="0" role="group" aria-label="Table"><table><thead><tr>${head.map((cell) => `<th scope="col">${inlineText(cell)}</th>`).join('')}</tr></thead><tbody>`,
+        );
+        continue;
+      }
+    }
     if (/^\s*```/.test(line)) {
       if (code) closeCode();
       else {
@@ -130,14 +162,16 @@ export function renderMarkdown(text: string, id: string, names: readonly string[
       continue;
     }
     if (items.length) flush();
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
       flush();
-      out.push('<p><strong>' + inlineText(heading[1] ?? '') + '</strong></p>');
+      const level = heading[1]?.length ?? 1;
+      out.push(`<p class="md-h${level}"><strong>${inlineText(heading[2] ?? '')}</strong></p>`);
       continue;
     }
     paragraph.push(inlineText(line));
   }
+  if (columns) out.push('</tbody></table></div>');
   if (code) closeCode();
   flush();
   return out.join('');

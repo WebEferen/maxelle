@@ -66,3 +66,11 @@ test('plain messages collapse blank lines, stay literal and mark mentions', () =
     '<p>One</p><p>**two** &lt;b&gt;\n<span class="mention">@Mira</span></p>',
   );
 });
+
+test('tables become tables, and their cells stay text', () => {
+  const html = renderMarkdown('| A | B |\n|---|:-:|\n| 1 | <b>x</b> |\n| 2 |\n\nAfter | that', 'x');
+  assert.ok(html.includes('<th scope="col">A</th><th scope="col">B</th>'));
+  assert.ok(html.includes('<td>1</td><td>&lt;b&gt;x&lt;/b&gt;</td>'));
+  assert.ok(html.includes('<tr><td>2</td><td></td></tr></tbody></table></div><p>After | that</p>'));
+  assert.ok(!renderMarkdown('one | two', 'x').includes('<table'));
+});
