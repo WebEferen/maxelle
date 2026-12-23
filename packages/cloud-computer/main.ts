@@ -85,7 +85,7 @@ function startBrowser(url: string) {
         '--disable-sync',
         '--password-store=basic',
         // Without it this build says in every window that it is for tests.
-        '--test-type',
+        '--disable-infobars',
         '--force-dark-mode',
         '--window-size=1180,690',
         '--window-position=50,20',
