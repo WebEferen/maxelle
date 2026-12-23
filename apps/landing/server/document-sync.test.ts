@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chunkBytes, sealedSize } from '../../../packages/sync/chunks.js';
 import {
+  documentContent,
   freshDocuments,
+  remoteDocuments,
   syncDocuments,
   transfersPerPass,
   type DocumentStore,
@@ -606,4 +608,21 @@ test('a missing document is fetched again when asked', async () => {
   laptop.fetch = ['a'];
   assert.deepEqual((await laptop.sync()).missing, []);
   assert.equal(laptop.text('a'), 'text');
+});
+
+test('a device that only reads lists what is synced and opens it', async () => {
+  const { w, keys, laptop } = await setup();
+  const big = new Uint8Array(chunkBytes + 5).fill(66);
+  laptop.add('a', big, 'Big');
+  laptop.add('b', 'gone');
+  await laptop.sync();
+  laptop.delete('b');
+  await laptop.sync();
+  const post = (body: object) => w.call('ann', body);
+  const { documents, untrusted } = await remoteDocuments(keys, post);
+  assert.deepEqual([documents.map((d) => d.title), untrusted], [['Big'], 0]);
+  const get = async (url: string) => w.store.files.get(w.store.nameOf(url))!.slice();
+  assert.deepEqual(await documentContent(keys, { post, get }, documents[0]!), big);
+  const cut = async (url: string) => (await get(url)).slice(1);
+  await assert.rejects(documentContent(keys, { post, get: cut }, documents[0]!));
 });

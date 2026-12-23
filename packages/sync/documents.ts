@@ -655,3 +655,66 @@ export async function syncDocuments(
     more,
   };
 }
+
+export type RemoteDocument = Pick<Meta, 'id' | 'n' | 'title' | 'name' | 'size' | 'content'> & {
+  version: string;
+};
+
+/** The documents of the person, for a device that only reads them. */
+export async function remoteDocuments(
+  keys: Keys,
+  post: DocumentTransport['post'],
+): Promise<{ documents: RemoteDocument[]; untrusted: number }> {
+  const found = new Map<string, Meta & { version: string }>();
+  let untrusted = 0;
+  let cursor = 0;
+  for (;;) {
+    const page = (await post({ proof: keys.proof, step: 'list', cursor })) as {
+      changes: { id: string; version: string; sealed: string }[];
+      cursor: number;
+      more: boolean;
+    };
+    for (const { id: remote, version, sealed } of page.changes) {
+      try {
+        const meta = metaOf(await keys.open(metaName(remote, version), sealed));
+        if ((await keys.name('document:' + meta.id)) !== remote) throw new Untrusted();
+        found.set(meta.id, { ...meta, version });
+      } catch {
+        untrusted++;
+      }
+    }
+    cursor = page.cursor;
+    if (!page.more) break;
+  }
+  return { documents: [...found.values()].filter(({ gone }) => !gone), untrusted };
+}
+
+/** The content of one version, opened and checked chunk by chunk. */
+export async function documentContent(
+  keys: Keys,
+  transport: {
+    post: DocumentTransport['post'];
+    get(url: string): Promise<Uint8Array>;
+  },
+  { id, version, content, size }: RemoteDocument,
+): Promise<Bytes> {
+  const remote = await keys.name('document:' + id);
+  const found = (await transport.post({ proof: keys.proof, step: 'download', id: remote })) as {
+    url?: string;
+    version?: string;
+  };
+  if (!found.url || found.version !== version)
+    throw new Error('This document changed. Refresh the list and try again.');
+  const sealed = await transport.get(found.url);
+  if (sealed.length !== sealedSize(size)) throw new Error('This document could not be checked.');
+  const total = chunksOf(size);
+  const bytes = new Uint8Array(size);
+  for (let index = 0; index < total; index++) {
+    const chunk = sealed.slice(index * sealedChunk, (index + 1) * sealedChunk);
+    bytes.set(
+      await keys.openBytes(chunkName(remote, content, index, total), chunk),
+      index * chunkBytes,
+    );
+  }
+  return bytes;
+}
