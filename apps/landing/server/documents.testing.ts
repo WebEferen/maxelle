@@ -112,7 +112,10 @@ export async function world() {
     plan: (user: string, plan: Plan | undefined) => void plans.set(user, plan),
     /** Room taken up by documents that no test needs the bytes of. */
     async fill(user: string, size: number) {
-      await synchronizeAccount(sql, user, { proof: 'proof-' + user, cursor: 0, push: [] });
+      await sql.query(
+        'insert into maxelle.accounts (user_id, proof) values ($1, $2) on conflict do nothing',
+        [user, 'proof-' + user],
+      );
       await sql.query(
         `insert into maxelle.document_objects (name, user_id, document, content, size, ready)
          values ($1 || '/filler', $1, 'filler', 'f', $2, true)`,
