@@ -36,6 +36,8 @@ The engine in `vendor/` is a pure WebAssembly module. The app passes it recent r
 4. With permission, the app builds a brief from linked tasks and recent messages. Rules pick the facts, or a local Ollama model does when one is named in Settings. Model output is limited to choosing among existing facts, so each fact keeps its source.
 5. A brief carries a revision of the meeting and the routine. When either changes, the brief is no longer shown.
 
+The same engine plans offers of help with overdue tasks, full days and unfinished business. `planOffer` in `apps/desktop/ui/proactive.ts` asks for the next one, and `carryOut` refuses to change anything without the user's click. The user's answers set how much is prepared in advance, and a level chosen under "How far I may go" overrides what was learned. Open promises and replies are looked for only with the separate `openItems` consent, which is off by default. The model already used in that conversation then reads the user's new messages there, with a model on this computer preferred. Between devices only the answers and chosen levels are merged. Titles of open items reach other devices in the encrypted copy of what Maxelle knows.
+
 Calendar clashes need no learning. `nextOverlap` finds one and proposes a slot. `approveOverlap` recomputes the proposal and refuses if it no longer matches what the user saw.
 
 Memory notes have a scope: the user, the team, one agent or one conversation. An agent's notes are left out of rooms with several agents, because everyone there sees the reply. Notes go to a cloud provider only with separate consent.

@@ -45,6 +45,8 @@ Everything else is optional. You can turn on learning, connections and control o
 
 **When you always do the same thing.** You order groceries every Thursday. Maxelle notices and asks one question: want the list ready next time? Say no and it does not ask about it again.
 
+**When the day gets too full.** A task is overdue, today holds more than fits, or somebody still waits for your reply. Maxelle offers to move the task, keep an hour free or draft the message, and tells you why it asks. Turn it down and it drops that one.
+
 **When it is about a document.** Drop in a PDF, a photo, a Word or Excel file, or paste a picture, and ask about it. Ask for a document and you get a PDF, Markdown, text or CSV file in the conversation, with a preview and a way to open it on your computer.
 
 **When you want to know why.** Open "Thought for 12 s" under a reply to read the reasoning, where the provider shows it. A new version of a file shows the lines that changed. Activity keeps a log of every file, tool, change and permission, and it stays on your computer.
@@ -86,6 +88,7 @@ Everything else is optional. You can turn on learning, connections and control o
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.
 - **What Maxelle knows.** A sphere you can turn, with a ray for every habit, note, person and time it learned. Open one to see where it came from, correct it or make Maxelle forget it.
+- **How far it may go.** Maxelle learns from your answers whether to only tell you or to get things ready first. You can set that yourself for each kind of help. Either way, a change waits for your click.
 - **Your own model for each agent.** One default for everybody, and another one where you want it.
 - **Connections.** About 40 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. Agents only read there. A mail or a calendar event they prepare is shown whole and happens only after you click. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
 - **Webhooks.** GitHub can tell Maxelle about a new issue, and an agent takes it as a task. Signed in and syncing, each webhook gets its own address at maxelle.ai. Events are encrypted for your computer as they arrive and wait there for up to 3 days, so nothing has to be opened in your network.
@@ -113,6 +116,7 @@ Premium and Ultimate are not on sale yet. On the cloud computer you watch the ag
 
 - **Learning is off until you turn it on**, source by source. Turning a source off deletes what was learned from it.
 - **Your activity stays on your computer.** Routines are recognized by a compiled engine that runs inside the app, with no network access. A local Ollama model can help pick the facts for a brief. A cloud model never does.
+- **Looking for open promises and replies is a switch of its own**, and it starts off. When it is on, the model that answers in a conversation also reads your new messages there. With a cloud model that is one more request on your key.
 - **Memory is yours to edit.** Notes show where they came from. Guesses are kept apart from what you confirmed. They reach a cloud model only if you allow it.
 - **Conversations stay apart.** An agent that needs something from another chat asks first and shows which ones. Your answer covers that one reply.
 - **Doing things for you is a permission of its own.** Agents start nothing by themselves. They never type passwords or card numbers, and stay out of password managers, terminals and system settings. Escape stops them.
