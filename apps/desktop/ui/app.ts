@@ -4,7 +4,7 @@ import { Meetings } from './meetings.js';
 import { CodeTab } from './code-tab.js';
 import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
-import { documentsView, versionsView } from './views/documents.js';
+import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { questionFrom, type ServiceQuestion } from './views/act-card.js';
 import * as core from '@maxelle/core';
 import {
@@ -523,6 +523,8 @@ const documentPane = native
       find: (id) => store.current.documents?.find((entry) => entry.id === id),
       rename: (id, title) => commit((s) => core.renameDocument(s, id, title)),
       versions: (id) => modal('Versions', versionsView(store.current, documentById(id))),
+      access: (id) => modal('Access', accessView(store.current, documentById(id))),
+      readers: (id) => readersLabel(store.current, documentById(id)),
       outside: async (id) =>
         void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'open')),
       beside: (roomId) => ui.page === 'room' && ui.roomId === roomId,
@@ -572,9 +574,65 @@ async function importDocument(source: File) {
   const text = decodeText(data, true) ?? '';
   return addDocument(title, await wordFrom(text, navigator.language), text);
 }
+/** By file, because a version never changes. */
+const partsRead = new Map<string, core.KnowledgePart[]>();
+/** The parts an agent can read. Undefined when the file is on another computer. */
+async function readParts(document: core.WorkDocument): Promise<core.KnowledgePart[] | undefined> {
+  const { id, name } = core.newestVersion(document).file;
+  const known = partsRead.get(id);
+  if (known) return known;
+  try {
+    let parts: core.KnowledgePart[];
+    if (isSheet(name)) {
+      const [data, { readRows }] = await Promise.all([shelf.bytes(id), import('./sheet.js')]);
+      const csv = core.fileKind(name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
+      parts = core.splitSheets(readRows(data, csv));
+    } else {
+      const text = await shelf.text(id);
+      if (text === undefined) return undefined;
+      parts = core.splitText(text);
+    }
+    partsRead.set(id, parts);
+    return parts;
+  } catch {
+    return undefined;
+  }
+}
+/** Opens the document a reply was given, at the part of it. */
+async function openSource(messageId: string, index: number) {
+  const source = messageById(messageId).sources?.[index];
+  if (!source) return;
+  const { documentId, part, range } = source;
+  await openDocument(documentId);
+  if (!part && !range) return;
+  const found = (await readParts(documentById(documentId)))?.find((entry) => entry.title === part);
+  const cells = range ?? found?.range;
+  const first = found?.first ?? part;
+  documentPane?.reveal({
+    ...(cells ? { range: cells } : {}),
+    ...(first ? { first, nth: found?.nth ?? 0 } : {}),
+  });
+}
+/** Access is saved at once, and the dialog stays as it is under the person. */
+async function accessChanged(id: string) {
+  const mode = dialogBody.querySelector<HTMLSelectElement>('.doc-access-mode')?.value;
+  const chosen = [...dialogBody.querySelectorAll<HTMLInputElement>('[name=reader]:checked')];
+  const access =
+    mode === 'all' ? mode : mode === 'chosen' ? chosen.map((input) => input.value) : undefined;
+  await commit((s) => core.setDocumentAccess(s, id, access));
+  const readers = dialogBody.querySelector<HTMLElement>('.doc-readers');
+  if (readers) readers.hidden = mode !== 'chosen';
+  render(true);
+}
 async function documentAction(action: string, id: string) {
   if (!native) return notice('Open the desktop app to write documents.');
   if (action === 'document-open') return openDocument(id);
+  if (action === 'document-source') {
+    const [messageId = '', index] = id.split('|');
+    return openSource(messageId, Number(index));
+  }
+  if (action === 'document-access')
+    return modal('Access', accessView(store.current, documentById(id)));
   if (action === 'document-file') {
     const known = core.documentOfFile(store.current, id);
     if (known) return openDocument(known.id);
@@ -1075,7 +1133,10 @@ function render(background = false) {
   else if (ui.page === 'chats')
     body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'), ui.listed);
   else if (ui.page === 'documents')
-    body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native);
+    body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native, {
+      query: ui.drafts.get('document-search') ?? '',
+      used: ui.drafts.has('document-used'),
+    });
   else if (ui.page === 'code' && codeTab?.shown) body = codeTab.view();
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
@@ -1416,7 +1477,7 @@ async function sayInFocus(
   const last = store.current.rooms.find((room) => room.id === roomId)?.messages.at(-1);
   // The person asked for this a moment ago in the bar and sees every step there. With data from
   // elsewhere in the reply it still waits for a click.
-  if (last?.control?.state === 'asked' && !last.steps?.length)
+  if (last?.control?.state === 'asked' && !last.steps?.length && !last.sources?.length)
     await runControl(roomId, last.agentId, last.control, last.id);
   return roomId;
 }
@@ -1517,7 +1578,23 @@ async function requestReply(
     const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
     editing = paper && (await desk.edit(paper.id, agentId).catch(() => undefined));
     if (editing) edits.set(roomId, editing);
-    const turn = {
+    const question =
+      prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
+    // Never in a meeting: what others said there must not reach for documents.
+    const reader = meeting
+      ? undefined
+      : core.knowledgeReader({
+          state: () => store.current,
+          agentId,
+          except: editing && paper ? paper.id : '',
+          question,
+          marker: core.newId().slice(0, 8),
+          load: readParts,
+        });
+    const shared = reader && (await reader.prepare()) ? reader : undefined;
+    // Read once: the numbers in it must stay the same while the agent asks for more.
+    const shown = editing?.read(core.newId().slice(0, 8));
+    const request = () => ({
       provider,
       model,
       ...(effort ? { effort } : {}),
@@ -1532,19 +1609,20 @@ async function requestReply(
         code: codeTab?.shown,
         acts,
         cloud: hasCloudComputer(),
+        knowledge: shared?.context(),
         ...(paper && editing
           ? {
               document: {
                 title: paper.title,
                 sheet: isSheet(core.newestVersion(paper).file.name),
-                text: editing.read(core.newId().slice(0, 8)),
+                text: shown!,
                 files: paper.versions.map(({ file }) => file.id),
               },
             }
           : {}),
       }),
-    };
-    const reply =
+    });
+    const send = async (turn: ReturnType<typeof request> & { guarded?: string }) =>
       allowed || meeting
         ? {
             text: await plainReply(turn),
@@ -1554,7 +1632,20 @@ async function requestReply(
             change: undefined,
           }
         : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
-    const { steps } = reply;
+    let reply = await send(request());
+    const before = [];
+    while (shared?.take(reply.text)) {
+      before.push(reply);
+      editing?.follow(reply.text);
+      // With text of a document in it, a request reaches no web and only services the person names.
+      const next = request();
+      const read = shared.sources().length > 0;
+      if (read) delete next.search;
+      reply = await send({ ...next, ...(read ? { guarded: question } : {}) });
+    }
+    const sources = shared?.sources() ?? [];
+    if (shared) reply = { ...reply, text: core.extractRead(reply.text).text };
+    const steps = [...before.flatMap((earlier) => earlier.steps), ...reply.steps].slice(0, 12);
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
     editing?.follow(reply.text);
     const changed = await editing?.end();
@@ -1604,15 +1695,18 @@ async function requestReply(
             ? 'I can do this for you.'
             : changed
               ? 'I changed the document.'
-              : 'I could not do that.'),
+              : sources.length
+                ? 'I could not finish reading the document.'
+                : 'I could not do that.'),
         steps,
+        sources,
         files: written.files,
         ...(work ? { work } : {}),
       });
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
         // The same caution as for plans: outside data must not teach an agent by itself.
-        if (!steps.length && !allowed && !unattended && !editing)
+        if (!steps.length && !sources.length && !allowed && !unattended && !editing)
           next = core.acceptMemory(next, roomId, id);
       }
       if (recall.query && !allowed && !meeting)
@@ -1627,7 +1721,12 @@ async function requestReply(
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
       // scheduled run, so those additions wait for a click.
       const waits =
-        steps.length > 0 || allowed !== undefined || unattended || !!editing || !!meeting;
+        steps.length > 0 ||
+        sources.length > 0 ||
+        allowed !== undefined ||
+        unattended ||
+        !!editing ||
+        !!meeting;
       if (noted.meeting && from === 'here' && !meeting)
         next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
       if (coded.code && from === 'here' && !meeting)
@@ -1655,7 +1754,9 @@ async function requestReply(
       await documentPane?.again();
     }
     if (!unattended) openItems.soon(roomId);
-    if (linked.connect && from === 'here' && !meeting) connects.start(roomId, id, linked.connect);
+    // After reading a document, looking for the service waits for a click too.
+    if (linked.connect && from === 'here' && !meeting && !sources.length)
+      connects.start(roomId, id, linked.connect);
     if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
@@ -1855,7 +1956,8 @@ async function askAgent(
     return runControl(roomId, agentId, task);
   await requestReply(roomId, agentId, '', 'schedule', prompt);
   const last = store.current.rooms.find((entry) => entry.id === roomId)?.messages.at(-1);
-  const asked = last?.control?.state === 'asked' && last.control.target === 'browser';
+  const asked =
+    last?.control?.state === 'asked' && last.control.target === 'browser' && !last.sources?.length;
   if (web && controlTargets().includes('browser'))
     if (asked) await runControl(roomId, agentId, task, last.id);
     else if (ui.errors.has(roomId)) await runControl(roomId, agentId, task);
@@ -3044,8 +3146,11 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const input = ev.target;
-  if (input instanceof HTMLInputElement && input.id === 'room-search') {
-    ui.drafts.set('room-search', input.value);
+  if (
+    input instanceof HTMLInputElement &&
+    (input.id === 'room-search' || input.id === 'document-search')
+  ) {
+    ui.drafts.set(input.id, input.value);
     // Redrawing under an open composition would cancel it.
     if (!(ev instanceof InputEvent && ev.isComposing)) render();
     return;
@@ -3064,7 +3169,11 @@ document.addEventListener('input', (ev) => {
   }
 });
 document.addEventListener('compositionend', (ev) => {
-  if (ev.target instanceof HTMLInputElement && ev.target.id === 'room-search') render();
+  if (
+    ev.target instanceof HTMLInputElement &&
+    (ev.target.id === 'room-search' || ev.target.id === 'document-search')
+  )
+    render();
 });
 document.addEventListener('visibilitychange', () => {
   document.documentElement.toggleAttribute('data-hidden', document.hidden);
@@ -3112,6 +3221,16 @@ document.addEventListener('change', (ev) => {
   if (onboardingChange(ev.target, () => void allowControl().catch(fail))) return;
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.assist)
     return switchChanged(ev.target);
+  if (ev.target instanceof HTMLElement && ev.target.dataset.access) {
+    void accessChanged(ev.target.dataset.access).catch(fail);
+    return;
+  }
+  if (ev.target instanceof HTMLInputElement && ev.target.id === 'document-used') {
+    if (ev.target.checked) ui.drafts.set('document-used', 'yes');
+    else ui.drafts.delete('document-used');
+    void switchesSettled().then(() => render());
+    return;
+  }
   if (ev.target instanceof HTMLElement && flowEditor.changed(ev.target)) return;
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.automation) {
     void automationSwitched(ev.target);

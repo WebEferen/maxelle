@@ -63,3 +63,20 @@ test('an open document goes with the last question, and its older versions stay 
   assert.equal(sent[1].content, 'Look\n\nPAPER');
   assert.deepEqual(sent[1].files, [{ id: file(2).id, name: 'Lease.docx' }]);
 });
+
+test('shared documents go with the question, and never in a meeting or a browser task', () => {
+  let state = core.createRoom(core.createWorkspace(), { id: 'r', title: 'T', agentIds: ['mira'] });
+  state = core.addMessage(state, 'r', { role: 'user', text: 'What is the price?' });
+  const knowledge = { instruction: 'KNOW-HOW', data: 'KNOW-DATA' };
+  const sent = (options: Parameters<typeof conversationContext>[3]) =>
+    conversationContext(state, state.rooms[0]!, agentOf(state), options)
+      .map((message) => message.content)
+      .join('\n');
+  assert.match(sent({ knowledge }), /KNOW-HOW[\s\S]*What is the price\?\n\nKNOW-DATA/);
+  assert.match(sent({ knowledge, unattended: true }), /KNOW-DATA/);
+  for (const options of [
+    { knowledge, meeting: { title: 'M', lines: [], live: false } },
+    { knowledge, task: 'open a page' },
+  ])
+    assert.doesNotMatch(sent(options), /KNOW/);
+});

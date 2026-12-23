@@ -323,6 +323,25 @@ function stepStrip(steps: readonly MessageStep[] | undefined) {
   return '<div class="turn-steps">' + items + '</div>';
 }
 
+/** Which parts of documents the reply was given. A click opens the document there. */
+function sourceChips(s: Workspace, { id, sources }: Message) {
+  if (!sources?.length) return '';
+  const chips = sources
+    .map(({ documentId, part, range }, index) => {
+      const title = s.documents?.find((entry) => entry.id === documentId)?.title;
+      const place = range ?? part;
+      return controlButton({
+        className: 'msg-source',
+        icon: icon('documents'),
+        label: title === undefined ? 'Deleted document' : title + (place ? ' · ' + place : ''),
+        disabled: title === undefined,
+        attrs: { 'data-action': 'document-source', 'data-id': id + '|' + index },
+      });
+    })
+    .join('');
+  return '<div class="msg-sources" role="group" aria-label="Sources">' + chips + '</div>';
+}
+
 const groupGap = 5 * 60_000;
 
 function iconButton(command: string, id: string, label: string, pictogram: IconName) {
@@ -422,6 +441,7 @@ export function thread(
               : renderPlain(m.text, names)) +
             '</div>'
           : '') +
+        sourceChips(s, m) +
         fileCards(m.files, look) +
         planCard(s, m) +
         automationCard(s, m) +

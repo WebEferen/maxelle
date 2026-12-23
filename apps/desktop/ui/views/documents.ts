@@ -1,5 +1,13 @@
-import { newestVersion, type WorkDocument, type Workspace } from '@maxelle/core';
-import { button, icon, menu, select, type IconName } from '@maxelle/design-system';
+import { matchesSearch, newestVersion, type WorkDocument, type Workspace } from '@maxelle/core';
+import {
+  button,
+  icon,
+  menu,
+  select,
+  selectField,
+  toggle,
+  type IconName,
+} from '@maxelle/design-system';
 import type { Look } from '../files.js';
 import { relativeTime } from '../relative-time.js';
 import type { OpenDocument } from '../desk.js';
@@ -41,6 +49,43 @@ const authorOf = (state: Workspace, by: string) =>
 
 const changedAt = (document: WorkDocument) => Date.parse(newestVersion(document).at);
 
+/** A few words for who may read it. Nothing for the usual case, its own conversation only. */
+export function readersLabel(state: Workspace, { access }: WorkDocument): string {
+  if (!access) return '';
+  if (access === 'all') return 'All agents';
+  const names = access.flatMap((id) => findAgent(state, id)?.name ?? []);
+  return names.length > 1 ? `${names.length} agents` : (names[0] ?? 'No agents chosen');
+}
+
+export function accessView(state: Workspace, document: WorkDocument): string {
+  const { id, access } = document;
+  const mode = !access ? 'own' : access === 'all' ? 'all' : 'chosen';
+  const agents = state.agents
+    .map((agent) =>
+      toggle({
+        name: 'reader',
+        label: agent.name,
+        checked: Array.isArray(access) && access.includes(agent.id),
+        attrs: { 'data-access': id, value: agent.id },
+      }),
+    )
+    .join('');
+  return (
+    '<div class="doc-access">' +
+    selectField('Who may read it', {
+      options: [
+        { value: 'own', label: 'Only its own conversation' },
+        { value: 'chosen', label: 'Chosen agents' },
+        { value: 'all', label: 'All agents' },
+      ],
+      value: mode,
+      attrs: { 'data-access': id, class: 'doc-access-mode' },
+    }) +
+    `<fieldset class="doc-readers"${mode === 'chosen' ? '' : ' hidden'}><legend class="sr-only">Agents</legend>${agents}</fieldset>` +
+    '<p class="small muted">An agent on a cloud model sends what it reads to that provider.</p></div>'
+  );
+}
+
 function documentCard(
   state: Workspace,
   document: WorkDocument,
@@ -50,9 +95,10 @@ function documentCard(
   const { id, title } = document;
   const { at, by } = newestVersion(document);
   const sheet = /\.(xlsx|csv)$/i.test(newestVersion(document).file.name);
-  const about = look?.missing
-    ? 'On another computer'
-    : `${authorOf(state, by)}, ${relativeTime(at, now)}`;
+  const readers = readersLabel(state, document);
+  const about =
+    (look?.missing ? 'On another computer' : `${authorOf(state, by)}, ${relativeTime(at, now)}`) +
+    (readers ? ` · ${readers}` : '');
   const page = sheet ? miniSheet(look?.text ?? '') : paper((look?.text ?? '').slice(0, 2400));
   const badge = sheet ? `<span class="doc-kind" aria-hidden="true">${icon('table')}</span>` : '';
   const kind = sheet ? '<span class="sr-only">Spreadsheet </span>' : '';
@@ -61,8 +107,9 @@ function documentCard(
       label: '',
       icon: icon('more'),
       className: 'doc-menu',
-      attrs: { 'aria-label': 'Options for ' + title },
+      attrs: { id: 'doc-menu-' + id, 'aria-label': 'Options for ' + title },
       items: [
+        { label: 'Access', action: 'document-access', id },
         { label: revealLabel, action: 'document-reveal', id },
         { label: 'Delete', action: 'document-delete', id },
       ],
@@ -74,20 +121,36 @@ export function documentsView(
   state: Workspace,
   look: ((id: string) => Look | undefined) | undefined,
   native: boolean,
+  { query = '', used = false } = {},
   now = new Date(),
 ): string {
-  const documents = [...(state.documents ?? [])].sort((a, b) => changedAt(b) - changedAt(a));
+  const all = [...(state.documents ?? [])].sort((a, b) => changedAt(b) - changedAt(a));
+  const documents = all.filter(
+    (document) =>
+      (!used || !!document.access) &&
+      (!query.trim() ||
+        matchesSearch(
+          document.title + ' ' + (look?.(newestVersion(document).file.id)?.text ?? ''),
+          query,
+        )),
+  );
   return `<section class="page studio-page doc-page">${studioHead(
     'Documents',
     native
       ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: '', variant: 'ghost' })}${btn('document-sheet', 'New spreadsheet', { className: '', variant: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
       : '',
   )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${
-    documents.length
-      ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now)).join('')}</ul>`
-      : native
-        ? emptyDocuments
-        : '<p class="empty">Open the desktop app to write documents.</p>'
+    all.length
+      ? `<div class="doc-filter"><input type="text" id="document-search" class="log-search" role="searchbox" aria-label="Search documents" placeholder="Search documents" autocomplete="off" value="${e(query)}">${toggle({ label: 'Used by agents', checked: used, attrs: { id: 'document-used' } })}</div>`
+      : ''
+  }${
+    all.length && !documents.length
+      ? '<p class="empty">No documents match.</p>'
+      : documents.length
+        ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now)).join('')}</ul>`
+        : native
+          ? emptyDocuments
+          : '<p class="empty">Open the desktop app to write documents.</p>'
   }</section>`;
 }
 
@@ -105,7 +168,7 @@ export const paragraphStyles = [
 ] as const;
 
 export const documentPane = (): string =>
-  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
+  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="access" aria-haspopup="dialog">Access</button><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
   `<div class="doc-tools" role="toolbar" aria-label="Formatting">${tool('history.undo', 'Undo', icon('undo'))}${tool('history.redo', 'Redo', icon('redo'))}<i></i>${select(
     {
       options: paragraphStyles.map(([value, label]) => ({ value, label })),

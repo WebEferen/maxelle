@@ -336,6 +336,51 @@ body[data-print-view] .paper {
 .doc-card .jx-menu__trigger::after {
   display: none;
 }
+.doc-filter {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
+.doc-filter .log-search {
+  flex: 1;
+  margin: 0;
+}
+.doc-filter .jx-toggle {
+  flex: none;
+}
+.doc-access,
+.doc-readers {
+  display: grid;
+  gap: 12px;
+}
+.doc-readers {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.doc-readers[hidden] {
+  display: none;
+}
+.msg-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.msg-sources .msg-source {
+  max-width: 100%;
+  min-height: 30px;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg-source svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
 .doc-versions {
   display: grid;
   gap: 2px;

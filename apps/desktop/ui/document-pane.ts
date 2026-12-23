@@ -21,6 +21,9 @@ interface PaneContext {
   find(id: string): WorkDocument | undefined;
   rename(id: string, title: string): Promise<void>;
   versions(id: string): void;
+  access(id: string): void;
+  /** Says who may read it, or nothing when only its conversation does. */
+  readers(id: string): string;
   outside(id: string): Promise<void>;
   /** The conversation of the document is on the screen. */
   beside(roomId: string): boolean;
@@ -118,6 +121,12 @@ export class DocumentPane {
       throw error;
     }
   }
+  /** Brings a part of the open document into view. */
+  reveal({ range, first, nth }: { range?: string; first?: string; nth?: number }): void {
+    const writer = this.#copy?.writer;
+    if (writer?.kind === 'sheet' && range) writer.reveal(range);
+    else if (writer?.kind === 'document' && first) writer.reveal(first, nth);
+  }
   /** Saves first, and the words stay on the screen until they are kept. */
   async close(): Promise<void> {
     const copy = this.#copy;
@@ -160,6 +169,7 @@ export class DocumentPane {
       return this.#print(on);
     }
     if (action === 'versions') return this.#context.versions(this.#id);
+    if (action === 'access') return this.#context.access(this.#id);
     if (action === 'outside') {
       if (this.#copy) await this.#context.desk.save(this.#copy);
       return this.#context.outside(this.#id);
@@ -226,6 +236,9 @@ export class DocumentPane {
       );
       const title = this.#find<HTMLInputElement>('.doc-title');
       if (page.activeElement !== title) title.value = found.title;
+      const readers = this.#find('[data-document="access"]');
+      const label = this.#context.readers(found.id) || 'Access';
+      if (readers.textContent !== label) readers.textContent = label;
     }
     page.body.toggleAttribute('data-document-beside', split);
   }

@@ -258,6 +258,18 @@ export class SheetGrid {
     if (held) host.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }
 
+  reveal(sheet: Sheet, { top, left, bottom, right }: Area): void {
+    this.#sheet = sheet.id;
+    this.#at = { row: top, col: left };
+    this.#to = { row: bottom, col: right };
+    this.draw();
+    // The range starts at the top, so what follows it is seen.
+    this.#grid.scrollTop = top * rowHeight;
+    this.#reveal(this.#at);
+    this.draw();
+    this.focus();
+  }
+
   mark(cells: ReadonlySet<Cell>, show = false): void {
     this.#marked = cells;
     if (show && cells.size && !this.#editing) {

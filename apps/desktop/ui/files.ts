@@ -235,6 +235,7 @@ export class FileShelf {
     const { added, removed } = diffCount(diffLines(before, written.content));
     return { ...file, change: { from: earlier.id, added, removed } };
   }
+  text = (id: string): Promise<string | undefined> => this.#text(id);
   /** Undefined when the file is on another computer or gone. */
   async #text(id: string): Promise<string | undefined> {
     const known = this.#looks.get(id);

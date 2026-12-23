@@ -12,6 +12,7 @@ import {
   learningOn,
   meetingInstruction,
   meetingMessage,
+  type KnowledgeContext,
   memoryInstruction,
   modelFor,
   modelStaysHere,
@@ -147,6 +148,7 @@ export function conversationContext(
     meeting,
     offers = false,
     code = false,
+    knowledge,
   }: {
     now?: Date;
     excerpts?: string;
@@ -166,6 +168,8 @@ export function conversationContext(
     offers?: boolean;
     /** The Code tab is on. */
     code?: boolean;
+    /** Documents shared with this agent. */
+    knowledge?: KnowledgeContext | undefined;
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -192,6 +196,7 @@ export function conversationContext(
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(document ? [(document.sheet ? sheetInstruction : editInstruction)(document.title)] : []),
+    ...(knowledge && !meeting && !task ? [knowledge.instruction] : []),
     ...(searches && !task && !excerpts && !meeting ? [searchInstruction] : []),
     ...(excerpts || task || meeting || !acts.length ? [] : [actInstruction(acts)]),
     ...(excerpts || task || meeting || !targets.length
@@ -214,6 +219,7 @@ export function conversationContext(
   const history = recentMessages(workspace, room, new Set(document?.files));
   const asked = history.findLast(({ role }) => role === 'user');
   if (document && asked) asked.content += '\n\n' + document.text;
+  if (knowledge && !meeting && !task && asked) asked.content += '\n\n' + knowledge.data;
   if (meeting) {
     const data = meetingMessage(
       meeting.title,

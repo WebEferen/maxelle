@@ -7,7 +7,7 @@ import {
   type Editor,
 } from '@docx-editor.dev/core';
 import { packagedFonts } from '@docx-editor.dev/fonts';
-import { smallestChange, type DocumentEdit } from '@maxelle/core';
+import { fold, smallestChange, type DocumentEdit } from '@maxelle/core';
 import { Marked, type Token, type Tokens } from 'marked';
 
 export interface Line {
@@ -186,6 +186,31 @@ export class Writer {
         return level === undefined ? text : '#'.repeat(Math.min(6, level + 1)) + ' ' + text;
       })
       .join('\n\n');
+  }
+  /**
+   * Selects the paragraph that starts a part and brings it into view. The kept text of a document
+   * may be Markdown, so signs of it do not count.
+   */
+  reveal(first: string, nth = 0): boolean {
+    const plain = (text: string) => fold(text).replace(/[*_`#|>[\]()\s-]/g, '');
+    const wanted = plain(first);
+    if (!wanted) return false;
+    const lines = this.lines();
+    const found =
+      lines.filter(({ text }) => plain(text) === wanted)[nth] ??
+      lines.find(({ text }) => plain(text).includes(wanted));
+    if (!found) return false;
+    this.#select(
+      { blockId: found.id, offset: 0 },
+      { blockId: found.id, offset: found.text.length },
+    );
+    this.editor.focus();
+    // The editor scrolls only a container it knows by this class.
+    const pages = this.place.parentElement;
+    pages?.classList.add('docx-editor__scroll-container');
+    this.editor.scrollToBlock(found.id, { block: 'center' });
+    pages?.classList.remove('docx-editor__scroll-container');
+    return true;
   }
   use(tool: Tool): void {
     const command =

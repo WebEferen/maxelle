@@ -4,6 +4,9 @@ import {
   extractSheetEdits,
   maxRows,
   moveFormula,
+  parseArea,
+  type Area,
+  type SheetRows,
   offsetFormula,
   shiftSpan,
   stretchFormula,
@@ -11,6 +14,7 @@ import {
 } from '@maxelle/core';
 import {
   colOf,
+  displayed,
   filled,
   keyOf,
   readInput,
@@ -25,6 +29,32 @@ import { SheetGrid } from './sheet-grid.js';
 import { openCsv, openWorkbook, type Workbook } from './sheet-xlsx.js';
 
 export { blankWorkbook } from './sheet-xlsx.js';
+
+/** What the cells of a file show, for an agent that reads it without opening it. */
+export function readRows(data: Uint8Array, csv: string | undefined): SheetRows[] {
+  const { book } = csv === undefined ? openWorkbook(data) : openCsv(csv);
+  let left = 400_000;
+  try {
+    return book.sheets.map((sheet) => {
+      const used = book.used(sheet);
+      const full = new Set<number>();
+      for (const [key, cell] of sheet.cells) if (filled(cell)) full.add(rowOf(key));
+      const rows: string[][] = [];
+      for (let row = 0; row < used.rows && left > 0; row++) {
+        const cells = full.has(row)
+          ? Array.from({ length: used.cols }, (_, col) =>
+              displayed(book.value(sheet, row, col), book.cell(sheet, row, col)?.format),
+            )
+          : [];
+        left -= cells.join('').length;
+        rows.push(cells);
+      }
+      return { name: sheet.name, rows };
+    });
+  } finally {
+    book.close();
+  }
+}
 
 export interface SheetEvents {
   changed(): void;
@@ -126,6 +156,13 @@ export class SheetWriter {
   }
   focus(): void {
     this.#grid?.focus();
+  }
+  /** Selects cells such as Costs!A2:C9 and brings them into view. */
+  reveal(range: string): void {
+    const split = range.lastIndexOf('!');
+    const sheet = this.book.sheetNamed(range.slice(0, split));
+    const area: Area | undefined = parseArea(range.slice(split + 1));
+    if (sheet && area) this.#grid?.reveal(sheet, area);
   }
   /** Draws again once the pane shows it. */
   shown(): void {
