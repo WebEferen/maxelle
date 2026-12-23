@@ -1,5 +1,5 @@
 import type { Message, Workspace } from '@maxelle/core';
-import type { FocusState } from '@maxelle/desktop-platform';
+import type { FocusFile, FocusState } from '@maxelle/desktop-platform';
 import type { LiveControl } from './control.js';
 import { replyProblem } from './reply-error.js';
 import { waitingPhrase } from './waiting.js';
@@ -35,7 +35,7 @@ export interface FocusHost {
   computer(): boolean;
   hasKey(): boolean;
   /** Starts or continues the conversation and returns when the reply is there. */
-  say(roomId: string, text: string): Promise<string>;
+  say(roomId: string, text: string, files: readonly FocusFile[]): Promise<string>;
   push(state: FocusState): Promise<void>;
 }
 
@@ -83,7 +83,7 @@ export class FocusMode {
     this.#timer = setInterval(() => this.#push(), pushMs);
   }
 
-  async say(text: string, now = Date.now()): Promise<void> {
+  async say(text: string, files: readonly FocusFile[] = [], now = Date.now()): Promise<void> {
     const room = this.#host.current().rooms.find((entry) => entry.id === this.#room);
     const last = room?.messages.at(-1);
     if (!last || now - Date.parse(last.createdAt) > freshMs) this.#room = '';
@@ -91,7 +91,7 @@ export class FocusMode {
     this.#started = now;
     this.#failed = '';
     try {
-      this.#room = await this.#host.say(this.#room, text);
+      this.#room = await this.#host.say(this.#room, text, files);
     } catch (error) {
       this.#failed = error instanceof Error ? error.message : String(error);
     }

@@ -119,6 +119,7 @@ fn main() {
             focus::focus_say,
             focus::focus_act,
             focus::focus_rest,
+            focus::focus_menu,
             focus::focus_veil,
             web_view::web_view_state,
             web_view::web_view_place,

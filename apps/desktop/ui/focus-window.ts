@@ -1,4 +1,5 @@
 /** The floating head of Focus mode and the bar it opens into. */
+import { fileLimits, fileName, isPicture } from '@maxelle/core';
 import { escapeText, icon } from '@maxelle/design-system';
 import {
   voiceDiscard,
@@ -9,6 +10,7 @@ import {
   type FocusState,
 } from '@maxelle/desktop-platform';
 import { Dictation, elapsed, insertAt, type DictationState } from './dictation.js';
+import { base64, pastedFiles } from './files.js';
 import { renderMarkdown } from './markdown.js';
 import { shimmer } from './waiting.js';
 
@@ -27,6 +29,7 @@ const news = find('#news');
 const badge = find('#badge');
 const note = find('#note');
 const buttons = find('#buttons');
+const tray = find('#files');
 const bar = find<HTMLFormElement>('#bar');
 const field = find<HTMLInputElement>('#text');
 const heard = find('#heard');
@@ -58,6 +61,14 @@ let height = 0;
 let closing: ReturnType<typeof setTimeout> | undefined;
 let confirming = 0;
 let problem = '';
+interface Pasted {
+  name: string;
+  size: number;
+  data: string;
+  thumb: string;
+}
+/** Waits here until the message goes. */
+let pasted: Pasted[] = [];
 /** The person closed the card, so the same reply does not come back. */
 let dismissed: string | undefined;
 
@@ -171,7 +182,7 @@ function draw(): void {
     : problem || state.ask?.text || state.error;
   const working = !words && state.busy && !state.text;
   const line = state.step || state.phrase || 'Thinking';
-  const key = JSON.stringify([confirming, problem, state]);
+  const key = JSON.stringify([confirming, problem, state, pasted.map(({ name }) => name)]);
   if (key === drawn) return;
   drawn = key;
   helper.toggleAttribute('data-busy', state.busy && !state.ask);
@@ -192,10 +203,11 @@ function draw(): void {
   // The bubble tells only what is new. The reply joins it when it is the new thing.
   const own = state.news.some((item) => item.own);
   const answer = result && (open || own);
-  const shown = answer || listed.length > 0;
+  const shown = answer || listed.length > 0 || (open && pasted.length > 0);
   // A question needs an answer even when the bar is closed.
   if (state.ask && !open) return void setOpen(true, false);
   card.hidden = !shown;
+  tray.hidden = !open || !pasted.length;
   reply.hidden = !answer;
   if (!answer) {
     note.hidden = true;
@@ -286,20 +298,86 @@ const dictation = new Dictation(
   },
 );
 
+function drawPasted(): void {
+  tray.innerHTML = pasted
+    .map(
+      ({ name, thumb }, index) =>
+        `<li>${thumb ? `<img src="${thumb}" alt="" />` : ''}<span>${escapeText(name)}</span><button type="button" data-drop="${index}" aria-label="Remove ${escapeText(name)}" title="Remove">${icon('close')}</button></li>`,
+    )
+    .join('');
+  draw();
+}
+/** Small enough to draw, and proof that the picture can be read. */
+async function thumbOf(file: File): Promise<string> {
+  const image = new Image();
+  image.src = `data:${file.type};base64,${await base64(file)}`;
+  await image.decode();
+  const side = 88;
+  const scale = side / Math.min(image.naturalWidth, image.naturalHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  const [width, height] = [image.naturalWidth * scale, image.naturalHeight * scale];
+  canvas.getContext('2d')?.drawImage(image, (side - width) / 2, (side - height) / 2, width, height);
+  return canvas.toDataURL('image/png');
+}
+async function attach(files: readonly File[]): Promise<void> {
+  problem = '';
+  for (const file of files) {
+    const name = fileName(file.name) || 'File';
+    try {
+      const thumb = isPicture(name) ? await thumbOf(file) : '';
+      const data = await base64(file);
+      if (pasted.length >= fileLimits.perMessage)
+        throw new Error(`A message can hold up to ${fileLimits.perMessage} files.`);
+      if (pasted.reduce((sum, item) => sum + item.size, file.size) > fileLimits.bytes)
+        throw new Error('Files in one message can have up to 20 MB here.');
+      pasted = [...pasted, { name, size: file.size, data, thumb }];
+    } catch (error) {
+      problem =
+        error instanceof DOMException
+          ? 'This picture could not be read.'
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      dismissed = undefined;
+    }
+  }
+  drawPasted();
+}
+field.addEventListener('paste', (event) => {
+  const files = pastedFiles(event.clipboardData);
+  if (!files.length) return;
+  event.preventDefault();
+  void attach(files);
+});
+tray.addEventListener('click', (event) => {
+  const chosen = event.target instanceof Element ? event.target.closest('[data-drop]') : null;
+  if (!(chosen instanceof HTMLElement)) return;
+  pasted = pasted.filter((_, index) => index !== Number(chosen.dataset.drop));
+  drawPasted();
+  field.focus();
+});
 bar.addEventListener('submit', (event) => {
   event.preventDefault();
   const text = field.value.trim();
-  if (!text || state.busy) return;
+  if ((!text && !pasted.length) || state.busy) return;
+  const sent = pasted;
+  pasted = [];
   field.value = '';
   problem = '';
   dismissed = undefined;
+  drawPasted();
   // The app the person was in comes back to the front, so a task sees what they saw.
-  void call('focus_say', { text }).then(
+  void call('focus_say', {
+    text,
+    files: sent.map(({ name, data }) => ({ name, data })),
+  }).then(
     () => call('focus_rest'),
     (error: unknown) => {
       problem = String(error);
       field.value = text;
-      draw();
+      pasted = sent;
+      drawPasted();
     },
   );
 });
@@ -332,7 +410,8 @@ let carried = false;
 // Everything but fields and small buttons carries it, the card with a result too.
 addEventListener('pointerdown', (event) => {
   const own =
-    event.target instanceof Element && event.target.closest('input, textarea, [data-do], a');
+    event.target instanceof Element &&
+    event.target.closest('input, textarea, [data-do], [data-drop], a');
   pressed = event.button || own ? undefined : { x: event.screenX, y: event.screenY };
   carried = false;
 });
@@ -353,6 +432,13 @@ addEventListener('pointermove', (event) => {
   void call('plugin:window|start_dragging');
 });
 addEventListener('pointerup', () => (pressed = undefined));
+// The field and the reply keep the menu of the system, with Copy and Paste.
+addEventListener('contextmenu', (event) => {
+  if (event.target instanceof Element && event.target.closest('#text, #reply')) return;
+  event.preventDefault();
+  pressed = undefined;
+  void call('focus_menu', { conversation: !!(state.text || state.error) });
+});
 head.addEventListener('click', () => void setOpen(!open));
 addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;

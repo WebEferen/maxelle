@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
+use tauri::menu::{ContextMenu, Menu, MenuItem, PredefinedMenuItem};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -178,6 +179,20 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
         .focused(false)
         .accept_first_mouse(true)
         .build()?;
+    window.on_menu_event(|window, event| {
+        let app = window.app_handle().clone();
+        match event.id().as_ref() {
+            // The window that shows the menu goes away with it, so that happens after the event.
+            "helper-close" => {
+                std::thread::spawn(move || set(&app, false));
+            }
+            "helper-conversation" => {
+                std::thread::spawn(move || focus_act(app, "conversation".into(), None));
+            }
+            "helper-quit" => app.exit(0),
+            _ => {}
+        }
+    });
     if let Some(screen) = window.primary_monitor()? {
         let area = screen.work_area();
         let scale = screen.scale_factor();
@@ -290,12 +305,27 @@ pub fn focus_current(app: AppHandle) -> Value {
         .unwrap_or_default()
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct Pasted {
+    name: String,
+    data: String,
+}
+/// 20 MB of files, in base64.
+const PASTED: usize = 28 * 1024 * 1024;
+
 #[tauri::command]
-pub fn focus_say(app: AppHandle, text: String) -> Result<(), String> {
-    if text.trim().is_empty() || text.len() > 48_000 {
+pub fn focus_say(app: AppHandle, text: String, files: Vec<Pasted>) -> Result<(), String> {
+    if (text.trim().is_empty() && files.is_empty()) || text.len() > 48_000 {
         return Err("Write something shorter.".into());
     }
-    app.emit_to("main", "focus-say", text)
+    let size: usize = files
+        .iter()
+        .map(|file| file.name.len() + file.data.len())
+        .sum();
+    if files.len() > 10 || size > PASTED {
+        return Err("The files are too large.".into());
+    }
+    app.emit_to("main", "focus-say", json!({ "text": text, "files": files }))
         .map_err(|_| "Could not pass the message on.".into())
 }
 
@@ -315,6 +345,25 @@ pub fn focus_act(app: AppHandle, action: String, id: Option<String>) -> Result<(
         set(&app, false);
     }
     Ok(())
+}
+
+/// The menu under the right button.
+#[tauri::command]
+pub fn focus_menu(window: WebviewWindow, conversation: bool) -> Result<(), String> {
+    let show = || -> tauri::Result<()> {
+        let item = |id, text, on| MenuItem::with_id(&window, id, text, on, None::<&str>);
+        let menu = Menu::with_items(
+            &window,
+            &[
+                &item("helper-close", "Close Focus mode", true)?,
+                &item("helper-conversation", "Open conversation", conversation)?,
+                &PredefinedMenuItem::separator(&window)?,
+                &item("helper-quit", "Quit Maxelle", true)?,
+            ],
+        )?;
+        menu.popup(window.as_ref().window())
+    };
+    show().map_err(|_| "Could not open the menu.".into())
 }
 
 /// Hands the keyboard back to the app the person was in.

@@ -35,7 +35,7 @@ test('the helper keeps one conversation and starts a new one after a long pause'
   await focus.say('Second');
   assert.deepEqual(said, ['|First', 'room1|Second']);
   assert.equal(focus.state().text, 'Done.');
-  await focus.say('Later', Date.now() + 3_600_000);
+  await focus.say('Later', [], Date.now() + 3_600_000);
   assert.equal(said[2], '|Later');
 });
 

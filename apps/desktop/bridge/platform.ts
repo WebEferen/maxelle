@@ -707,18 +707,28 @@ export async function webViewPicture(width: number): Promise<string> {
 }
 export const webViewForget = (): Promise<void> => callVoid('web_view_forget');
 
+/** A file pasted into the bar of Focus mode, base64. */
+export interface FocusFile {
+  name: string;
+  data: string;
+}
 /** What the floating helper shows. */
 export const focusState = (state: FocusState): Promise<void> => callVoid('focus_state', { state });
 export const focusVeil = (on: boolean): Promise<void> => callVoid('focus_veil', { on });
 export async function onFocus(handlers: {
   mode(on: boolean): void;
-  say(text: string): void;
+  say(text: string, files: FocusFile[]): void;
   act(action: string, id: string): void;
 }): Promise<void> {
   const listen = globalThis.__TAURI__?.event?.listen;
   await listen?.('focus-mode', ({ payload }) => handlers.mode(payload === true));
   await listen?.('focus-say', ({ payload }) => {
-    if (typeof payload === 'string') handlers.say(payload);
+    if (!record(payload) || typeof payload.text !== 'string') return;
+    const files = Array.isArray(payload.files) ? payload.files.filter(record) : [];
+    handlers.say(
+      payload.text,
+      files.map(({ name, data }) => ({ name: String(name), data: String(data) })),
+    );
   });
   await listen?.('focus-act', ({ payload }) => {
     if (record(payload) && typeof payload.action === 'string')

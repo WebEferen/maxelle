@@ -41,7 +41,7 @@ export interface Look {
 const route = (id: string) => '/v1/files/' + id;
 const nothing: Reading = { text: '', thumb: '', pictures: [] };
 
-function base64(data: Blob): Promise<string> {
+export function base64(data: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).replace(/^[^,]*,/, ''));

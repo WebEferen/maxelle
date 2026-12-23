@@ -11,6 +11,7 @@ import {
   assist,
   replyDraft,
   focusState,
+  type FocusFile,
   onFocus,
   plainReply,
   connectedTools,
@@ -156,7 +157,7 @@ import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
 import { previewReply, replyProblem } from './reply-error.js';
-import { FileShelf, pastedFiles, decodeText } from './files.js';
+import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
@@ -486,6 +487,7 @@ async function documentAction(action: string, id: string) {
   }
 }
 const homeBox = 'home';
+const focusBox = 'focus';
 const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
 const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
 ui.tray = trayOf;
@@ -1202,7 +1204,17 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
   if (respond) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
 }
 /** A message from the floating helper. Its conversation opens in the main window when asked for. */
-async function sayInFocus(known: string, text: string): Promise<string> {
+async function sayInFocus(
+  known: string,
+  text: string,
+  pasted: readonly FocusFile[],
+): Promise<string> {
+  shelf.add(
+    focusBox,
+    pasted.map(({ name, data }) => new File([fromBase64(data)], name)),
+  );
+  // The bar keeps nothing after sending, so a file that failed must not wait here for the next one.
+  const files = await shelf.ready(focusBox).finally(() => shelf.sent(focusBox));
   const roomId = known || core.newId();
   const mentions = core.mentionedAgents(store.current, text);
   await commit((s) => {
@@ -1210,10 +1222,10 @@ async function sayInFocus(known: string, text: string): Promise<string> {
       ? core.inviteAgents(s, roomId, mentions)
       : core.createRoom(s, {
           id: roomId,
-          title: text.replace(/\s+/g, ' ').slice(0, 80),
+          title: core.messageTitle({ text, files }).replace(/\s+/g, ' ').slice(0, 80),
           agentIds: [...new Set(['maxelle', ...mentions])],
         });
-    return core.addMessage(next, roomId, { role: 'user', text });
+    return core.addMessage(next, roomId, { role: 'user', text, files });
   });
   focusMode.follow(roomId);
   await requestReplies(roomId, mentions.length ? mentions : ['maxelle']);
@@ -2743,7 +2755,7 @@ async function init() {
       if (on) calls.end();
       focusMode.set(on);
     },
-    say: (text) => void focusMode.say(text),
+    say: (text, files) => void focusMode.say(text, files),
     act: (action, id) => void leaveFocus(action, id).catch(fail),
   });
   await onControlAnswer((answer) => void control.answer(answer).catch(fail));

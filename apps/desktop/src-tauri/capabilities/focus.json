@@ -9,6 +9,7 @@
     "allow-focus-say",
     "allow-focus-act",
     "allow-focus-rest",
+    "allow-focus-menu",
     "allow-control-banner-answer",
     "allow-voice-start",
     "allow-voice-stop",

@@ -32,6 +32,7 @@ fn main() {
         "focus_say",
         "focus_act",
         "focus_rest",
+        "focus_menu",
         "focus_veil",
         "web_view_state",
         "web_view_place",

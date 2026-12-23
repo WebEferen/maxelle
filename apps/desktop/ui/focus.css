@@ -295,6 +295,62 @@ body {
   padding: 4px 14px;
   font-size: 13px;
 }
+#files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 4px;
+  border-radius: 12px;
+  background: #ffffff14;
+}
+#files img {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+#files span {
+  overflow: hidden;
+  max-width: 220px;
+  padding-left: 4px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#files button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #e6e6e6;
+  cursor: pointer;
+}
+#files button:hover {
+  background: #ffffff1c;
+}
+#files button:focus-visible {
+  outline: 2px solid #fff;
+}
+#files svg {
+  width: 14px;
+  height: 14px;
+}
 .turn-line > span {
   white-space: nowrap;
 }
