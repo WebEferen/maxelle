@@ -153,7 +153,7 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
 #cloud-pane:not([data-large]) .web-answers {
   margin-left: auto;
 }
-.cloud-holder {
+#cloud-pane .cloud-holder {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -170,13 +170,12 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
   border-radius: 50%;
   background: #fff;
 }
+/* A quiet badge: the ring of the dot says the person is in control. */
 .cloud-holder[data-holder='you'] {
-  border-color: #fff;
-  background: #fff;
-  color: #111;
+  background: rgb(255 255 255 / 10%);
 }
 .cloud-holder[data-holder='you'] i {
-  background: #111;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 22%);
 }
 body[data-cloud-beside] .workspace-shell {
   margin-right: calc(100vw - var(--cloud-start));
