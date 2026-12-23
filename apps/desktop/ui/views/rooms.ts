@@ -521,11 +521,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           e(ownName(s, activeAgent)) +
           ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
           e(room.id) +
-          '"></span>' +
-          (ui.tools?.has(room.id)
-            ? '<small>Connected tools: ' + e(ui.tools.get(room.id)) + '</small>'
-            : '') +
-          '</div>'
+          '"></span></div>'
         : '') +
     (error && !busy ? replyError(error) : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +

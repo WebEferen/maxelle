@@ -181,7 +181,6 @@ const ui: UIState = {
   since: new Map<string, number>(),
   busy: new Map<string, string>(),
   errors: new Map<string, string>(),
-  tools: new Map<string, string>(),
   hasKey: false,
   source: null,
 };
@@ -1162,10 +1161,6 @@ async function requestReply(
   try {
     // A failure here must not block the reply.
     const connected = await connectedTools().catch(() => []);
-    if (connected.length && !recallId) {
-      ui.tools?.set(roomId, connected.map(({ name }) => name).join(', '));
-      refresh();
-    }
     const { provider, model, effort } = core.modelFor(store.current, agentId);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
@@ -1253,7 +1248,6 @@ async function requestReply(
     ui.errors.set(roomId, messageText(err));
   } finally {
     ui.busy.delete(roomId);
-    ui.tools?.delete(roomId);
     refresh();
   }
 }

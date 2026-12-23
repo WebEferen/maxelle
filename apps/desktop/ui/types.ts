@@ -35,7 +35,6 @@ export interface UIState {
   since?: Map<string, number>;
   busy: Map<string, string>;
   errors: Map<string, string>;
-  tools?: Map<string, string>;
   control?: { of(roomId: string): LiveControl | undefined };
   connects?: { of(messageId: string): ConnectProgress | undefined };
   look?(fileId: string): Look | undefined;
