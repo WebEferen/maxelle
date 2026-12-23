@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -11,7 +12,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReplies, useServices, useWorkspace } from '../../services/context';
+import type { Picked } from '../../logic/attachments';
 import { dayLabel } from '../../logic/views';
+import { Attached } from '../../ui/attached';
+import { ChatMenu, type ChatPage } from '../../ui/chat-menu';
 import { Composer } from '../../ui/composer';
 import { Button, Card, Empty, Line, Notice, Round } from '../../ui/controls';
 import { useKeyboardOpen } from '../../ui/floating';
@@ -36,6 +40,7 @@ export default function Chat() {
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardOpen();
   const [composer, setComposer] = useState(0);
+  const [menu, setMenu] = useState<ChatPage>();
 
   const room = workspace.rooms.find((entry) => entry.id === id);
   const fresh = id === 'new';
@@ -51,7 +56,7 @@ export default function Chat() {
   }, [room?.id, count]);
 
   // A new conversation replaces this screen, so going back does not return to an empty one.
-  const send = (text: string) => say(fresh ? '' : id, text, asked, fresh);
+  const send = (text: string, files: Picked[]) => say(fresh ? '' : id, text, asked, fresh, files);
 
   if (!room && !fresh)
     return (
@@ -75,15 +80,31 @@ export default function Chat() {
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/chats'))}
         />
         <Face agent={members[0]} size={38} />
-        <View style={{ flex: 1 }}>
+        {/* The title is a shortcut; the button beside it says what it does. */}
+        <Pressable
+          accessible={false}
+          onPress={() => room && setMenu('rename')}
+          style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+        >
           <T kind="heading" accessibilityRole="header" numberOfLines={1}>
             {room?.title ?? 'New conversation'}
           </T>
           <T kind="small" numberOfLines={1}>
             {members.map((member) => member.name).join(' and ')}
           </T>
-        </View>
+        </Pressable>
+        {room ? (
+          <Round icon="more" label="Conversation options" plain onPress={() => setMenu('menu')} />
+        ) : null}
       </View>
+      {room && menu ? (
+        <ChatMenu
+          room={room}
+          start={menu}
+          onClose={() => setMenu(undefined)}
+          onDeleted={() => router.replace('/chats')}
+        />
+      ) : null}
       <View style={{ flex: 1 }}>
         <ScrollView
           ref={scroll}
@@ -176,9 +197,14 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
   const now = useNow();
   if (message.role === 'user')
     return (
-      <View accessible accessibilityLabel={'You: ' + message.text} style={styles.mine}>
-        <T style={{ color: colors.inverse }}>{message.text}</T>
-      </View>
+      <>
+        {message.files?.length ? <Attached files={message.files} /> : null}
+        {message.text ? (
+          <View accessible accessibilityLabel={'You: ' + message.text} style={styles.mine}>
+            <T style={{ color: colors.inverse }}>{message.text}</T>
+          </View>
+        ) : null}
+      </>
     );
   const { plan } = message;
   return (

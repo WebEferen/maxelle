@@ -1,7 +1,10 @@
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { View } from 'react-native';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
+import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Screen } from '../ui/screen';
 import { SyncPanel } from '../ui/sync-panel';
 import { T } from '../ui/text';
@@ -13,6 +16,8 @@ export default function Settings() {
   const { keys, hideTitles } = usePhone();
   const { error, run } = useRun();
   const router = useRouter();
+  const plan = usePlan();
+  const [offer, setOffer] = useState(false);
 
   return (
     <Screen back title="Settings">
@@ -20,6 +25,20 @@ export default function Settings() {
         Model
       </T>
       <Model />
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <T kind="item" style={{ flex: 1 }}>
+            Your plan
+          </T>
+          <View>
+            <PlanBadge plan={plan} />
+          </View>
+        </View>
+        {plan === 'basic' ? (
+          <Button label="See Premium" kind="secondary" onPress={() => setOffer(true)} />
+        ) : null}
+      </Card>
+      {offer ? <PremiumSheet onClose={() => setOffer(false)} /> : null}
       <T kind="label" accessibilityRole="header">
         Account and sync
       </T>

@@ -10,18 +10,19 @@ import {
   needsIntro,
   type IntroStep,
 } from '../logic/onboarding';
-import { usePhone, useServices, useWorkspace } from '../services/context';
+import { useServices, useWorkspace } from '../services/context';
 import { Button, Round } from '../ui/controls';
 import { DotArt } from '../ui/dot-art';
 import { useReducedMotion } from '../ui/frame';
 import {
   AboutStep,
   AccountStep,
-  ModelStep,
+  HowStep,
   NameStep,
   NotifyStep,
   Step,
   Welcome,
+  WhereStep,
 } from '../ui/intro-steps';
 import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
@@ -32,7 +33,6 @@ type Place = 'welcome' | IntroStep | 'done';
 export default function Intro() {
   const { store } = useServices();
   const workspace = useWorkspace();
-  const { keys } = usePhone();
   const router = useRouter();
   const reduced = useReducedMotion();
   const [replay] = useState(() => !needsIntro(store.view.workspace));
@@ -41,15 +41,12 @@ export default function Intro() {
   const [name, setName] = useState<string>();
   const [about, setAbout] = useState<string>();
   const { place } = at;
-  // A saved key answers the model question, whether it was typed here or arrived by syncing.
-  const usable = (entry: Place) => entry !== 'model' || !keys.length;
-  const shown = asked.filter(usable);
-  const number = shown.indexOf(place as IntroStep) + 1;
+  const number = asked.indexOf(place as IntroStep) + 1;
   const order: Place[] = ['welcome', ...asked, 'done'];
 
   const forward = (list: Place[] = order) =>
-    setAt({ place: list.slice(list.indexOf(place) + 1).find(usable) ?? 'done', back: false });
-  const before = order.slice(0, order.indexOf(place)).reverse().find(usable);
+    setAt({ place: list[list.indexOf(place) + 1] ?? 'done', back: false });
+  const before = order[order.indexOf(place) - 1];
   const back = () => before && setAt({ place: before, back: true });
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -58,10 +55,6 @@ export default function Intro() {
     setAsked(next);
     forward(['welcome', ...next, 'done']);
   };
-
-  useEffect(() => {
-    if (place === 'model' && keys.length) forward();
-  }, [keys.length]);
 
   useEffect(() => {
     const handler = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -89,13 +82,13 @@ export default function Intro() {
         <View style={styles.progress}>
           {number ? (
             <>
-              <T kind="small">{`Step ${number} of ${shown.length}`}</T>
+              <T kind="small">{`Step ${number} of ${asked.length}`}</T>
               <View
                 style={styles.bars}
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               >
-                {shown.map((step, index) => (
+                {asked.map((step, index) => (
                   <View key={step} style={[styles.bar, index < number && styles.passed]} />
                 ))}
               </View>
@@ -123,8 +116,10 @@ export default function Intro() {
             onChange={setAbout}
             onDone={() => forward()}
           />
-        ) : place === 'model' ? (
-          <ModelStep onDone={() => forward()} />
+        ) : place === 'how' ? (
+          <HowStep onDone={() => forward()} />
+        ) : place === 'where' ? (
+          <WhereStep onDone={() => forward()} />
         ) : place === 'notify' ? (
           <NotifyStep onDone={() => forward()} />
         ) : (

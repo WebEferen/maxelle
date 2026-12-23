@@ -1,0 +1,134 @@
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Linking, Pressable, View } from 'react-native';
+import { attachmentLimits, type Picked } from '../logic/attachments';
+import { isProvider, providers } from '../logic/provider';
+import { usePhone, useServices, useWorkspace } from '../services/context';
+import { Button, Notice, Round } from './controls';
+import { MenuRow } from './menu-row';
+import { ModelChoice } from './model-choice';
+import { pickFiles, pickPhotos, takePhoto } from './pick';
+import { Face } from './portrait';
+import { Sheet } from './sheet';
+import { T } from './text';
+import { useRun } from './use-run';
+
+const titles = { menu: 'Add', model: 'Model', agents: 'Mention an agent' } as const;
+
+/** What the round plus button of a message field opens. */
+export function AddMenu({
+  count,
+  onFiles,
+  onMention,
+  onClose,
+}: {
+  /** Files already on the message. */
+  count: number;
+  onFiles: (found: Picked[]) => void;
+  onMention: (name: string) => void;
+  onClose: () => void;
+}) {
+  const services = useServices();
+  const workspace = useWorkspace();
+  const { keys } = usePhone();
+  const router = useRouter();
+  const { error, run } = useRun();
+  const [page, setPage] = useState<keyof typeof titles>('menu');
+  const [refused, setRefused] = useState(false);
+  const { provider, model } = workspace.settings;
+
+  const take = (pick: () => Promise<Picked[] | undefined>) =>
+    void run(async () => {
+      setRefused(false);
+      // The sheet stays up while the system picker is over it, or iOS drops the picker.
+      const found = await pick();
+      if (!found) return setRefused(true);
+      if (found.length) {
+        onFiles(found);
+        onClose();
+      }
+    });
+  const go = (path: '/add' | '/settings') => {
+    onClose();
+    router.push(path);
+  };
+
+  return (
+    <Sheet corner onClose={onClose}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {page === 'menu' ? null : (
+          <Round icon="left" label="Back to the menu" plain onPress={() => setPage('menu')} />
+        )}
+        <T kind="heading" accessibilityRole="header">
+          {titles[page]}
+        </T>
+      </View>
+      {page === 'menu' ? (
+        <>
+          <MenuRow
+            icon="image"
+            title="Photos"
+            onPress={() => take(() => pickPhotos(attachmentLimits.count - count))}
+          />
+          <MenuRow icon="camera" title="Camera" onPress={() => take(takePhoto)} />
+          <MenuRow icon="note" title="Files" onPress={() => take(pickFiles)} />
+          <MenuRow
+            icon="settings"
+            title="Model"
+            next
+            note={
+              isProvider(provider) && keys.includes(provider)
+                ? `${providers[provider].label}, ${model}`
+                : keys.length
+                  ? 'None chosen'
+                  : 'No key on this phone'
+            }
+            onPress={() => setPage('model')}
+          />
+          <MenuRow icon="user" title="Mention an agent" next onPress={() => setPage('agents')} />
+          <MenuRow icon="calendar" title="Add to plan" onPress={() => go('/add')} />
+        </>
+      ) : page === 'model' ? (
+        <ModelChoice
+          current={workspace.settings}
+          saved={keys}
+          onChoose={(id, name) => void run(() => services.useProvider(id, name))}
+          onAddKey={() => go('/settings')}
+        />
+      ) : (
+        workspace.agents.map((agent) => (
+          <Pressable
+            key={agent.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${agent.name}, ${agent.role}`}
+            onPress={() => {
+              onMention(agent.name);
+              onClose();
+            }}
+            style={({ pressed }) => [
+              { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Face agent={agent} size={34} />
+            <View style={{ flex: 1 }}>
+              <T kind="item">{agent.name}</T>
+              <T kind="small">{agent.role}</T>
+            </View>
+          </Pressable>
+        ))
+      )}
+      {refused ? (
+        <>
+          <Notice text="Maxelle may not use the camera. Allow it in the settings of your phone." />
+          <Button
+            label="Open settings"
+            kind="secondary"
+            onPress={() => void Linking.openSettings()}
+          />
+        </>
+      ) : null}
+      <Notice text={error} />
+    </Sheet>
+  );
+}

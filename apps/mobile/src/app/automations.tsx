@@ -1,9 +1,11 @@
 import { enableAutomation, nextRun, type Automation } from '@maxelle/core';
 import { useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useCloud, useServices, useWorkspace } from '../services/context';
 import { clockTime, dayKey, dayLabel, daysText } from '../logic/views';
 import { Button, Card, Empty, Line, Notice, Round, Row } from '../ui/controls';
+import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Face } from '../ui/portrait';
 import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
@@ -18,6 +20,8 @@ export default function Automations() {
   const router = useRouter();
   const now = useNow();
   const { error, run } = useRun();
+  const plan = usePlan();
+  const [offer, setOffer] = useState(false);
   const items = workspace.automations ?? [];
   const add = () => router.push('/automation');
 
@@ -107,12 +111,29 @@ export default function Automations() {
           <Button label="New automation" onPress={add} />
         </Empty>
       )}
+      {plan === 'basic' ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Run them with your computer off, Premium"
+          onPress={() => setOffer(true)}
+          style={({ pressed }) => [styles.offer, pressed && { opacity: 0.7 }]}
+        >
+          <T kind="note" style={{ flex: 1 }}>
+            Run them with your computer off
+          </T>
+          <View>
+            <PlanBadge plan="premium" />
+          </View>
+        </Pressable>
+      ) : null}
+      {offer ? <PremiumSheet onClose={() => setOffer(false)} /> : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  offer: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   open: {
     flex: 1,
     flexDirection: 'row',

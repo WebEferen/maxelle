@@ -30,9 +30,16 @@
       "expo-notifications",
       "expo-web-browser",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-camera",
         {
-          "cameraPermission": "Maxelle uses the camera to scan the sync code from your computer.",
+          "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }

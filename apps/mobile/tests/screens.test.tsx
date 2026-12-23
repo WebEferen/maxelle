@@ -20,7 +20,7 @@ const press = async (name: string | RegExp) => {
 describe('an empty phone', () => {
   test('says what is empty and what is missing', async () => {
     await open(fakePlatform({ workspace: used() }).services);
-    expect(screen.getByRole('button', { name: /^Add a model key/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Write your first message/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Not syncing/ })).toBeTruthy();
   });
 

@@ -1,6 +1,14 @@
-import { setSettings, type Workspace } from '@maxelle/core';
+import {
+  assistantOf,
+  droppedFiles,
+  setSettings,
+  type MessageFile,
+  type Workspace,
+} from '@maxelle/core';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
+import type { FileStore, Picked } from '../logic/attachments';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
+import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, providers, type Options, type ProviderId } from '../logic/provider';
 import { alarms, type Alarm } from '../logic/reminders';
 import { Replier } from '../logic/replier';
@@ -23,6 +31,7 @@ export interface Platform {
   authorize: AccountOptions['authorize'];
   random: AccountOptions['random'];
   fetch: Options['fetch'];
+  files: FileStore;
   clientId: string;
   redirectUri: string;
   visible(): boolean;
@@ -34,6 +43,8 @@ export interface PhoneState {
   hideTitles: boolean;
   /** The person closed the list of first steps on Home. */
   stepsDismissed: boolean;
+  /** Where the person wants the agents to work, chosen in the introduction. */
+  works: Works;
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
@@ -45,7 +56,7 @@ const validKey = /^[\x21-\x7e]{12,400}$/;
 export function createServices(platform: Platform) {
   const store = new PhoneStore(platform.storage);
   const key = (provider: ProviderId) => platform.secrets.get(keyName(provider));
-  const replier = new Replier({ store, key, fetch: platform.fetch });
+  const replier = new Replier({ store, key, fetch: platform.fetch, files: platform.files });
   const account: Account = createAccount({
     clientId: platform.clientId,
     redirectUri: platform.redirectUri,
@@ -70,10 +81,17 @@ export function createServices(platform: Platform) {
     };
   };
 
-  let state: PhoneState = { keys: [], hideTitles: false, stepsDismissed: false };
+  let state: PhoneState = {
+    keys: [],
+    hideTitles: false,
+    stepsDismissed: false,
+    works: 'computer',
+  };
   const savePrefs = (patch: Partial<PhoneState>) => {
-    const { hideTitles, stepsDismissed } = { ...state, ...patch };
-    return platform.storage.write({ [prefsKey]: JSON.stringify({ hideTitles, stepsDismissed }) });
+    const { hideTitles, stepsDismissed, works } = { ...state, ...patch };
+    return platform.storage.write({
+      [prefsKey]: JSON.stringify({ hideTitles, stepsDismissed, works }),
+    });
   };
   const phone = listeners(() => state);
   const publish = (patch: Partial<PhoneState>) => {
@@ -159,11 +177,18 @@ export function createServices(platform: Platform) {
       keys,
       hideTitles: prefs.hideTitles === true,
       stepsDismissed: prefs.stepsDismissed === true,
+      works: prefs.works === 'phone' ? 'phone' : 'computer',
     });
+    // Someone who already uses the app never gets the introduction, also after deleting everything.
+    const { workspace } = store.view;
+    if (!needsIntro(workspace) && !assistantOf(workspace).onboardedAt)
+      await store.update(finishIntro);
     let last = store.view.workspace;
     store.subscribe(() => {
       if (store.view.workspace === last) return;
+      const gone = droppedFiles(last, store.view.workspace);
       last = store.view.workspace;
+      if (gone.length) platform.files.remove(gone);
       sync.soon();
       void remind();
     });
@@ -185,6 +210,16 @@ export function createServices(platform: Platform) {
     },
     start,
     remind,
+    files: platform.files,
+    async attach(picked: readonly Picked[]): Promise<MessageFile[]> {
+      const kept: MessageFile[] = [];
+      for (const { uri, name, size } of picked) {
+        const file = { id: platform.files.id(), name, size };
+        await platform.files.keep(file, uri);
+        kept.push(file);
+      }
+      return kept;
+    },
     encrypted: () => platform.encrypted(),
     remindersAvailable: platform.notifier.available,
     syncAvailable: platform.clientId !== '',
@@ -227,6 +262,10 @@ export function createServices(platform: Platform) {
       await savePrefs({ hideTitles });
       publish({ hideTitles });
       await remind();
+    },
+    async setWorks(works: Works): Promise<void> {
+      await savePrefs({ works });
+      publish({ works });
     },
     async dismissSteps(): Promise<void> {
       await savePrefs({ stepsDismissed: true });

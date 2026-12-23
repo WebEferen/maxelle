@@ -2,6 +2,7 @@ import {
   agendaForDay,
   agentWork,
   reminders,
+  messageTitle,
   unreadCount,
   type Room,
   type Workspace,
@@ -60,7 +61,7 @@ export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
           text.toLocaleLowerCase().includes(wanted),
         ),
     )
-    .sort((a, b) => lastAt(b).localeCompare(lastAt(a)))
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || lastAt(b).localeCompare(lastAt(a)))
     .map((room) => {
       const last = room.messages.at(-1);
       const author = !last ? '' : last.role === 'user' ? 'You' : name(last.agentId);
@@ -68,7 +69,9 @@ export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
         id: room.id,
         title: room.title,
         agentId: room.agentIds[0] ?? '',
-        preview: last ? `${author}: ${last.text.replace(/\s+/g, ' ')}` : 'Nothing said yet',
+        preview: last
+          ? `${author}: ${messageTitle(last).replace(/\s+/g, ' ')}`
+          : 'Nothing said yet',
         at: lastAt(room),
         unread: unreadCount(room) > 0,
       };

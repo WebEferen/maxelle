@@ -36,7 +36,17 @@ export function fakePlatform({
       },
     };
   });
+  const bytes = new Map<string, string>();
+  let ids = 0;
   const platform: Platform = {
+    files: {
+      id: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
+      keep: async (file, uri) => void bytes.set(file.id, uri),
+      base64: async (file) => (bytes.has(file.id) ? 'QUJD' : null),
+      text: async (file) => (bytes.has(file.id) ? 'the text' : null),
+      uri: (file) => bytes.get(file.id) ?? null,
+      remove: (gone) => gone.forEach((id) => bytes.delete(id)),
+    },
     storage: {
       read: async (key) => stored.get(key) ?? null,
       write: async (entries) => {
@@ -63,7 +73,7 @@ export function fakePlatform({
     redirectUri: 'maxelle://sign-in',
     visible: () => true,
   };
-  return { platform, services: createServices(platform), stored, secrets, alarms, fetch };
+  return { platform, services: createServices(platform), stored, secrets, alarms, fetch, bytes };
 }
 
 const two = (value: number) => String(value).padStart(2, '0');

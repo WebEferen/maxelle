@@ -1,0 +1,26 @@
+import type { FileStore } from '../logic/attachments';
+
+/** The browser preview keeps files only while the page is open. */
+const kept = new Map<string, { url: string; blob: Blob }>();
+
+const asUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+export const files: FileStore = {
+  id: () => crypto.randomUUID(),
+  async keep(file, uri) {
+    const blob = await (await fetch(uri)).blob();
+    kept.set(file.id, { url: await asUrl(blob), blob });
+  },
+  base64: async (file) => kept.get(file.id)?.url.split(',')[1] ?? null,
+  text: async (file) => (await kept.get(file.id)?.blob.text()) ?? null,
+  uri: (file) => kept.get(file.id)?.url ?? null,
+  remove(ids) {
+    for (const id of ids) kept.delete(id);
+  },
+};

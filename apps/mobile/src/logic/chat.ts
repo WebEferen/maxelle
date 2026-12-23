@@ -5,14 +5,16 @@ import {
   extractPlan,
   inviteAgents,
   mentionedAgents,
+  messageTitle,
   newId,
   planInstruction,
   proposePlan,
   type Agent,
+  type MessageFile,
   type Room,
   type Workspace,
 } from '@maxelle/core';
-import type { Turn } from './provider.js';
+import type { Part, Turn } from './provider.js';
 
 /** Characters of conversation that go with one message, as on the desktop. */
 const historyLimit = 18_000;
@@ -22,6 +24,7 @@ export function replyContext(
   room: Room,
   agent: Agent,
   now = new Date(),
+  files: ReadonlyMap<string, Part> = new Map(),
 ): { system: string; messages: Turn[] } {
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
@@ -42,10 +45,19 @@ export function replyContext(
         ? workspace.agents.find((person) => person.id === message.agentId)?.name
         : '';
     const content = (author ? author + ': ' : '') + message.text;
-    if (!content.trim()) continue;
+    const attached: Part[] = (message.role === 'user' ? (message.files ?? []) : []).map(
+      (file) =>
+        files.get(file.id) ?? { type: 'text', text: `[The file ${file.name} was not included]` },
+    );
+    if (!content.trim() && !attached.length) continue;
     if (messages.length && content.length > budget) break;
     const excerpt = content.slice(-budget);
-    messages.unshift({ role: message.role, content: excerpt });
+    messages.unshift({
+      role: message.role,
+      content: attached.length
+        ? [...attached, ...(excerpt.trim() ? [{ type: 'text' as const, text: excerpt }] : [])]
+        : excerpt,
+    });
     budget -= excerpt.length;
     if (!budget) break;
   }
@@ -60,6 +72,7 @@ export function say(
   roomId: string,
   text: string,
   agentId = 'maxelle',
+  files: MessageFile[] = [],
 ): { workspace: Workspace; roomId: string; answering: string[] } {
   const mentions = mentionedAgents(workspace, text);
   const id = roomId || newId();
@@ -72,10 +85,10 @@ export function say(
       : workspace
     : createRoom(workspace, {
         id,
-        title: text.replace(/\s+/g, ' ').trim().slice(0, 80),
+        title: messageTitle({ text, files }).replace(/\s+/g, ' ').trim().slice(0, 80),
         agentIds: mentions.length ? mentions : [first],
       });
-  next = addMessage(next, id, { role: 'user', text });
+  next = addMessage(next, id, { role: 'user', text, ...(files.length ? { files } : {}) });
   const room = next.rooms.find((entry) => entry.id === id)!;
   const last = room.messages.findLast((message) => message.role === 'assistant')?.agentId;
   const usual = last && room.agentIds.includes(last) ? last : room.agentIds[0]!;

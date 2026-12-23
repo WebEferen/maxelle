@@ -3,6 +3,7 @@ import { fetch } from 'expo/fetch';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState } from 'react-native';
 import { cloud } from '../../../../packages/sync/cloud';
+import { files } from './files';
 import { notifier } from './notifier';
 import { secrets } from './secrets';
 import type { Platform } from './services';
@@ -13,6 +14,7 @@ export const platform: Platform = {
   encrypted,
   secrets,
   notifier,
+  files,
   async authorize(url, redirectUri) {
     const result = await WebBrowser.openAuthSessionAsync(url, redirectUri);
     return result.type === 'success' ? result.url : undefined;

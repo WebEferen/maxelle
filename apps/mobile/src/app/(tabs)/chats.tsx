@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useWorkspace } from '../../services/context';
 import { chatRows, listTime } from '../../logic/views';
+import { ChatMenu, chatActions, useChatToggle, type ChatPage } from '../../ui/chat-menu';
 import { Button, Empty, Field, Line, Round } from '../../ui/controls';
 import { Face } from '../../ui/portrait';
 import { Screen } from '../../ui/screen';
@@ -16,6 +17,9 @@ export default function Chats() {
   const now = useNow();
   const [search, setSearch] = useState('');
   const rows = chatRows(workspace, search);
+  const toggle = useChatToggle();
+  const [menu, setMenu] = useState<{ id: string; page: ChatPage }>();
+  const chosen = workspace.rooms.find((room) => room.id === menu?.id);
   const start = () => router.push({ pathname: '/chat/[id]', params: { id: 'new' } });
 
   return (
@@ -43,6 +47,8 @@ export default function Chats() {
       <View>
         {rows.map((row, index) => {
           const agent = workspace.agents.find((entry) => entry.id === row.agentId);
+          const room = workspace.rooms.find((entry) => entry.id === row.id)!;
+          const marks = [room.pinned ? 'Pinned' : '', room.muted ? 'Muted' : ''].filter(Boolean);
           return (
             <View key={row.id}>
               {index ? <Line /> : null}
@@ -50,6 +56,7 @@ export default function Chats() {
                 accessibilityRole="button"
                 accessibilityLabel={[
                   row.title,
+                  ...marks,
                   row.unread ? 'unread' : '',
                   listTime(row.at, now),
                   row.preview,
@@ -57,6 +64,12 @@ export default function Chats() {
                   .filter(Boolean)
                   .join(', ')}
                 onPress={() => router.push({ pathname: '/chat/[id]', params: { id: row.id } })}
+                onLongPress={() => setMenu({ id: row.id, page: 'menu' })}
+                accessibilityActions={chatActions(room)}
+                onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                  if (actionName === 'pin' || actionName === 'mute') void toggle(room, actionName);
+                  else setMenu({ id: row.id, page: actionName as ChatPage });
+                }}
                 style={styles.row}
               >
                 <Face agent={agent} size={48} />
@@ -69,7 +82,7 @@ export default function Chats() {
                   </T>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 7 }}>
-                  <T kind="small">{listTime(row.at, now)}</T>
+                  <T kind="small">{[...marks, listTime(row.at, now)].join(' · ')}</T>
                   {row.unread ? <View style={styles.dot} /> : null}
                 </View>
               </Pressable>
@@ -77,6 +90,9 @@ export default function Chats() {
           );
         })}
       </View>
+      {chosen && menu ? (
+        <ChatMenu room={chosen} start={menu.page} onClose={() => setMenu(undefined)} />
+      ) : null}
     </Screen>
   );
 }

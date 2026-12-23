@@ -19,9 +19,13 @@ export const providers = {
 export type ProviderId = keyof typeof providers;
 export const isProvider = (value: string): value is ProviderId => Object.hasOwn(providers, value);
 
+export type Part =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mediaType: string; data: string }
+  | { type: 'pdf'; name: string; data: string };
 export interface Turn {
   role: 'user' | 'assistant';
-  content: string;
+  content: string | Part[];
 }
 export interface Request {
   provider: ProviderId;
@@ -41,7 +45,32 @@ const limit = 512_000;
 /** Models that can hand a refused request to another model on the server. */
 const withFallback = /^claude-(?:fable-5|opus-5|sonnet-5-[56])/;
 
-function body({ provider, model, system, messages }: Request) {
+/** The shape each company takes a file in. */
+function wire(provider: ProviderId, { role, content }: Turn) {
+  if (typeof content === 'string') return { role, content };
+  return {
+    role,
+    content: content.map((part) => {
+      if (part.type === 'text') return part;
+      const url = () =>
+        `data:${part.type === 'image' ? part.mediaType : 'application/pdf'};base64,${part.data}`;
+      if (provider === 'openai')
+        return part.type === 'image'
+          ? { type: 'image_url', image_url: { url: url() } }
+          : { type: 'file', file: { filename: part.name, file_data: url() } };
+      return part.type === 'image'
+        ? { type: 'image', source: { type: 'base64', media_type: part.mediaType, data: part.data } }
+        : {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: part.data },
+            title: part.name,
+          };
+    }),
+  };
+}
+
+function body({ provider, model, system, messages: turns }: Request) {
+  const messages = turns.map((turn) => wire(provider, turn));
   if (provider === 'openai')
     return {
       model,
@@ -72,7 +101,9 @@ function headers({ provider, key, model }: Request): Record<string, string> {
 }
 
 /** Messages never carry what the provider answered, which can repeat parts of the request. */
-function refused(status: number, label: string): string {
+function refused(status: number, label: string, files: boolean): string {
+  if (files && (status === 400 || status === 413 || status === 415 || status === 422))
+    return `${label} did not accept this request. The model may not take these files: try another model, or remove them.`;
   if (status === 401 || status === 403)
     return `${label} did not accept the key. Check it in Settings.`;
   if (status === 404) return `${label} does not know this model. Check its name in Settings.`;
@@ -112,7 +143,12 @@ export async function streamReply(request: Request, options: Options): Promise<s
         : `${label} could not be reached. Check your connection.`,
     );
   }
-  if (!response.ok) throw new Error(refused(response.status, label));
+  if (!response.ok) {
+    const files = request.messages.some(
+      ({ content }) => typeof content !== 'string' && content.some(({ type }) => type !== 'text'),
+    );
+    throw new Error(refused(response.status, label, files));
+  }
   if (!response.body) throw new Error(`${label} sent no reply.`);
 
   let text = '';

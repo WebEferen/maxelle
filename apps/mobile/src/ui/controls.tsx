@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -60,6 +60,7 @@ export function Round({
   solid = false,
   plain = false,
   disabled = false,
+  ref,
 }: {
   icon: IconName;
   label: string;
@@ -67,9 +68,11 @@ export function Round({
   solid?: boolean;
   plain?: boolean;
   disabled?: boolean;
+  ref?: Ref<ComponentRef<typeof View>>;
 }) {
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}

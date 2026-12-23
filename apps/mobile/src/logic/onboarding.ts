@@ -1,7 +1,17 @@
 import { assistantOf, patchAssistant, type Workspace } from '@maxelle/core';
 
-export type IntroStep = 'account' | 'name' | 'about' | 'model' | 'notify';
-export const introSteps: readonly IntroStep[] = ['account', 'name', 'about', 'model', 'notify'];
+export type IntroStep = 'account' | 'name' | 'about' | 'how' | 'where' | 'notify';
+export const introSteps: readonly IntroStep[] = [
+  'account',
+  'name',
+  'about',
+  'how',
+  'where',
+  'notify',
+];
+
+/** Where the person wants the agents to work when they write from this phone. */
+export type Works = 'computer' | 'phone';
 
 /** `onboardedAt` does not sync, so finishing is remembered on each phone by itself. */
 export const needsIntro = (workspace: Workspace): boolean =>
@@ -28,10 +38,16 @@ export interface FirstStep {
 
 export function firstSteps(
   workspace: Workspace,
-  phone: { keys: readonly string[]; syncing: boolean; syncAvailable: boolean },
+  phone: { keys: readonly string[]; syncing: boolean; syncAvailable: boolean; works: Works },
 ): FirstStep[] {
-  const steps: FirstStep[] = [
-    { id: 'key', title: 'Add a model key', done: phone.keys.length > 0 },
+  const sync: FirstStep[] = phone.syncAvailable
+    ? [{ id: 'sync', title: 'Turn on syncing', done: phone.syncing }]
+    : [];
+  const own = phone.works === 'phone';
+  return [
+    ...(own
+      ? [{ id: 'key' as const, title: 'Add a model key', done: phone.keys.length > 0 }]
+      : sync),
     {
       id: 'message',
       title: 'Write your first message',
@@ -42,8 +58,6 @@ export function firstSteps(
       title: 'Add something to your plan',
       done: workspace.tasks.length + workspace.events.length > 0,
     },
+    ...(own ? sync : []),
   ];
-  if (phone.syncAvailable)
-    steps.push({ id: 'sync', title: 'Turn on syncing', done: phone.syncing });
-  return steps;
 }

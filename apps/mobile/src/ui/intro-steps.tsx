@@ -3,15 +3,19 @@ import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from '
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Pressable,
+  StyleSheet,
   useWindowDimensions,
   View,
   type Text,
 } from 'react-native';
-import { useCloud, usePhone, useServices, useWorkspace } from '../services/context';
+import { planNames, premium, type Plan } from '../../../../packages/sync/plan';
+import type { Works } from '../logic/onboarding';
+import { useCloud, useServices, useWorkspace } from '../services/context';
 import { Button, Field, Notice } from './controls';
 import { DotArt } from './dot-art';
-import { Model } from './model';
 import { PixelPortrait } from './pixel-portrait';
+import { PlanBadge, PremiumSheet, usePlan } from './plan';
 import { EnterCode } from './sync-panel';
 import { T } from './text';
 import { colors } from './theme';
@@ -259,25 +263,120 @@ export function AboutStep({
   );
 }
 
-export function ModelStep({ onDone }: { onDone: () => void }) {
-  const { keys } = usePhone();
-  // On a short phone the key card needs the room the drawing would take.
-  const tall = useWindowDimensions().height >= 700;
+export function HowStep({ onDone }: { onDone: () => void }) {
+  return (
+    <Step
+      art={<DotArt drawing="link" />}
+      title="How Maxelle thinks"
+      lead="When your computer is on, your agents answer through it, with the model you use there. When it is off, they can work on a cloud computer, or on this phone with your own key."
+      actions={<Button label="Continue" onPress={onDone} />}
+    />
+  );
+}
+
+export function WhereStep({ onDone }: { onDone: () => void }) {
+  const services = useServices();
+  const plan = usePlan();
+  const [choice, setChoice] = useState<Works | 'cloud'>(() => services.phone.snapshot().works);
+  const [offer, setOffer] = useState(false);
+  const [looked, setLooked] = useState(false);
+  const { error, run } = useRun();
+  // With the three choices a shorter phone has no room for a drawing.
+  const tall = useWindowDimensions().height >= 800;
+  const owned = plan === 'premium';
   return (
     <Step
       art={tall ? <DotArt drawing="orb" /> : null}
-      title="Add your model key"
-      lead="Without a key the agents cannot reply on this phone. Tasks and your calendar work without it."
+      title="Where should your agents work?"
       actions={
         <Button
-          label={keys.length ? 'Continue' : 'Skip for now'}
-          kind={keys.length ? 'primary' : 'ghost'}
-          onPress={onDone}
+          label="Continue"
+          onPress={() =>
+            void run(async () => {
+              await services.setWorks(choice === 'phone' ? 'phone' : 'computer');
+              onDone();
+            })
+          }
         />
       }
     >
-      <Model />
+      <View accessibilityRole="radiogroup" style={{ gap: 8 }}>
+        <Choice
+          title="On my computer"
+          plan="basic"
+          text="Free. Works while your computer is on."
+          chosen={choice === 'computer'}
+          onPress={() => setChoice('computer')}
+        />
+        <Choice
+          title="On their own cloud computer"
+          plan="premium"
+          text={
+            owned
+              ? 'Works while your computer is off.'
+              : looked
+                ? 'You can turn this on when Premium opens.'
+                : `Works while your computer is off. ${premium.price}, not open yet.`
+          }
+          chosen={choice === 'cloud'}
+          onPress={() => (owned ? setChoice('cloud') : setOffer(true))}
+        />
+        <Choice
+          title="On this phone, with my own key"
+          plan="basic"
+          text="Add an OpenAI or Anthropic key later in Settings."
+          chosen={choice === 'phone'}
+          onPress={() => setChoice('phone')}
+        />
+      </View>
+      <Notice text={error} />
+      {offer ? (
+        <PremiumSheet
+          onClose={() => {
+            setOffer(false);
+            setLooked(true);
+            setChoice('computer');
+          }}
+        />
+      ) : null}
     </Step>
+  );
+}
+
+function Choice({
+  title,
+  plan,
+  text,
+  chosen,
+  onPress,
+}: {
+  title: string;
+  plan: Plan;
+  text: string;
+  chosen: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: chosen }}
+      accessibilityLabel={`${title}, ${planNames[plan]}. ${text}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.choice,
+        chosen && styles.chosen,
+        pressed && { opacity: 0.75 },
+      ]}
+    >
+      <View style={[styles.radio, chosen && { borderColor: colors.ink }]}>
+        {chosen ? <View style={styles.dot} /> : null}
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <T kind="item">{title}</T>
+        <T kind="small">{text}</T>
+        <PlanBadge plan={plan} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -321,3 +420,27 @@ export function NotifyStep({ onDone }: { onDone: () => void }) {
     </Step>
   );
 }
+
+const styles = StyleSheet.create({
+  choice: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.soft,
+  },
+  chosen: { borderColor: colors.ink },
+  radio: {
+    width: 20,
+    height: 20,
+    marginTop: 1,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#9a9a9a',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.ink },
+});

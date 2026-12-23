@@ -1,4 +1,5 @@
 import type { Workspace } from '@maxelle/core';
+import { loadParts, type FileStore } from './attachments.js';
 import { keepReply, replyContext, visibleDraft } from './chat.js';
 import { isProvider, streamReply, type Options, type ProviderId } from './provider.js';
 import type { PhoneStore } from './store.js';
@@ -23,6 +24,7 @@ export interface ReplierOptions {
   key(provider: ProviderId): Promise<string | null>;
   fetch: Options['fetch'];
   now?: () => Date;
+  files?: FileStore;
 }
 
 const noKey =
@@ -84,8 +86,10 @@ export class Replier {
     const key = isProvider(provider) ? await this.options.key(provider) : null;
     if (!isProvider(provider) || !key) throw new Error(noKey);
     this.set(roomId, { replying: { agentId, draft: '' } });
+    const { files } = this.options;
+    const loaded = files ? await loadParts(room.messages.slice(-32), files) : undefined;
     const reply = await streamReply(
-      { provider, model, key, ...replyContext(workspace, room, agent, now()) },
+      { provider, model, key, ...replyContext(workspace, room, agent, now(), loaded) },
       {
         fetch: this.options.fetch,
         signal,

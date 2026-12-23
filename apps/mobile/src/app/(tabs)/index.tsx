@@ -20,7 +20,7 @@ import { useSay } from '../../ui/use-say';
 export default function Home() {
   const workspace = useWorkspace();
   const cloud = useCloud();
-  const { keys, stepsDismissed } = usePhone();
+  const { keys, works, stepsDismissed } = usePhone();
   const services = useServices();
   const router = useRouter();
   const say = useSay();
@@ -36,6 +36,7 @@ export default function Home() {
     keys,
     syncing: cloud.state === 'on',
     syncAvailable: services.syncAvailable,
+    works,
   });
   const starting = !stepsDismissed;
   // The portrait has an empty margin of its own, so it may be a little taller than its space.
@@ -71,7 +72,10 @@ export default function Home() {
           {keyboard || !starting ? null : (
             <FirstSteps steps={steps} onHide={() => void services.dismissSteps()} />
           )}
-          <Composer placeholder="Message Maxelle" onSend={(text) => say('', text)} />
+          <Composer
+            placeholder="Message Maxelle"
+            onSend={(text, files) => say('', text, undefined, false, files)}
+          />
         </View>
       }
     >

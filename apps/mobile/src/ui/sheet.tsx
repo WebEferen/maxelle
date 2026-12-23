@@ -8,13 +8,27 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import Animated, { Keyframe, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from './frame';
 import { Surface } from './surface';
 
+const grow = new Keyframe({
+  0: { opacity: 0, transform: [{ translateX: -90 }, { translateY: 110 }, { scale: 0.4 }] },
+  100: { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] },
+});
+
 /** A glass panel from the bottom. A tap outside, Escape and the back gesture close it. */
-export function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function Sheet({
+  onClose,
+  children,
+  corner = false,
+}: {
+  onClose: () => void;
+  children: ReactNode;
+  /** A narrow menu that grows from the lower left. */
+  corner?: boolean;
+}) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
   return (
@@ -32,8 +46,12 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
         <Animated.View
           accessibilityViewIsModal
           onAccessibilityEscape={onClose}
-          entering={reduced ? undefined : SlideInDown.duration(260)}
-          style={[styles.panel, { paddingBottom: Math.max(insets.bottom, 10) }]}
+          entering={reduced ? undefined : (corner ? grow : SlideInDown).duration(260)}
+          style={[
+            styles.panel,
+            corner && styles.corner,
+            { paddingBottom: Math.max(insets.bottom, 10) },
+          ]}
         >
           <Surface radius={30}>
             <ScrollView
@@ -56,6 +74,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   outside: { flexGrow: 1, minHeight: 60 },
   panel: { paddingHorizontal: 10, maxHeight: '85%' },
+  corner: { alignSelf: 'flex-start', width: '100%', maxWidth: 330 },
   fill: { flexGrow: 0, borderRadius: 29, backgroundColor: 'rgba(30, 30, 30, 0.92)' },
   body: { padding: 16, paddingTop: 10, gap: 6 },
   grip: {
