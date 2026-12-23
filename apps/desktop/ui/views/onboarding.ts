@@ -4,6 +4,7 @@ import { act, sourceNames } from './activity.js';
 import { learnableSources, switchRow } from './switches.js';
 import { modelChooser, providerNames, type ChooserState } from './models.js';
 import { micButton } from './mic.js';
+import { premiumRow } from './plan.js';
 import type { ModelDraft } from '../accounts.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
@@ -139,6 +140,11 @@ function summaryStep(draft: OnboardingDraft): string {
       draft.sources.map((source) => sourceNames[source]).join(', ') || 'Nothing',
     ) +
     '</dl>' +
+    premiumRow(
+      'basic',
+      'Want them to work while this computer is off?',
+      'You start on Basic, which is free. Premium adds a computer in the cloud.',
+    ) +
     footer(draft, next(first ? 'Start the conversation' : 'Finish'), false)
   );
 }

@@ -15,6 +15,7 @@ import {
   type SyncState,
   type Vault as ApiKeys,
 } from '../sync/engine.js';
+import { planOf, type Plan } from '../sync/plan.js';
 import { createCode, openKeys } from '../sync/seal.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -33,6 +34,7 @@ export interface AccountState {
   error: string;
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
+  plan: Plan;
   /** Tells which computer runs a synced automation. Stays the same after signing out. */
   device?: Device;
 }
@@ -212,8 +214,20 @@ export function createAccount({
       label: saved?.label ?? '',
       error,
       keys: read('keys') !== false,
+      plan: planOf(read('plan')),
       ...(here ? { device: here } : {}),
     };
+  }
+
+  /** Looked up at most once an hour. Without an answer the last known plan stays. */
+  let planChecked = 0;
+  async function plan(): Promise<Plan> {
+    if (Date.now() - planChecked > 60 * 60_000) {
+      planChecked = Date.now();
+      const answer = await call('GET', '/api/account').catch(() => undefined);
+      if (isObject(answer) && answer.plan !== undefined) write('plan', planOf(answer.plan));
+    }
+    return planOf(read('plan'));
   }
 
   /** Without a copy on the service this is the first device, so it makes the code. */
@@ -226,7 +240,7 @@ export function createAccount({
   }
 
   /** Tells the service when to wake the phone. What the reminder says is sealed. */
-  async function plan(workspace: Workspace): Promise<void> {
+  async function planAlerts(workspace: Workspace): Promise<void> {
     const now = new Date().toISOString();
     const next = reminders(workspace)
       .filter(({ at }) => at > now)
@@ -322,6 +336,7 @@ export function createAccount({
         return {
           ticket,
           changed,
+          plan: await plan(),
           ...(changed ? { workspace: result.workspace } : {}),
           ...(newKeys.length
             ? {
@@ -354,7 +369,7 @@ export function createAccount({
         write('state', state);
         pending = undefined;
         // The data is safe already. Reminders for the phone go again with the next change.
-        await plan(workspace).catch(() => {});
+        await planAlerts(workspace).catch(() => {});
       }
       return { ok: true };
     },
@@ -371,7 +386,8 @@ export function createAccount({
       attempt = undefined;
       error = '';
       forgetCopy();
-      drop('session', 'owner');
+      planChecked = 0;
+      drop('session', 'owner', 'plan');
       if (saved)
         await request(cloud.issuer + '/oauth/token/revoke', {
           method: 'POST',

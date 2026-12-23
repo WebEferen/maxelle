@@ -4,7 +4,7 @@ import { addTask, createWorkspace, type Workspace } from '@maxelle/core';
 import type { CloudAccount } from '../bridge/platform.js';
 import { CloudSync, type CloudHost } from './cloud-sync.js';
 
-const on: CloudAccount = { state: 'on', label: 'ann', error: '', keys: true };
+const on: CloudAccount = { state: 'on', label: 'ann', error: '', keys: true, plan: 'basic' };
 const later = { settle: 1e6, every: 1e6, poll: 1 };
 
 function setup(patch: Partial<CloudHost> = {}) {
@@ -12,7 +12,8 @@ function setup(patch: Partial<CloudHost> = {}) {
   const sync = new CloudSync(
     {
       status: () => Promise.resolve(on),
-      step: () => Promise.resolve({ state: 'off', label: '', error: '', keys: true }),
+      step: () =>
+        Promise.resolve({ state: 'off', label: '', error: '', keys: true, plan: 'basic' }),
       enter: () => Promise.resolve(on),
       sync: () => Promise.resolve({ ticket: 'ticket-' + ++box.syncs }),
       keep: (ticket) => Promise.resolve(void box.kept.push(ticket)),

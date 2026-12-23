@@ -1,11 +1,12 @@
 import type { Workspace } from '@maxelle/core';
+import type { Plan } from '../../../packages/sync/plan.js';
 import type { CloudAccount, CloudStep } from '../bridge/platform.js';
 
 export interface CloudHost {
   status(): Promise<CloudAccount>;
   step(step: CloudStep): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
-  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace }>;
+  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan }>;
   keep(ticket: string): Promise<void>;
   current(): Workspace;
   /** Saves the merged workspace, unless the person changed something since `before`. */
@@ -32,6 +33,7 @@ export class CloudSync {
     label: '',
     error: '',
     keys: true,
+    plan: 'basic',
     syncing: false,
     last: '',
   };
@@ -120,7 +122,8 @@ export class CloudSync {
     try {
       for (let attempt = 0; attempt < attempts; attempt++) {
         const before = this.host.current();
-        const { ticket, workspace } = await this.host.sync(before);
+        const { ticket, workspace, plan } = await this.host.sync(before);
+        if (plan) this.set({ plan });
         if (workspace && !(await this.host.replace(before, workspace))) continue;
         await this.host.keep(ticket);
         // Something was typed meanwhile, so it goes with the next round.

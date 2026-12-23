@@ -89,6 +89,7 @@ import { homeNote } from './views/activity.js';
 import { Updates } from './updates.js';
 import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
+import { premiumDialog } from './views/plan.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -731,6 +732,7 @@ function render(background = false) {
       unavailable: issueServiceUnavailable(),
       running: runningAutomations,
       device: cloud.view.device?.id,
+      plan: cloud.view.plan,
     });
   else if (ui.page === 'integrations') body = integrationView();
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
@@ -1518,6 +1520,7 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
+  if (action === 'premium') return modal('Maxelle Premium', premiumDialog());
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
