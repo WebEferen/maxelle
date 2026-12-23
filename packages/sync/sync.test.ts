@@ -36,10 +36,10 @@ import {
   removeAccount,
   saveDevice,
   type Push,
-  schema,
   synchronizeAccount,
   type Sql,
 } from './service.js';
+import { schema } from './testing.js';
 
 async function service() {
   const db = new PGlite();
@@ -162,8 +162,8 @@ test('two devices end up with the same workspace and the service sees none of it
   assert.deepEqual(laptop.requests.at(-1)!.push, []);
 
   const stored = JSON.stringify([
-    (await db.query('select * from records')).rows,
-    (await db.query('select * from accounts')).rows,
+    (await db.query('select * from maxelle.records')).rows,
+    (await db.query('select * from maxelle.accounts')).rows,
   ]);
   for (const word of ['secret-room', 'Salary', 'Pension', 'message:', 'Dentist'])
     assert.ok(!stored.includes(word), word);
@@ -226,12 +226,12 @@ test('accounts are apart, a wrong code is refused and leaving removes everything
   const alert = { id: 'a', due, sealed: await keys.seal('a', 'Dentist') };
   await planAlerts(sql, 'user_1', { proof: keys.proof, alerts: [alert] });
   await planAlerts(sql, 'user_1', { proof: keys.proof, alerts: [alert] });
-  assert.equal((await db.query('select * from alerts')).rows.length, 1);
+  assert.equal((await db.query('select * from maxelle.alerts')).rows.length, 1);
   await removeAccount(sql, 'user_1');
   await assert.rejects(mine.sync(), { status: 410 });
   for (const table of ['records', 'alerts', 'accounts'])
     assert.equal(
-      (await db.query(`select * from ${table} where user_id = 'user_1'`)).rows.length,
+      (await db.query(`select * from maxelle.${table} where user_id = 'user_1'`)).rows.length,
       0,
       table,
     );
@@ -272,10 +272,10 @@ test('a due reminder reaches the phones of its owner once, sealed', async () => 
   assert.ok(!JSON.stringify(sent).includes('Dentist'));
   assert.deepEqual(await keys.open('due', sent[0]!.data.sealed), { title: 'Dentist' });
   assert.deepEqual(
-    (await db.query<{ id: string }>('select id from alerts')).rows.map(({ id }) => id),
+    (await db.query<{ id: string }>('select id from maxelle.alerts')).rows.map(({ id }) => id),
     ['later'],
   );
-  assert.equal((await db.query('select 1 from devices')).rows.length, 2);
+  assert.equal((await db.query('select 1 from maxelle.devices')).rows.length, 2);
 });
 
 test('a device that planned an alert itself gets no push for it', async () => {
@@ -316,7 +316,7 @@ test('a malformed request changes nothing', async () => {
     { proof, cursor: 0, push: Array(2).fill({ id: 'a', base: 0, sealed: null }) },
   ])
     await assert.rejects(async () => synchronizeAccount(sql, 'user_1', body), { status: 400 });
-  assert.equal((await db.query('select * from accounts')).rows.length, 0);
+  assert.equal((await db.query('select * from maxelle.accounts')).rows.length, 0);
 });
 
 test('a scanned code is the one that was shown, and other QR codes are ignored', async () => {
@@ -394,7 +394,7 @@ test('starting to sync API keys does not bring back an erased copy', async () =>
     ),
     { status: 410 },
   );
-  assert.equal((await db.query('select 1 from accounts')).rows.length, 0);
+  assert.equal((await db.query('select 1 from maxelle.accounts')).rows.length, 0);
 });
 
 test('a device that joins again keeps what another one deleted meanwhile', async () => {
@@ -544,7 +544,9 @@ test('a file travels sealed in parts, only for the same person and code, and is 
   const data = Buffer.alloc(4_000_000, 'plan').toString('base64');
   const parts = await sendParcel(keys, post, 'f', data);
   assert.equal(parts, 3);
-  const { rows } = await db.query<{ id: string; sealed: string }>('select id, sealed from parcels');
+  const { rows } = await db.query<{ id: string; sealed: string }>(
+    'select id, sealed from maxelle.parcels',
+  );
   assert.equal(rows.length, 3);
   assert.ok(
     rows.every(
@@ -555,9 +557,9 @@ test('a file travels sealed in parts, only for the same person and code, and is 
   const stranger = await openKeys(await createCode());
   await assert.rejects(takeParcel(stranger, post, 'f', 3), /different sync code/);
   assert.equal(await takeParcel(keys, post, 'f', 3), data);
-  assert.equal((await db.query('select 1 from parcels')).rows.length, 0);
+  assert.equal((await db.query('select 1 from maxelle.parcels')).rows.length, 0);
   await sendParcel(keys, post, 'f', 'QUJD');
-  await db.query("update parcels set created_at = now() - interval '2 hours'");
+  await db.query("update maxelle.parcels set created_at = now() - interval '2 hours'");
   assert.equal(await takeParcel(keys, post, 'f', 1), undefined);
   await db.close();
 });
@@ -567,7 +569,7 @@ test('files on their way have a limit', async () => {
   const keys = await openKeys(await createCode());
   await new Device(sql, keys).sync();
   await db.query(
-    "insert into parcels (user_id, id, sealed) values ('user_1', 'x', repeat('a', 40000000))",
+    "insert into maxelle.parcels (user_id, id, sealed) values ('user_1', 'x', repeat('a', 40000000))",
   );
   await assert.rejects(
     sendParcel(keys, (body) => handParcel(sql, 'user_1', body), 'f', 'QUJD'),

@@ -16,6 +16,8 @@ function setup(patch: Partial<CloudHost> = {}) {
         Promise.resolve({ state: 'off', label: '', error: '', keys: true, plan: 'basic' }),
       pay: () => Promise.resolve(on),
       enter: () => Promise.resolve(on),
+      email: () => Promise.resolve(on),
+      otp: () => Promise.resolve(on),
       sync: () => Promise.resolve({ ticket: 'ticket-' + ++box.syncs }),
       keep: (ticket) => Promise.resolve(void box.kept.push(ticket)),
       current: () => box.workspace,
@@ -89,4 +91,20 @@ test('only a finished exchange is announced, and another one may start from ther
   assert.equal(announced, 2);
   assert.equal(box.kept.length, 2);
   await sync.act('leave');
+});
+
+test('the sign-in with a code shows its failure and drops the address when it is gone', async () => {
+  const off: CloudAccount = { state: 'off', label: '', error: '', keys: true, plan: 'basic' };
+  const { sync } = setup({
+    email: () => Promise.resolve({ ...off, mail: { email: 'a@b.pl', resendAt: 0 } }),
+    otp: () => Promise.reject(new Error('That code is wrong or has expired. (400)')),
+    step: () => Promise.resolve(off),
+  });
+  sync.view = { ...sync.view, ...off };
+  await sync.email('a@b.pl');
+  await sync.otp('000000');
+  assert.equal(sync.view.error, 'That code is wrong or has expired.');
+  assert.equal(sync.view.mail?.email, 'a@b.pl');
+  await sync.act('cancel');
+  assert.equal(sync.view.mail, undefined);
 });

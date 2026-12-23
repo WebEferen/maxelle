@@ -9,6 +9,7 @@ import {
   View,
   type Text,
 } from 'react-native';
+import type { Provider } from '../../../../packages/sync/auth';
 import { planNames, premium, type Plan } from '../../../../packages/sync/plan';
 import type { Works } from '../logic/onboarding';
 import { useCloud, useServices, useWorkspace } from '../services/context';
@@ -16,6 +17,7 @@ import { Button, Field, Notice } from './controls';
 import { DotArt } from './dot-art';
 import { PixelPortrait } from './pixel-portrait';
 import { PlanBadge, PremiumSheet, usePlan } from './plan';
+import { SignIn } from './sign-in';
 import { EnterCode } from './sync-panel';
 import { T } from './text';
 import { colors } from './theme';
@@ -85,11 +87,11 @@ export function AccountStep({ onDone }: { onDone: () => void }) {
     if (synced && !arrived.current) onDone();
   }, [synced]);
 
-  const signIn = async () => {
+  const signIn = async (provider: Provider) => {
     setBusy(true);
     setCancelled(false);
     await run(async () => {
-      await services.cloud.act('sign-in');
+      await services.cloud.act(provider);
       const after = services.cloud.snapshot();
       setCancelled(after.state === 'off' && !after.error);
     });
@@ -153,17 +155,13 @@ export function AccountStep({ onDone }: { onDone: () => void }) {
       art={<DotArt drawing="link" />}
       title="Sign in"
       lead="Have your conversations, tasks and calendar on all your devices. They are encrypted on this phone before they leave."
-      actions={
-        <>
-          <Button
-            label={cancelled || failure ? 'Try signing in again' : 'Sign in'}
-            disabled={busy || cloud.state === 'signing-in'}
-            onPress={() => void signIn()}
-          />
-          {skip}
-        </>
-      }
+      actions={skip}
     >
+      <SignIn
+        disabled={busy || cloud.state === 'signing-in'}
+        onProvider={(provider) => void signIn(provider)}
+        run={run}
+      />
       {cloud.state === 'signing-in' ? (
         <T kind="note" style={{ textAlign: 'center' }}>
           Finish signing in in your browser.

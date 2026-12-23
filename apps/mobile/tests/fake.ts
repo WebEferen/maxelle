@@ -74,7 +74,7 @@ export function fakePlatform({
     authorize: async () => undefined,
     random: (length) => new Uint8Array(length).fill(1),
     fetch: fetch as unknown as Platform['fetch'],
-    clientId: '',
+    syncAvailable: false,
     redirectUri: 'maxelle://sign-in',
     visible: () => true,
   };

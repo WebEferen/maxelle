@@ -17,6 +17,8 @@ const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SYNC: &str = "/v1/account/sync";
+/// The apps and this host share one switch for signing in with a code from an email.
+const CLOUD: &str = include_str!("../../../../packages/sync/cloud.ts");
 const CODE: &str = "/v1/code/";
 const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
@@ -278,6 +280,29 @@ impl Drop for Process {
     }
 }
 
+fn email_sign_in(source: &str) -> bool {
+    source
+        .lines()
+        .any(|line| line == "export const emailSignIn: boolean = true;")
+}
+
+/// The sign-in steps carry one value each, which is all the runtime gets from the renderer.
+fn validate_sign_in_request(path: &str, body: Option<&Value>) -> Result<(), String> {
+    let field = match path {
+        "/v1/account/sign-in" => "provider",
+        "/v1/account/email" => "email",
+        "/v1/account/otp" => "code",
+        _ => return Ok(()),
+    };
+    let fields = body.and_then(Value::as_object);
+    match fields {
+        Some(fields) if fields.len() == 1 && fields.get(field).is_some_and(Value::is_string) => {
+            Ok(())
+        }
+        _ => Err("The sign-in request contains unsupported fields.".into()),
+    }
+}
+
 fn route(method: &str, path: &str) -> Option<Method> {
     if path.len() > 256 {
         return None;
@@ -308,10 +333,13 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "accounts", "codex-sdk" | "claude-sdk", "login" | "cancel" | "logout"],
         ) => Some(Method::POST),
+        ("POST", ["", "v1", "account", "email" | "otp"]) if email_sign_in(CLOUD) => {
+            Some(Method::POST)
+        }
         (
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
-            | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
+            | "delete" | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -543,6 +571,7 @@ pub async fn runtime_request(
     if method != Method::POST && body.is_some() {
         return Err("This route does not accept a request body.".into());
     }
+    validate_sign_in_request(&path, body.as_ref())?;
     if path == SYNC {
         return sync(app, method, body.ok_or("Expected a workspace.")?).await;
     }
@@ -855,6 +884,40 @@ mod tests {
     }
 
     #[test]
+    fn the_email_steps_follow_the_switch_of_the_apps() {
+        let on = "export const emailSignIn: boolean = true;";
+        let off = "export const emailSignIn: boolean = false;";
+        assert!(email_sign_in(on) && !email_sign_in(off));
+        // A renamed switch would leave the host closed without anyone noticing.
+        assert!(CLOUD.lines().any(|line| line == on || line == off));
+        for step in ["email", "otp"] {
+            let path = format!("/v1/account/{step}");
+            assert_eq!(route("POST", &path).is_some(), email_sign_in(CLOUD));
+        }
+    }
+
+    #[test]
+    fn a_sign_in_step_carries_one_value() {
+        for (path, field) in [
+            ("/v1/account/sign-in", "provider"),
+            ("/v1/account/email", "email"),
+            ("/v1/account/otp", "code"),
+        ] {
+            let good = serde_json::json!({ field: "x" });
+            assert!(validate_sign_in_request(path, Some(&good)).is_ok());
+            for bad in [
+                serde_json::json!({ field: "x", "token": "y" }),
+                serde_json::json!({ field: 1 }),
+                serde_json::json!({}),
+            ] {
+                assert!(validate_sign_in_request(path, Some(&bad)).is_err());
+            }
+            assert!(validate_sign_in_request(path, None).is_err());
+        }
+        assert!(validate_sign_in_request("/v1/account/leave", None).is_ok());
+    }
+
+    #[test]
     fn account_routes_accept_only_known_providers_and_operations() {
         assert!(route("GET", "/v1/accounts").is_some());
         assert!(route("GET", "/v1/accounts/limits").is_some());
@@ -917,6 +980,7 @@ mod tests {
             ("POST", "/v1/account/sync"),
             ("POST", "/v1/account/file"),
             ("POST", "/v1/account/erase"),
+            ("POST", "/v1/account/delete"),
             ("POST", "/v1/account/checkout"),
             ("POST", "/v1/account/credits"),
             ("POST", "/v1/account/portal"),

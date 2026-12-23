@@ -8,6 +8,9 @@ export interface CloudHost {
   /** Missing on the phone, which sells nothing. */
   pay?(step: BillingStep, plan?: PaidPlan): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
+  /** Emails a code to sign in with. */
+  email(address: string): Promise<CloudAccount>;
+  otp(code: string): Promise<CloudAccount>;
   sync(
     workspace: Workspace,
   ): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan; billing?: Billing }>;
@@ -40,6 +43,11 @@ const talking = 6000;
 const hidden = 30 * 60_000;
 const attempts = 4;
 
+const messageOf = (error: unknown): string =>
+  String(error instanceof Error ? error.message : error)
+    .replace(/^Error: /, '')
+    .replace(/ \(\d{3}\)$/, '');
+
 /** Keeps this device and the encrypted copy in step while the person is signed in. */
 export class CloudSync {
   view: CloudView = {
@@ -53,6 +61,7 @@ export class CloudSync {
   };
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
+  private resend: ReturnType<typeof setTimeout> | undefined;
   private readonly host: CloudHost;
   private readonly delays: { settle: number; every: number; poll: number };
 
@@ -85,6 +94,12 @@ export class CloudSync {
     const quiet = (Object.keys(next) as (keyof CloudView)[]).every(
       (key) => JSON.stringify(next[key]) === JSON.stringify(this.view[key]),
     );
+    const sent = next.mail?.resendAt;
+    if (sent !== this.view.mail?.resendAt) {
+      clearTimeout(this.resend);
+      // The button to ask for another code wakes up by itself.
+      if (sent) this.resend = setTimeout(() => this.host.changed(), sent - Date.now() + 100);
+    }
     this.view = next;
     if (!quiet) this.host.changed();
   }
@@ -109,12 +124,36 @@ export class CloudSync {
   async act(step: CloudStep): Promise<void> {
     clearTimeout(this.timer);
     await this.running;
-    const account = await this.host.step(step);
+    this.take(await this.host.step(step));
+    this.plan(0);
+  }
+
+  /** A part that is gone from the account goes from the view too. */
+  private take(account: CloudAccount): void {
     this.set({
       ...account,
       billing: account.billing,
+      mail: account.mail,
       ...(account.state === 'off' ? { last: '' } : {}),
     });
+  }
+
+  /** The steps of the sign-in with a code say what went wrong under their field. */
+  email(address: string): Promise<void> {
+    return this.signingIn(() => this.host.email(address));
+  }
+
+  otp(code: string): Promise<void> {
+    return this.signingIn(() => this.host.otp(code));
+  }
+
+  private async signingIn(step: () => Promise<CloudAccount>): Promise<void> {
+    this.set({ error: '' });
+    try {
+      this.take(await step());
+    } catch (error) {
+      this.set({ error: messageOf(error) });
+    }
     this.plan(0);
   }
 
@@ -158,9 +197,7 @@ export class CloudSync {
       this.set({ error: '', last: new Date().toISOString() });
       done = true;
     } catch (error) {
-      const message = String(error instanceof Error ? error.message : error)
-        .replace(/^Error: /, '')
-        .replace(/ \(\d{3}\)$/, '');
+      const message = messageOf(error);
       const account = await this.host.status().catch(() => undefined);
       this.set({ ...account, error: account?.error || message });
     }
