@@ -278,6 +278,32 @@ test('a due reminder reaches the phones of its owner once, sealed', async () => 
   assert.equal((await db.query('select 1 from devices')).rows.length, 2);
 });
 
+test('a device that planned an alert itself gets no push for it', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  await new Device(sql, keys, createWorkspace(), 'user_1').sync();
+  const { proof } = keys;
+  const phone = (n: string) => `ExponentPushToken[${n}]`;
+  await saveDevice(sql, 'user_1', { proof, id: 'a', token: phone('holds'), have: ['one'] });
+  await saveDevice(sql, 'user_1', { proof, id: 'b', token: phone('not') });
+  await assert.rejects(
+    async () => saveDevice(sql, 'user_1', { proof, id: 'c', token: phone('bad'), have: [1] }),
+    { status: 400 },
+  );
+  const due = new Date(Date.now() - 60_000).toISOString();
+  await planAlerts(sql, 'user_1', {
+    proof,
+    alerts: ['one', 'two'].map((id) => ({ id, due, sealed: 'x' })),
+  });
+  const sent: Push[] = [];
+  await dispatchAlerts(sql, async (messages) => (sent.push(...messages), []));
+  assert.deepEqual(sent.map(({ to, data }) => `${data.id} ${to}`).sort(), [
+    `one ${phone('not')}`,
+    `two ${phone('holds')}`,
+    `two ${phone('not')}`,
+  ]);
+});
+
 test('a malformed request changes nothing', async () => {
   const { db, sql } = await service();
   const proof = 'p';

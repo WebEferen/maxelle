@@ -17,6 +17,7 @@ import { useCloud, useServices, useWorkspace } from '../services/context';
 import { Button, Empty, Field, Line, Notice } from '../ui/controls';
 import { MindSphere } from '../ui/mind-sphere';
 import { Screen } from '../ui/screen';
+import { fromPress, type Origin } from '../ui/origin';
 import { Sheet } from '../ui/sheet';
 import { T } from '../ui/text';
 import { colors, target } from '../ui/theme';
@@ -35,6 +36,7 @@ export default function Mind() {
   const { error, run } = useRun();
   const [filter, setFilter] = useState<'all' | MindGroup>('all');
   const [selected, setSelected] = useState(node ?? '');
+  const [origin, setOrigin] = useState<Origin>();
   const [bottom, setBottom] = useState(0);
   const [seen, setSeen] = useState(true);
   const mind = latestMind(workspace);
@@ -101,7 +103,10 @@ export default function Mind() {
           links={mind.links}
           selected={selected}
           seen={seen}
-          onSelect={setSelected}
+          onSelect={(id) => {
+            setOrigin(undefined);
+            setSelected(id);
+          }}
         />
       </View>
       <T kind="small">
@@ -126,7 +131,12 @@ export default function Mind() {
                     accessibilityLabel={[entry.title, waiting, `strength ${filled} of 5`]
                       .filter(Boolean)
                       .join(', ')}
-                    onPress={() => setSelected(entry.id)}
+                    onPress={(event) =>
+                      fromPress(event, (from) => {
+                        setOrigin(from);
+                        setSelected(entry.id);
+                      })
+                    }
                     style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
                   >
                     <View style={{ flex: 1 }}>
@@ -151,6 +161,7 @@ export default function Mind() {
           node={chosen}
           computer={computer}
           asked={wish(chosen.id)?.request}
+          origin={origin}
           onClose={() => setSelected('')}
           onSend={send}
           onWithdraw={() =>
@@ -171,6 +182,7 @@ function Details({
   node,
   computer,
   asked,
+  origin,
   onClose,
   onSend,
   onWithdraw,
@@ -178,6 +190,7 @@ function Details({
   node: MindSnapshotNode;
   computer: string;
   asked: MindRequest | undefined;
+  origin: Origin | undefined;
   onClose: () => void;
   onSend: (request: MindRequest) => void;
   onWithdraw: () => void;
@@ -197,7 +210,7 @@ function Details({
   );
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet origin={origin} onClose={onClose}>
       {page === 'about' ? (
         <>
           <T kind="small">{mindGroupNames[node.group]}</T>

@@ -98,7 +98,6 @@ describe('attachments', () => {
     const sent = phone.services.store.view.workspace.rooms[0]!.messages.at(-2)!;
     expect(sent.files).toEqual([{ id: expect.any(String), name: 'cat.jpg', size: 2000 }]);
     expect(screen.getByRole('button', { name: 'Open cat.jpg' })).toBeTruthy();
-    expect(screen.getByText('Files stay on the device they were added on')).toBeTruthy();
     expect(phone.stored.get('workspace')).not.toMatch(/file:|QUJD|base64/);
     const [, init] = phone.fetch.mock.calls.at(-1) as unknown as [string, { body: string }];
     expect(JSON.parse(init.body).messages.at(-1).content).toEqual([
@@ -106,8 +105,9 @@ describe('attachments', () => {
     ]);
 
     await press('Open cat.jpg');
-    await press('Close the picture');
-    expect(screen.queryByRole('button', { name: 'Close the picture' })).toBeNull();
+    await press('Open in another app');
+    expect(phone.services.files.share).toHaveBeenCalled();
+    await press('Back');
 
     await act(() => phone.services.store.update((workspace) => ({ ...workspace, rooms: [] })));
     expect(phone.bytes.size).toBe(0);

@@ -1,7 +1,8 @@
-import { addAgent, newId, updateAgent } from '@maxelle/core';
+import { addAgent, newId, setAgentModel, updateAgent } from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useServices, useWorkspace } from '../../services/context';
+import { AgentModel } from '../../ui/agent-model';
 import { Button, Field, Notice } from '../../ui/controls';
 import { Screen } from '../../ui/screen';
 
@@ -13,15 +14,18 @@ export default function AgentForm() {
   const [name, setName] = useState(agent?.name ?? '');
   const [role, setRole] = useState(agent?.role ?? '');
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
+  const [model, setModel] = useState(agent?.model);
   const [error, setError] = useState('');
 
   const save = async () => {
     try {
       await store.update((current) => {
         const values = { name, role, instructions };
-        return agent
-          ? updateAgent(current, agent.id, values)
-          : addAgent(current, { id: newId(), ...values });
+        if (!agent)
+          return addAgent(current, { id: newId(), ...values, ...(model ? { model } : {}) });
+        const next = updateAgent(current, agent.id, values);
+        // Only a choice made here is written, so a change from another device stays.
+        return model === agent.model ? next : setAgentModel(next, agent.id, model);
       });
       if (router.canGoBack()) router.back();
       else router.replace('/team');
@@ -41,6 +45,7 @@ export default function AgentForm() {
         maxLength={4000}
         multiline
       />
+      <AgentModel value={model} onChange={setModel} />
       <Notice text={error} />
       <Button label="Save" disabled={!name.trim()} onPress={() => void save()} />
     </Screen>

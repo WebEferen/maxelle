@@ -9,7 +9,8 @@ import { MenuRow } from './menu-row';
 import { ModelChoice } from './model-choice';
 import { pickFiles, pickPhotos, takePhoto } from './pick';
 import { Face } from './portrait';
-import { Sheet } from './sheet';
+import type { Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { T } from './text';
 import { useRun } from './use-run';
 
@@ -21,7 +22,9 @@ export function AddMenu({
   onFiles,
   onMention,
   onClose,
+  origin,
 }: {
+  origin?: Origin | undefined;
   /** Files already on the message. */
   count: number;
   onFiles: (found: Picked[]) => void;
@@ -36,6 +39,7 @@ export function AddMenu({
   const [page, setPage] = useState<keyof typeof titles>('menu');
   const [refused, setRefused] = useState(false);
   const { provider, model } = workspace.settings;
+  const { ref: sheet, close } = useSheet(onClose);
 
   const take = (pick: () => Promise<Picked[] | undefined>) =>
     void run(async () => {
@@ -45,7 +49,7 @@ export function AddMenu({
       if (!found) return setRefused(true);
       if (found.length) {
         onFiles(found);
-        onClose();
+        close();
       }
     });
   const go = (path: '/add' | '/settings') => {
@@ -54,7 +58,7 @@ export function AddMenu({
   };
 
   return (
-    <Sheet corner onClose={onClose}>
+    <Sheet corner ref={sheet} origin={origin} onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         {page === 'menu' ? null : (
           <Round icon="left" label="Back to the menu" plain onPress={() => setPage('menu')} />
@@ -103,7 +107,7 @@ export function AddMenu({
             accessibilityLabel={`${agent.name}, ${agent.role}`}
             onPress={() => {
               onMention(agent.name);
-              onClose();
+              close();
             }}
             style={({ pressed }) => [
               { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },

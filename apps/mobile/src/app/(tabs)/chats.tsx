@@ -5,6 +5,7 @@ import { useWorkspace } from '../../services/context';
 import { chatRows, listTime } from '../../logic/views';
 import { ChatMenu, chatActions, useChatToggle, type ChatPage } from '../../ui/chat-menu';
 import { Button, Empty, Field, Line, Round } from '../../ui/controls';
+import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
 import { Screen } from '../../ui/screen';
 import { T } from '../../ui/text';
@@ -18,7 +19,7 @@ export default function Chats() {
   const [search, setSearch] = useState('');
   const rows = chatRows(workspace, search);
   const toggle = useChatToggle();
-  const [menu, setMenu] = useState<{ id: string; page: ChatPage }>();
+  const [menu, setMenu] = useState<{ id: string; page: ChatPage; origin?: Origin | undefined }>();
   const chosen = workspace.rooms.find((room) => room.id === menu?.id);
   const start = () => router.push({ pathname: '/chat/[id]', params: { id: 'new' } });
 
@@ -64,7 +65,9 @@ export default function Chats() {
                   .filter(Boolean)
                   .join(', ')}
                 onPress={() => router.push({ pathname: '/chat/[id]', params: { id: row.id } })}
-                onLongPress={() => setMenu({ id: row.id, page: 'menu' })}
+                onLongPress={(event) =>
+                  fromPress(event, (origin) => setMenu({ id: row.id, page: 'menu', origin }))
+                }
                 accessibilityActions={chatActions(room)}
                 onAccessibilityAction={({ nativeEvent: { actionName } }) => {
                   if (actionName === 'pin' || actionName === 'mute') void toggle(room, actionName);
@@ -91,7 +94,12 @@ export default function Chats() {
         })}
       </View>
       {chosen && menu ? (
-        <ChatMenu room={chosen} start={menu.page} onClose={() => setMenu(undefined)} />
+        <ChatMenu
+          room={chosen}
+          start={menu.page}
+          origin={menu.origin}
+          onClose={() => setMenu(undefined)}
+        />
       ) : null}
     </Screen>
   );

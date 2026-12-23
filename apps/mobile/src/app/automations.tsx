@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { useCloud, useServices, useWorkspace } from '../services/context';
 import { clockTime, dayKey, dayLabel, daysText } from '../logic/views';
 import { Button, Card, Empty, Line, Notice, Round, Row } from '../ui/controls';
+import { fromPress, type Origin } from '../ui/origin';
 import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Face } from '../ui/portrait';
 import { Screen } from '../ui/screen';
@@ -21,7 +22,7 @@ export default function Automations() {
   const now = useNow();
   const { error, run } = useRun();
   const plan = usePlan();
-  const [offer, setOffer] = useState(false);
+  const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
   const items = workspace.automations ?? [];
   const add = () => router.push('/automation');
 
@@ -115,7 +116,7 @@ export default function Automations() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Run them with your computer off, Premium"
-          onPress={() => setOffer(true)}
+          onPress={(event) => fromPress(event, (origin) => setOffer({ origin }))}
           style={({ pressed }) => [styles.offer, pressed && { opacity: 0.7 }]}
         >
           <T kind="note" style={{ flex: 1 }}>
@@ -126,7 +127,7 @@ export default function Automations() {
           </View>
         </Pressable>
       ) : null}
-      {offer ? <PremiumSheet onClose={() => setOffer(false)} /> : null}
+      {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
     </Screen>
   );
 }

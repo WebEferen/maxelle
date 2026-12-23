@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type GestureResponderEvent,
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,10 +19,12 @@ import { Attached } from '../../ui/attached';
 import { ChatMenu, type ChatPage } from '../../ui/chat-menu';
 import { Composer } from '../../ui/composer';
 import { Button, Card, Empty, Line, Notice, Round } from '../../ui/controls';
+import { FileRow } from '../../ui/file-row';
 import { useKeyboardOpen } from '../../ui/floating';
 import { useReducedMotion } from '../../ui/frame';
 import { Icon } from '../../ui/icon';
 import { Markdown } from '../../ui/markdown';
+import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
@@ -40,7 +43,9 @@ export default function Chat() {
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardOpen();
   const [composer, setComposer] = useState(0);
-  const [menu, setMenu] = useState<ChatPage>();
+  const [menu, setMenu] = useState<{ page: ChatPage; origin?: Origin | undefined }>();
+  const show = (page: ChatPage) => (event: GestureResponderEvent) =>
+    fromPress(event, (origin) => setMenu({ page, origin }));
 
   const room = workspace.rooms.find((entry) => entry.id === id);
   const fresh = id === 'new';
@@ -83,7 +88,7 @@ export default function Chat() {
         {/* The title is a shortcut; the button beside it says what it does. */}
         <Pressable
           accessible={false}
-          onPress={() => room && setMenu('rename')}
+          onPress={(event) => room && show('rename')(event)}
           style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
         >
           <T kind="heading" accessibilityRole="header" numberOfLines={1}>
@@ -94,13 +99,14 @@ export default function Chat() {
           </T>
         </Pressable>
         {room ? (
-          <Round icon="more" label="Conversation options" plain onPress={() => setMenu('menu')} />
+          <Round icon="more" label="Conversation options" plain onPress={show('menu')} />
         ) : null}
       </View>
       {room && menu ? (
         <ChatMenu
           room={room}
-          start={menu}
+          start={menu.page}
+          origin={menu.origin}
           onClose={() => setMenu(undefined)}
           onDeleted={() => router.replace('/chats')}
         />
@@ -258,11 +264,9 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
     <View style={{ gap: 10 }}>
       {named ? <Speaker agentId={message.agentId} /> : null}
       <Markdown text={message.text} />
-      {message.files?.length ? (
-        <T kind="small">
-          Files stay on the computer: {message.files.map((file) => file.name).join(', ')}
-        </T>
-      ) : null}
+      {message.files?.map((file) => (
+        <FileRow key={file.id} file={file} />
+      ))}
       {plan && plan.state !== 'proposed' ? (
         <Card>
           <T kind="label" accessibilityRole="header">

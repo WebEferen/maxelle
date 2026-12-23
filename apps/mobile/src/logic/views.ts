@@ -144,3 +144,10 @@ export function daysText(days: readonly number[]): string {
   if (key === '60') return 'Weekends';
   return chosen.map((day) => weekDayName(day)).join(', ');
 }
+
+export const sizeLabel = (bytes: number): string =>
+  bytes < 1000
+    ? `${bytes} B`
+    : bytes < 999_500
+      ? `${Math.round(bytes / 1000)} KB`
+      : `${(bytes / 1_000_000).toFixed(1)} MB`;

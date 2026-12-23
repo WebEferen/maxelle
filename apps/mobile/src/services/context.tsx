@@ -37,3 +37,7 @@ export function usePhone() {
   const { phone } = useServices();
   return useSyncExternalStore(phone.subscribe, phone.snapshot, phone.snapshot);
 }
+export function useFetching() {
+  const { fetcher } = useServices();
+  return useSyncExternalStore(fetcher.subscribe, fetcher.snapshot, fetcher.snapshot);
+}

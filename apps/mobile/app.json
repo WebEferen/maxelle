@@ -61,7 +61,8 @@
         {
           "backgroundColor": "#111111"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "owner": "moxxylabs",
     "extra": {

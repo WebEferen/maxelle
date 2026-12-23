@@ -8,7 +8,8 @@ import { Button } from './controls';
 import { useReducedMotion } from './frame';
 import { HomeRow } from './home-row';
 import { Icon } from './icon';
-import { Sheet } from './sheet';
+import { fromPress, type Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { T } from './text';
 import { colors, target } from './theme';
 
@@ -53,22 +54,24 @@ function Ring({ part }: { part: number }) {
 export function FirstSteps({ steps, onHide }: { steps: FirstStep[]; onHide: () => void }) {
   const router = useRouter();
   const row = useRef<ComponentRef<typeof View>>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<{ origin?: Origin | undefined }>();
   const done = steps.filter((step) => step.done).length;
   const next = steps.find((step) => !step.done);
   const count = `${done} of ${steps.length} done`;
 
   useEffect(() => {
     if (next) return;
-    setOpen(false);
+    setOpen(undefined);
     const timer = setTimeout(onHide, 2500);
     return () => clearTimeout(timer);
   }, [!next]);
 
   const close = () => {
-    setOpen(false);
+    setOpen(undefined);
     if (row.current) AccessibilityInfo.sendAccessibilityEvent?.(row.current, 'focus');
   };
+
+  const { ref: sheet } = useSheet(close);
 
   return (
     <>
@@ -78,10 +81,10 @@ export function FirstSteps({ steps, onHide }: { steps: FirstStep[]; onHide: () =
         title={next?.title ?? 'All set'}
         note={count}
         label={next ? `${next.title}. First steps, ${count}` : `All set. First steps, ${count}`}
-        onPress={next ? () => setOpen(true) : undefined}
+        onPress={next ? (event) => fromPress(event, (origin) => setOpen({ origin })) : undefined}
       />
       {open ? (
-        <Sheet onClose={close}>
+        <Sheet ref={sheet} origin={open.origin} onClose={close}>
           <T kind="heading" accessibilityRole="header">
             First steps
           </T>
@@ -112,7 +115,7 @@ export function FirstSteps({ steps, onHide }: { steps: FirstStep[]; onHide: () =
                 accessibilityRole="button"
                 accessibilityLabel={step.title}
                 onPress={() => {
-                  setOpen(false);
+                  setOpen(undefined);
                   router.push(places[step.id]);
                 }}
                 style={styles.row}

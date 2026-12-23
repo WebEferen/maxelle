@@ -9,6 +9,7 @@ import {
 } from '@maxelle/core';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import type { FileStore, Picked } from '../logic/attachments';
+import { Fetcher } from '../logic/fetcher';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, providers, type Options, type ProviderId } from '../logic/provider';
@@ -22,6 +23,12 @@ export interface Notifier {
   /** Asks for permission when needed. */
   allow(): Promise<boolean>;
   replace(alarms: Alarm[], hideTitles: boolean): Promise<void>;
+  /** Where a push reaches this phone. Nothing where that does not work, as in Expo Go. */
+  pushToken(): Promise<string | undefined>;
+  /** Stops pushes. The reminders the phone planned itself stay. */
+  stopPushes(): Promise<void>;
+  /** The system gave the phone another address. */
+  onPushToken(listener: (token: string) => void): void;
 }
 
 export interface Platform {
@@ -67,6 +74,14 @@ export function createServices(platform: Platform) {
     authorize: platform.authorize,
     random: platform.random,
     request: platform.fetch,
+  });
+
+  const fetcher = new Fetcher({
+    store,
+    storage: platform.storage,
+    files: platform.files,
+    take: (id, parts) => account.takeFile(id, parts),
+    sync: () => void sync.run(false),
   });
 
   const listeners = <T>(read: () => T) => {
@@ -131,6 +146,7 @@ export function createServices(platform: Platform) {
   }
 
   let view: CloudView;
+  let cloudState: CloudView['state'] = 'off';
   const cloud = listeners(() => view);
   const sync = new CloudSync({
     status: () => account.status(),
@@ -146,13 +162,18 @@ export function createServices(platform: Platform) {
     changed: () => {
       view = sync.view;
       cloud.emit();
+      if (view.state === cloudState) return;
+      cloudState = view.state;
+      void register();
     },
     visible: platform.visible,
     lively: () =>
       platform.visible() &&
-      [...asking().map(({ ask }) => ask!), ...(store.view.workspace.mindAsks ?? [])].some(
-        ({ at }) => Date.now() - Date.parse(at) < 10 * 60_000,
-      ),
+      [
+        ...asking().map(({ ask }) => ask!),
+        ...(store.view.workspace.mindAsks ?? []),
+        ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
+      ].some(({ at }) => Date.now() - Date.parse(at) < 10 * 60_000),
     synced: () => {},
   });
   view = sync.view;
@@ -196,7 +217,36 @@ export function createServices(platform: Platform) {
         planned = mark;
       })
       .catch(() => {});
+    void planning.then(register);
     return planning;
+  }
+
+  let pushTo: string | undefined;
+  let registering: Promise<void> = Promise.resolve();
+  function register(): Promise<void> {
+    registering = registering
+      .then(async () => {
+        if (store.view.status !== 'ready') return;
+        const { workspace } = store.view;
+        const wanted = workspace.settings.notifications && (await account.status()).state === 'on';
+        if (!wanted) {
+          if ((await platform.storage.read('pushing')) === null) return;
+          await platform.notifier.stopPushes();
+          await account.unregister();
+          await platform.storage.write({ pushing: null });
+          pushTo = undefined;
+          return;
+        }
+        pushTo ??= await platform.notifier.pushToken();
+        if (!pushTo) return;
+        await platform.storage.write({ pushing: '1' });
+        await account.register(
+          pushTo,
+          alarms(workspace, new Date(), state.hideTitles).map(({ id }) => id),
+        );
+      })
+      .catch(() => {});
+    return registering;
   }
 
   async function start(): Promise<void> {
@@ -223,16 +273,23 @@ export function createServices(platform: Platform) {
       const gone = droppedFiles(last, store.view.workspace);
       last = store.view.workspace;
       if (gone.length) platform.files.remove(gone);
+      fetcher.check();
       sync.soon();
       void remind();
     });
+    platform.notifier.onPushToken((token) => {
+      pushTo = token;
+      void register();
+    });
     void remind();
+    void fetcher.load();
     void sync.start();
   }
 
   const services = {
     store,
     replier,
+    fetcher,
     answer,
     /** The person does not want to wait for the computer any longer. */
     async withdraw(messageId: string): Promise<void> {

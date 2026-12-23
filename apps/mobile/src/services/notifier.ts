@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform as System } from 'react-native';
 import type { Notifier } from './services';
@@ -28,12 +29,36 @@ async function channel(hidden: boolean): Promise<string> {
 const granted = (status: Notifications.NotificationPermissionsStatus) =>
   status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
 
+async function expoToken(device?: Notifications.DevicePushToken): Promise<string | undefined> {
+  try {
+    if (!granted(await Notifications.getPermissionsAsync())) return undefined;
+    await channel(false);
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
+    if (!projectId) return undefined;
+    const options = { projectId, ...(device ? { devicePushToken: device } : {}) };
+    return (await Notifications.getExpoPushTokenAsync(options)).data;
+  } catch {
+    // Expo Go and simulators have no push. Planned reminders work without it.
+    return undefined;
+  }
+}
+
 export const notifier: Notifier = {
   available: true,
   async allow() {
     await channel(false);
     if (granted(await Notifications.getPermissionsAsync())) return true;
     return granted(await Notifications.requestPermissionsAsync());
+  },
+  pushToken: () => expoToken(),
+  async stopPushes() {
+    await Notifications.unregisterForNotificationsAsync().catch(() => {});
+  },
+  onPushToken(listener) {
+    // With the token handed over, asking for the address does not report a new one again.
+    Notifications.addPushTokenListener((device) => {
+      void expoToken(device).then((token) => token && listener(token));
+    });
   },
   async replace(alarms, hideTitles) {
     await Notifications.cancelAllScheduledNotificationsAsync();

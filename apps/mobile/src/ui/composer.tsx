@@ -15,6 +15,7 @@ import { AddMenu } from './add-menu';
 import { Notice, Round } from './controls';
 import { Glint } from './glint';
 import { Icon } from './icon';
+import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
 import { colors, fonts, target } from './theme';
@@ -32,7 +33,7 @@ export function Composer({
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Picked[]>([]);
   const [problem, setProblem] = useState('');
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<{ origin?: Origin | undefined }>();
   const plus = useRef<ComponentRef<typeof View>>(null);
   const empty = !text.trim() && !files.length;
   const send = async () => {
@@ -51,7 +52,7 @@ export function Composer({
     }
   };
   const close = () => {
-    setMenu(false);
+    setMenu(undefined);
     if (plus.current) AccessibilityInfo.sendAccessibilityEvent?.(plus.current, 'focus');
   };
   return (
@@ -94,9 +95,9 @@ export function Composer({
           ref={plus}
           icon="plus"
           label="Add to the message"
-          onPress={() => {
+          onPress={(event) => {
+            fromPress(event, (origin) => setMenu({ origin }));
             Keyboard.dismiss();
-            setMenu(true);
           }}
         />
         <TextInput
@@ -122,6 +123,7 @@ export function Composer({
       </View>
       {menu ? (
         <AddMenu
+          origin={menu.origin}
           count={files.length}
           onClose={close}
           onFiles={(found) => {

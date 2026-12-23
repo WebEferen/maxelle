@@ -6,6 +6,7 @@ import {
   Switch,
   TextInput,
   View,
+  type GestureResponderEvent,
   type StyleProp,
   type TextInputProps,
   type ViewStyle,
@@ -26,7 +27,7 @@ export function Button({
   hint,
 }: {
   label: string;
-  onPress: () => void;
+  onPress: (event: GestureResponderEvent) => void;
   kind?: Kind;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -64,7 +65,7 @@ export function Round({
 }: {
   icon: IconName;
   label: string;
-  onPress: () => void;
+  onPress: (event: GestureResponderEvent) => void;
   solid?: boolean;
   plain?: boolean;
   disabled?: boolean;

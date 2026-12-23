@@ -6,7 +6,8 @@ import { useServices, useWorkspace } from '../services/context';
 import { Button, Field, Notice, Round } from './controls';
 import { MenuRow } from './menu-row';
 import { Face } from './portrait';
-import { Sheet } from './sheet';
+import type { Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { T } from './text';
 import { useRun } from './use-run';
 
@@ -38,8 +39,10 @@ export function ChatMenu({
   start = 'menu',
   onClose,
   onDeleted,
+  origin,
 }: {
   room: Room;
+  origin?: Origin | undefined;
   start?: ChatPage;
   onClose: () => void;
   onDeleted?: () => void;
@@ -51,10 +54,11 @@ export function ChatMenu({
   const [page, setPage] = useState(start);
   const [title, setTitle] = useState(room.title);
   const others = agents.filter((agent) => !room.agentIds.includes(agent.id));
+  const { ref: sheet, close } = useSheet(onClose);
   const act = (action: () => Promise<unknown>) =>
     void run(async () => {
       await action();
-      onClose();
+      close();
     });
   const save = () => {
     if (title.trim()) act(() => store.update((next) => renameRoom(next, room.id, title)));
@@ -67,7 +71,7 @@ export function ChatMenu({
   };
 
   return (
-    <Sheet onClose={onClose}>
+    <Sheet ref={sheet} origin={origin} onClose={onClose}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
         {page === 'menu' || start !== 'menu' ? null : (
           <Round icon="left" label="Back to the menu" plain onPress={() => setPage('menu')} />
@@ -152,7 +156,7 @@ export function ChatMenu({
               })
             }
           />
-          <Button label="Keep it" kind="ghost" onPress={onClose} />
+          <Button label="Keep it" kind="ghost" onPress={close} />
         </>
       )}
       <Notice text={error} />

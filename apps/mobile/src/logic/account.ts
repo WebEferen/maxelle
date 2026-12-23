@@ -8,6 +8,7 @@ import {
   type SyncState,
   type Vault,
 } from '../../../../packages/sync/engine.js';
+import { takeParcel } from '../../../../packages/sync/parcel.js';
 import { planOf, type Plan } from '../../../../packages/sync/plan.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
@@ -55,6 +56,8 @@ const early = 60_000;
 const alertLimit = 200;
 const offline = 'Maxelle could not reach the sync service. It tries again later.';
 const stateKey = 'sync';
+const pushKey = 'push';
+const deviceKey = 'device';
 
 const base64url = (value: Uint8Array) =>
   btoa(String.fromCharCode(...value))
@@ -102,7 +105,7 @@ export function createAccount(options: AccountOptions) {
     pending = undefined;
     planned = '';
     await drop('code');
-    await storage.write({ [stateKey]: null });
+    await storage.write({ [stateKey]: null, [pushKey]: null });
   };
 
   async function limited(url: string, init: RequestInit, time: number): Promise<Response> {
@@ -411,6 +414,34 @@ export function createAccount(options: AccountOptions) {
         throw new AccountError(500, 'The synced data could not be combined. Nothing was changed.');
       }
     },
+    /** A file the computer left for this phone, as base64. Nothing means it is gone. */
+    async takeFile(id: string, parts: number): Promise<string | undefined> {
+      const code = await read<string>('code');
+      if (!code) throw new AccountError(409, 'Syncing is off.');
+      const post = (body: Record<string, unknown>) => call('POST', '/api/files', body);
+      return takeParcel(await openKeys(code), post, id, parts);
+    },
+    /**
+     * Tells the service where to push. `held` are the reminders this phone shows by itself, so
+     * the service leaves those out. Nothing is sent while neither has changed.
+     */
+    async register(token: string, held: string[]): Promise<void> {
+      const code = await read<string>('code');
+      if (!code) return;
+      const mark = hash(JSON.stringify([token, held]));
+      if ((await storage.read(pushKey)) === mark) return;
+      const keys = await openKeys(code);
+      let id = await storage.read(deviceKey);
+      if (!id) {
+        id = base64url(options.random(16));
+        await storage.write({ [deviceKey]: id });
+      }
+      const have = await Promise.all(held.map((alert) => keys.name('alert:' + alert)));
+      await call('POST', '/api/devices', { proof: keys.proof, id, token, have });
+      await storage.write({ [pushKey]: mark });
+    },
+    /** The next registration is sent again, also an unchanged one. */
+    unregister: () => storage.write({ [pushKey]: null }),
     /** The workspace is saved, so this is what both sides agree on. */
     async keep(ticket: string): Promise<void> {
       if (!pending || pending.ticket !== ticket) return;

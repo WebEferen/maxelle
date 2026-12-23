@@ -6,7 +6,8 @@ import { useServices, useWorkspace } from '../services/context';
 import { weekDayName, weekDays } from '../logic/views';
 import { Button, Field, Notice } from '../ui/controls';
 import { Screen } from '../ui/screen';
-import { Sheet } from '../ui/sheet';
+import { fromPress, type Origin } from '../ui/origin';
+import { Sheet, useSheet } from '../ui/sheet';
 import { T } from '../ui/text';
 import { colors, target } from '../ui/theme';
 import { useRun } from '../ui/use-run';
@@ -31,7 +32,8 @@ export default function AutomationForm() {
   const [days, setDays] = useState<number[]>(item?.days ?? [1, 2, 3, 4, 5]);
   const [time, setTime] = useState(item?.time ?? '08:00');
   const [web, setWeb] = useState<Web>(item?.browser ? 'browser' : item?.web ? 'search' : 'no');
-  const [removing, setRemoving] = useState(false);
+  const [removing, setRemoving] = useState<{ origin?: Origin | undefined }>();
+  const sheet = useSheet(() => setRemoving(undefined));
 
   const finish = (change: (current: Workspace) => Workspace) =>
     void run(async () => {
@@ -132,9 +134,15 @@ export default function AutomationForm() {
           )
         }
       />
-      {item ? <Button label="Delete" kind="ghost" onPress={() => setRemoving(true)} /> : null}
+      {item ? (
+        <Button
+          label="Delete"
+          kind="ghost"
+          onPress={(event) => fromPress(event, (origin) => setRemoving({ origin }))}
+        />
+      ) : null}
       {item && removing ? (
-        <Sheet onClose={() => setRemoving(false)}>
+        <Sheet ref={sheet.ref} origin={removing.origin} onClose={() => setRemoving(undefined)}>
           <T kind="heading" accessibilityRole="header">
             Delete {item.title}?
           </T>
@@ -143,11 +151,11 @@ export default function AutomationForm() {
             label="Delete automation"
             style={{ marginTop: 12 }}
             onPress={() => {
-              setRemoving(false);
+              setRemoving(undefined);
               finish((current) => removeAutomation(current, item.id));
             }}
           />
-          <Button label="Keep it" kind="secondary" onPress={() => setRemoving(false)} />
+          <Button label="Keep it" kind="secondary" onPress={sheet.close} />
         </Sheet>
       ) : null}
     </Screen>

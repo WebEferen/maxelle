@@ -226,7 +226,9 @@ export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ sa
   const proof = token(body.proof);
   const id = token(body.id);
   if (typeof body.token !== 'string' || !pushToken.test(body.token)) return refuse();
-  const push = JSON.stringify({ token: body.token });
+  const have = body.have ?? [];
+  if (!Array.isArray(have) || have.length > limits.alerts) return refuse();
+  const push = JSON.stringify({ token: body.token, have: have.map((name) => token(name)) });
   return inTransaction(sql, async () => {
     await account(sql, user, proof, false);
     // A phone belongs to whoever signed in on it last.
@@ -274,13 +276,18 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
       if (!fresh.length) return rows.length;
       const devices = (
         await sql.query(
-          "select user_id, push->>'token' as token from devices where user_id = any($1::text[])",
+          "select user_id, push->>'token' as token, push->'have' as have from devices where user_id = any($1::text[])",
           [fresh.map((row) => row.user_id)],
         )
       ).rows;
       const messages = fresh.flatMap((alert) =>
         devices
-          .filter((device) => device.user_id === alert.user_id)
+          // A device that planned this one itself would show it twice.
+          .filter(
+            (device) =>
+              device.user_id === alert.user_id &&
+              !(Array.isArray(device.have) && device.have.includes(alert.id)),
+          )
           .map(
             (device): Push => ({
               to: String(device.token),

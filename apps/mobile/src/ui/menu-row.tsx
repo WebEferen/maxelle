@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
 import { Icon } from './icon';
 import { T } from './text';
@@ -10,24 +10,27 @@ export function MenuRow({
   note,
   onPress,
   next = false,
+  selected,
 }: {
-  icon: IconName;
+  /** Left out for a choice that is not made. */
+  icon?: IconName | undefined;
   title: string;
   note?: string | undefined;
-  onPress: () => void;
+  onPress: (event: GestureResponderEvent) => void;
   /** Opens another page of the same menu. */
   next?: boolean;
+  /** Set on the rows of a choice. */
+  selected?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={note ? `${title}, ${note}` : title}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
     >
-      <View style={styles.tile}>
-        <Icon name={icon} size={19} />
-      </View>
+      <View style={styles.tile}>{icon ? <Icon name={icon} size={19} /> : null}</View>
       <View style={{ flex: 1 }}>
         <T kind="item">{title}</T>
         {note ? <T kind="small">{note}</T> : null}

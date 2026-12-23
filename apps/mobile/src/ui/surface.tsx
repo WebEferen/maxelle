@@ -1,8 +1,9 @@
 import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 const liquid = Platform.OS === 'ios' && isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
 
@@ -82,20 +83,23 @@ export function Surface({
   radius,
   style,
   over,
+  back,
   children,
 }: {
   radius: number;
   style?: ViewStyle;
   /** Drawn on the edge of the glass, under the children. */
   over?: ReactNode;
+  /** Moves the glass itself, for a panel that grows. */
+  back?: ComponentProps<typeof Animated.View>['style'];
   children: ReactNode;
 }) {
   return (
     <View>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, back]}>
         <Material radius={radius} />
         {over}
-      </View>
+      </Animated.View>
       <View style={[styles.inner, style]}>{children}</View>
     </View>
   );

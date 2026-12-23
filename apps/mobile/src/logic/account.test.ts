@@ -5,10 +5,13 @@ import { PGlite } from '@electric-sql/pglite';
 import { addTask, createWorkspace, type Workspace } from '@maxelle/core';
 import { cloud } from '../../../../packages/sync/cloud.js';
 import { freshState, synchronize } from '../../../../packages/sync/engine.js';
+import { sendParcel } from '../../../../packages/sync/parcel.js';
 import { openKeys } from '../../../../packages/sync/seal.js';
 import {
   accountExists,
+  handParcel,
   planAlerts,
+  saveDevice,
   removeAccount,
   schema,
   synchronizeAccount,
@@ -91,6 +94,8 @@ function phone(sql: Sql, clientId = 'phone_client') {
         return json(await accountExists(sql, user));
       if (url.endsWith('/api/account')) return json(await removeAccount(sql, user));
       if (url.endsWith('/api/alerts')) return json(await planAlerts(sql, user, input));
+      if (url.endsWith('/api/files')) return json(await handParcel(sql, user, input));
+      if (url.endsWith('/api/devices')) return json(await saveDevice(sql, user, input));
       return json(await synchronizeAccount(sql, user, input));
     },
   });
@@ -198,4 +203,42 @@ test('API keys reach the phone sealed, and stay out when the switch is off', asy
   });
   assert.equal((await computer({})).vault.openai, 'sk-from-the-phone');
   assert.ok(!seen.some(({ body }) => /from-the/.test(body)));
+});
+
+test('takes a file the computer left, once', async () => {
+  const { db, sql } = await service();
+  const { account } = phone(sql);
+  await account.step('sign-in');
+  const keys = await openKeys(await account.reveal());
+  await account.keep((await account.sync(createWorkspace(), none)).ticket);
+  const id = randomUUID();
+  const data = randomBytes(3_000_000).toString('base64');
+  const parts = await sendParcel(keys, (request) => handParcel(sql, 'user_1', request), id, data);
+  assert.equal(await account.takeFile(id, parts), data);
+  assert.equal(await account.takeFile(id, parts), undefined);
+  await db.close();
+});
+
+test('registers for pushes once for the same token and reminders', async () => {
+  const { db, sql } = await service();
+  const { account, seen } = phone(sql);
+  await account.step('sign-in');
+  await account.keep((await account.sync(createWorkspace(), none)).ticket);
+  const posts = () => seen.filter(({ url }) => url.endsWith('/api/devices')).length;
+  const token = 'ExponentPushToken[abc]';
+  await account.register(token, ['task:t1:x']);
+  await account.register(token, ['task:t1:x']);
+  assert.equal(posts(), 1);
+  await account.register(token, []);
+  await account.register('ExponentPushToken[def]', []);
+  assert.equal(posts(), 3);
+  await account.unregister();
+  await account.register('ExponentPushToken[def]', []);
+  assert.equal(posts(), 4);
+  const { rows } = await db.query<{ push: { token: string } }>('select push from devices');
+  assert.deepEqual(
+    rows.map(({ push }) => push.token),
+    ['ExponentPushToken[def]'],
+  );
+  await db.close();
 });

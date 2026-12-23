@@ -1,6 +1,7 @@
-import type { MessageFile } from '@maxelle/core';
+import { fileKind, fileTypes, type MessageFile } from '@maxelle/core';
 import { randomUUID } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import type { FileStore } from '../logic/attachments';
 
 const folder = (id: string) => new Directory(Paths.document, 'attachments', id);
@@ -18,6 +19,18 @@ export const files: FileStore = {
   base64: async (file) => (await found(file)?.base64()) ?? null,
   text: async (file) => (await found(file)?.text()) ?? null,
   uri: (file) => found(file)?.uri ?? null,
+  async write(file, data) {
+    folder(file.id).create({ intermediates: true, idempotent: true });
+    const kept = new File(folder(file.id), file.name);
+    kept.create({ overwrite: true });
+    kept.write(data, { encoding: 'base64' });
+  },
+  async share(file) {
+    const uri = found(file)?.uri;
+    if (!uri || !(await Sharing.isAvailableAsync()))
+      throw new Error('This phone cannot hand the file to another app.');
+    await Sharing.shareAsync(uri, { mimeType: fileTypes[fileKind(file.name) ?? 'txt'] });
+  },
   remove(ids) {
     for (const id of ids) if (folder(id).exists) folder(id).delete();
   },

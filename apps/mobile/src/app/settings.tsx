@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
+import { fromPress, type Origin } from '../ui/origin';
 import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Screen } from '../ui/screen';
 import { SyncPanel } from '../ui/sync-panel';
@@ -17,7 +18,7 @@ export default function Settings() {
   const { error, run } = useRun();
   const router = useRouter();
   const plan = usePlan();
-  const [offer, setOffer] = useState(false);
+  const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
 
   return (
     <Screen back title="Settings">
@@ -37,10 +38,14 @@ export default function Settings() {
           </View>
         </View>
         {plan === 'basic' ? (
-          <Button label="See Premium" kind="secondary" onPress={() => setOffer(true)} />
+          <Button
+            label="See Premium"
+            kind="secondary"
+            onPress={(event) => fromPress(event, (origin) => setOffer({ origin }))}
+          />
         ) : null}
       </Card>
-      {offer ? <PremiumSheet onClose={() => setOffer(false)} /> : null}
+      {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
       <T kind="label" accessibilityRole="header">
         Model on this phone
       </T>

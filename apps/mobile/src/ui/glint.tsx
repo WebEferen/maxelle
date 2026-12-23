@@ -25,7 +25,7 @@ const tail = [
  * A silver line that runs along the edge now and then. For the one thing on a screen that waits
  * for the person. It fills its parent.
  */
-export function Glint({ radius }: { radius: number }) {
+export function Glint({ radius, pause = 5500 }: { radius: number; pause?: number }) {
   const reduced = useReducedMotion();
   const [box, setBox] = useState({ width: 0, height: 0 });
   const run = useSharedValue(0);
@@ -33,7 +33,7 @@ export function Glint({ radius }: { radius: number }) {
     if (reduced) return;
     run.value = 0;
     run.value = withRepeat(
-      withDelay(5500, withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.quad) })),
+      withDelay(pause, withTiming(1, { duration: 2800, easing: Easing.inOut(Easing.quad) })),
       -1,
     );
     return () => {

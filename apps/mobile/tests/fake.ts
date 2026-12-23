@@ -45,6 +45,8 @@ export function fakePlatform({
       base64: async (file) => (bytes.has(file.id) ? 'QUJD' : null),
       text: async (file) => (bytes.has(file.id) ? 'the text' : null),
       uri: (file) => bytes.get(file.id) ?? null,
+      write: async (file, data) => void bytes.set(file.id, `file:///kept/${file.name}#${data}`),
+      share: jest.fn(async () => {}),
       remove: (gone) => gone.forEach((id) => bytes.delete(id)),
     },
     storage: {
@@ -65,6 +67,9 @@ export function fakePlatform({
       available: true,
       allow: async () => true,
       replace: async (next) => void alarms.push(next),
+      pushToken: jest.fn(async () => undefined),
+      stopPushes: jest.fn(async () => {}),
+      onPushToken: () => {},
     },
     authorize: async () => undefined,
     random: (length) => new Uint8Array(length).fill(1),

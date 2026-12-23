@@ -2,7 +2,8 @@ import { Fragment, useState } from 'react';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { providers, type ProviderId } from '../logic/provider';
 import { Button, Card, Field, Line, Notice } from './controls';
-import { Sheet } from './sheet';
+import { fromPress, type Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { Action } from './sync-panel';
 import { T } from './text';
 import { useRun } from './use-run';
@@ -11,7 +12,7 @@ import { useRun } from './use-run';
 export function Model() {
   const { settings } = useWorkspace();
   const { keys } = usePhone();
-  const [open, setOpen] = useState<ProviderId>();
+  const [open, setOpen] = useState<{ id: ProviderId; origin?: Origin | undefined }>();
   return (
     <Card>
       {(Object.keys(providers) as ProviderId[]).map((id, index) => {
@@ -24,17 +25,26 @@ export function Model() {
               icon={used ? 'check' : 'key'}
               title={providers[id].label}
               hint={used ? `In use, ${settings.model}` : saved ? 'Key saved' : 'Add your API key'}
-              onPress={() => setOpen(id)}
+              onPress={(event) => fromPress(event, (origin) => setOpen({ id, origin }))}
             />
           </Fragment>
         );
       })}
-      {open ? <Provider id={open} onClose={() => setOpen(undefined)} /> : null}
+      {open ? <Provider {...open} onClose={() => setOpen(undefined)} /> : null}
     </Card>
   );
 }
 
-function Provider({ id, onClose }: { id: ProviderId; onClose: () => void }) {
+function Provider({
+  id,
+  origin,
+  onClose,
+}: {
+  id: ProviderId;
+  origin?: Origin | undefined;
+  onClose: () => void;
+}) {
+  const { ref, close } = useSheet(onClose);
   const services = useServices();
   const { settings } = useWorkspace();
   const saved = usePhone().keys.includes(id);
@@ -44,7 +54,7 @@ function Provider({ id, onClose }: { id: ProviderId; onClose: () => void }) {
   const [model, setModel] = useState(used ? settings.model : defaultModel);
   const { error, run } = useRun();
   return (
-    <Sheet onClose={onClose}>
+    <Sheet ref={ref} origin={origin} onClose={onClose}>
       <T kind="heading" accessibilityRole="header">
         {label}
       </T>
@@ -62,12 +72,12 @@ function Provider({ id, onClose }: { id: ProviderId; onClose: () => void }) {
             label={used ? 'Save' : `Use ${label}`}
             disabled={!model.trim() || (used && model.trim() === settings.model)}
             style={{ marginTop: 8 }}
-            onPress={() => void run(() => services.useProvider(id, model.trim()).then(onClose))}
+            onPress={() => void run(() => services.useProvider(id, model.trim()).then(close))}
           />
           <Button
             label="Remove key"
             kind="ghost"
-            onPress={() => void run(() => services.removeKey(id).then(onClose))}
+            onPress={() => void run(() => services.removeKey(id).then(close))}
           />
         </>
       ) : (
@@ -91,7 +101,7 @@ function Provider({ id, onClose }: { id: ProviderId; onClose: () => void }) {
             label={`Save and allow sending to ${label}`}
             disabled={!key.trim()}
             style={{ marginTop: 8 }}
-            onPress={() => void run(() => services.saveKey(id, key).then(onClose))}
+            onPress={() => void run(() => services.saveKey(id, key).then(close))}
           />
         </>
       )}

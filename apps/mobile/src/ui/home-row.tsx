@@ -1,5 +1,5 @@
 import type { ComponentRef, ReactNode, Ref } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Icon } from './icon';
 import { Surface } from './surface';
 import { T } from './text';
@@ -18,7 +18,7 @@ export function HomeRow({
   title: string;
   note: string;
   label: string;
-  onPress?: () => void;
+  onPress?: ((event: GestureResponderEvent) => void) | undefined;
   ref?: Ref<ComponentRef<typeof View>>;
 }) {
   return (

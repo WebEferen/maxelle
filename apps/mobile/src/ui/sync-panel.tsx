@@ -1,12 +1,13 @@
 import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
 import { useCloud, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Round, Row, SwitchRow } from './controls';
 import { Icon } from './icon';
 import { Scanner } from './scanner';
-import { Sheet } from './sheet';
+import { fromPress, type Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { T } from './text';
 import { colors, fonts } from './theme';
 import { useNow } from './use-now';
@@ -78,6 +79,9 @@ export function SyncPanel() {
   const now = useNow();
   const [shown, setShown] = useState('');
   const [erasing, setErasing] = useState(false);
+  const [origin, setOrigin] = useState<Origin>();
+  const code = useSheet(() => setShown(''));
+  const erase = useSheet(() => setErasing(false));
   const { error, setError, run } = useRun();
 
   if (!services.syncAvailable)
@@ -163,7 +167,12 @@ export function SyncPanel() {
             icon="key"
             title="Show sync code"
             hint="A new device asks for it. We never see it."
-            onPress={() => void run(async () => setShown(await services.account.reveal()))}
+            onPress={(event) =>
+              fromPress(event, (from) => {
+                setOrigin(from);
+                void run(async () => setShown(await services.account.reveal()));
+              })
+            }
           />
         </>
       ) : (
@@ -187,10 +196,15 @@ export function SyncPanel() {
         icon="close"
         title="Delete the synced copy"
         hint="Syncing stops on all your devices."
-        onPress={() => setErasing(true)}
+        onPress={(event) =>
+          fromPress(event, (from) => {
+            setOrigin(from);
+            setErasing(true);
+          })
+        }
       />
       {shown ? (
-        <Sheet onClose={() => setShown('')}>
+        <Sheet ref={code.ref} origin={origin} onClose={() => setShown('')}>
           <T kind="heading" accessibilityRole="header">
             Your sync code
           </T>
@@ -201,11 +215,11 @@ export function SyncPanel() {
             Keep it in your password manager. Anyone with this code and your sign-in can read your
             data.
           </T>
-          <Button label="Done" style={styles.last} onPress={() => setShown('')} />
+          <Button label="Done" style={styles.last} onPress={code.close} />
         </Sheet>
       ) : null}
       {erasing ? (
-        <Sheet onClose={() => setErasing(false)}>
+        <Sheet ref={erase.ref} origin={origin} onClose={() => setErasing(false)}>
           <T kind="heading" accessibilityRole="header">
             Delete the synced copy?
           </T>
@@ -221,7 +235,7 @@ export function SyncPanel() {
               void run(() => services.cloud.act('erase'));
             }}
           />
-          <Button label="Keep it" kind="secondary" onPress={() => setErasing(false)} />
+          <Button label="Keep it" kind="secondary" onPress={erase.close} />
         </Sheet>
       ) : null}
     </>
@@ -238,7 +252,7 @@ export function Action({
   icon: IconName;
   title: string;
   hint: string;
-  onPress: () => void;
+  onPress: (event: GestureResponderEvent) => void;
 }) {
   return (
     <Pressable

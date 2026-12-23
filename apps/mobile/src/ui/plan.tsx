@@ -4,7 +4,8 @@ import { planNames, premium, type Plan } from '../../../../packages/sync/plan';
 import { useCloud } from '../services/context';
 import { Button } from './controls';
 import { Icon } from './icon';
-import { Sheet } from './sheet';
+import type { Origin } from './origin';
+import { Sheet, useSheet } from './sheet';
 import { T } from './text';
 import { colors } from './theme';
 
@@ -41,9 +42,16 @@ export function PlanBadge({ plan }: { plan: Plan }) {
 }
 
 /** What Premium is. Nothing is sold here, and nothing leads to a place that sells it. */
-export function PremiumSheet({ onClose }: { onClose: () => void }) {
+export function PremiumSheet({
+  onClose,
+  origin,
+}: {
+  onClose: () => void;
+  origin?: Origin | undefined;
+}) {
+  const { ref, close } = useSheet(onClose);
   return (
-    <Sheet onClose={onClose}>
+    <Sheet ref={ref} origin={origin} onClose={onClose}>
       <PlanBadge plan="premium" />
       <T kind="heading" accessibilityRole="header">
         {premium.title}
@@ -57,7 +65,7 @@ export function PremiumSheet({ onClose }: { onClose: () => void }) {
       ))}
       <T kind="label">{premium.price}</T>
       <T kind="small">{premium.soon}</T>
-      <Button label="Got it" onPress={onClose} />
+      <Button label="Got it" onPress={close} />
     </Sheet>
   );
 }

@@ -19,6 +19,10 @@ export interface FileStore {
   base64(file: MessageFile): Promise<string | null>;
   text(file: MessageFile): Promise<string | null>;
   uri(file: MessageFile): string | null;
+  /** Keeps bytes that arrived as base64. */
+  write(file: MessageFile, data: string): Promise<void>;
+  /** Hands the file to another app. */
+  share(file: MessageFile): Promise<void>;
   remove(ids: readonly string[]): void;
 }
 

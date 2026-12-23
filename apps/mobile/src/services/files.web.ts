@@ -1,3 +1,4 @@
+import { fileKind, fileTypes } from '@maxelle/core';
 import type { FileStore } from '../logic/attachments';
 
 /** The browser preview keeps files only while the page is open. */
@@ -20,6 +21,16 @@ export const files: FileStore = {
   base64: async (file) => kept.get(file.id)?.url.split(',')[1] ?? null,
   text: async (file) => (await kept.get(file.id)?.blob.text()) ?? null,
   uri: (file) => kept.get(file.id)?.url ?? null,
+  async write(file, data) {
+    const url = `data:${fileTypes[fileKind(file.name) ?? 'txt']};base64,${data}`;
+    kept.set(file.id, { url, blob: await (await fetch(url)).blob() });
+  },
+  async share(file) {
+    const link = document.createElement('a');
+    link.href = kept.get(file.id)?.url ?? '';
+    link.download = file.name;
+    link.click();
+  },
   remove(ids) {
     for (const id of ids) kept.delete(id);
   },
