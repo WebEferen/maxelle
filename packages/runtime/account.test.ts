@@ -11,7 +11,11 @@ import {
   synchronizeAccount,
   type Sql,
 } from '../sync/service.js';
-import { createAccount } from './account.js';
+import { hookLimits, leaveHook, tendHooks } from '../sync/hooks.js';
+import { ApiError } from '../integrations/errors.js';
+import { envelopeKeys } from '../sync/envelope.js';
+import { openKeys } from '../sync/seal.js';
+import { createAccount, type AccountOptions } from './account.js';
 import type { Vault } from '../integrations/vault.js';
 
 const idToken = (sub: string) =>
@@ -32,6 +36,9 @@ async function world() {
   let count = 0;
   let lifetime = 86_400;
   let plan: unknown;
+  let billing: unknown;
+  let page = 'https://checkout.stripe.com/c/1';
+  const bought: unknown[] = [];
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
@@ -61,12 +68,22 @@ async function world() {
     const token = new Headers(init?.headers).get('authorization')!.slice(7);
     const user = users.get(token)!;
     try {
+      if (url.pathname === '/api/hooks')
+        return Response.json(await tendHooks(sql, user, JSON.parse(String(init?.body))));
       if (url.pathname === '/api/sync')
         return Response.json(await synchronizeAccount(sql, user, JSON.parse(String(init?.body))));
+      if (url.pathname === '/api/billing') {
+        bought.push(JSON.parse(String(init?.body)));
+        return Response.json({ url: page });
+      }
       return Response.json(
         init?.method === 'DELETE'
           ? await removeAccount(sql, user)
-          : { ...(await accountExists(sql, user)), ...(plan ? { plan } : {}) },
+          : {
+              ...(await accountExists(sql, user)),
+              ...(plan ? { plan } : {}),
+              ...(billing ? { billing } : {}),
+            },
       );
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
@@ -75,14 +92,22 @@ async function world() {
   };
   return {
     request,
+    sql,
     seen,
     live,
     expireSoon: () => (lifetime = 1),
     sell: (next: unknown) => (plan = next),
+    bill: (next: unknown) => (billing = next),
+    pageIs: (next: string) => (page = next),
+    bought,
   };
 }
 
-function device(request: typeof fetch, durable = true) {
+function device(
+  request: typeof fetch,
+  durable = true,
+  hooks: AccountOptions['hooks'] = { list: () => [], receive: async () => {} },
+) {
   const secrets = new Map<string, string>();
   const vault: Vault = {
     get: (id) => secrets.get(id),
@@ -94,11 +119,13 @@ function device(request: typeof fetch, durable = true) {
     vault,
     durable,
     request,
+    hooks,
     callback: () => 'http://127.0.0.1:47831/oauth/callback',
     openPage: (url) => (page = url),
   });
   return {
     account,
+    opened: () => page?.href,
     secrets,
     workspace: createWorkspace(),
     async signIn(user: string) {
@@ -195,6 +222,52 @@ test('the plan arrives with a sync, is not asked for every time, and leaves with
   assert.equal(asked(), before);
   await laptop.account.act('leave', {});
   assert.equal(laptop.account.status().plan, 'basic');
+});
+
+test('only a payment page of Stripe opens, and the plan is looked up right after it', async () => {
+  const { request, sell, bill, pageIs, bought } = await world();
+  const laptop = device(request);
+  bill({ open: true, subscribed: false, credits: 0 });
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.deepEqual(laptop.account.status().billing, {
+    open: true,
+    subscribed: false,
+    credits: 0,
+  });
+  for (const unsafe of [
+    'http://checkout.stripe.com/c/1',
+    'https://checkout.stripe.com.example.com/c/1',
+    'https://user@checkout.stripe.com/c/1',
+    'https://checkout.stripe.com:8443/c/1',
+    'https://stripe.com/c/1',
+    'javascript:alert(1)',
+    'not a page',
+  ]) {
+    pageIs(unsafe);
+    const before = laptop.opened();
+    await assert.rejects(laptop.account.act('checkout', { plan: 'premium' }), { status: 502 });
+    assert.equal(laptop.opened(), before, unsafe);
+  }
+  await assert.rejects(laptop.account.act('checkout', { plan: 'basic' }), { status: 400 });
+  bought.length = 0;
+  pageIs('https://billing.stripe.com/p/1');
+  await laptop.account.act('portal', {});
+  assert.equal(laptop.opened(), 'https://billing.stripe.com/p/1');
+  pageIs('https://checkout.stripe.com/c/1');
+  await laptop.account.act('credits', {});
+  await laptop.account.act('checkout', { plan: 'ultimate' });
+  assert.equal(laptop.opened(), 'https://checkout.stripe.com/c/1');
+  assert.deepEqual(bought, [
+    { step: 'portal' },
+    { step: 'credits' },
+    { step: 'checkout', plan: 'ultimate' },
+  ]);
+  sell('ultimate');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'ultimate');
+  await laptop.account.act('leave', {});
+  assert.equal(laptop.account.status().billing, undefined);
 });
 
 test('the window waits until the sign-in is complete', async () => {
@@ -299,4 +372,96 @@ test('one computer takes an automation, and the other one sees who runs it', asy
   assert.equal(studio.workspace.automations?.[0]?.runsOn?.id, id);
   await laptop.account.act('leave', {});
   assert.equal(laptop.account.status().device?.id, id);
+});
+
+test('an event left on the service reaches the right computer once, sealed on the way', async () => {
+  const { request, sql } = await world();
+  const seen: { id: string; headers: Record<string, string>; text: string }[] = [];
+  let list = [{ id: 'gh', mark: 'one' }];
+  let broken = false;
+  const laptop = device(request, true, {
+    list: () => list,
+    async receive(id, headers, raw) {
+      if (broken) throw new Error('The disk is full.');
+      if (headers['x-hub-signature-256'] === 'sha256=bad') throw new ApiError(401, 'Wrong.');
+      seen.push({ id, headers, text: raw.toString('utf8') });
+    },
+  });
+  assert.equal(laptop.account.hookAddress('gh', 'one'), undefined);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const address = laptop.account.hookAddress('gh', 'one')!;
+  assert.match(address, /^https:\/\/maxelle\.ai\/hooks\/[\w-]{43}$/);
+  const box = address.split('/').at(-1)!;
+  const leave = (text: string, signature = 'sha256=ok') =>
+    leaveHook(
+      sql,
+      box,
+      new Headers({
+        'X-GitHub-Event': 'issues',
+        'X-Hub-Signature-256': signature,
+        'X-Forwarded-For': '203.0.113.7',
+        Authorization: 'Bearer secret',
+      }),
+      new TextEncoder().encode(text),
+    );
+  await leave('{"title":"Zażółć"}');
+  await leave('{"title":"forged"}', 'sha256=bad');
+  const { rows } = await sql.query('select sealed from hook_mail');
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(String(rows[0]!.sealed), /title/);
+
+  // What could not be saved here stays there.
+  broken = true;
+  await laptop.account.tendHooks();
+  assert.equal((await sql.query('select 1 from hook_mail')).rows.length, 2);
+  broken = false;
+  await laptop.account.tendHooks();
+  await laptop.account.tendHooks();
+  assert.deepEqual(seen, [
+    {
+      id: 'gh',
+      headers: { 'x-github-event': 'issues', 'x-hub-signature-256': 'sha256=ok' },
+      text: '{"title":"Zażółć"}',
+    },
+  ]);
+  assert.equal((await sql.query('select 1 from hook_mail')).rows.length, 0);
+
+  // Somebody else cannot take over the address, and a removed webhook loses it.
+  const other = device(request);
+  await other.signIn('ben');
+  await other.sync();
+  const { code } = (await other.account.act('reveal', {})) as { code: string };
+  const { proof } = await openKeys(code);
+  const { open } = await envelopeKeys();
+  await tendHooks(sql, 'ben', { proof, device: 'x', open, boxes: [box], got: [] });
+  const kept = await sql.query('select user_id, open from hook_boxes');
+  assert.deepEqual(
+    kept.rows.map((row) => [row.user_id, row.open === open]),
+    [['ann', false]],
+  );
+  list = [{ id: 'gh', mark: 'two' }];
+  await laptop.account.tendHooks();
+  await assert.rejects(leave('{}'), /nothing at this address/);
+  assert.notEqual(laptop.account.hookAddress('gh', 'two'), address);
+  await laptop.account.act('erase', {});
+  assert.equal((await sql.query('select 1 from hook_boxes')).rows.length, 0);
+});
+
+test('an address holds a limited number of small events', async () => {
+  const { request, sql } = await world();
+  const laptop = device(request, true, {
+    list: () => [{ id: 'gh', mark: 'one' }],
+    receive: async () => {},
+  });
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const box = laptop.account.hookAddress('gh', 'one')!.split('/').at(-1)!;
+  await assert.rejects(leaveHook(sql, box, [], new Uint8Array(hookLimits.body + 1)), /too large/);
+  await sql.query(
+    "insert into hook_mail (id, box, sealed) select 'm' || n, $1, 'x' from generate_series(1, $2::int) n",
+    [box, hookLimits.waiting],
+  );
+  await assert.rejects(leaveHook(sql, box, [], new Uint8Array(2)), /Too many/);
+  await assert.rejects(leaveHook(sql, 'A'.repeat(43), [], new Uint8Array(2)), /nothing at/);
 });

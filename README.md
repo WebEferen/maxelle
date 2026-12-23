@@ -75,7 +75,7 @@ Everything else is optional. You can turn on learning, connections and control o
 - **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.
-- **Connections.** About 40 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. They only read. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
+- **Connections.** About 40 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. Agents only read there. A mail or a calendar event they prepare is shown whole and happens only after you click. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
 - **More than one computer.** Sign in and turn on syncing. It is encrypted with a code only you have.
 
 **Not built yet:** the phone app, automations and reminders while your computer is off, computer control on Linux, and rescheduling with other people.

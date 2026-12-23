@@ -15,8 +15,10 @@ import {
   type SyncState,
   type Vault as ApiKeys,
 } from '../sync/engine.js';
-import { planOf, type Plan } from '../sync/plan.js';
+import { billingOf, paymentHosts, planOf, type Billing, type Plan } from '../sync/plan.js';
 import { sendParcel } from '../sync/parcel.js';
+import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
+import { hookLimits, type HookDelivery, type HookMail } from '../sync/hooks.js';
 import { createCode, openKeys } from '../sync/seal.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -36,6 +38,7 @@ export interface AccountState {
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
   plan: Plan;
+  billing?: Billing;
   /** Tells which computer runs a synced automation. Stays the same after signing out. */
   device?: Device;
 }
@@ -50,6 +53,26 @@ interface Session {
 const attemptMs = 10 * 60_000;
 const early = 60_000;
 const offline = 'Maxelle could not reach the sync service. It tries again later.';
+
+/** After a payment page was opened the plan can change at any moment. */
+const payingMs = 30 * 60_000;
+
+/** Only a payment page of Stripe is ever opened in the browser. */
+function paymentPage(value: unknown): URL | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (paymentHosts as readonly string[]).includes(url.hostname)
+      ? url
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The host adds the keys from the credential store. Nothing means there is none yet. */
 function heldKeys(value: unknown): ApiKeys | undefined {
@@ -83,6 +106,7 @@ export function createAccount({
   durable,
   callback,
   files,
+  hooks,
   openPage = openInBrowser,
   request = fetch,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & { status(): AccountState } {
@@ -207,6 +231,11 @@ export function createAccount({
     return { id, name: name || 'Computer' };
   }
 
+  function billing(): { billing?: Billing } {
+    const held = billingOf(read('billing'));
+    return held ? { billing: held } : {};
+  }
+
   function status(): AccountState {
     const here = device();
     const saved = read<Session>('session');
@@ -217,17 +246,20 @@ export function createAccount({
       error,
       keys: read('keys') !== false,
       plan: planOf(read('plan')),
+      ...billing(),
       ...(here ? { device: here } : {}),
     };
   }
 
-  /** Looked up at most once an hour. Without an answer the last known plan stays. */
+  /** Looked up at most once an hour, except while someone is paying. Without an answer it stays. */
   let planChecked = 0;
+  let payingUntil = 0;
   async function plan(): Promise<Plan> {
-    if (Date.now() - planChecked > 60 * 60_000) {
+    if (Date.now() < payingUntil || Date.now() - planChecked > 60 * 60_000) {
       planChecked = Date.now();
       const answer = await call('GET', '/api/account').catch(() => undefined);
       if (isObject(answer) && answer.plan !== undefined) write('plan', planOf(answer.plan));
+      if (isObject(answer) && answer.billing !== undefined) write('billing', answer.billing);
     }
     return planOf(read('plan'));
   }
@@ -260,6 +292,67 @@ export function createAccount({
     );
     await call('POST', '/api/alerts', { proof: keys.proof, alerts });
     write('alerts', mark);
+  }
+
+  /** Hard to guess, and nobody can tell from it whose computer it is. */
+  function boxOf(secret: JsonWebKey, id: string, mark: string): string {
+    return createHash('sha256')
+      .update(['maxelle/hook', secret.d, id, mark].join('\n'))
+      .digest('base64url');
+  }
+
+  let boxed = '';
+  /** Takes what other services left, and says which addresses this computer has. */
+  async function tendHooks(): Promise<void> {
+    const code = read<string>('code');
+    const here = device();
+    const wanted = hooks.list().slice(0, hookLimits.boxes);
+    // Nothing to ask for, and the service already knows.
+    if (!code || !here || (!wanted.length && !read('hooks'))) return;
+    const { proof } = await openKeys(code);
+    let mine = read<EnvelopeKeys>('hooks');
+    if (!mine) write('hooks', (mine = await envelopeKeys()));
+    const { secret, open } = mine;
+    const boxes = new Map(wanted.map(({ id, mark }) => [boxOf(secret, id, mark), id]));
+    let got: string[] = [];
+    // Each round confirms the one before, so a crash in between brings the same events again.
+    for (let round = 0; round < 5; round++) {
+      const { mail } = (await call('POST', '/api/hooks', {
+        proof,
+        device: here.id,
+        open,
+        boxes: [...boxes.keys()],
+        got,
+      })) as { mail: HookMail[] };
+      boxed = [...boxes.keys()].join();
+      if (!mail.length) break;
+      got = [];
+      for (const { id, box, sealed } of mail) {
+        const hook = boxes.get(box);
+        const delivery = await openEnvelope(secret, box, sealed).catch(() => undefined);
+        try {
+          if (hook && delivery) {
+            const { headers, body } = delivery as HookDelivery;
+            await hooks.receive(hook, headers, Buffer.from(body, 'base64url'));
+          }
+        } catch (reason) {
+          // A wrong signature stays wrong. Anything else is tried again.
+          if (!(reason instanceof ApiError)) continue;
+        }
+        got.push(id);
+      }
+      if (!got.length) break;
+    }
+    if (!wanted.length) drop('hooks');
+  }
+
+  async function pay(body: object) {
+    const answer = await call('POST', '/api/billing', body);
+    const url = paymentPage(isObject(answer) ? answer.url : undefined);
+    if (!url) throw new ApiError(502, 'The payment page was not safe to open.');
+    openPage(url);
+    payingUntil = Date.now() + payingMs;
+    return status();
   }
 
   const steps: Record<string, (body: JsonObject) => unknown> = {
@@ -339,6 +432,7 @@ export function createAccount({
           ticket,
           changed,
           plan: await plan(),
+          ...billing(),
           ...(changed ? { workspace: result.workspace } : {}),
           ...(newKeys.length
             ? {
@@ -372,6 +466,7 @@ export function createAccount({
         pending = undefined;
         // The data is safe already. Reminders for the phone go again with the next change.
         await planAlerts(workspace).catch(() => {});
+        await tendHooks().catch(() => {});
       }
       return { ok: true };
     },
@@ -384,6 +479,13 @@ export function createAccount({
       const post = (request: object) => call('POST', '/api/files', request);
       return { parts: await sendParcel(await openKeys(code), post, id, data) };
     },
+    checkout(body) {
+      if (body.plan !== 'premium' && body.plan !== 'ultimate')
+        throw new ApiError(400, 'Choose a plan.');
+      return pay({ step: 'checkout', plan: body.plan });
+    },
+    credits: () => pay({ step: 'credits' }),
+    portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');
       return status();
@@ -398,7 +500,9 @@ export function createAccount({
       error = '';
       forgetCopy();
       planChecked = 0;
-      drop('session', 'owner', 'plan');
+      boxed = '';
+      payingUntil = 0;
+      drop('session', 'owner', 'plan', 'billing', 'hooks');
       if (saved)
         await request(cloud.issuer + '/oauth/token/revoke', {
           method: 'POST',
@@ -415,6 +519,13 @@ export function createAccount({
 
   return {
     status,
+    tendHooks: () => tendHooks().catch(() => {}),
+    hookAddress(id, mark) {
+      const mine = read('code') ? read<EnvelopeKeys>('hooks') : undefined;
+      const box = mine && boxOf(mine.secret, id, mark);
+      // Before the service knows the address, a delivery there would be lost.
+      return box && boxed.includes(box) ? `${cloud.origin}/hooks/${box}` : undefined;
+    },
     async act(step: string, body: JsonObject): Promise<unknown> {
       if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
       return steps[step]!(body);

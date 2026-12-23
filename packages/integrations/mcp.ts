@@ -16,7 +16,7 @@ import { openAppleApp } from './apple.js';
 import { ApiError, checkUrl, readable } from './catalog.js';
 
 export type McpSource = Pick<IntegrationRecord, 'provider' | 'url'>;
-export type McpOperation = 'test' | 'tools' | 'call';
+export type McpOperation = 'test' | 'tools' | 'call' | 'act';
 export type OperationResult =
   | { ok: true; detail: string }
   | { tools: ReadTool[] }
@@ -208,7 +208,7 @@ export async function openMcpClient(
 
 async function toolsFrom(
   client: McpConnection,
-  manifest: McpManifest | undefined,
+  offered: (tool: unknown) => boolean,
   signal: AbortSignal,
 ): Promise<ReadTool[]> {
   const tools: ReadTool[] = [];
@@ -226,7 +226,7 @@ async function toolsFrom(
       if (
         isObject(entry) &&
         typeof entry.name === 'string' &&
-        readable(entry, manifest) &&
+        offered(entry) &&
         !tools.some((t) => t.name === entry.name)
       )
         tools.push({
@@ -268,7 +268,13 @@ export async function mcpOperation(
   let client: McpConnection | undefined;
   try {
     client = await createClient(source, token, deadline, manifest);
-    const tools = await toolsFrom(client, manifest, deadline);
+    // An approved act looks for its one tool. Everything else sees only tools that read.
+    const tools = await toolsFrom(
+      client,
+      (tool) =>
+        operation === 'act' ? isObject(tool) && tool.name === input.name : readable(tool, manifest),
+      deadline,
+    );
     // On a Mac only a real read shows whether the system allows it.
     if (operation === 'test' && manifest?.app && tools[0]) {
       const tried = await client.callTool(
@@ -282,7 +288,9 @@ export async function mcpOperation(
       return { ok: true, detail: `Connected. ${tools.length} available read tools.` };
     if (operation === 'tools') return { tools };
     if (typeof input.name !== 'string' || !tools.some((t) => t.name === input.name))
-      throw new ApiError(403, 'This tool is not available for a read-only call.');
+      throw operation === 'act'
+        ? new ApiError(403, 'This service does not allow that for your account.')
+        : new ApiError(403, 'This tool is not available for a read-only call.');
     const args = input.arguments ?? {};
     if (!isObject(args)) throw new ApiError(400, 'Tool arguments must be a JSON object.');
     const result = await client.callTool({ name: input.name, arguments: args }, undefined, {

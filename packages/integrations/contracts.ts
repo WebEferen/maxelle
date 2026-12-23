@@ -1,3 +1,4 @@
+import type { Acts } from './acts.js';
 import type { Vault } from './vault.js';
 import type { IncomingHttpHeaders } from 'node:http';
 
@@ -65,6 +66,7 @@ export interface ConnectorCatalogEntry extends Look {
   guide?: ConnectorGuide;
   access: Access;
   category: Category;
+  acts?: ActKind[];
 }
 
 export interface EventDetails {
@@ -101,8 +103,10 @@ export interface McpDefinition extends ManifestMetadata {
   category?: Category;
   /** An app on this Mac, read by a script. It has no address. */
   app?: AppleApp;
-  /** What to ask for when signing in. Only reading. */
+  /** What to ask for when signing in. */
   scope?: string;
+  /** What a person can approve here. Each becomes one call that agents cannot make by themselves. */
+  acts?: Acts;
   /** Accept any tool the server marks readOnlyHint true, as for a custom server. */
   readOnlyHinted?: boolean;
 }
@@ -145,6 +149,8 @@ export interface IntegrationRecord {
 export interface InstalledIntegration extends Omit<IntegrationRecord, 'nonce'> {
   hasToken: boolean;
   webhookPath: string | null;
+  /** Where other services reach this webhook, when the person is signed in to Maxelle. */
+  webhookUrl?: string;
 }
 export interface InstallResult {
   integration: InstalledIntegration;
@@ -157,6 +163,8 @@ export interface ReadTool {
   inputSchema?: JsonObject;
   readOnly: true;
 }
+
+export type ActKind = 'mail-draft' | 'mail-send' | 'event';
 
 export interface ConnectorTools {
   id: string;

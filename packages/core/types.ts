@@ -1,6 +1,7 @@
 import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
 import type { MindAsk } from './mind-share.js';
+import type { MessageAct } from './act-offer.js';
 import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { MessagePlan } from './plan.js';
@@ -68,6 +69,7 @@ export interface Message {
   memory?: MessageMemory;
   automation?: MessageAutomation;
   connect?: MessageConnect;
+  act?: MessageAct;
   files?: MessageFile[];
   work?: MessageWork;
   /** Written by a schedule, not by the person. */

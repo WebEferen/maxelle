@@ -1,4 +1,6 @@
 import {
+  actInstruction,
+  actNote,
   automationInstruction,
   connectInstruction,
   controlInstruction,
@@ -12,6 +14,7 @@ import {
   recallInstruction,
   searchInstruction,
   visibleMemory,
+  type ActTarget,
   type Agent,
   type MemoryNote,
   type Room,
@@ -36,7 +39,7 @@ function recentMessages(workspace: Workspace, room: Room): ContextMessage[] {
       message.role === 'assistant'
         ? workspace.agents.find((person) => person.id === message.agentId)?.name
         : '';
-    const content = (author ? author + ': ' : '') + message.text;
+    const content = (author ? author + ': ' : '') + message.text + actNote(message.act);
     if (history.length && content.length > budget) break;
     const excerpt = content.slice(-budget);
     history.unshift({
@@ -123,12 +126,14 @@ export function conversationContext(
     task = '',
     unattended = false,
     spoken = false,
+    acts = [],
   }: {
     now?: Date;
     excerpts?: string;
     task?: string;
     unattended?: boolean;
     spoken?: boolean;
+    acts?: readonly ActTarget[];
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -147,6 +152,7 @@ export function conversationContext(
     ...(excerpts || task || unattended ? [] : [automationInstruction, connectInstruction]),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(searches && !task && !excerpts ? [searchInstruction] : []),
+    ...(excerpts || task || !acts.length ? [] : [actInstruction(acts)]),
     ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
     'User-provided profile: ' + JSON.stringify(workspace.profile),

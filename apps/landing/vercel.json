@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "regions": ["fra1"],
+  "rewrites": [{ "source": "/hooks/:box", "destination": "/api/hook?box=:box" }],
   "redirects": [
     {
       "source": "/download",

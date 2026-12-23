@@ -87,7 +87,7 @@ function facts(room: Room, message: Message, earlier: Message | undefined): Fact
         change ? `Lines added: ${change.added}, removed: ${change.removed}` : '',
       );
   }
-  const { plan, automation, memory, connect, recall, control } = message;
+  const { plan, automation, memory, connect, recall, control, act } = message;
   if (plan && plan.state !== earlier?.plan?.state) {
     const titles = plan.items.map((item) => item.title).join('\n');
     if (plan.state === 'added') add('change', 'Added to your tasks and calendar', titles);
@@ -116,6 +116,21 @@ function facts(room: Room, message: Message, earlier: Message | undefined): Fact
     const name = controlNames[control.target];
     if (control.state === 'allowed') add('answer', `You let it use ${name}`, control.task);
     if (control.state === 'declined') add('answer', `You did not let it use ${name}`, control.task);
+  }
+  if (act && act.state !== earlier?.act?.state) {
+    const { offer, verb, state } = act;
+    const who = offer.kind === 'mail' ? offer.to.join(', ') || 'nobody yet' : offer.title;
+    const detail = offer.kind === 'mail' ? `${offer.subject}\n${offer.body}` : offer.start;
+    const done =
+      verb === 'mail-send'
+        ? 'Sent a mail to'
+        : verb === 'event'
+          ? 'Added the event'
+          : 'Drafted a mail to';
+    if (state === 'done') add('change', `${done} ${who}, in ${offer.serviceName}`, detail);
+    if (state === 'failed') add('change', `Did not manage: ${offer.serviceName}`, act.error, true);
+    if (state === 'declined')
+      add('answer', `You turned down what it prepared in ${offer.serviceName}`);
   }
   return found;
 }

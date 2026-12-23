@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { actKindsOf } from './acts.js';
 import { ApiError } from './errors.js';
 import { connectors } from './connectors/index.js';
 import {
@@ -140,6 +141,7 @@ export function createConnectorRegistry(
         ...(manifest.logo ? { logo: manifest.logo } : {}),
         ...(manifest.icon ? { icon: manifest.icon } : {}),
         ...(mcp?.guide ? { guide: mcp.guide } : {}),
+        ...(mcp?.acts ? { acts: actKindsOf(mcp.acts) } : {}),
         ...('tokenHelp' in manifest && manifest.tokenHelp ? { tokenHelp: manifest.tokenHelp } : {}),
       };
     }),

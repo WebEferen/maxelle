@@ -5,7 +5,7 @@ export default {
   id: 'github-webhook',
   name: 'GitHub webhooks',
   kind: 'github-webhook',
-  description: 'Receive signed repository events through your HTTPS ingress.',
+  description: 'Tell your agents about new issues and other events in a repository.',
   requiresToken: false,
   verifyAndNormalize: verifyGitHubWebhook,
 } satisfies WebhookDefinition;

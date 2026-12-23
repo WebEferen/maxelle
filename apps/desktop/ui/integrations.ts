@@ -474,7 +474,7 @@ function connectorPart(service: Service, part: Part): string {
         : (part.role === 'events'
             ? '<p class="small muted">Signed deliveries arrive as they happen. You get a secret and a route to set up at the source.</p>'
             : entry?.category === 'mac'
-              ? '<p class="small muted">macOS asks for permission on the first read. Agents only read, they change nothing.</p>'
+              ? '<p class="small muted">macOS asks for permission on the first read. Agents only read. A mail or an event they prepare waits for your click.</p>'
               : '<p class="small muted">No account or token needed.</p>') +
             `<div class="integration-detail-actions">${button('install', part.role === 'events' ? 'Install' : 'Install and test', id, 'primary', off)}</div>`,
     );
@@ -493,7 +493,9 @@ function connectorPart(service: Service, part: Part): string {
   return wrap(
     line +
       (lost ? wayIn('update', record.id, 'Save and test', record.name) : '') +
-      `<code>${e(part.role === 'tools' ? displayUrl(record.url) || 'On this Mac' : record.webhookPath)}</code>` +
+      (part.role === 'tools'
+        ? `<code>${e(displayUrl(record.url) || 'On this Mac')}</code>`
+        : hookAddress(record)) +
       `<div class="integration-detail-actions">${actions}${button('remove', 'Remove', record.id, 'text-button', off)}</div>`,
   );
 }
@@ -626,11 +628,17 @@ const keyOfProvider = (provider: string) =>
     service.parts.some((part) => part.entry?.id === provider),
   )?.key ?? provider;
 
+/** Where to send events. The public address exists once the person is signed in to Maxelle. */
+const hookAddress = ({ id, webhookUrl, webhookPath }: InstalledIntegration): string =>
+  webhookUrl
+    ? `<div class="hook-address"><strong>Payload URL</strong><code>${e(webhookUrl)}</code><p class="small muted">Events wait there for up to 3 days, sealed for this computer, and Maxelle picks them up when it runs.</p>${button('copy-address', 'Copy address', id, 'soft')}</div>`
+    : `<div><strong>Route on this computer</strong><code>${e(webhookPath)}</code></div>`;
+
 function showWebhookSetup(ctx: IntegrationContext, record: InstalledIntegration, secret: string) {
   ctx.modal(
     'Configure the webhook',
-    `<div class="integration-detail">${steps(webhookSteps(record.kind, record.webhookPath ?? ''))}
-    <div><strong>Payload route</strong><code>${e(record.webhookPath)}</code></div>
+    `<div class="integration-detail">${steps(webhookSteps(record))}
+    ${hookAddress(record)}
     ${field('Signing secret · shown once', controlInput({ type: 'password', attrs: { id: 'integration-once-secret', readonly: true, autocomplete: 'off' } }))}
     <div class="integration-detail-actions">${button('reveal-secret', 'Show secret')}${button('copy-secret', 'Copy secret')}${action('close', 'Done', { className: 'primary' })}</div></div>`,
   );
@@ -722,6 +730,11 @@ export async function integrationAction(
     raw.hidden = !raw.hidden;
     control.textContent = raw.hidden ? 'Show raw response' : 'Hide raw response';
     control.setAttribute('aria-label', control.textContent);
+    return;
+  }
+  if (actionName === 'integration-copy-address') {
+    await navigator.clipboard.writeText(findRecord(id)?.webhookUrl ?? '');
+    ctx.notice('Address copied.');
     return;
   }
   if (actionName === 'integration-copy-secret' || actionName === 'integration-reveal-secret') {

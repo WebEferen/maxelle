@@ -21,7 +21,7 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
   if (state === 'off')
     return (
       what +
-      planPanel(view.plan) +
+      planPanel(view) +
       '<div class="set-panel">' +
       row(
         'Use Maxelle on more than one device',
@@ -67,7 +67,7 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
     );
   return (
     what +
-    planPanel(view.plan) +
+    planPanel(view) +
     '<div class="set-panel">' +
     row(
       label || 'Signed in',

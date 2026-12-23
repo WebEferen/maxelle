@@ -28,8 +28,9 @@ export default defineConnector({
 | `logo`          | The `d` of a single SVG path on a 24 by 24 grid. Use `icon` for one of Maxelle's icons. With neither, people see the first letter of the name |
 | `guide`         | Where to get a key: the field's label, a placeholder and the steps                                                                            |
 | `tokenHelp`     | With `sign-in`, also lets people paste a key                                                                                                  |
-| `scope`         | What to ask for when signing in. Reading only                                                                                                 |
+| `scope`         | What to ask for when signing in                                                                                                               |
 | `readOnlyTools` | The only tools agents may run. Without it, only tools the server marks as read-only                                                           |
+| `acts`          | What a person can approve: `mail-draft`, `mail-send` or `event`, each turned into one tool call. Agents cannot run these by themselves        |
 | `headers`       | Extra headers for every request                                                                                                               |
 | `basicAuth`     | A token shaped like `email:token` goes as Basic auth                                                                                          |
 

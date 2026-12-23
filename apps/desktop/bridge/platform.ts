@@ -9,7 +9,14 @@ import {
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
-import { planOf, type Plan } from '../../../packages/sync/plan.js';
+import type { ActTarget } from '@maxelle/core';
+import {
+  planOf,
+  type Plan,
+  billingOf,
+  type Billing,
+  type PaidPlan,
+} from '../../../packages/sync/plan.js';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -225,10 +232,16 @@ export interface CloudAccount {
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
   plan: Plan;
+  billing?: Billing;
   /** This computer, as synced automations know it. */
   device?: Device;
 }
 export type CloudStep = 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off';
+export type BillingStep = 'checkout' | 'credits' | 'portal';
+function billingPart(value: unknown): { billing?: Billing } {
+  const billing = billingOf(value);
+  return billing ? { billing } : {};
+}
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
   const { state, label, error, keys, device } = value;
@@ -240,6 +253,7 @@ function cloudAccount(value: unknown): CloudAccount {
     error: String(error ?? ''),
     keys: keys !== false,
     plan: planOf(value.plan),
+    ...billingPart(value.billing),
     ...(record(device) ? { device: { id: String(device.id), name: String(device.name) } } : {}),
   };
 }
@@ -247,21 +261,29 @@ export const cloudStatus = async (): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('GET', '/v1/account'));
 export const cloudStep = async (step: CloudStep): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
+/** Opens a page of Stripe in the system browser. */
+export const cloudBilling = async (step: BillingStep, plan?: PaidPlan): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/' + step, plan ? { plan } : {}));
 export const cloudEnterCode = async (code: string): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/code', { code }));
 export async function cloudCode(): Promise<string> {
   const value = await integrationRequest('POST', '/v1/account/reveal');
   return record(value) && typeof value.code === 'string' ? value.code : '';
 }
-export async function cloudSync(
-  workspace: Workspace,
-): Promise<{ ticket: string; workspace?: Workspace; keysChanged: boolean; plan: Plan }> {
+export async function cloudSync(workspace: Workspace): Promise<{
+  ticket: string;
+  workspace?: Workspace;
+  keysChanged: boolean;
+  plan: Plan;
+  billing?: Billing;
+}> {
   const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
   if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
   return {
     ticket: value.ticket,
     keysChanged: value.keysChanged === true,
     plan: planOf(value.plan),
+    ...billingPart(value.billing),
     ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
   };
 }
@@ -275,12 +297,21 @@ export async function cloudSendFile(id: string): Promise<number> {
   return record(value) && typeof value.parts === 'number' ? value.parts : unexpected('file');
 }
 
-export async function connectedToolNames(): Promise<string[]> {
+/** The connected services, and what a person can approve in each. */
+export async function connectedTools(): Promise<ActTarget[]> {
   const value = await integrationRequest('GET', '/v1/integrations');
   if (!record(value) || !Array.isArray(value.integrations)) return unexpected('integrations');
-  return value.integrations.flatMap((entry: unknown) =>
-    record(entry) && entry.kind === 'mcp' && typeof entry.name === 'string' ? [entry.name] : [],
-  );
+  const catalog: unknown[] = Array.isArray(value.catalog) ? value.catalog : [];
+  return value.integrations.flatMap((entry: unknown) => {
+    if (!record(entry) || entry.kind !== 'mcp') return [];
+    if (typeof entry.name !== 'string' || typeof entry.id !== 'string') return [];
+    const known = catalog.find((item) => record(item) && item.id === entry.provider);
+    const acts: unknown[] = record(known) && Array.isArray(known.acts) ? known.acts : [];
+    const verbs = (['mail-draft', 'mail-send', 'event'] as const).filter((verb) =>
+      acts.includes(verb),
+    );
+    return [{ id: entry.id, name: entry.name, verbs }];
+  });
 }
 
 export type AccountProvider = 'codex-sdk' | 'claude-sdk';

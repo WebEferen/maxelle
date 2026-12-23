@@ -111,6 +111,22 @@ function main(input) {
 }
 `;
 
+const ADD_EVENT = String.raw`
+function main(input) {
+  const store = access(0);
+  if (!store) return { refused: true };
+  const event = $.EKEvent.eventWithEventStore(store);
+  event.title = $(input.title);
+  event.startDate = date(input.start);
+  event.endDate = date(input.end);
+  if (input.place) event.location = $(input.place);
+  if (input.about) event.notes = $(input.about);
+  event.calendar = store.defaultCalendarForNewEvents;
+  if (!store.saveEventSpanCommitError(event, 0, true, $())) return { error: 'Calendar did not save the event.' };
+  return { data: { calendar: str(event.calendar.title) } };
+}
+`;
+
 const LIST_LISTS = String.raw`
 function main() {
   const store = access(1);
@@ -330,6 +346,23 @@ function main(input) {
 }
 `;
 
+// The message opens in Mail, so the person reads it there and sends it.
+const WRITE_MAIL = String.raw`
+function main(input) {
+  const mail = Application('Mail');
+  const message = mail.OutgoingMessage({
+    subject: input.subject,
+    content: input.body + '\n',
+    visible: true,
+  });
+  mail.outgoingMessages.push(message);
+  for (const address of input.to) message.toRecipients.push(mail.ToRecipient({ address: address }));
+  for (const address of input.cc) message.ccRecipients.push(mail.CcRecipient({ address: address }));
+  mail.activate();
+  return { data: { opened: true } };
+}
+`;
+
 const SEARCH_CONTACTS = String.raw`
 ObjC.import('Contacts');
 function main(input) {
@@ -412,6 +445,8 @@ interface Tool {
   required?: string[];
   script: string;
   input: (args: JsonObject) => JsonObject;
+  /** Changes something, so it runs only as an approved act. */
+  writes?: true;
 }
 
 const none = () => ({});
@@ -445,6 +480,27 @@ const apps: Record<AppleApp, { label: string; refusal: string; tools: Tool[] }> 
           if (span > (92 * 24 + 1) * 3600000) invalid('Ask for at most 92 days at a time.');
           return { from, to, query: text(args, 'query') };
         },
+      },
+      {
+        name: 'add_event',
+        description: 'Add an event to the default calendar.',
+        properties: {
+          title: 'string',
+          start: 'string',
+          end: 'string',
+          place: 'string',
+          about: 'string',
+        },
+        required: ['title', 'start', 'end'],
+        writes: true,
+        script: EVENTKIT + ADD_EVENT,
+        input: (args) => ({
+          title: required(args, 'title'),
+          start: instant(args, 'start') || invalid('start is required.'),
+          end: instant(args, 'end') || invalid('end is required.'),
+          place: text(args, 'place', 300),
+          about: text(args, 'about', 4000),
+        }),
       },
     ],
   },
@@ -542,6 +598,20 @@ const apps: Record<AppleApp, { label: string; refusal: string; tools: Tool[] }> 
           return { id };
         },
       },
+      {
+        name: 'write_mail',
+        description: 'Open a new message in Mail, ready to be sent by the person.',
+        properties: { to: 'string', cc: 'string', subject: 'string', body: 'string' },
+        required: ['body'],
+        writes: true,
+        script: WRITE_MAIL,
+        input: (args) => ({
+          to: text(args, 'to', 6000).split('\n').filter(Boolean),
+          cc: text(args, 'cc', 6000).split('\n').filter(Boolean),
+          subject: text(args, 'subject', 300),
+          body: text(args, 'body', 20_000),
+        }),
+      },
     ],
   },
   contacts: {
@@ -597,7 +667,7 @@ export function openAppleApp(app: AppleApp, runner: ScriptRunner = runScript): M
           required: tool.required ?? [],
           additionalProperties: false,
         },
-        annotations: { readOnlyHint: true },
+        annotations: { readOnlyHint: !tool.writes },
       })),
     }),
     async callTool({ name, arguments: args }, _schema, { signal }) {

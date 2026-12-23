@@ -44,6 +44,40 @@ create table if not exists parcels (
   primary key (user_id, id)
 );
 create index if not exists parcels_by_age on parcels (created_at);
+create table if not exists hook_boxes (
+  id text primary key,
+  user_id text not null references accounts on delete cascade,
+  device text not null,
+  open text not null
+);
+create index if not exists hook_boxes_by_user on hook_boxes (user_id);
+create table if not exists hook_mail (
+  id text primary key,
+  box text not null references hook_boxes on delete cascade,
+  sealed text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists hook_mail_by_box on hook_mail (box);
+create index if not exists hook_mail_by_age on hook_mail (created_at);
+-- What was bought outlives the synced copy, so none of these cascade from accounts.
+create table if not exists customers (
+  user_id text primary key,
+  stripe_id text not null unique
+);
+create table if not exists billing_events (
+  id text primary key,
+  at timestamptz not null default now()
+);
+create table if not exists credits (
+  user_id text not null,
+  source text not null unique,
+  amount bigint not null,
+  kind text not null,
+  ref text,
+  at timestamptz not null default now()
+);
+create index if not exists credits_by_user on credits (user_id);
+create index if not exists credits_by_ref on credits (ref);
 `;
 
 export class ServiceError extends Error {
@@ -68,16 +102,17 @@ export const limits = {
   parcels: 40_000_000,
 } as const;
 
-const refuse = (): never => {
+export const refuse = (): never => {
   throw new ServiceError(400, 'This request is not valid.');
 };
-const object = (value: unknown): Record<string, unknown> =>
+export const object = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : refuse();
 const whole = (value: unknown): number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : refuse();
-const token = (value: unknown, max = 64): string =>
+export const textLimit = 64;
+export const token = (value: unknown, max: number = textLimit): string =>
   typeof value === 'string' && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value)
     ? value
     : refuse();
@@ -104,7 +139,7 @@ export async function inTransaction<T>(sql: Sql, work: () => Promise<T>): Promis
 }
 
 /** Locks the account, so two devices of one person take turns and versions never repeat. */
-async function account(sql: Sql, user: string, proof: string, fresh: boolean) {
+export async function withAccount(sql: Sql, user: string, proof: string, fresh: boolean) {
   if (fresh)
     await sql.query(
       'insert into accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
@@ -128,7 +163,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
   const push = body.push.map(change);
   if (new Set(push.map(({ id }) => id)).size !== push.length) return refuse();
   return inTransaction(sql, async () => {
-    let { seq, bytes } = await account(sql, user, proof, cursor === 0);
+    let { seq, bytes } = await withAccount(sql, user, proof, cursor === 0);
     const accepted: Record<string, number> = {};
     if (push.length) {
       const held = new Map(
@@ -202,7 +237,7 @@ export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ pl
   });
   if (new Set(alerts.map(({ id }) => id)).size !== alerts.length) return refuse();
   return inTransaction(sql, async () => {
-    await account(sql, user, proof, false);
+    await withAccount(sql, user, proof, false);
     await sql.query('delete from alerts where user_id = $1', [user]);
     await sql.query(
       `insert into alerts (user_id, id, due, sealed)
@@ -230,7 +265,7 @@ export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ sa
   if (!Array.isArray(have) || have.length > limits.alerts) return refuse();
   const push = JSON.stringify({ token: body.token, have: have.map((name) => token(name)) });
   return inTransaction(sql, async () => {
-    await account(sql, user, proof, false);
+    await withAccount(sql, user, proof, false);
     // A phone belongs to whoever signed in on it last.
     await sql.query("delete from devices where push->>'token' = $1", [body.token]);
     await sql.query(
@@ -323,7 +358,7 @@ export function handParcel(sql: Sql, user: string, input: unknown): Promise<obje
   const body = object(input);
   const proof = token(body.proof);
   return inTransaction(sql, async () => {
-    await account(sql, user, proof, false);
+    await withAccount(sql, user, proof, false);
     await sql.query("delete from parcels where created_at < now() - interval '1 hour'");
     if (body.take !== undefined) {
       const { rows } = await sql.query(

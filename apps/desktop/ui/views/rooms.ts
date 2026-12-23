@@ -1,4 +1,5 @@
 import { automationCard } from './automation-card.js';
+import { actCard } from './act-card.js';
 import { connectCard } from './connect-card.js';
 import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
@@ -416,6 +417,7 @@ export function thread(s: Workspace, room: Room, { connects, look, since }: UISt
         planCard(s, m) +
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
+        actCard(m) +
         recallCard(s, m) +
         controlCard(s, m) +
         memoryCard(s, m) +

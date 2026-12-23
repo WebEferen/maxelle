@@ -9,7 +9,7 @@ import {
   focusState,
   onFocus,
   plainReply,
-  connectedToolNames,
+  connectedTools,
   appReopen,
   type NotificationContent,
   notifyReminder,
@@ -20,6 +20,7 @@ import {
   webViewForget,
   appVersion,
   cloudCode,
+  cloudBilling,
   cloudEnterCode,
   cloudKeep,
   cloudStatus,
@@ -278,6 +279,7 @@ const updates = new Updates({
 const cloud = new CloudSync({
   status: cloudStatus,
   step: cloudStep,
+  pay: cloudBilling,
   enter: cloudEnterCode,
   sync: async (workspace) => {
     const answer = await cloudSync(workspace);
@@ -686,6 +688,13 @@ function threadContext(): ThreadContext {
     openRoom,
   };
 }
+async function billingAction(action: string, id: string): Promise<void> {
+  if (action === 'billing-checkout')
+    await cloud.pay('checkout', id === 'ultimate' ? 'ultimate' : 'premium');
+  else await cloud.pay(action === 'billing-credits' ? 'credits' : 'portal');
+  close();
+  notice('Finish in your browser.');
+}
 function modal(title: string, body: string) {
   if (!dialog.open) {
     // A menu item is hidden once its menu closes, so return to the menu's button.
@@ -952,7 +961,7 @@ async function saveToMemory(messageId: string) {
 }
 async function chooseIntegration(formId: string) {
   const page = ui.page;
-  const names = await connectedToolNames().catch(() => []);
+  const names = (await connectedTools().catch(() => [])).map(({ name }) => name);
   if (ui.page !== page) return;
   if (!names.length) {
     await go('integrations');
@@ -1109,15 +1118,16 @@ async function requestReply(
   ui.errors.delete(roomId);
   refresh();
   try {
-    // Only drives the waiting line, so a failure here must not block the reply.
-    const names = await connectedToolNames().catch(() => []);
-    if (names.length && !recallId) {
-      ui.tools?.set(roomId, names.join(', '));
+    // A failure here must not block the reply.
+    const connected = await connectedTools().catch(() => []);
+    if (connected.length && !recallId) {
+      ui.tools?.set(roomId, connected.map(({ name }) => name).join(', '));
       refresh();
     }
     const { provider, model, effort } = core.modelFor(store.current, agentId);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
+    const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
     const turn = {
@@ -1129,6 +1139,7 @@ async function requestReply(
         excerpts,
         unattended,
         spoken: calls.roomId === roomId,
+        acts,
       }),
     };
     const reply = allowed
@@ -1145,7 +1156,8 @@ async function requestReply(
     );
     const repeated = core.extractAutomation(offered.text);
     const linked = core.extractConnect(repeated.text);
-    const { text, items, invalid } = core.extractPlan(linked.text);
+    const prepared = core.extractAct(linked.text, acts);
+    const { text, items, invalid } = core.extractPlan(prepared.text);
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -1158,6 +1170,7 @@ async function requestReply(
           items.map((item) => item.title).join('\n') ||
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
+          (prepared.act ? 'This is ready for you to check.' : '') ||
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
         files: written.files,
@@ -1186,11 +1199,14 @@ async function requestReply(
       }
       if (linked.connect && from === 'here')
         next = core.setConnect(next, roomId, id, linked.connect);
+      if (prepared.act)
+        next = core.setAct(next, roomId, id, { state: 'asked', offer: prepared.act });
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
     if (linked.connect && from === 'here') connects.start(roomId, id, linked.connect);
+    if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
@@ -1284,6 +1300,36 @@ async function controlAction(action: string, id: string) {
   if (action === 'control-start') return runControl(roomId, message.agentId, message.control, id);
   await commit((s) => core.answerControl(s, roomId, id, 'declined'));
   render();
+}
+/** Nothing leaves for another service without this click. */
+async function actAction(action: string, id: string) {
+  const { roomId } = ui;
+  const act = messageById(id)?.act;
+  if (!act) return;
+  if (action === 'act-open') return openLink(act.url ?? '');
+  if (action === 'act-decline') {
+    if (act.state !== 'asked' && act.state !== 'failed') return;
+    await commit((s) => core.setAct(s, roomId, id, { state: 'declined', offer: act.offer }));
+    return render();
+  }
+  const verb = act.offer.verbs.find((entry) => action === 'act-' + entry);
+  if (!verb) return;
+  await commit((s) => core.startAct(s, roomId, id, verb));
+  render();
+  const { offer } = act;
+  let outcome: Partial<core.MessageAct>;
+  try {
+    const answer = await integrationRequest('POST', `/v1/integrations/${offer.service}/act`, {
+      ...offer,
+      kind: verb,
+    });
+    const url = String((answer as { url?: unknown } | null)?.url ?? '');
+    outcome = { state: 'done', ...(url ? { url } : {}) };
+  } catch (error) {
+    outcome = { state: 'failed', error: messageText(error).slice(0, 300) };
+  }
+  await commit((s) => core.setAct(s, roomId, id, { state: 'failed', offer, verb, ...outcome }));
+  render(true);
 }
 const runningAutomations = new Set<string>();
 async function runAutomation(id: string, scheduled: boolean) {
@@ -1669,7 +1715,8 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
-  if (action === 'premium') return modal('Maxelle Premium', premiumDialog());
+  if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
+  if (action.startsWith('billing-')) return billingAction(action, id);
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);
@@ -1681,6 +1728,7 @@ async function handleAction(
   if (action.startsWith('connect-')) return connects.action(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
+  if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'access-allow') return permissions.allow(id);
   if (action === 'access-open') return permissions.open(id);
   if (action === 'access-reopen') return appReopen();

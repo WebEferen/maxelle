@@ -16,7 +16,7 @@ export const operator = {
   numbers: 'KRS 0001270835, NIP 6443603574, REGON 545865206',
 };
 
-const updated = 'Last updated December 22, 2026.';
+const updated = 'Last updated December 23, 2026.';
 
 export function pages({ name, email, address, numbers }: typeof operator): Page[] {
   const contact: Page = {
@@ -81,13 +81,19 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Connected services',
-          'The app talks directly to the services you connect and only reads from them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
+          'The app talks directly to the services you connect. Agents only read there. A mail, a draft or an event is made only when you see it whole and click to approve it. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
         ],
         [
           'An account and syncing',
           'Both are optional. When you sign in, we process your email address, the name you give and technical data about the sign-in. Clerk runs the sign-in for us.',
           'Your conversations, tasks, calendar, agents, automations and profile are then encrypted on your device and copied to our database in Frankfurt, run by Neon and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. API keys for models are part of the encrypted copy unless you turn that off in Settings. A copy of what Maxelle learned about you (memory notes, routines and habits) is part of it too, so your phone can show it to you. Connections and their keys stay on your computer.',
+          'When you add a webhook while signed in, other services send its events to an address at maxelle.ai. We encrypt each event for your computer as it arrives, keep it until your computer takes it or for 3 days, and cannot read it afterwards.',
           'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. To delete the sign-in as well, write to us. Clerk, Neon and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
+        ],
+        [
+          'Paid plans',
+          'When you buy a plan or model credits, you pay on pages run by Stripe. Stripe receives your name, email address, billing address, tax details and card or other payment data, processes the payment, issues receipts and prevents fraud. Stripe also uses some of this data under its own [privacy policy](https://stripe.com/privacy). Your card data never reaches us.',
+          'We keep the identifier Stripe gives you next to your account, which plan you have, and a record of credits bought, added and taken back. We do this to provide what you bought and to meet accounting and tax duties. These records stay when you delete the synced copy, for as long as the law requires.',
         ],
         [
           'New versions',
@@ -135,6 +141,10 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         [
           'The voice',
           'Maxelle speaks with Supertonic 3 and understands speech with Parakeet Redux, both on your computer. Do not use the voice in ways that the [license of Supertonic 3](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE) rules out, such as impersonating someone without their consent. The licenses come with the app.',
+        ],
+        [
+          'Paid plans and credits',
+          'Basic is free. Premium and Ultimate are subscriptions billed every month until you cancel. The price shown when you buy includes tax. Stripe handles the payment. You can change or cancel a plan and download invoices under Manage in the app. A cancelled plan stays until the end of the period you paid for, and so does the old plan when you move to a cheaper one. Model credits are used only for models inside Maxelle, cannot be paid out, and are taken back when the payment for them is refunded. Rights you have as a consumer, including any right to withdraw from a purchase, stay as they are.',
         ],
         [
           'No promises we cannot keep',

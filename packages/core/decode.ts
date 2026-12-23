@@ -1,6 +1,7 @@
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
+import { decodeAct } from './act-offer.js';
 import { decodeConnect, type MessageConnect } from './connect-offer.js';
 import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
@@ -243,6 +244,7 @@ function message(value: unknown): Message {
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
+    ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
