@@ -182,15 +182,19 @@ test('rounds and time are limited, and stopping works at once', async (t) => {
 test('a task stops even when its state cannot be saved', async (t) => {
   const root = await repository(t, project);
   let stopped = false;
+  let asked!: () => void;
+  const working = new Promise<void>((resolve) => (asked = resolve));
   const hang: CodeReply = (_input, _tools, signal) =>
-    new Promise((_resolve, reject) =>
+    new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => {
         stopped = true;
         reject(new Error('aborted'));
-      }),
-    );
+      });
+      asked();
+    });
   const { code, dir } = await open(t, hang);
   await start(code, root);
+  await working;
   await rm(dir, { recursive: true, force: true });
   await code.close();
   assert.ok(stopped);
