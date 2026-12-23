@@ -114,7 +114,10 @@ export class WebPane {
   rendered(): void {
     if (this.#large && this.#opened !== this.#context.place()) void this.#resize(false);
     else if (this.#root.hasAttribute('data-ghost') && !this.#context.live()) this.#beat();
-    else if (!this.#root.hidden) this.#status();
+    else if (!this.#root.hidden) {
+      this.#status();
+      this.#settle().catch(this.#context.failed);
+    }
   }
 
   async #do(action: string, tab = 0, url = ''): Promise<void> {
@@ -236,6 +239,8 @@ export class WebPane {
   }
   /** Something of the app lies over the page, such as a dialog or an open menu. */
   #covered({ x, y, width, height }: WebArea): boolean {
+    // Too narrow a strip of the page for the points below to find.
+    if (document.querySelector('.dock-more[data-open]')) return true;
     const points = [0.04, 0.5, 0.96].flatMap((across) =>
       [0.04, 0.5, 0.96].map((down) => [x + width * across, y + height * down] as const),
     );

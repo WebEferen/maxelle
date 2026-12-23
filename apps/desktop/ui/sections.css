@@ -759,7 +759,19 @@
 .dock-link[data-unread] .dock-glyph {
   position: relative;
 }
-.dock-link[data-unread] .dock-glyph::after {
+.dock-tray [data-unread]::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: calc(50% + 9px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fafafa;
+  box-shadow: 0 0 0 2px #303030;
+}
+.dock-link[data-unread] .dock-glyph::after,
+.dock-more:has(.dock-tray [data-unread]) > .dock-link .dock-glyph::after {
   content: '';
   position: absolute;
   top: -1px;

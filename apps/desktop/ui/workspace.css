@@ -208,7 +208,7 @@ textarea {
   color: #fff;
   background: rgb(255 255 255 / 0.075);
 }
-.dock-link[aria-current='page'] {
+.dock-link[aria-current] {
   color: white;
 }
 .dock-link {
@@ -305,6 +305,97 @@ textarea {
 .dock-glyph svg {
   width: 22px;
   height: 22px;
+}
+/* A second piece of the same glass that slides out beside the button. */
+.dock-more {
+  position: relative;
+}
+/* Over the panes beside the sidebar, until the tray has slid back. */
+.dock-slot {
+  transition: z-index 0s 0.34s;
+}
+.dock-slot:has(.dock-more[data-open]) {
+  z-index: 32;
+  transition-delay: 0s;
+}
+/* The shell's own layer would keep the dock under them. */
+.workspace-shell:has(.dock-more[data-open]) {
+  isolation: auto;
+}
+.dock-tray {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc(100% + 16px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100vw - var(--dock-width) - 2 * var(--gutter) - 8px);
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 24px;
+  background:
+    linear-gradient(144deg, #404040, #262626 26%, #222 65%, #343434) padding-box,
+    linear-gradient(134deg, #969696 0%, #515151 13%, #303030 41%, #494949 73%, #737373 97%)
+      border-box;
+  box-shadow:
+    inset 1px 1px 1px rgb(255 255 255 / 0.14),
+    0 11px 26px rgb(0 0 0 / 0.36);
+  visibility: hidden;
+  translate: -18px -50%;
+  clip-path: inset(-40px 100% -40px 0 round 24px);
+  transition:
+    clip-path 0.34s cubic-bezier(0.2, 0.85, 0.25, 1),
+    translate 0.34s cubic-bezier(0.2, 0.85, 0.25, 1),
+    visibility 0s 0.34s;
+}
+.dock-more[data-open] .dock-tray {
+  visibility: visible;
+  translate: 0 -50%;
+  clip-path: inset(-40px -40px -40px 0 round 24px);
+  transition-delay: 0s;
+}
+.dock-more[data-open] .dock-tip {
+  display: none;
+}
+.dock-tray button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  min-width: 84px;
+  height: 62px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: #d5d5d5;
+  font-size: 11.5px;
+  font-weight: 560;
+}
+.dock-tray svg {
+  width: 22px;
+  height: 22px;
+}
+.dock-tray button:is(:hover, [aria-current]) {
+  color: #fff;
+  background: rgb(255 255 255 / 0.1);
+}
+.dock-tray .dock-plan,
+.dock-glyph .dock-plan {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+}
+.dock-tray .dock-plan {
+  top: 8px;
+  left: calc(50% + 9px);
+}
+.dock-glyph .dock-plan {
+  top: 8px;
+  left: 27px;
 }
 .dock-toggle {
   margin-top: 11px;
@@ -473,6 +564,32 @@ textarea {
   .dock-group + .dock-group::before,
   .workspace-dock .dock-tip {
     display: none;
+  }
+  .dock-more {
+    flex: 1;
+  }
+  .dock-tray {
+    top: auto;
+    right: -5px;
+    bottom: calc(100% + 14px);
+    left: auto;
+    justify-content: flex-end;
+    max-width: calc(100vw - 20px);
+    translate: 0 18px;
+    clip-path: inset(100% -40px 0 -40px round 24px);
+  }
+  .dock-more[data-open] .dock-tray {
+    translate: 0 0;
+    clip-path: inset(-40px -40px -40px -40px round 24px);
+  }
+  .dock-tray {
+    gap: 2px;
+    padding: 5px;
+  }
+  .dock-tray button {
+    min-width: min(70px, calc((100vw - 40px) / 5));
+    padding: 0 2px;
+    font-size: 10px;
   }
   .workspace-dock .dock-link,
   .workspace-shell[data-expanded='true'] .dock-link {

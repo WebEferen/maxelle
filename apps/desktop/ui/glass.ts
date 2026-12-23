@@ -161,9 +161,13 @@ export function createDockGlass() {
     release();
     if (!chosen) return;
     dropNextClick();
-    if (chosen.hasAttribute('aria-current')) rest();
+    // The button for more pages opens even while it stands for the open page.
+    if (chosen.hasAttribute('aria-current') && !chosen.hasAttribute('aria-expanded')) rest();
     // A detail of 1 marks it as a pointer click, so focus moves to the page, as after a tap.
-    else chosen.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    else {
+      chosen.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      rest();
+    }
   });
   const cancel = () => {
     if (!hold) return;

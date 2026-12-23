@@ -168,6 +168,7 @@ import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js
 import { isNavigationPage } from './types.js';
 import {
   desktopShell,
+  menuRoom,
   readCalendarView,
   readSidebarPreference,
   writeCalendarView,
@@ -387,6 +388,17 @@ const openItems = new LoopReader({
     plainReply({ provider, model, ...(effort ? { effort } : {}), messages }),
 });
 let expanded = readSidebarPreference();
+let moreOpen = false;
+function openMore(open: boolean): void {
+  if (moreOpen === open) return;
+  moreOpen = open;
+  // Toggled in place: a redraw would put the tray there at once, without the slide.
+  const more = app.querySelector('.dock-more');
+  more?.toggleAttribute('data-open', open);
+  more?.querySelector('[aria-controls]')?.setAttribute('aria-expanded', String(open));
+  more?.querySelector('.dock-tray')?.toggleAttribute('inert', !open);
+  webPane?.rendered();
+}
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
 let homeDraft = '';
@@ -1100,8 +1112,8 @@ function modal(title: string, body: string) {
   if (!dialog.open) {
     // A menu item is hidden once its menu closes, so return to the menu's button.
     const menuButton = document.activeElement
-      ?.closest('[data-jx-menu]')
-      ?.querySelector('[data-jx-trigger]');
+      ?.closest('[data-jx-menu], .dock-more')
+      ?.querySelector('[data-jx-trigger], [data-action="menu-more"]');
     dialogOpener = focusSelector(menuButton ?? document.activeElement);
   }
   dialogBody.innerHTML =
@@ -1231,7 +1243,9 @@ function render(background = false) {
       body,
       updateButton(updates.state),
       cloud.view.plan,
-      codeTab?.shown,
+      codeTab?.shown ? 'on' : native && cloud.view.plan === 'basic' ? 'offer' : '',
+      (menuPlaces = placesNow()),
+      moreOpen,
     ),
     background,
   );
@@ -2684,6 +2698,9 @@ async function handleAction(
     case 'reload':
       window.location.reload();
       break;
+    case 'menu-more':
+      openMore(!moreOpen);
+      break;
     case 'toggle-sidebar': {
       expanded = !expanded;
       writeSidebarPreference(expanded);
@@ -2698,13 +2715,12 @@ async function handleAction(
     }
     case 'go':
       if (isNavigationPage(id)) {
-        const link = button.closest('.dock-link') ?? undefined;
+        const link = button.closest('.dock-link, .dock-tray button') ?? undefined;
+        moreOpen = false;
         await go(id, link?.getBoundingClientRect());
         // A pointer user keeps no focus ring or tooltip on the dock.
         app
-          .querySelector<HTMLElement>(
-            keyboard ? '.dock-link[aria-current="page"]' : '#main-content',
-          )
+          .querySelector<HTMLElement>(keyboard ? '.dock-link[aria-current]' : '#main-content')
           ?.focus({ preventScroll: true });
       }
       break;
@@ -3172,8 +3188,22 @@ function voiceContext(): VoiceContext {
     },
   };
 }
+// Only focus that leaves the tray closes it: a redraw also focuses things, from nowhere.
+document.addEventListener('focusout', (ev) => {
+  const next = ev.relatedTarget;
+  if (!(ev.target instanceof Element) || !(next instanceof Element)) return;
+  if (ev.target.closest('.dock-more') && !next.closest('.dock-more')) openMore(false);
+});
+let menuPlaces = 0;
+const placesNow = () => menuRoom(innerWidth, innerHeight, !!updateButton(updates.state));
+window.addEventListener('resize', () => {
+  if (placesNow() === menuPlaces) return;
+  moreOpen = false;
+  render();
+});
 document.addEventListener('click', (ev) => {
   if (!(ev.target instanceof Element)) return;
+  if (!ev.target.closest('[data-action="menu-more"]')) openMore(false);
   const button = ev.target.closest<HTMLButtonElement>('button[data-action]');
   if (!button || button.disabled) return;
   if (button.dataset.pending) return;
@@ -3365,6 +3395,11 @@ document.addEventListener('keydown', (ev) => {
   if (!dialog.open && flowEditor.keydown(ev)) return;
   if (ev.key === 'Escape' && voiceEscape()) {
     ev.preventDefault();
+    return;
+  }
+  if (ev.key === 'Escape' && moreOpen && !dialog.open) {
+    openMore(false);
+    app.querySelector<HTMLElement>('.dock-more > .dock-link')?.focus();
     return;
   }
   const slot = ev.target;

@@ -21,6 +21,37 @@ const navigation = [
   ],
 ] as const satisfies readonly (readonly (readonly [NavigationPage, string])[])[];
 
+/** What moves behind the last button first, when the window is too small for everything. */
+const leaveFirst = [
+  'code',
+  'documents',
+  'integrations',
+  'automations',
+  'team',
+  'tasks',
+  'calendar',
+  'activity',
+];
+/** How many buttons the menu has room for: a column beside the page, a row under a narrow one. */
+export function menuRoom(width: number, height: number, update = false): number {
+  if (width <= 630) return Math.max(4, Math.floor((width - 32) / 46));
+  // The column also holds the portrait, the lines between groups and the collapse button.
+  const room = height <= 590 ? (height * 0.88 - 117) / 41 : (height * 0.88 - 155) / 48;
+  return Math.max(4, Math.floor(room) - (update ? 1 : 0));
+}
+
+/** A dot on a page's button. A page behind "..." puts one there too. */
+export function markDock(id: NavigationPage, unread: boolean, label: string): void {
+  const link = document.querySelector(`.dock-navigation [data-id="${id}"]`);
+  if (!link) return;
+  link.toggleAttribute('data-unread', unread);
+  link.setAttribute('aria-label', label);
+  const more = document.querySelector('.dock-more > .dock-link');
+  if (document.querySelector('.dock-tray [data-unread]'))
+    more?.setAttribute('aria-description', 'Something new inside');
+  else more?.removeAttribute('aria-description');
+}
+
 const preference = 'maxelle.navigation.expanded';
 export function readSidebarPreference(): boolean {
   try {
@@ -62,7 +93,10 @@ export function desktopShell(
   content: string,
   update = '',
   plan: Plan = 'basic',
-  code = false,
+  /** An offer opens the plans instead of the page. */
+  code: 'on' | 'offer' | '' = '',
+  room = Infinity,
+  more = false,
 ): string {
   const active =
     page === 'room'
@@ -72,19 +106,47 @@ export function desktopShell(
         : page;
   const planName = plan === 'ultimate' ? 'Ultimate' : 'Premium';
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
-  const groups = navigation
+  type Item = readonly [NavigationPage | 'code', string];
+  const wanted: Item[][] = navigation.map((group) => [
+    ...group,
+    ...(code && group[0][0] === 'home' ? [['code', 'Code'] as const] : []),
+  ]);
+  const total = wanted.flat().length;
+  // The button itself takes a place too.
+  const away = new Set<string>(total > room ? leaveFirst.slice(0, total - room + 1) : []);
+  const tray = wanted.flat().filter(([id]) => away.has(id));
+  const offered = (id: string) => id === 'code' && code === 'offer';
+  const target = (id: string) =>
+    offered(id)
+      ? `data-action="premium" data-focus="offer-${id}"`
+      : `data-action="go" data-id="${id}"`;
+  const named = (id: string, label: string) =>
+    offered(id) ? `${label}, comes with Premium` : label;
+  const link = ([id, label]: Item) => {
+    const current = active === id ? ' aria-current="page"' : '';
+    return `<button type="button" class="dock-link" ${target(id)} aria-label="${named(id, label)}"${current}>
+      <span class="dock-glyph">${icon(id)}${offered(id) ? gem('premium') : ''}</span><span class="dock-label" aria-hidden="true">${label}</span>
+      <span class="dock-tip" aria-hidden="true">${label}${offered(id) ? ' · Premium' : ''}</span></button>`;
+  };
+  const inside = tray.find(([id]) => id === active);
+  const moreButton = tray.length
+    ? `<div class="dock-more"${more ? ' data-open' : ''}><button type="button" class="dock-link" id="dock-more-button" data-action="menu-more" aria-label="More${inside ? `, ${inside[1]} is open` : ''}" aria-expanded="${more}" aria-controls="dock-tray"${inside ? ' aria-current="true"' : ''}>
+      <span class="dock-glyph">${icon(inside ? inside[0] : 'more')}</span><span class="dock-label" aria-hidden="true">${inside ? inside[1] : 'More'}</span>
+      <span class="dock-tip" aria-hidden="true">More</span></button>
+      <div class="dock-tray" id="dock-tray" role="group" aria-label="More pages"${more ? '' : ' inert'}>${tray
+        .map(
+          ([id, label]) =>
+            `<button type="button" ${target(id)} aria-label="${named(id, label)}"${active === id ? ' aria-current="page"' : ''}>${icon(id)}<span aria-hidden="true">${label}</span>${offered(id) ? gem('premium') : ''}</button>`,
+        )
+        .join('')}</div></div>`
+    : '';
+  const shown = wanted
+    .map((group) => group.filter(([id]) => !away.has(id)))
+    .filter((group) => group.length);
+  const groups = shown
     .map(
-      (group) =>
-        '<div class="dock-group">' +
-        [...group, ...(code && group[0][0] === 'home' ? [['code', 'Code'] as const] : [])]
-          .map(([id, label]) => {
-            const current = active === id ? ' aria-current="page"' : '';
-            return `<button type="button" class="dock-link" data-action="go" data-id="${id}" aria-label="${label}"${current}>
-      <span class="dock-glyph">${icon(id)}</span><span class="dock-label" aria-hidden="true">${label}</span>
-      <span class="dock-tip" aria-hidden="true">${label}</span></button>`;
-          })
-          .join('') +
-        '</div>',
+      (group, index) =>
+        `<div class="dock-group">${group.map(link).join('')}${index === shown.length - 1 ? moreButton : ''}</div>`,
     )
     .join('');
   return `<a class="skip-link" href="#main-content">Skip to content</a><div class="workspace-shell" data-expanded="${expanded}">
