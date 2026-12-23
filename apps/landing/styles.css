@@ -300,6 +300,7 @@ a.jx-button {
 
 .decides,
 .learns,
+.integrations,
 .privacy,
 .outro {
   padding-top: var(--section);
@@ -899,18 +900,55 @@ a.jx-button {
     grid-column: 1 / -1;
   }
 }
-.fine {
-  display: grid;
-  gap: 14px;
-  margin-top: clamp(40px, 5vw, 64px);
+.integrations h2 {
+  max-width: 12ch;
+  font-size: clamp(3rem, 9vw, 7.5rem);
+  line-height: 0.95;
 }
-.fine p {
-  max-width: 92ch;
-  font-size: 0.9rem;
+.integrations > p {
+  max-width: 52ch;
+  margin-top: clamp(24px, 3vw, 36px);
+  font-size: 1.08rem;
 }
-.fine strong {
+.services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px clamp(24px, 3.4vw, 48px);
+  margin: clamp(40px, 6vw, 80px) 0;
+  padding: 0;
+  list-style: none;
+  font: 500 clamp(1.25rem, 2.5vw, 2.05rem) / 1.15 var(--jx-font-display);
   color: var(--jx-ink);
-  font-weight: 650;
+}
+.services li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+}
+.services li:nth-child(3n + 2) {
+  color: var(--jx-ink-muted);
+}
+.services li:nth-child(5n + 4) {
+  color: var(--jx-ink-dim);
+}
+.services svg {
+  width: 0.92em;
+  height: 0.92em;
+  fill: currentColor;
+}
+.promises {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px clamp(24px, 4vw, 56px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.promises h3 {
+  font-size: 1.2rem;
+}
+.promises p {
+  margin-top: 8px;
 }
 
 .privacy h2 {
@@ -1088,6 +1126,7 @@ a.jx-button {
   .bento > .tile-open {
     grid-column: 1 / -1;
   }
+  .promises,
   .tile-open,
   .border {
     grid-template-columns: minmax(0, 1fr);

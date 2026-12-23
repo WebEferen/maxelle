@@ -1,4 +1,3 @@
-import type { RoadmapNote } from './roadmap.ts';
 import { operator, pages, type Page } from './pages.ts';
 import { questions } from './questions.ts';
 import { repository, site, type Release } from './releases.ts';
@@ -54,10 +53,48 @@ function dialog(media: ReadonlySet<string>): string {
   );
 }
 
-function finePrint(roadmap: RoadmapNote[]): string {
-  return roadmap
-    .map(({ title, items }) => `<p><strong>${e(title)}</strong> ${e(items.join(', '))}.</p>`)
-    .join('');
+export interface Service {
+  id: string;
+  name: string;
+  logo?: string;
+}
+/** Shown by name. The rest is only counted. */
+const known = [
+  'gmail',
+  'notion',
+  'linear',
+  'google-calendar',
+  'github',
+  'higgsfield',
+  'jira',
+  'google-drive',
+  'suno',
+  'todoist',
+  'apple-notes',
+  'dropbox',
+  'canva',
+  'airtable',
+  'vercel',
+  'clickup',
+  'calendly',
+  'zapier',
+  'miro',
+  'gitlab',
+  'paypal',
+  'sentry',
+  'webflow',
+  'intercom',
+];
+function integrations(services: readonly Service[]): string {
+  const items = known.map((id) => {
+    const service = services.find((entry) => entry.id === id);
+    if (!service) throw new Error('Unknown service on the page: ' + id);
+    const logo = service.logo
+      ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${e(service.logo)}"/></svg>`
+      : '';
+    return `<li>${logo}${e(service.name.replace(/ MCP$/, ''))}</li>`;
+  });
+  return `<p>${services.length} are ready to add. Need another one? Name it in a conversation and Maxelle looks for it in the public MCP directory, where there are hundreds more.</p><ul class="services">${items.join('')}</ul>`;
 }
 
 const systems = [
@@ -325,14 +362,14 @@ export function siteFiles(released: boolean, today: string): Record<string, stri
 export function renderLanding(
   template: string,
   media: ReadonlySet<string>,
-  roadmap: RoadmapNote[],
+  services: readonly Service[],
   release?: Release,
 ): string {
-  const slots: Record<string, string> = {
+  const slots: Record<string, string | (() => string)> = {
     'film-background': background(media),
     'film-controls': controls(media),
     'trailer-dialog': dialog(media),
-    roadmap: finePrint(roadmap),
+    integrations: () => integrations(services),
     questions: answers(),
     download: download(release),
     footer: footer(!!release),
@@ -341,6 +378,6 @@ export function renderLanding(
   return template.replace(/<!-- slot:([a-z-]+) -->/g, (_, name: string) => {
     const html = slots[name];
     if (html === undefined) throw new Error('Unknown slot: ' + name);
-    return html;
+    return typeof html === 'string' ? html : html();
   });
 }

@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import {
   mediaFiles,
@@ -10,10 +10,10 @@ import {
   renderMissing,
   renderPage,
   siteFiles,
+  type Service,
 } from '../apps/landing/render.ts';
 import { operator, pages as textPages } from '../apps/landing/pages.ts';
 import { publicReleases } from '../apps/landing/releases.ts';
-import { roadmap } from '../apps/landing/roadmap.ts';
 import { buildComputer } from './build-computer.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -31,6 +31,23 @@ const copies = {
   'apple-touch-icon.png': join(landing, 'apple-touch-icon.png'),
   'icon-512.png': join(project, 'apps/desktop/src-tauri/icons/icon.png'),
 };
+
+/** The catalogue of the app, so the page never names a service the app does not have. */
+async function services(folder: string): Promise<Service[]> {
+  const outfile = join(folder, 'catalog.mjs');
+  await build({
+    entryPoints: [join(project, 'packages/integrations/catalog.ts')],
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+  });
+  const { createConnectorRegistry } = (await import(pathToFileURL(outfile).href)) as {
+    createConnectorRegistry(manifests: [], guide: string): { catalog: Service[] };
+  };
+  await rm(outfile);
+  return createConnectorRegistry([], '').catalog;
+}
 
 export async function buildLanding() {
   await buildComputer();
@@ -58,7 +75,7 @@ export async function buildLanding() {
       return [];
     });
     const pages: Record<string, string> = {
-      'index.html': renderLanding(template, media, roadmap, releases[0]),
+      'index.html': renderLanding(template, media, await services(staged), releases[0]),
       '404.html': renderMissing(),
       'billing.html': renderBilling(),
       ...(releases.length ? { 'changelog.html': renderChangelog(releases) } : {}),

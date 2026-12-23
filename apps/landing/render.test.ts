@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaFiles, renderChangelog, renderLanding, renderPage, siteFiles } from './render.js';
+import { createConnectorRegistry } from '../../packages/integrations/catalog.js';
 import { pages } from './pages.js';
 import { readReleases } from './releases.js';
 
 const template =
-  '<!-- slot:film-background --><!-- slot:film-controls --><!-- slot:trailer-dialog --><!-- slot:roadmap -->';
+  '<!-- slot:film-background --><!-- slot:film-controls --><!-- slot:trailer-dialog -->';
 
 test('without media the film section is a still with no video, buttons or dialog', () => {
   const html = renderLanding(template, new Set(), []);
@@ -30,9 +31,13 @@ test('videos without posters omit the poster, and a poster alone stays a still i
   assert.doesNotMatch(still, /<video|<button/);
 });
 
-test('roadmap text is escaped and an unknown slot fails the build', () => {
-  const html = renderLanding(template, new Set(), [{ title: '<b>', items: ['"x"', '&'] }]);
-  assert.match(html, /<strong>&lt;b&gt;<\/strong> &quot;x&quot;, &amp;\.<\/p>/);
+test('the page names only services the app has, and an unknown slot fails the build', () => {
+  const slot = '<!-- slot:integrations -->';
+  const { catalog } = createConnectorRegistry([], '');
+  const html = renderLanding(slot, new Set(), catalog);
+  assert.match(html, new RegExp(`${catalog.length} are ready to add`));
+  assert.match(html, /<\/svg>Linear<\/li>/);
+  assert.throws(() => renderLanding(slot, new Set(), []), /Unknown service/);
   assert.throws(() => renderLanding('<!-- slot:nope -->', new Set(), []), /Unknown slot/);
 });
 
