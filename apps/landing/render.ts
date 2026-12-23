@@ -159,8 +159,8 @@ function structuredData(release: Release | undefined, media: ReadonlySet<string>
       description: 'A short film about an assistant that has things ready in time. Staged scenes.',
       thumbnailUrl: site + 'media/trailer-poster.jpg',
       contentUrl: site + 'media/trailer.mp4',
-      uploadDate: '2026-12-22T12:00:00Z',
-      duration: 'PT50S',
+      uploadDate: '2026-12-23T06:00:00Z',
+      duration: 'PT51S',
     });
   const json = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
   return `<script type="application/ld+json">${json.replaceAll('<', '\\u003c')}</script>`;
