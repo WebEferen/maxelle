@@ -1,0 +1,48 @@
+# What Maxelle does
+
+[Back to the README](../README.md)
+
+**Before a flight.** Your seat, your bag, when check-in closes and what overlaps in your calendar, gathered in one place, each with its source.
+
+**When two things collide.** The vet and your landlord both want 17:00. Maxelle finds a free slot and shows you before and after. Nothing moves until you agree.
+
+**When a mail needs an answer.** Maxelle reads the thread and writes the reply. You see the whole mail, then send it, save it as a draft or drop it. Nothing leaves before your click.
+
+**When you always do the same thing.** You order groceries every Thursday. Maxelle notices and asks one question: want the list ready next time? Say no and it does not ask about it again.
+
+**When the day gets too full.** A task is overdue, today holds more than fits, or somebody still waits for your reply. Maxelle offers to move the task, keep an hour free or draft the message, and tells you why it asks. Turn it down and it drops that one.
+
+**When it is about a document.** Drop in a PDF, a photo, a Word or Excel file, or paste a picture, and ask about it. Ask for a document and you get a PDF, Markdown, text or CSV file in the conversation, with a preview and a way to open it on your computer.
+
+**When you write something longer.** Ask for a Word document and it grows as a small page in the conversation. Click it and it opens next to the chat, where you and the agent can both edit it. Changes made by the agent are marked, and you keep or undo them. The Documents page holds everything with its earlier versions. Pages follow the look of the app, and Print view shows them as they will be printed. You can let chosen agents or all of them read a document in other conversations too, and an answer that used it shows which part. Documents stay on the computer they were made on and are not synced yet. Before an agent reads a document, you can make a copy with personal data hidden: numbers, e-mail addresses and dates of birth are found on your computer, you mark names yourself, and the list of real values stays there. No such search finds everything, so read the copy through.
+
+**When you are in a meeting.** Ask Maxelle to take notes, from a calendar event, the `/` menu or the chat. It listens to your microphone and to the sound of the computer and writes down on your computer what is said, so no bot joins the call and no audio is kept. While it records you can ask what was just asked or what to answer, and afterwards you get decisions, tasks and open questions. Tell the others first. It works on macOS 14.2 or newer and on Windows; on Linux it hears only your side for now. Headphones give the cleanest notes, and the text comes with mistakes. It knows the 25 languages Maxelle hears on your computer and does not tell apart the people on the other side.
+
+**When you want to know why.** Open "Thought for 12 s" under a reply to read the reasoning, where the provider shows it. A new version of a file shows the lines that changed. Activity keeps a log of every file, tool, change and permission, and it stays on your computer.
+
+**When it lives on a website or in another app.** An agent offers to do it. You press **Start**, watch each step and can stop it at any moment. Before it buys, sends or deletes anything, it asks.
+
+## In the app
+
+- **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
+- **Voice.** Talk with one agent or the whole team, or dictate a message. In 25 European languages Maxelle listens and speaks on your computer, without the network.
+- **Code.** On Premium and Ultimate, an agent works on a project folder in a sandboxed copy, runs your check until it passes and changes your files only when you accept. The sandbox is macOS only; elsewhere every command asks.
+- **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
+- **Automations.** A question answered on a schedule while the app is open.
+- **Memory.** Agents save lasting preferences. You see each note and can undo it.
+- **What Maxelle knows.** A sphere you can turn, with a ray for every habit, note, person and time it learned. Open one to see where it came from, correct it or make Maxelle forget it.
+- **How far it may go.** Maxelle learns from your answers whether to only tell you or to get things ready first. You can set that yourself for each kind of help. Either way, a change waits for your click.
+- **Your own model for each agent.** One default for everybody, and another one where you want it.
+- **Connections.** About 50 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. A server that only comes as an npm or PyPI package can run on your computer: you see the exact command first and install it with a click. Agents read there on their own. Anything that changes something, such as a new Linear issue, a mail or a calendar event, is shown whole and happens only after you click. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
+- **Webhooks.** GitHub can tell Maxelle about a new issue, and an agent takes it as a task. Signed in and syncing, each webhook gets its own address at maxelle.ai. Events are encrypted for your computer as they arrive and wait there for up to 3 days, so nothing has to be opened in your network.
+- **More than one computer.** Sign in and turn on syncing. It is encrypted with a code only you have.
+
+## On the phone
+
+<img src="media/phone.png" alt="The phone app: the sphere of what Maxelle knows, a conversation with a formatted answer, and the plan of the day" width="860">
+
+Scan a code from your computer and your conversations, plan, automations and agents are there. Without a key on the phone, your computer answers. A file an agent made can be fetched from the computer and opened. The app sells nothing and shows no ads.
+
+## Not ready yet
+
+The phone app in the stores, automations while your computer is off, computer control on Linux, and rescheduling with other people.
