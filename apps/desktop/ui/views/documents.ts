@@ -1,4 +1,11 @@
-import { matchesSearch, newestVersion, type WorkDocument, type Workspace } from '@maxelle/core';
+import {
+  matchesSearch,
+  newestVersion,
+  ofDocument,
+  unreadCount,
+  type WorkDocument,
+  type Workspace,
+} from '@maxelle/core';
 import {
   button,
   icon,
@@ -100,9 +107,14 @@ function documentCard(
     (look?.missing ? 'On another computer' : `${authorOf(state, by)}, ${relativeTime(at, now)}`) +
     (readers ? ` · ${readers}` : '');
   const page = sheet ? miniSheet(look?.text ?? '') : paper((look?.text ?? '').slice(0, 2400));
+  const room = state.rooms.find((entry) => entry.id === document.roomId);
+  const unread =
+    room && !room.muted && unreadCount(room) && ofDocument(state, room.id)
+      ? '<span class="doc-unread"><span class="sr-only">Unread replies</span></span>'
+      : '';
   const badge = sheet ? `<span class="doc-kind" aria-hidden="true">${icon('table')}</span>` : '';
   const kind = sheet ? '<span class="sr-only">Spreadsheet </span>' : '';
-  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${kind}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
+  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}${unread}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${kind}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
     {
       label: '',
       icon: icon('more'),

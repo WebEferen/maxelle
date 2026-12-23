@@ -28,7 +28,8 @@
 - **Learns your routines.** Groceries every Thursday? It asks once if you want the list ready next time. Say no and it leaves it.
 - **Works beside you.** Documents and spreadsheets you edit together, notes from meetings, voice, automations, and a browser it can use while you watch.
 
-<table><tr>
+<table>
+  <tr>
     <td width="50%"><img src="docs/media/brief.png" alt="A brief with agreed, still open and next decision sections, each with a source link"></td>
     <td width="50%"><img src="docs/media/reschedule.png" alt="Product sync overlaps with Client call, with the current and the proposed time and an Approve reschedule button"></td>
   </tr>

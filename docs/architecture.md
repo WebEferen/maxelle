@@ -103,6 +103,8 @@ A document is read outside its own conversation only when the person allows it: 
 
 The text is marked as data, and the name of the app's blocks is altered in it, so a document cannot forge one. Once a request holds document text it gets no web search, only connected services the person named, and what the reply proposes waits for a click. The message keeps only document ids, part titles and cell ranges, which the source chips open. Meetings, browser and computer tasks, Code and other assistants get no documents.
 
+A conversation made for a document is left out of lists of conversations (`ofDocument` in `packages/core/documents.ts`). One in which the file of the document was written or opened stays, as does a meeting's, so nothing needs marking in old workspaces. Documents are not synced, so another device still lists such a conversation.
+
 ## Hidden personal data
 
 A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it, so a local model can be added to the list in `findPersonalData`. The rules do not find names, companies or streets, and the person marks those in the review.

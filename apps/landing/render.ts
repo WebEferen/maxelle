@@ -1,6 +1,7 @@
 import { operator, pages, type Page } from './pages.ts';
 import { questions } from './questions.ts';
 import { repository, site, type Release } from './releases.ts';
+import { threadBox, threadEnds, threadPath } from './thread.ts';
 
 export const mediaFiles = [
   'background.mp4',
@@ -376,6 +377,7 @@ export function renderLanding(
     download: download(release),
     footer: footer(!!release),
     'structured-data': structuredData(release, media),
+    thread: `<svg class="thread-line" viewBox="0 0 ${threadBox.width} ${threadBox.height}" aria-hidden="true"><path d="${threadPath()}"/><circle r="13" cx="${threadEnds.end}" cy="${threadEnds.y}"/></svg>`,
   };
   return template.replace(/<!-- slot:([a-z-]+) -->/g, (_, name: string) => {
     const html = slots[name];

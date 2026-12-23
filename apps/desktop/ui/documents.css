@@ -240,6 +240,17 @@ body[data-print-view] .paper {
   padding: 0;
   list-style: none;
 }
+.doc-unread {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fafafa;
+  box-shadow: 0 0 0 2px #1a1a1a;
+}
 .doc-card {
   position: relative;
   min-width: 0;

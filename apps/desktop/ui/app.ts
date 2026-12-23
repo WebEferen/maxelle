@@ -663,6 +663,12 @@ async function openDocument(id: string) {
   if (ui.page !== 'room' || ui.roomId !== roomId) openRoom(roomId);
   await documentPane?.open(id);
 }
+/** Where a reply or a notification leads: a document's conversation opens beside its document. */
+function openChat(roomId: string) {
+  const paper = native && core.ofDocument(store.current, roomId);
+  if (paper) void openDocument(core.documentOfRoom(store.current, roomId)!.id).catch(fail);
+  else openRoom(roomId);
+}
 async function addDocument(title: string, data: Uint8Array, text: string, ending = 'docx') {
   const id = core.newId();
   const file = await shelf.keep(fileNameOf(title, ending), data, text);
@@ -782,17 +788,37 @@ async function documentAction(action: string, id: string) {
   }
   if (action === 'document-reveal')
     return void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'reveal'));
-  if (action === 'document-delete')
+  if (action === 'document-delete') {
+    const { title, roomId } = documentById(id);
+    const after = core.deleteDocument(store.current, id);
+    const room = after.rooms.find((entry) => entry.id === roomId);
+    const returns = core.ofDocument(store.current, roomId) && !core.ofDocument(after, roomId);
+    const fate = !returns
+      ? ' The conversation stays.'
+      : room?.messages.length
+        ? ' Its conversation moves to Conversations.'
+        : '';
     return modal(
       'Delete this document?',
-      `<p>“${e(documentById(id).title)}” and its versions go away for good. The conversation stays.</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
+      `<p>“${e(title)}” and its versions go away for good.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
     );
+  }
   if (action === 'document-delete-yes') {
     if ([...edits.values()].some((session) => session.id === id))
       throw new Error('An agent is writing in this document. Wait until it is done.');
     await desk.forget(id);
     if (documentById(id).anonymised) await anonymiser.forget(id);
-    await dropFiles(() => commit((s) => core.deleteDocument(s, id)));
+    const { roomId } = documentById(id);
+    // An empty conversation nobody ever saw goes with its document.
+    const unused =
+      core.ofDocument(store.current, roomId) &&
+      !store.current.rooms.find((room) => room.id === roomId)?.messages.length;
+    await dropFiles(() =>
+      commit((s) => {
+        const next = core.deleteDocument(s, id);
+        return unused && !core.documentOfRoom(next, roomId) ? core.deleteRoom(next, roomId) : next;
+      }),
+    );
     close();
     return render();
   }
@@ -1239,7 +1265,7 @@ function threadContext(): ThreadContext {
     informs,
     render,
     go,
-    openRoom,
+    openRoom: openChat,
   };
 }
 async function billingAction(action: string, id: string): Promise<void> {
@@ -1387,7 +1413,8 @@ function render(background = false) {
   const readAt = reading?.scrollTop;
   paint(
     desktopShell(
-      ui.page,
+      // A document's conversation belongs to Documents.
+      ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
       expanded,
       body,
       updateButton(updates.state),
@@ -1695,7 +1722,7 @@ async function leaveFocus(action: string, id: string) {
   if (action === 'news') {
     const [kind, roomId] = id.split(':');
     const reminder = core.reminders(store.current).find((item) => item.id === id);
-    if (kind === 'room') return openRoom(roomId);
+    if (kind === 'room') return openChat(roomId);
     return go(reminder ? (reminder.kind === 'task' ? 'tasks' : 'calendar') : 'activity');
   }
   if (action === 'conversation' && focusMode.roomId) return openRoom(focusMode.roomId);

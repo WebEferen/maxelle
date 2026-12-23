@@ -1,4 +1,4 @@
-import { newestVersion } from './documents.js';
+import { newestVersion, ofDocument } from './documents.js';
 import { addMessage, inviteAgents, modelStaysHere } from './index.js';
 import { defused, fold } from './knowledge.js';
 import { meetingMessage, meetingOfRoom, type MeetingLine } from './meetings.js';
@@ -123,18 +123,6 @@ export function chatChoices(state: Workspace, tasks: readonly NamedTask[] = []):
     ...entry,
     title: labels.get(entry.kind + ':' + entry.id)!,
   }));
-}
-
-/**
- * A conversation that belongs to a document and is reached through it. One where the file of the
- * document was written or opened stays an ordinary conversation, and so does a meeting.
- */
-export function ofDocument(state: Workspace, roomId: string): boolean {
-  const own = state.documents?.filter((document) => document.roomId === roomId) ?? [];
-  if (!own.length || meetingOfRoom(state, roomId)) return false;
-  const messages = state.rooms.find((room) => room.id === roomId)?.messages ?? [];
-  const attached = new Set(messages.flatMap(({ files = [] }) => files.map((file) => file.id)));
-  return own.some((document) => !attached.has(document.versions[0]!.file.id));
 }
 
 const plain = (text: string) => fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ');
