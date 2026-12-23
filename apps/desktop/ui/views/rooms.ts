@@ -34,6 +34,8 @@ import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers
 import { button, submit, findAgent, aboutFace, face, studioHead } from './shared.js';
 import { composer } from '../composer.js';
 import { modelLine } from '../model-line.js';
+import { onlyYourWords } from '../assistants.js';
+import { otherAssistant } from '@maxelle/providers/catalog';
 import { renderMarkdown, renderPlain } from '../markdown.js';
 import { replyProblem } from '../reply-error.js';
 
@@ -341,18 +343,21 @@ function messageTools(m: Message, saved: boolean) {
     '<div class="msg-tools" role="group" aria-label="Message actions">' +
     (m.role === 'user' ? clock(m.createdAt) : '') +
     iconButton('copy-message', m.id, 'Copy message', 'copy') +
-    iconButton(
-      'extract-task',
-      m.id,
-      saved ? 'View task' : 'Create task',
-      saved ? 'check' : 'tasks',
-    ) +
-    menu({
-      label: '',
-      icon: icon('more'),
-      attrs: { id: 'msg-more-' + m.id, 'aria-label': 'More actions', title: 'More actions' },
-      items: [{ label: 'Save to memory', action: 'save-memory', id: m.id }],
-    }) +
+    // Words of another assistant never become a task or a memory.
+    (m.outside
+      ? ''
+      : iconButton(
+          'extract-task',
+          m.id,
+          saved ? 'View task' : 'Create task',
+          saved ? 'check' : 'tasks',
+        ) +
+        menu({
+          label: '',
+          icon: icon('more'),
+          attrs: { id: 'msg-more-' + m.id, 'aria-label': 'More actions', title: 'More actions' },
+          items: [{ label: 'Save to memory', action: 'save-memory', id: m.id }],
+        })) +
     '</div>'
   );
 }
@@ -410,7 +415,9 @@ export function thread(s: Workspace, room: Room, { connects, look, questions, si
           : '<span class="sr-only">' + e(name) + '</span>') +
         (m.text
           ? '<div class="msg-body">' +
-            (assistant ? renderMarkdown(m.text, m.id, names) : renderPlain(m.text, names)) +
+            (assistant
+              ? renderMarkdown(m.outside?.text ?? m.text, m.id, names)
+              : renderPlain(m.text, names)) +
             '</div>'
           : '') +
         fileCards(m.files, look) +
@@ -522,12 +529,17 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           e(ownName(s, activeAgent)) +
           ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
           e(room.id) +
-          '"></span></div>'
+          '"></span></div>' +
+          (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '')
         : '') +
     (error && !busy ? replyError(error) : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
     icon('arrow') +
     '</button></div>' +
+    agents
+      .flatMap((agent) => otherAssistant(agent.model?.provider ?? '') ?? [])
+      .map(({ name }) => '<p class="hint">' + e(onlyYourWords(name)) + '</p>')
+      .join('') +
     composer({
       id: 'chat-compose',
       inputId: 'chat-input',

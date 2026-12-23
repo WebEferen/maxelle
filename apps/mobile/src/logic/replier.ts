@@ -1,4 +1,5 @@
 import { modelFor, type Workspace } from '@maxelle/core';
+import { otherAssistant } from '../../../../packages/providers/catalog.js';
 import { loadParts, type FileStore } from './attachments.js';
 import { keepReply, replyContext, visibleDraft } from './chat.js';
 import { isProvider, streamReply, type Options, type ProviderId } from './provider.js';
@@ -33,6 +34,9 @@ const noKey =
 /** What answers on this phone: the agent's own model, unless only the computer can run it. */
 function phoneModel(workspace: Workspace, agentId: string, name: string) {
   const own = modelFor(workspace, agentId);
+  // Another assistant runs on the computer. A cloud model must not answer in its name.
+  if (otherAssistant(own.provider))
+    throw new Error(`${name} runs on your computer, so only the computer can answer.`);
   // A local model was chosen so that nothing leaves the computer. The cloud must not step in.
   if (own.provider === 'ollama' && workspace.settings.provider !== 'ollama')
     throw new Error(`${name} uses a model on your computer, so only the computer can answer.`);

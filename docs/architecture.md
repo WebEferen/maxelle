@@ -63,6 +63,12 @@ The code in `guard.ts` and `computer.ts`, not the prompt, decides what needs a y
 
 Browser control is on by default and computer control is off. Both live in Settings, Permissions, next to the state of the system permissions.
 
+## Other assistants
+
+`packages/providers/assistants` holds one driver per assistant for the OpenAI-compatible chat that Hermes Agent and OpenClaw serve. The runtime accepts loopback addresses only, refuses redirects and keeps keys in the vault. A request carries the person's own messages since the last reply and a session id, never a system prompt, memory, files or connector results.
+
+A reply is untrusted. It is stored in `Message.outside`, apart from `Message.text`, and only the screen reads it. Prompts, recall, memory, plans, offers, automations and control all work from `text`. The assistant itself still has whatever tools and permissions its owner gave it.
+
 ## Device and service behavior
 
 An MCP server can also be a program on this computer: a package from npm or PyPI that the public directory lists with an exact version and fixed arguments. The person reads the package, the command and the settings it asks for, and installs it with a click. A model only names the service, and the runtime installs only what it found in the directory itself. The program starts with `npx` or `uvx` and an argument list, without a shell, with a short environment that holds none of the app's variables. It has the same access as the person's own programs, so the card says that nobody at Maxelle checked it. One process serves each program, starts when needed, ends after five idle minutes, on removal and with the runtime, and its tools follow the same rules as remote ones. Programs are not synced.

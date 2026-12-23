@@ -9,6 +9,8 @@ import {
   type AccountStatuses,
   type ModelOption,
 } from '@maxelle/desktop-platform';
+import { otherAssistant } from '@maxelle/providers/catalog';
+import { onlyYourWords } from './assistants.js';
 import { pickModel, type ModelList } from './accounts.js';
 import { effortNames, modelLine, nameOf } from './model-line.js';
 import { limitsView } from './views/limits.js';
@@ -216,6 +218,12 @@ export function createModelPanel(ctx: ModelPanelContext) {
     const state = ctx.getState();
     const { room, agentId } = ctx.room();
     const agent = state.agents.find((item) => item.id === agentId) ?? state.agents[0];
+    const outside = otherAssistant(agent.model?.provider ?? '');
+    if (outside)
+      return ctx.modal(
+        'Model and context',
+        `<p>${e(agent.name)} is ${e(outside.name)} on this computer and uses its own model.</p><p>${e(onlyYourWords(outside.name))}</p>`,
+      );
     target = {
       own: () => ctx.getState().agents.find(({ id }) => id === agent.id)?.model,
       save: (choice) => ctx.save(agent.id, choice),

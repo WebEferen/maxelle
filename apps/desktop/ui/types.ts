@@ -36,6 +36,8 @@ export interface UIState {
   /** The first message shown of a conversation. Earlier ones come when scrolling up. */
   since?: Map<string, number>;
   busy: Map<string, string>;
+  /** Draft ids of replies of other assistants that are still coming. */
+  stoppable: Map<string, string>;
   errors: Map<string, string>;
   /** What a service itself asks before it does an approved act, by message. */
   questions: Map<string, ServiceQuestion>;

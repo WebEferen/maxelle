@@ -13,6 +13,7 @@ export const settingsSections = [
   ['profile', 'Profile'],
   ['account', 'Account and sync'],
   ['model', 'Model'],
+  ['assistants', 'Other assistants'],
   ['dictation', 'Dictation'],
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
@@ -325,6 +326,7 @@ export function settingsView(
   updates = '',
   account = '',
   cloud?: CloudSetting,
+  assistants = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -362,6 +364,7 @@ export function settingsView(
     ) +
     section('account', 'Account and sync', account) +
     modelSection(s, draft, chooser) +
+    section('assistants', 'Other assistants', assistants) +
     dictationSection(s) +
     learningSection(s) +
     permissionSection(s, now, system, cloud) +

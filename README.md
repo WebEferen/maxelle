@@ -139,6 +139,10 @@ Pick a model from the provider's own list, or type its name. Maxelle never sees 
 
 A cloud provider receives your profile, the agent's instructions and the recent messages of that room. When an agent uses a connected tool, it also receives the result. While a task runs in the browser or another app, it receives the text on that page or window, and a picture when text is not enough.
 
+### Bring your own assistant
+
+If you run [Hermes Agent](https://hermes-agent.nousresearch.com) or [OpenClaw](https://openclaw.ai) on the same computer, connect it under Settings, Other assistants, and mention it like an agent. It gets only what you write in that conversation. Maxelle shows its replies and never acts on them, and your own agents do not read them.
+
 ## Questions and problems
 
 Write to [contact@moxxylabs.com](mailto:contact@moxxylabs.com). Tell us your system, the version from Settings and what you did just before. Leave out keys, passwords and private conversations. See also the [privacy policy](https://maxelle.ai/privacy) and [terms](https://maxelle.ai/terms).

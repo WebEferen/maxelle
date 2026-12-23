@@ -411,6 +411,48 @@ export async function listModels(provider: string): Promise<ModelOption[]> {
   });
 }
 
+export interface AssistantStatus {
+  id: string;
+  address: string;
+  connected: boolean;
+}
+export async function assistantStatuses(): Promise<AssistantStatus[]> {
+  const value = await integrationRequest('GET', '/v1/assistants');
+  if (!record(value) || !Array.isArray(value.assistants)) return unexpected('assistants');
+  return value.assistants.map((entry: unknown) =>
+    record(entry)
+      ? {
+          id: String(entry.id),
+          address: String(entry.address ?? ''),
+          connected: entry.connected === true,
+        }
+      : unexpected('assistants'),
+  );
+}
+export async function connectAssistant(id: string, address: string, key: string): Promise<void> {
+  await integrationRequest('POST', '/v1/assistants/' + id, { address, key });
+}
+export async function disconnectAssistant(id: string): Promise<void> {
+  await integrationRequest('DELETE', '/v1/assistants/' + id);
+}
+export async function assistantReply(
+  id: string,
+  conversation: string,
+  messages: string[],
+  draft: string,
+): Promise<{ text: string; stopped: boolean }> {
+  const value = await integrationRequest('POST', `/v1/assistants/${id}/reply`, {
+    conversation,
+    messages,
+    draft,
+  });
+  if (!record(value) || typeof value.text !== 'string') return unexpected('assistant reply');
+  return { text: value.text, stopped: value.stopped === true };
+}
+export async function stopAssistantReply(draft: string): Promise<void> {
+  await integrationRequest('POST', `/v1/drafts/${draft}/stop`);
+}
+
 /** One model call without connected tools, so private text cannot end up in a tool request. */
 export async function plainReply({
   provider,

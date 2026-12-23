@@ -14,6 +14,11 @@ import {
   type FocusFile,
   onFocus,
   plainReply,
+  assistantReply,
+  assistantStatuses,
+  connectAssistant,
+  disconnectAssistant,
+  stopAssistantReply,
   connectedTools,
   appReopen,
   type NotificationContent,
@@ -109,7 +114,9 @@ import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
-import { searchesWeb } from '@maxelle/providers/catalog';
+import { otherAssistant, searchesWeb } from '@maxelle/providers/catalog';
+import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
+import { assistantsSection } from './views/assistants.js';
 import { movable } from './movable.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
@@ -141,6 +148,7 @@ import {
 } from './threads.js';
 
 import type { Task, CalendarEvent, Workspace } from '@maxelle/core';
+import type { OtherAssistant } from '@maxelle/providers/catalog';
 import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js';
 import { isNavigationPage } from './types.js';
 import {
@@ -185,6 +193,7 @@ const ui: UIState = {
   drafts: new Map<string, string>(),
   since: new Map<string, number>(),
   busy: new Map<string, string>(),
+  stoppable: new Map<string, string>(),
   errors: new Map<string, string>(),
   questions: new Map<string, ServiceQuestion>(),
   hasKey: false,
@@ -201,6 +210,12 @@ const accounts = new Accounts(
         logout: accountLogout,
         models: listModels,
       }
+    : undefined,
+  () => render(true),
+);
+const assistants = new OtherAssistants(
+  native
+    ? { statuses: assistantStatuses, connect: connectAssistant, disconnect: disconnectAssistant }
     : undefined,
   () => render(true),
 );
@@ -947,7 +962,8 @@ function render(background = false) {
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'log') body = auditView(store.current);
   else if (ui.page === 'mind') body = mindView(store.current, assistant);
-  else if (ui.page === 'settings')
+  else if (ui.page === 'settings') {
+    assistants.load();
     body = views.settingsView(
       store.current,
       settingsDraft(),
@@ -965,8 +981,9 @@ function render(background = false) {
         : '',
       accountSection(native ? cloud.view : undefined, new Date()),
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
+      assistantsSection(assistants.view),
     );
-  else if (ui.page === 'team')
+  } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
   else {
     shownNote = homeNote(store.current, assistant, noteAfter);
@@ -1298,9 +1315,15 @@ async function requestReply(
   refresh();
   let editing: EditSession | undefined;
   try {
+    const { provider, model, effort } = core.modelFor(store.current, agentId);
+    const outside = otherAssistant(provider);
+    if (outside) {
+      if (unattended) throw new Error(`Automations cannot use ${outside.name}.`);
+      await askOutside(roomId, agentId, outside);
+      return;
+    }
     // A failure here must not block the reply.
     const connected = await connectedTools().catch(() => []);
-    const { provider, model, effort } = core.modelFor(store.current, agentId);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
@@ -1438,6 +1461,31 @@ async function requestReply(
     await editing?.end().catch(fail);
     ui.busy.delete(roomId);
     refresh();
+  }
+}
+/** Its reply is shown and kept, and nothing in it is read for plans, memory or offers. */
+async function askOutside(roomId: string, agentId: string, { id, name }: OtherAssistant) {
+  const room = store.current.rooms.find((entry) => entry.id === roomId)!;
+  const said = unsentWords(room, agentId);
+  if (!said.length) throw new Error(`Write something for ${name} first.`);
+  const draft = core.newId();
+  ui.stoppable.set(roomId, draft);
+  try {
+    if (ui.roomId === roomId && ui.page === 'room') render();
+    const { text, stopped } = await growing.follow(roomId, draft, () =>
+      assistantReply(id, `${roomId}-${agentId}`.slice(0, 112), said, draft),
+    );
+    if (stopped && !text.trim()) return;
+    await commit((s) =>
+      core.addMessage(s, roomId, {
+        role: 'assistant',
+        agentId,
+        text: outsideNote(name),
+        outside: { from: id, text },
+      }),
+    );
+  } finally {
+    ui.stoppable.delete(roomId);
   }
 }
 /** Carries out a task the person started, and writes down how it went. */
@@ -2206,8 +2254,19 @@ async function handleAction(
       setDraft(formId, `Use ${rest.join('|')}: ${draft}`);
       break;
     }
-    case 'copy-message':
-      await copyText(messageById(id).text);
+    case 'copy-message': {
+      const message = messageById(id);
+      await copyText(message.outside?.text ?? message.text);
+      break;
+    }
+    case 'outside-stop': {
+      const draft = ui.stoppable.get(ui.roomId);
+      if (draft) await stopAssistantReply(draft);
+      return;
+    }
+    case 'outside-remove':
+      await assistants.disconnect(id);
+      notice('Disconnected.');
       break;
     case 'copy-code':
       await copyText(button.parentElement?.querySelector('code')?.textContent ?? '');
@@ -2323,6 +2382,25 @@ async function handleAction(
       break;
   }
 }
+/** Connecting also adds the agent the person mentions, once. */
+async function connectOutside(form: HTMLFormElement) {
+  const assistant = otherAssistant(form.id.slice('outside-'.length));
+  if (!assistant) return;
+  const data = new FormData(form);
+  const key = form.querySelector<HTMLInputElement>('input[name="key"]');
+  await assistants.connect(assistant.id, String(data.get('address')), String(data.get('key')));
+  if (key) key.value = '';
+  if (!store.current.agents.some((agent) => agent.model?.provider === assistant.id))
+    await commit((s) =>
+      core.addAgent(s, {
+        name: assistant.agent,
+        role: 'Other assistant. Gets only what you write here.',
+        model: { provider: assistant.id, model: assistant.model },
+      }),
+    );
+  render();
+  notice(`${assistant.name} is connected. Mention @${assistant.agent} in a conversation.`);
+}
 async function handleForm(form: HTMLFormElement) {
   if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
   if (form.id === 'onboard-form') return onboardingSubmit(form, onboardingContext());
@@ -2355,6 +2433,7 @@ async function handleForm(form: HTMLFormElement) {
     return render();
   }
   if (form.id === 'connect-form') return connects.submit(form);
+  if (form.id.startsWith('outside-')) return connectOutside(form);
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
   const data = new FormData(form);

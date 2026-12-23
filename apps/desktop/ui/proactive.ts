@@ -1,3 +1,4 @@
+import { otherAssistant } from '@maxelle/providers/catalog';
 import * as engine from '@maxelle/emotion';
 import {
   addEvent,
@@ -399,6 +400,7 @@ export class LoopReader {
       .flatMap((message) =>
         message.role === 'assistant' ? [modelFor(state, message.agentId)] : [],
       )
+      .filter((entry) => !otherAssistant(entry.provider))
       .reverse();
     const choice = choices.find((entry) => entry.provider === 'ollama') ?? choices[0];
     if (!fresh.length || !choice) return;
