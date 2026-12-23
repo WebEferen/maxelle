@@ -67,6 +67,8 @@ import { findIdea } from './automation-ideas.js';
 import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
+import { createMindArt } from './mind-art.js';
+import { applyMindRequest } from './mind-requests.js';
 import { createMentions } from './mentions.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
@@ -79,6 +81,8 @@ import { Assistant } from './assistant.js';
 import {
   activityAction,
   activityRendered,
+  mindShown,
+  mindView,
   activitySubmit,
   activityView,
   memoryView,
@@ -292,7 +296,10 @@ const cloud = new CloudSync({
     return replaced;
   },
   lively: () => Date.now() - answeredAt < 10 * 60_000,
-  synced: () => void answerAsks().catch((err) => console.warn('Phone:', messageText(err))),
+  synced: () =>
+    void tendMind()
+      .then(answerAsks)
+      .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
@@ -536,6 +543,7 @@ async function runAssistant() {
     ui.page === 'activity' ||
     ui.page === 'memory' ||
     ui.page === 'log' ||
+    ui.page === 'mind' ||
     (ui.page === 'home' &&
       (shownNote !== homeNote(store.current, assistant, noteAfter) ||
         (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
@@ -740,6 +748,7 @@ function render(background = false) {
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'log') body = auditView(store.current);
+  else if (ui.page === 'mind') body = mindView(store.current, assistant);
   else if (ui.page === 'settings')
     body = views.settingsView(
       store.current,
@@ -792,6 +801,7 @@ function render(background = false) {
   for (const form of app.querySelectorAll<HTMLFormElement>('form.composer')) fitComposer(form);
   dockGlass(app);
   homeArt(app.querySelector<HTMLElement>('.home-art'));
+  mindArt(app.querySelector<HTMLElement>('.mind-stage'), mindShown);
   if (!app.contains(document.activeElement)) restoreFocus(app, held);
   motion(app.querySelector('.workspace-content'), page);
   bubbleRedrawn();
@@ -854,6 +864,9 @@ document.addEventListener(
   { capture: true, passive: true },
 );
 const homeArt = createHomeArt();
+const mindArt = createMindArt((id) =>
+  app.querySelector<HTMLElement>(`.mind-item[data-id="${CSS.escape(id)}"]`)?.click(),
+);
 const dockGlass = createDockGlass();
 installSwitches();
 function rendered() {
@@ -1341,10 +1354,45 @@ async function answerAsks() {
     await cloud.run(false);
   }
 }
+let mindSharedAt = 0;
+const mindEvery = 10 * 60_000;
+/** Does what the phone asked to correct or forget, then renews the copy it looks at. */
+async function tendMind() {
+  const device = cloud.view.device;
+  if (!native || !device || store.conflicted) return;
+  const asks = (store.current.mindAsks ?? []).filter((ask) => ask.device === device.id);
+  if (!asks.length && Date.now() - mindSharedAt < mindEvery) return;
+  mindSharedAt = Date.now();
+  await store.update(
+    (state) => {
+      let next = state;
+      for (const ask of asks) {
+        try {
+          next = applyMindRequest(next, ask.request);
+        } catch (err) {
+          // The wording was refused. The phone sees the old one again.
+          console.warn('Phone:', messageText(err));
+        }
+        next = core.dropMindAsk(next, ask.id);
+      }
+      const now = new Date();
+      const { routines } = assistant.view;
+      return core.shareMind(
+        next,
+        core.mindSnapshot(core.mindOf(next, { routines }, now), device, now),
+      );
+    },
+    () => {},
+  );
+  if (asks.length) {
+    assistant.refresh(true);
+    await cloud.run(false);
+  }
+}
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
   if (action === 'habit-automate') {
-    const habit = core.habits(store.current, new Date()).find((entry) => entry.key === id);
+    const habit = core.habits(store.current, new Date(), true).find((entry) => entry.key === id);
     if (habit?.kind !== 'repeat') return;
     return modal(
       'New automation',

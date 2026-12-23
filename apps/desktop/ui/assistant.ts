@@ -108,6 +108,24 @@ function chooseByRules(facts: BriefCandidate[]): BriefCandidate[] {
   return facts.filter((fact) => limits[fact.section]-- > 0);
 }
 
+/** Deleting a routine note also deletes the answer and the signals behind it. */
+export function forgetNote(state: Workspace, noteId: string, now: Date): Workspace {
+  const routineId = assistantOf(state).memory.find((note) => note.id === noteId)?.origin.ref;
+  const next = removeMemory(state, noteId);
+  if (!routineId) return next;
+  const assistant = assistantOf(next);
+  const evidence = new Set(
+    engine
+      .detectRoutines(routineContext(state, now), now)
+      .find((routine) => routine.id === routineId)?.evidence,
+  );
+  return patchAssistant(next, {
+    routines: engine.forgetRoutine(assistant.routines, routineId),
+    briefs: assistant.briefs.filter((brief) => brief.routineId !== routineId),
+    activity: assistant.activity.filter((record) => !evidence.has(record.id)),
+  });
+}
+
 export class Assistant {
   view: AssistantView = { routines: [], status: 'Learning from routines is off.' };
   private running: Promise<void> | undefined;
@@ -298,26 +316,9 @@ export class Assistant {
     });
   }
 
-  /** Deleting a routine note also deletes the answer and the signals behind it. */
   forget(noteId: string): Promise<void> {
-    const routineId = assistantOf(this.host.current()).memory.find((note) => note.id === noteId)
-      ?.origin.ref;
     const now = this.now();
-    return this.host.commit((state) => {
-      const next = removeMemory(state, noteId);
-      if (!routineId) return next;
-      const assistant = assistantOf(next);
-      const evidence = new Set(
-        engine
-          .detectRoutines(routineContext(state, now), now)
-          .find((routine) => routine.id === routineId)?.evidence,
-      );
-      return patchAssistant(next, {
-        routines: engine.forgetRoutine(assistant.routines, routineId),
-        briefs: assistant.briefs.filter((brief) => brief.routineId !== routineId),
-        activity: assistant.activity.filter((record) => !evidence.has(record.id)),
-      });
-    });
+    return this.host.commit((state) => forgetNote(state, noteId, now));
   }
 
   openBrief(brief: Brief): Promise<void> {

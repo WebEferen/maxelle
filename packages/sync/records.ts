@@ -4,13 +4,27 @@ export type Fields = Record<string, unknown>;
 /** Records by a readable key such as task:abc. A missing key means there is no such record. */
 export type Records = Map<string, Fields>;
 
-const kinds = ['profile', 'agent', 'group', 'room', 'message', 'task', 'event', 'automation'];
+const kinds = [
+  'profile',
+  'agent',
+  'group',
+  'room',
+  'message',
+  'task',
+  'event',
+  'automation',
+  'mind',
+  'mindask',
+];
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 2;
+export const format = 3;
 
-/** The default model, learned routines and rules stay on the device they were made on. */
+/**
+ * The default model, memory, learned routines and rules stay on the device they were made on. Other
+ * devices get a copy to look at: `mind`.
+ */
 export function split(workspace: Workspace): Records {
   const records: Records = new Map();
   records.set('profile', { ...workspace.profile });
@@ -24,6 +38,8 @@ export function split(workspace: Workspace): Records {
   for (const task of workspace.tasks) records.set('task:' + task.id, { ...task });
   for (const event of workspace.events) records.set('event:' + event.id, { ...event });
   for (const item of workspace.automations ?? []) records.set('automation:' + item.id, { ...item });
+  for (const mind of workspace.minds ?? []) records.set('mind:' + mind.device.id, { ...mind });
+  for (const ask of workspace.mindAsks ?? []) records.set('mindask:' + ask.id, { ...ask });
   return records;
 }
 
@@ -131,6 +147,8 @@ export function assemble(current: Workspace, records: Records, known: Records): 
       messages: list,
     };
   });
+  const minds = [...records].flatMap(([key, value]) => (key.startsWith('mind:') ? [value] : []));
+  const mindAsks = ordered(records, 'mindask', current.mindAsks ?? []);
   const automations = ordered(records, 'automation', current.automations ?? []);
   for (const { agentId } of automations) need(String(agentId));
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
@@ -153,5 +171,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     events: ordered(records, 'event', current.events),
     ...(groups.length || current.roomGroups ? { roomGroups: groups } : {}),
     ...(automations.length || current.automations ? { automations } : {}),
+    ...(minds.length || current.minds ? { minds } : {}),
+    ...(mindAsks.length || current.mindAsks ? { mindAsks } : {}),
   });
 }

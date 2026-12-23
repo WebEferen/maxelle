@@ -6,6 +6,7 @@ import type { DialogContext, Page } from './types.js';
 import { forYouItems, itemHeadline, newsKeys, type MovedMeeting } from './activity-model.js';
 import { settingAction, settingSubmit } from './settings-actions.js';
 import { activityPage, briefDialog } from './views/activity.js';
+import { mindPage, mindSlice, type MindFilter, type MindOptions } from './views/mind.js';
 import { logFilters, logPage, logView, type LogFilter } from './views/log.js';
 import {
   memoryFilters,
@@ -32,6 +33,8 @@ let filter: MemoryFilter = 'all';
 let logFilter: LogFilter = 'all';
 let logShown = logPage;
 let movedMeetings: MovedMeeting[] = [];
+const mind: MindOptions = { filter: 'all', selected: '', from: 'activity' };
+let mindMap: core.MindMap = { nodes: [], links: [] };
 
 export function activityView(state: Workspace, assistant: Assistant, now = new Date()): string {
   return activityPage(state, assistant, {
@@ -42,6 +45,15 @@ export function activityView(state: Workspace, assistant: Assistant, now = new D
 }
 export const auditView = (state: Workspace) => logView(state, logFilter, logShown);
 export const memoryView = (state: Workspace) => memoryPage(state, filter);
+export function mindView(state: Workspace, assistant: Assistant): string {
+  mindMap = core.mindOf(state, { routines: assistant.view.routines }, new Date());
+  if (!mindSlice(mindMap, mind.filter, mind.selected).chosen) mind.selected = '';
+  return mindPage(mindMap, mind);
+}
+export function mindShown() {
+  const { points, links } = mindSlice(mindMap, mind.filter, mind.selected);
+  return { nodes: points, links, selected: mind.selected };
+}
 
 const find = (selector: string) => globalThis.document?.querySelector<HTMLElement>(selector);
 const escape = (value: string) => value.replace(/["\\]/g, '\\$&');
@@ -275,6 +287,49 @@ export async function activityAction(action: string, id: string, ctx: ActivityCo
       ctx.render();
       find('[data-action="assist-back"]')?.focus();
       break;
+    case 'assist-mind':
+      mind.from = find('.memory-page') ? 'memory' : 'activity';
+      mind.filter = 'all';
+      mind.selected = '';
+      ctx.go('mind');
+      find('.mind-page h1')?.setAttribute('tabindex', '-1');
+      find('.mind-page h1')?.focus({ preventScroll: true });
+      break;
+    case 'assist-mind-back':
+      ctx.go(mind.from);
+      find('[data-action="assist-mind"]')?.focus({ preventScroll: true });
+      break;
+    case 'assist-mind-filter':
+      mind.filter = core.mindGroups.find((entry) => entry === id) ?? ('all' as MindFilter);
+      ctx.render();
+      break;
+    case 'assist-mind-select':
+      mind.selected = id;
+      ctx.render();
+      find('#mind-title')?.focus({ preventScroll: true });
+      find('.mind-panel')?.scrollIntoView({ block: 'nearest' });
+      break;
+    case 'assist-mind-close': {
+      const row = `.mind-item[data-id="${escape(mind.selected)}"]`;
+      mind.selected = '';
+      ctx.render();
+      find(row)?.focus();
+      break;
+    }
+    case 'assist-mind-delete-automation': {
+      const item = ctx.getState().automations?.find((entry) => entry.id === id);
+      if (!item) return;
+      ctx.modal(
+        'Delete this automation?',
+        '<p class="note-preview"></p><p class="small muted">Its conversation stays.</p>' +
+          '<div class="actions"><button type="button" class="jx-button jx-button--ghost act" data-action="close" data-id="">Cancel</button>' +
+          '<button type="button" class="jx-button jx-button--primary act" data-action="automation-delete">Delete</button></div>',
+      );
+      const preview = find('.note-preview');
+      if (preview) preview.textContent = item.title;
+      find('dialog [data-action="automation-delete"]')?.setAttribute('data-id', id);
+      break;
+    }
     case 'assist-back': {
       const from = find('.log-page') ? 'assist-log' : 'assist-memory';
       ctx.go('activity');
@@ -329,7 +384,7 @@ export async function activityAction(action: string, id: string, ctx: ActivityCo
       ctx.close();
       ctx.assistant.refresh(true);
       ctx.render();
-      find('[data-action="assist-note-add"]')?.focus();
+      find('[data-action="assist-note-add"], .mind-page .mind-item')?.focus();
       break;
     default:
       await settingAction(action, id, ctx);
