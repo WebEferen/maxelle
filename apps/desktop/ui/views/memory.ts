@@ -85,6 +85,10 @@ export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): stri
         '</div>',
     ) +
     '<p class="page-lead">What your agents keep in mind. They save notes after a conversation teaches them something, and you can add, change or delete any of them.</p>' +
+    act('assist-mind', 'What Maxelle knows', {
+      variant: 'ghost',
+      className: 'quiet-link',
+    }) +
     '<div class="filters" role="group" aria-label="Filter notes by who they are for">' +
     memoryFilters
       .map((entry) =>

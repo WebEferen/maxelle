@@ -67,6 +67,7 @@ import { findIdea } from './automation-ideas.js';
 import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
+import { createMindArt } from './mind-art.js';
 import { createMentions } from './mentions.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
@@ -79,6 +80,8 @@ import { Assistant } from './assistant.js';
 import {
   activityAction,
   activityRendered,
+  mindShown,
+  mindView,
   activitySubmit,
   activityView,
   memoryView,
@@ -536,6 +539,7 @@ async function runAssistant() {
     ui.page === 'activity' ||
     ui.page === 'memory' ||
     ui.page === 'log' ||
+    ui.page === 'mind' ||
     (ui.page === 'home' &&
       (shownNote !== homeNote(store.current, assistant, noteAfter) ||
         (app.querySelector('.home-next span')?.textContent ?? '') !== nextToday(store.current)));
@@ -740,6 +744,7 @@ function render(background = false) {
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'log') body = auditView(store.current);
+  else if (ui.page === 'mind') body = mindView(store.current, assistant);
   else if (ui.page === 'settings')
     body = views.settingsView(
       store.current,
@@ -792,6 +797,7 @@ function render(background = false) {
   for (const form of app.querySelectorAll<HTMLFormElement>('form.composer')) fitComposer(form);
   dockGlass(app);
   homeArt(app.querySelector<HTMLElement>('.home-art'));
+  mindArt(app.querySelector<HTMLElement>('.mind-stage'), mindShown);
   if (!app.contains(document.activeElement)) restoreFocus(app, held);
   motion(app.querySelector('.workspace-content'), page);
   bubbleRedrawn();
@@ -854,6 +860,9 @@ document.addEventListener(
   { capture: true, passive: true },
 );
 const homeArt = createHomeArt();
+const mindArt = createMindArt((id) =>
+  app.querySelector<HTMLElement>(`.mind-item[data-id="${CSS.escape(id)}"]`)?.click(),
+);
 const dockGlass = createDockGlass();
 installSwitches();
 function rendered() {
@@ -1344,7 +1353,7 @@ async function answerAsks() {
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
   if (action === 'habit-automate') {
-    const habit = core.habits(store.current, new Date()).find((entry) => entry.key === id);
+    const habit = core.habits(store.current, new Date(), true).find((entry) => entry.key === id);
     if (habit?.kind !== 'repeat') return;
     return modal(
       'New automation',

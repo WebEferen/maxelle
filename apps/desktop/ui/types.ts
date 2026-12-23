@@ -15,7 +15,7 @@ export const routes = [
   'settings',
 ] as const;
 export type NavigationPage = (typeof routes)[number];
-export type Page = NavigationPage | 'room' | 'memory' | 'log';
+export type Page = NavigationPage | 'room' | 'memory' | 'log' | 'mind';
 export type CalendarViewMode = 'day' | 'week';
 export interface UIState {
   native: boolean;

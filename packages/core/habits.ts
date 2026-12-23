@@ -6,6 +6,8 @@ export type Habit = {
   key: string;
   /** Different days it was seen on. */
   days: number;
+  /** The first of those times. */
+  since: string;
   /** The usual time, rounded to a quarter. */
   time: string;
   roomId: string;
@@ -58,7 +60,8 @@ function regular(
     : undefined;
 }
 
-export function habits(state: Workspace, now: Date): Habit[] {
+/** `all` lists every habit, also those that are not worth offering right now. */
+export function habits(state: Workspace, now: Date, all = false): Habit[] {
   const { routines, activity, quietHabits = [] } = assistantOf(state);
   if (!routines.enabled || !routines.sources.includes('threads')) return [];
   const since = now.getTime() - lookBackDays * dayMs;
@@ -98,6 +101,7 @@ export function habits(state: Workspace, now: Date): Habit[] {
       kind: 'repeat',
       key: 'repeat:' + last.words.join(' ').slice(0, 680),
       days: usual.days,
+      since: usual.near[0]!.at.toISOString(),
       time: clock(usual.minute),
       roomId: last.room.id,
       agentId: last.agentId,
@@ -111,20 +115,22 @@ export function habits(state: Workspace, now: Date): Habit[] {
   for (const room of state.rooms) {
     const key = 'return:' + room.id;
     const own = sent.filter((entry) => entry.room === room);
-    if (quietHabits.includes(key) || own.some(({ at }) => dayOf(at) === today)) continue;
+    if (quietHabits.includes(key) || (!all && own.some(({ at }) => dayOf(at) === today))) continue;
     const usual = regular(own);
-    if (!usual || Math.abs(minuteOf(now) - usual.minute) > nearMinutes) continue;
+    if (!usual || (!all && Math.abs(minuteOf(now) - usual.minute) > nearMinutes)) continue;
     found.push({
       kind: 'return',
       key,
       days: usual.days,
+      since: usual.near[0]!.at.toISOString(),
       time: clock(usual.minute),
       roomId: room.id,
       agentId: own.at(-1)?.agentId ?? '',
       title: room.title,
     });
   }
-  return found.sort((a, b) => b.days - a.days).slice(0, 3);
+  found.sort((a, b) => b.days - a.days);
+  return all ? found : found.slice(0, 3);
 }
 
 /** The person said no, so this one is not suggested again. */
