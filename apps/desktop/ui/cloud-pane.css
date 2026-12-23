@@ -1,0 +1,177 @@
+/* The cloud computer sits where the browser of the app does, and borrows its controls. */
+#cloud-pane {
+  position: fixed;
+  z-index: 31;
+  right: 24px;
+  bottom: 128px;
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 18px;
+  background: linear-gradient(150deg, #2b2b2b, #161616 60%);
+  box-shadow:
+    0 18px 50px rgb(0 0 0 / 55%),
+    inset 0 1px rgb(255 255 255 / 12%);
+  translate: var(--moved, none);
+}
+#cloud-pane[hidden] {
+  display: none;
+}
+body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
+  right: 328px;
+}
+#cloud-pane[data-large] {
+  inset: 12px 12px 12px var(--cloud-start, 100px);
+  width: auto;
+  border-radius: 24px;
+  translate: none;
+}
+/* Somebody is in control: the whole pane says so. */
+#cloud-pane[data-holder='you'] {
+  border: 2px solid #fff;
+}
+#cloud-pane[data-holder='agent'] {
+  border-color: rgb(255 255 255 / 60%);
+}
+#cloud-pane header {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 8px 6px 14px;
+  font-size: 13px;
+}
+#cloud-pane header strong {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: #f1f1f1;
+  white-space: nowrap;
+}
+#cloud-pane header strong svg {
+  width: 17px;
+  height: 17px;
+}
+.cloud-hours {
+  color: #b4b4b4;
+  font-size: 12px;
+}
+#cloud-pane header .jx-button {
+  min-height: 28px;
+  padding: 2px 12px;
+  font-size: 12px;
+}
+#cloud-pane:not([data-large]) :is(.cloud-hours, .cloud-off, [data-cloud='small']) {
+  display: none;
+}
+#cloud-pane[data-large] [data-cloud='hide'] {
+  display: none;
+}
+.cloud-screen {
+  position: relative;
+  margin: 0 6px;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: 13px;
+  background: #0d0d0d;
+}
+#cloud-pane[data-large] .cloud-screen {
+  flex: 1;
+  min-height: 0;
+  margin: 0 8px;
+  aspect-ratio: auto;
+  touch-action: none;
+}
+.cloud-screen img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+.cloud-screen img[hidden],
+.cloud-keys[hidden],
+.cloud-wait[hidden] {
+  display: none;
+}
+/* It takes the keys and shows nothing, so the focus is drawn around the page. */
+.cloud-keys {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+}
+.cloud-screen:focus-within {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.cloud-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 16px;
+  color: #c9c9c9;
+  font-size: 12.5px;
+  text-align: center;
+}
+#cloud-pane[data-large] .web-expand {
+  display: none;
+}
+#cloud-pane .web-status {
+  padding: 6px 10px 8px 14px;
+}
+#cloud-pane[data-large] .web-status {
+  padding: 8px 12px 10px 18px;
+}
+#cloud-pane .web-now {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#cloud-pane:not([data-large]) .web-answers {
+  margin-left: auto;
+}
+.cloud-holder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cloud-holder i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+.cloud-holder[data-holder='you'] {
+  border-color: #fff;
+  background: #fff;
+  color: #111;
+}
+.cloud-holder[data-holder='you'] i {
+  background: #111;
+}
+body[data-cloud-beside] .workspace-shell {
+  margin-right: calc(100vw - var(--cloud-start));
+}
+body[data-cloud-beside] .workspace-content {
+  padding-inline: 6px 18px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-holder[data-holder='agent'] i {
+    animation: control-now 1.3s ease-in-out infinite;
+  }
+}

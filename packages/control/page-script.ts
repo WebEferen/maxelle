@@ -70,7 +70,8 @@ export function pageAgent(): unknown {
       .join(' ');
     const labels =
       'labels' in el ? [...((el as HTMLInputElement).labels ?? [])].map((l) => l.textContent) : [];
-    const field = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    const field =
+      /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.hasAttribute('data-maxelle-private');
     return (
       clean(labelled) ||
       clean(el.getAttribute('aria-label')) ||
@@ -104,7 +105,9 @@ export function pageAgent(): unknown {
     const parts = [`[${refOf(el)}] ${role} "${nameOf(el)}"`];
     if (role === 'textbox' || role === 'combobox' || role === 'searchbox') {
       const value = 'value' in el ? String(el.value) : (el as HTMLElement).innerText;
-      if (value) parts.push(`= "${clean(value, 200)}"`);
+      // Set on the cloud computer for fields the person typed in during take-over.
+      if (el.hasAttribute('data-maxelle-private')) parts.push('(filled in by the person)');
+      else if (value) parts.push(`= "${clean(value, 200)}"`);
     }
     if (el instanceof HTMLSelectElement) {
       parts.push(`= "${clean(el.selectedOptions[0]?.text)}"`);

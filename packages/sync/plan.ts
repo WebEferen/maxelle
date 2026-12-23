@@ -17,6 +17,12 @@ export const offers = {
   premium: { usd: 20, hours: 30, modelsUsd: 0, lookupKey: 'maxelle_premium_monthly' },
   ultimate: { usd: 39, hours: 60, modelsUsd: 7, lookupKey: 'maxelle_ultimate_monthly' },
 } as const;
+/** Hours of the cloud computer each month. */
+export const computerHours: Record<Plan, number> = {
+  basic: 0,
+  premium: offers.premium.hours,
+  ultimate: offers.ultimate.hours,
+};
 export const topUp = { usd: 10, modelsUsd: 6, lookupKey: 'maxelle_credits_10' } as const;
 /** Credits are counted in millionths of a dollar. */
 export const dollar = 1_000_000;

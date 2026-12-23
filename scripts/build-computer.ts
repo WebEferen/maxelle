@@ -1,0 +1,25 @@
+/** Bundles the program of the cloud computer into one file the service sends into the sandbox. */
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+
+export const programFile = fileURLToPath(
+  new URL('../apps/landing/computer/program.mjs', import.meta.url),
+);
+
+export async function buildComputer(outfile = programFile): Promise<string> {
+  await build({
+    entryPoints: [fileURLToPath(new URL('../packages/cloud-computer/main.ts', import.meta.url))],
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node22',
+    // ws is written for require.
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+    },
+  });
+  return outfile;
+}
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+  console.log('Cloud computer program:', await buildComputer());

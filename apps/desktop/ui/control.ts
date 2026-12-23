@@ -28,7 +28,14 @@ export class ControlRunner {
 
   /** The one task that uses the browser. */
   browsing(): LiveControl | undefined {
-    return [...this.#live.values()].find((live) => live.target === 'browser');
+    return this.#using('browser');
+  }
+  /** The one task that uses the cloud computer. */
+  remote(): LiveControl | undefined {
+    return this.#using('cloud');
+  }
+  #using(target: ControlTarget): LiveControl | undefined {
+    return [...this.#live.values()].find((live) => live.target === target);
   }
 
   of(roomId: string): LiveControl | undefined {

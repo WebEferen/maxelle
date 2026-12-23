@@ -91,6 +91,11 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
           'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. To delete the sign-in as well, write to us. Clerk, Neon and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
         ],
         [
+          'The cloud computer',
+          'It is part of Premium and Ultimate and starts only when you turn it on or let an agent use it. It is a browser on a machine in Frankfurt, run by Vercel for us. The websites you sign in to there, their cookies and the open pages are stored on that machine so it can carry on next time. What an agent reads there goes to the model you picked. What you type while you are in control is not passed to the agent or kept in our records. We keep when the computer ran, to count the hours of your plan.',
+          'Remove it in Settings, Permissions, and the machine is deleted with everything on it. A computer nobody used for 30 days is deleted too. The records of the hours stay for about two months.',
+        ],
+        [
           'Paid plans',
           'When you buy a plan or model credits, you pay on pages run by Stripe. Stripe receives your name, email address, billing address, tax details and card or other payment data, processes the payment, issues receipts and prevents fraud. Stripe also uses some of this data under its own [privacy policy](https://stripe.com/privacy). Your card data never reaches us.',
           'We keep the identifier Stripe gives you next to your account, which plan you have, and a record of credits bought, added and taken back. We do this to provide what you bought and to meet accounting and tax duties. These records stay when you delete the synced copy, for as long as the law requires.',

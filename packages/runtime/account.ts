@@ -109,7 +109,11 @@ export function createAccount({
   hooks,
   openPage = openInBrowser,
   request = fetch,
-}: AccountOptions): Omit<PersonalAccount, 'status'> & { status(): AccountState } {
+}: AccountOptions): Omit<PersonalAccount, 'status'> & {
+  status(): AccountState;
+  /** The cloud computer of this account on the service. */
+  computer(body: JsonObject, ms?: number): Promise<unknown>;
+} {
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
   let renewal: Promise<Session> | undefined;
@@ -188,7 +192,7 @@ export function createAccount({
     return renewal;
   }
 
-  async function call(method: string, path: string, body?: unknown): Promise<unknown> {
+  async function call(method: string, path: string, body?: unknown, ms = 40_000): Promise<unknown> {
     const { access } = await session();
     let response: Response;
     let answer: unknown;
@@ -201,7 +205,7 @@ export function createAccount({
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',
-        signal: AbortSignal.timeout(40_000),
+        signal: AbortSignal.timeout(ms),
       });
       answer = await response.json();
     } catch {
@@ -526,6 +530,7 @@ export function createAccount({
       // Before the service knows the address, a delivery there would be lost.
       return box && boxed.includes(box) ? `${cloud.origin}/hooks/${box}` : undefined;
     },
+    computer: (body, ms) => call('POST', '/api/computer', body, ms),
     async act(step: string, body: JsonObject): Promise<unknown> {
       if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
       return steps[step]!(body);

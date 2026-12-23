@@ -107,6 +107,9 @@ export function decodeAssistant(value: unknown): AssistantState {
       ...(consents.computerControl === undefined
         ? {}
         : { computerControl: bool(consents.computerControl, 'consents.computerControl') }),
+      ...(consents.cloudControl === undefined
+        ? {}
+        : { cloudControl: bool(consents.cloudControl, 'consents.cloudControl') }),
     },
     routines: {
       enabled: bool(routines.enabled, 'routines.enabled'),

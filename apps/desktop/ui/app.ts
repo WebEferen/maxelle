@@ -24,6 +24,7 @@ import {
   cloudEnterCode,
   cloudKeep,
   cloudStatus,
+  cloudComputer,
   cloudSendFile,
   cloudStep,
   cloudSync,
@@ -75,6 +76,7 @@ import { applyMindRequest } from './mind-requests.js';
 import { createMentions } from './mentions.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
+import { CloudPane } from './cloud-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
@@ -96,7 +98,7 @@ import { homeNote } from './views/activity.js';
 import { Updates } from './updates.js';
 import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
-import { premiumDialog } from './views/plan.js';
+import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -197,8 +199,12 @@ const accounts = new Accounts(
 );
 const control = new ControlRunner((roomId) => {
   if (control.browsing()) webPane?.follow();
+  if (control.remote()) cloudPane?.follow();
   if (ui.roomId === roomId && ui.page === 'room') render(true);
-  else webPane?.rendered();
+  else {
+    webPane?.rendered();
+    cloudPane?.rendered();
+  }
 });
 ui.control = control;
 const webPane = native
@@ -211,6 +217,17 @@ const webPane = native
       failed: fail,
     })
   : undefined;
+const cloudPane = native
+  ? new CloudPane({
+      live: () => control.remote(),
+      answer: (answer) => control.answer(answer),
+      inRoom: () => ui.page === 'room',
+      failed: fail,
+    })
+  : undefined;
+/** A paid, signed-in account has a cloud computer. */
+const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
+const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */
 const allowControl = async () => {
@@ -411,7 +428,7 @@ const focusMode = new FocusMode({
   error: (id) => ui.errors.get(id) ?? '',
   live: (id) => control.of(id),
   draft: (id) => growing.textOf(id),
-  computer: () => core.controlTargets(store.current).includes('computer'),
+  computer: () => controlTargets().includes('computer'),
   hasKey: () => ui.hasKey,
   say: sayInFocus,
   push: focusState,
@@ -798,6 +815,7 @@ function render(background = false) {
             )
         : '',
       accountSection(native ? cloud.view : undefined, new Date()),
+      native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
     );
   else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -910,6 +928,7 @@ function rendered() {
   voiceRendered();
   calls.rendered(ui.page === 'room' ? ui.roomId : '');
   webPane?.rendered();
+  cloudPane?.rendered();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1140,6 +1159,7 @@ async function requestReply(
         unattended,
         spoken: calls.roomId === roomId,
         acts,
+        cloud: hasCloudComputer(),
       }),
     };
     const reply = allowed
@@ -1150,10 +1170,7 @@ async function requestReply(
     const written = await makeFiles(roomId, reply.text);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
-    const offered = core.extractControl(
-      recall.text,
-      allowed ? [] : core.controlTargets(store.current),
-    );
+    const offered = core.extractControl(recall.text, allowed ? [] : controlTargets());
     const repeated = core.extractAutomation(offered.text);
     const linked = core.extractConnect(repeated.text);
     const prepared = core.extractAct(linked.text, acts);
@@ -1235,9 +1252,11 @@ async function runControl(
   ui.errors.delete(roomId);
   try {
     if (!native) throw new Error(previewReply);
-    if (!core.controlTargets(store.current).includes(target))
+    if (!controlTargets().includes(target))
       throw new Error(
-        `Turn on “${target === 'browser' ? 'Use a browser for me' : 'Use the apps on this computer'}” in Settings, Permissions.`,
+        target === 'cloud' && !hasCloudComputer()
+          ? 'The cloud computer needs Premium and a signed-in account.'
+          : `Turn on “${{ browser: 'Use a browser for me', computer: 'Use the apps on this computer', cloud: 'Use the cloud computer' }[target]}” in Settings, Permissions.`,
       );
     if (messageId) await commit((s) => core.answerControl(s, roomId, messageId, 'allowed'));
     refresh();
@@ -1290,7 +1309,10 @@ async function runControl(
 }
 async function controlAction(action: string, id: string) {
   const { roomId } = ui;
-  if (action === 'control-answer') return control.answer(id);
+  if (action === 'control-answer') {
+    if (id === 'take') return cloudPane?.takeOver();
+    return control.answer(id);
+  }
   if (action === 'control-access') {
     await go('settings');
     return activityAction('assist-section', 'permissions', activityContext());
@@ -1358,7 +1380,7 @@ async function runAutomation(id: string, scheduled: boolean) {
       await requestReply(roomId, item.agentId, '', 'schedule');
       const last = store.current.rooms.find((entry) => entry.id === roomId)?.messages.at(-1);
       const asked = last?.control?.state === 'asked' && last.control.target === 'browser';
-      if (item.web && core.controlTargets(store.current).includes('browser'))
+      if (item.web && controlTargets().includes('browser'))
         if (asked) await runControl(roomId, item.agentId, task, last.id);
         else if (ui.errors.has(roomId)) await runControl(roomId, item.agentId, task);
     }
@@ -1758,6 +1780,7 @@ async function handleAction(
       break;
     case 'cloud-leave':
       await cloud.act('leave');
+      cloudPane?.hide();
       notice('Signed out. Everything stays on this device.');
       break;
     case 'cloud-now':
@@ -1775,6 +1798,7 @@ async function handleAction(
       break;
     case 'cloud-erase-yes':
       await cloud.act('erase');
+      cloudPane?.hide();
       dialog.close();
       notice('The synced copy is deleted. Everything stays on this device.');
       break;
@@ -1902,6 +1926,26 @@ async function handleAction(
     case 'web-open':
       if (!webPane) return notice('Open the desktop app to use the browser.');
       await webPane.open();
+      break;
+    case 'composer-cloud': {
+      if (cloud.view.plan === 'basic')
+        return modal('Maxelle Premium', premiumDialog(native ? cloud.view : undefined));
+      if (!hasCloudComputer()) return notice('Sign in under Settings, Account and sync.');
+      const draft = id === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
+      setDraft(id, `Use the cloud computer: ${draft}`);
+      break;
+    }
+    case 'remote-open':
+      await cloudPane?.open();
+      break;
+    case 'remote-erase':
+      modal('Remove the cloud computer?', removeCloudDialog());
+      break;
+    case 'remote-erase-yes':
+      await cloudComputer('erase');
+      cloudPane?.hide();
+      dialog.close();
+      notice('The cloud computer is removed, with its sign-ins and files.');
       break;
     case 'web-forget':
       await webViewForget();

@@ -78,6 +78,17 @@ create table if not exists credits (
 );
 create index if not exists credits_by_user on credits (user_id);
 create index if not exists credits_by_ref on credits (ref);
+-- Not tied to accounts: a computer works without syncing, and its hours outlive an erased copy.
+create table if not exists computer_sessions (
+  id text primary key,
+  user_id text not null,
+  started_at timestamptz not null,
+  deadline timestamptz not null,
+  ended_at timestamptz,
+  url text
+);
+create unique index if not exists computer_sessions_live on computer_sessions (user_id) where ended_at is null;
+create index if not exists computer_sessions_by_user on computer_sessions (user_id, started_at);
 `;
 
 export class ServiceError extends Error {

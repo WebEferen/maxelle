@@ -257,7 +257,15 @@ try {
   await copyFile(join(source, 'dependencies.json'), join(stage, 'package.json'));
   await copyFile(join(source, 'package-lock.bundle.json'), join(stage, 'package-lock.json'));
   const compiledPackages = join(root, '.build', 'packages');
-  for (const name of ['control', 'core', 'integrations', 'providers', 'runtime', 'sync']) {
+  for (const name of [
+    'cloud-computer',
+    'control',
+    'core',
+    'integrations',
+    'providers',
+    'runtime',
+    'sync',
+  ]) {
     await stageCompiledPackage(join(compiledPackages, name), join(stage, 'packages', name));
   }
   if (!(await exists(join(stage, 'packages', 'runtime', 'server.js')))) {

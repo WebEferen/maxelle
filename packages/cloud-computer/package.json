@@ -1,0 +1,12 @@
+{
+  "name": "@maxelle/cloud-computer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The program inside a person's cloud computer, and how to talk to it",
+  "exports": {},
+  "devDependencies": {
+    "@types/ws": "8.18.1",
+    "ws": "8.23.4"
+  }
+}

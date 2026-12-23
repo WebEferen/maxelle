@@ -171,7 +171,8 @@ function control(value: unknown): MessageControl {
   const v = object(value, 'message.control');
   if (v.state !== 'asked' && v.state !== 'allowed' && v.state !== 'declined')
     return invalid('message.control.state');
-  if (v.target !== 'browser' && v.target !== 'computer') return invalid('message.control.target');
+  if (v.target !== 'browser' && v.target !== 'computer' && v.target !== 'cloud')
+    return invalid('message.control.target');
   return { state: v.state, target: v.target, task: required(v.task, 'message.control.task', 1000) };
 }
 function learned(value: unknown): MessageMemory {

@@ -7,6 +7,9 @@
   "cleanUrls": true,
   "regions": ["fra1"],
   "rewrites": [{ "source": "/hooks/:box", "destination": "/api/hook?box=:box" }],
+  "functions": {
+    "api/computer.ts": { "includeFiles": "computer/**", "maxDuration": 300 }
+  },
   "redirects": [
     {
       "source": "/download",

@@ -2,6 +2,8 @@ import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { escapeText as e, icon } from '@maxelle/design-system';
 import { act } from './activity.js';
 import { switchRow } from './switches.js';
+import { premiumRow } from './plan.js';
+import type { Plan } from '../../../../packages/sync/plan.js';
 
 const uses: Record<string, readonly [string, string]> = {
   accessibility: ['Accessibility', 'Lets agents read and press buttons in other apps.'],
@@ -14,6 +16,8 @@ const uses: Record<string, readonly [string, string]> = {
 export interface AccessChoices {
   browser: boolean;
   computer: boolean;
+  /** Only where the plan can matter. */
+  cloud?: { plan: Plan; on: boolean };
 }
 
 export function controlSwitches(
@@ -40,6 +44,21 @@ export function controlSwitches(
         : 'Same rules. Press Escape at any time to stop. Password managers and terminals stay off limits.',
       choices.computer,
     ) +
+    (choices.cloud && choices.cloud.plan !== 'basic'
+      ? switchRow(
+          prefix + 'cloud',
+          'Use the cloud computer',
+          'A browser in the cloud that stays signed in. Watch it, stop it or take over. Same rules.',
+          choices.cloud.on,
+        )
+      : '') +
+    (choices.cloud
+      ? premiumRow(
+          choices.cloud.plan,
+          'Cloud computer',
+          'Agents get a browser of their own in the cloud.',
+        )
+      : '') +
     '</div>'
   );
 }

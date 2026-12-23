@@ -307,6 +307,10 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase" | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
         ) => Some(Method::POST),
+        (
+            "POST",
+            ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input"],
+        ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
             Some(Method::POST)
@@ -694,6 +698,8 @@ mod tests {
             ("GET", "/v1/control/a-1"),
             ("POST", "/v1/control/a-1/answer"),
             ("POST", "/v1/control/a-1/stop"),
+            ("POST", "/v1/cloud/view"),
+            ("POST", "/v1/cloud/input"),
             ("GET", "/v1/account"),
             ("POST", "/v1/account/sync"),
             ("POST", "/v1/account/file"),
@@ -715,6 +721,8 @@ mod tests {
             ("POST", "/v1/account/token"),
             ("GET", "/v1/account/checkout"),
             ("POST", "/v1/account/billing"),
+            ("GET", "/v1/cloud/view"),
+            ("POST", "/v1/cloud/token"),
             ("GET", "/v1/control"),
             ("GET", "/v1/files"),
             ("GET", "/v1/files/../a"),

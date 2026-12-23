@@ -6,7 +6,7 @@ import { workLimits, type WorkItem } from '../core/work.js';
 import type { ControlAsk, ControlTool } from './contracts.js';
 import { hostTools } from './mcp-host.js';
 
-export type ControlTarget = 'browser' | 'computer';
+export type ControlTarget = 'browser' | 'computer' | 'cloud';
 export interface ControlStatus {
   id: string;
   state: 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
@@ -35,6 +35,9 @@ export interface ControlSurface {
   resume?(): Promise<void>;
   finish(): void;
 }
+type Surface = (run: { stop(): void }) => ControlSurface;
+/** The cloud computer is there only where an account is. */
+export type Surfaces = Record<'browser' | 'computer', Surface> & { cloud?: Surface };
 type Reply = (
   input: JsonObject,
   tools: ToolAccess,
@@ -67,7 +70,7 @@ const rules = [
 
 export function createControl(
   reply: Reply,
-  surfaces: Record<ControlTarget, (run: { stop(): void }) => ControlSurface>,
+  surfaces: Surfaces,
   { unwatched = unwatchedMs, abandoned = abandonedMs } = {},
 ): ControlService {
   let current: Run | undefined;
@@ -115,7 +118,7 @@ export function createControl(
   }
 
   async function work(run: Run, input: JsonObject, messages: unknown[]): Promise<void> {
-    const surface = surfaces[run.target]({ stop: () => halt(run) });
+    const surface = surfaces[run.target]!({ stop: () => halt(run) });
     const step = (label: string) => {
       run.steps.push(label.slice(0, 200));
       if (run.steps.length > maxSteps) run.steps.shift();
@@ -214,7 +217,10 @@ export function createControl(
   return {
     async start(value) {
       const { target, messages, ...input } = value;
-      if (target !== 'browser' && target !== 'computer')
+      if (
+        (target !== 'browser' && target !== 'computer' && target !== 'cloud') ||
+        !surfaces[target]
+      )
         throw new ApiError(400, 'Choose what to control.');
       if (!Array.isArray(messages) || !messages.length) throw new ApiError(400, 'Nothing to do.');
       if (current && Date.now() - current.seen > abandoned) halt(current);
