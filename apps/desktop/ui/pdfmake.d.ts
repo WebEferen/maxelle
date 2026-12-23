@@ -11,6 +11,7 @@ declare module 'pdfmake/build/pdfmake.js' {
   }
   const pdfMake: {
     addVirtualFileSystem(files: Record<string, string>): void;
+    addFonts(fonts: Record<string, Record<string, string>>): void;
     createPdf(definition: DocumentDefinition): { getBuffer(): Promise<Uint8Array> };
   };
   export default pdfMake;

@@ -1,0 +1,1569 @@
+// The editor of presentations and canvases. It draws into its host and owns nothing outside it.
+import {
+  addItems,
+  addPage,
+  align,
+  around,
+  blankPage,
+  bounds,
+  changeItems,
+  changePage,
+  copyPage,
+  decodeItem,
+  decodeScene,
+  fitText,
+  framePresets,
+  freeFrameX,
+  idMaker,
+  itemBody,
+  itemTransform,
+  layoutItems,
+  layouts,
+  movePage,
+  pageSvg,
+  removeItems,
+  removePage,
+  reorderItems,
+  resolveColor,
+  snap,
+  snapLines,
+  textHeight,
+  textPadding,
+  bulletIndent,
+  themes,
+  turn,
+  wrapText,
+  fonts,
+  xml,
+  type Alignment,
+  type Box,
+  type Item,
+  type ItemPatch,
+  type LayoutName,
+  type Order,
+  type Page,
+  type Scene,
+  type ShapeKind,
+  type SvgOptions,
+  type TextItem,
+  type ThemeName,
+} from '@maxelle/core';
+import { dataUrl, loadSceneFonts, measureText } from './fonts.js';
+import { openMenu, type Choice } from './menu.js';
+import { drawn, itemLabel, layersView, propertiesView } from './panel.js';
+import { present } from './present.js';
+
+export interface SceneOptions {
+  readOnly?: boolean;
+  onChange(scene: Scene): void;
+  image(id: string): Promise<Blob>;
+  addImage(file: File): Promise<string>;
+}
+export interface SceneHandle {
+  set(scene: Scene, changedIds?: readonly string[]): void;
+  get(): Scene;
+  select(ids: readonly string[]): void;
+  print(on: boolean): void;
+  destroy(): void;
+}
+
+type Point = { x: number; y: number };
+type Drag =
+  | { kind: 'pan'; from: Point; pan: Point }
+  | { kind: 'marquee'; from: Point; to: Point; kept: Set<string> }
+  | {
+      kind: 'move';
+      from: Point;
+      items: Item[];
+      box: Box;
+      lines: { x: number[]; y: number[] };
+      moved: boolean;
+    }
+  | {
+      kind: 'resize';
+      from: Point;
+      items: Item[];
+      box: Box;
+      hx: number;
+      hy: number;
+      lines: { x: number[]; y: number[] };
+    }
+  | { kind: 'rotate'; item: Item; start: number }
+  | { kind: 'end'; item: Item; tip: 0 | 1; lines: { x: number[]; y: number[] } }
+  | { kind: 'frame'; from: Point; page: Page; moved: boolean };
+
+const least = 0.05;
+const most = 8;
+const history = 200;
+const marker = 'maxelle-items:';
+const command = (event: { metaKey: boolean; ctrlKey: boolean }) => event.metaKey || event.ctrlKey;
+
+const tool = (action: string, label: string, inner: string, text = '') =>
+  `<button type="button" class="scn-tool${text ? ' scn-wide' : ''}" data-act="${action}" aria-label="${label}" title="${label}">${inner}${text ? `<span>${text}</span>` : ''}</button>`;
+const menuTool = (action: string, label: string, inner: string, text: string) =>
+  `<button type="button" class="scn-tool scn-wide" data-menu="${action}" aria-label="${label}" title="${label}" aria-haspopup="menu" aria-expanded="false">${inner}<span>${text}</span></button>`;
+
+export function openScene(host: HTMLElement, first: Scene, options: SceneOptions): SceneHandle {
+  return new SceneEditor(host, first, options);
+}
+
+class SceneEditor implements SceneHandle {
+  #scene: Scene;
+  readonly #options: SceneOptions;
+  readonly #root = document.createElement('div');
+  #pageId: string;
+  #selected = new Set<string>();
+  #changed = new Set<string>();
+  #past: Scene[] = [];
+  #future: Scene[] = [];
+  #burst = { tag: '', at: 0 };
+  #zoom = 1;
+  #pan: Point = { x: 0, y: 0 };
+  #fitted = true;
+  #drag: Drag | undefined;
+  /** Items as they look while the pointer still holds them. */
+  #preview = new Map<string, Item>();
+  #frameAt: Point | undefined;
+  #guides: { x?: number; y?: number } = {};
+  #nodes = new Map<string, SVGGElement>();
+  #images = new Map<string, string>();
+  #asked = new Set<string>();
+  #thumbs = new WeakMap<Page, string>();
+  #clip: Item[] = [];
+  #pasted = 0;
+  #editing: { id: string; before: string; made: boolean } | undefined;
+  #space = false;
+  #frame = 0;
+  #pointer: PointerEvent | undefined;
+  #endShow: (() => void) | undefined;
+  readonly #observer: ResizeObserver;
+  readonly #stage: HTMLElement;
+  readonly #world: SVGGElement;
+  readonly #over: SVGSVGElement;
+  readonly #type: HTMLTextAreaElement;
+  readonly #props: HTMLElement;
+  readonly #layers: HTMLElement;
+  readonly #strip: HTMLElement;
+  readonly #notes: HTMLTextAreaElement | null;
+  readonly #live: HTMLElement;
+
+  constructor(host: HTMLElement, first: Scene, options: SceneOptions) {
+    this.#scene = decodeScene(first);
+    this.#options = options;
+    this.#pageId = this.#scene.pages[0]!.id;
+    const slides = this.#scene.kind === 'slides';
+    const readOnly = !!options.readOnly;
+    const root = this.#root;
+    root.className = 'scn';
+    root.dataset.kind = this.#scene.kind;
+    if (readOnly) root.dataset.readonly = '';
+    const pages = slides ? 'Slides' : 'Frames';
+    root.innerHTML =
+      `<div class="scn-tools" role="toolbar" aria-label="${slides ? 'Presentation' : 'Canvas'} tools">` +
+      (readOnly
+        ? ''
+        : tool('undo', 'Undo', drawn('M9 7 4 12l5 5M4 12h10a5 5 0 0 1 0 10h-2')) +
+          tool('redo', 'Redo', drawn('m15 7 5 5-5 5M20 12H10a5 5 0 0 0 0 10h2')) +
+          '<i></i>' +
+          tool('text', 'Add text', drawn('M5 6V4h14v2M12 4v16M9 20h6'), 'Text') +
+          menuTool(
+            'shape',
+            'Add a shape',
+            drawn('M4 4h9v9H4zM16 21a5 5 0 1 1 0-10 5 5 0 0 1 0 10z'),
+            'Shape',
+          ) +
+          tool(
+            'image',
+            'Add an image',
+            drawn('M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9h.01'),
+            'Image',
+          ) +
+          '<i></i>' +
+          menuTool(
+            'page',
+            slides ? 'New slide' : 'New frame',
+            drawn('M12 5v14M5 12h14'),
+            slides ? 'Slide' : 'Frame',
+          ) +
+          menuTool(
+            'theme',
+            'Theme',
+            drawn(
+              'M12 3a9 9 0 1 0 0 18c2 0 1-3 3-3h3a3 3 0 0 0 3-3c0-7-4-12-9-12zM8 10h.01M12 7h.01M16 10h.01',
+            ),
+            'Theme',
+          )) +
+      '<span class="scn-space"></span>' +
+      tool('zoom-out', 'Zoom out', drawn('M5 12h14')) +
+      `<button type="button" class="scn-tool scn-zoom" data-act="fit" title="Fit on screen"></button>` +
+      tool('zoom-in', 'Zoom in', drawn('M12 5v14M5 12h14')) +
+      (slides ? tool('present', 'Present', drawn('M7 5v14l12-7z'), 'Present') : '') +
+      '</div><div class="scn-body">' +
+      `<nav class="scn-pages" aria-label="${pages}"><ol></ol></nav>` +
+      `<div class="scn-stage" tabindex="0" role="group" aria-describedby="scn-help">` +
+      '<svg class="scn-view" aria-hidden="true"><g></g></svg><svg class="scn-over" aria-hidden="true"></svg>' +
+      '<textarea class="scn-type" hidden aria-label="Text of the item" spellcheck="true"></textarea>' +
+      '<p class="sr-only" id="scn-help">Tab moves through items, arrows move them, Enter edits text, Delete removes. The list of items beside this area does the same.</p></div>' +
+      '<aside class="scn-side" aria-label="Settings"><div class="scn-props"></div><h3 id="scn-items">Items</h3><ul class="scn-layers" role="listbox" aria-multiselectable="true" aria-labelledby="scn-items"></ul></aside>' +
+      '</div>' +
+      (slides
+        ? `<textarea class="scn-notes" aria-label="Speaker notes" placeholder="Speaker notes" maxlength="10000"${readOnly ? ' readonly' : ''}></textarea>`
+        : '') +
+      '<input type="file" class="scn-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>' +
+      '<p class="sr-only" role="status"></p>';
+    host.append(root);
+    const find = <E extends Element>(selector: string) =>
+      root.querySelector<E & HTMLElement>(selector)!;
+    this.#stage = find('.scn-stage');
+    this.#world = root.querySelector<SVGGElement>('.scn-view g')!;
+    this.#over = root.querySelector<SVGSVGElement>('.scn-over')!;
+    this.#type = find<HTMLTextAreaElement>('.scn-type');
+    this.#props = find('.scn-props');
+    this.#layers = find('.scn-layers');
+    this.#strip = find('.scn-pages ol');
+    this.#notes = root.querySelector('.scn-notes');
+    this.#live = find('[role="status"]');
+    this.#listen();
+    this.#observer = new ResizeObserver(() => {
+      if (this.#fitted) this.#fit();
+      else this.#view();
+    });
+    this.#observer.observe(this.#stage);
+    this.#render();
+    this.#fit();
+    void loadSceneFonts().then(() => {
+      if (!root.isConnected) return;
+      this.#thumbs = new WeakMap();
+      this.#render();
+    });
+  }
+
+  get(): Scene {
+    return this.#scene;
+  }
+  set(scene: Scene, changedIds: readonly string[] = []): void {
+    const next = decodeScene(scene);
+    this.#drag = undefined;
+    this.#preview.clear();
+    this.#guides = {};
+    this.#past.push(this.#scene);
+    if (this.#past.length > history) this.#past.shift();
+    this.#future = [];
+    this.#burst.tag = '';
+    this.#scene = next;
+    this.#changed = new Set(changedIds);
+    // The page with the first change comes into view, unless the person is writing.
+    const touched = next.pages.find(
+      (page) => this.#changed.has(page.id) || page.items.some(({ id }) => this.#changed.has(id)),
+    );
+    if (touched && !this.#editing) this.#pageId = touched.id;
+    this.#render();
+    if (this.#fitted) this.#fit();
+  }
+  select(ids: readonly string[]): void {
+    const page = this.#scene.pages.find((entry) => entry.items.some(({ id }) => ids.includes(id)));
+    if (page) this.#pageId = page.id;
+    this.#selected = new Set(ids);
+    this.#render();
+  }
+  print(on: boolean): void {
+    this.#root.toggleAttribute('data-print', on);
+    this.#overlay();
+  }
+  destroy(): void {
+    this.#finishText();
+    this.#endShow?.();
+    this.#observer.disconnect();
+    cancelAnimationFrame(this.#frame);
+    this.#root.remove();
+  }
+
+  get #page(): Page {
+    return this.#scene.pages.find(({ id }) => id === this.#pageId) ?? this.#scene.pages[0]!;
+  }
+  get #items(): Item[] {
+    return this.#page.items.filter(({ id }) => this.#selected.has(id));
+  }
+  get #look(): SvgOptions {
+    return { theme: this.#scene.theme, measure: measureText, images: this.#images };
+  }
+  get #canvas(): boolean {
+    return this.#scene.kind === 'canvas';
+  }
+  #origin(page: Page): Point {
+    if (!this.#canvas) return { x: 0, y: 0 };
+    if (this.#frameAt && page.id === this.#pageId) return this.#frameAt;
+    return { x: page.x ?? 0, y: page.y ?? 0 };
+  }
+
+  /** Every change of the person goes through here. Changes with one tag in a row are one step. */
+  #commit(next: Scene, tag = ''): void {
+    if (this.#options.readOnly || next === this.#scene) return;
+    const now = Date.now();
+    if (!tag || tag !== this.#burst.tag || now - this.#burst.at > 900) {
+      this.#past.push(this.#scene);
+      if (this.#past.length > history) this.#past.shift();
+    }
+    this.#burst = { tag, at: now };
+    this.#future = [];
+    this.#scene = next;
+    this.#changed.clear();
+    this.#render();
+    this.#options.onChange(next);
+  }
+  #step(from: Scene[], to: Scene[], word: string): void {
+    this.#finishText();
+    const next = from.pop();
+    if (!next) return;
+    to.push(this.#scene);
+    this.#scene = next;
+    this.#burst.tag = '';
+    this.#changed.clear();
+    this.#render();
+    this.#options.onChange(next);
+    this.#say(word);
+  }
+  #say(text: string): void {
+    this.#live.textContent = text;
+  }
+
+  #render(): void {
+    const page = this.#page;
+    this.#pageId = page.id;
+    const here = new Set(page.items.map(({ id }) => id));
+    for (const id of this.#selected) if (!here.has(id)) this.#selected.delete(id);
+    this.#askImages();
+    this.#draw();
+    this.#view();
+    this.#pagesView();
+    this.#panel();
+    if (this.#notes && document.activeElement !== this.#notes) this.#notes.value = page.notes ?? '';
+    const index = this.#scene.pages.indexOf(page);
+    this.#stage.setAttribute(
+      'aria-label',
+      this.#canvas
+        ? `Canvas, frame ${page.name}`
+        : `Slide ${index + 1} of ${this.#scene.pages.length}`,
+    );
+  }
+  #askImages(): void {
+    for (const page of this.#scene.pages)
+      for (const item of page.items) {
+        if (item.type !== 'image' || this.#images.has(item.file) || this.#asked.has(item.file))
+          continue;
+        this.#asked.add(item.file);
+        this.#options
+          .image(item.file)
+          .then(dataUrl)
+          .then((url) => this.#gotImage(item.file, url))
+          // The place of a picture that is gone stays marked.
+          .catch(() => {});
+      }
+  }
+  #gotImage(file: string, url: string): void {
+    this.#images.set(file, url);
+    if (!this.#root.isConnected) return;
+    this.#thumbs = new WeakMap();
+    this.#draw();
+    this.#pagesView();
+  }
+
+  #draw(): void {
+    const look = this.#look;
+    const shown = this.#canvas ? this.#scene.pages : [this.#page];
+    this.#world.innerHTML = shown
+      .map((page) => {
+        const { x, y } = this.#origin(page);
+        const background = resolveColor(page.background, this.#scene.theme);
+        return (
+          `<g data-page="${page.id}" transform="translate(${x} ${y})">` +
+          `<rect class="scn-paper" width="${page.width}" height="${page.height}" fill="${background === 'none' ? 'transparent' : background}"/>` +
+          page.items
+            .map(
+              (item) =>
+                `<g data-item="${item.id}" transform="${itemTransform(item)}" opacity="${item.opacity ?? 1}">${this.#body(item, look)}</g>`,
+            )
+            .join('') +
+          '</g>'
+        );
+      })
+      .join('');
+    this.#nodes = new Map(
+      [...this.#world.querySelectorAll<SVGGElement>('[data-item]')].map((node) => [
+        node.dataset.item!,
+        node,
+      ]),
+    );
+    if (this.#editing) this.#nodes.get(this.#editing.id)?.setAttribute('visibility', 'hidden');
+  }
+  #body(item: Item, look: SvgOptions): string {
+    // Thin things get a wider place to be caught at.
+    const height = Math.max(item.height, 16);
+    const width = Math.max(item.width, 16);
+    return (
+      itemBody(item, look) +
+      `<rect class="scn-hit" x="${(item.width - width) / 2}" y="${(item.height - height) / 2}" width="${width}" height="${height}"/>`
+    );
+  }
+  /** Shows an item as it is being dragged, without drawing the rest again. */
+  #show(item: Item, before: Item): void {
+    this.#preview.set(item.id, item);
+    const node = this.#nodes.get(item.id);
+    if (!node) return;
+    node.setAttribute('transform', itemTransform(item));
+    if (item.width !== before.width || item.height !== before.height)
+      node.innerHTML = this.#body(item, this.#look);
+  }
+
+  #view(): void {
+    this.#world.setAttribute(
+      'transform',
+      `translate(${this.#pan.x} ${this.#pan.y}) scale(${this.#zoom})`,
+    );
+    this.#root.querySelector('.scn-zoom')!.textContent = `${Math.round(this.#zoom * 100)}%`;
+    this.#root
+      .querySelector('.scn-zoom')!
+      .setAttribute('aria-label', `Zoom ${Math.round(this.#zoom * 100)} percent, fit on screen`);
+    this.#overlay();
+    this.#placeText();
+  }
+  #fit(): void {
+    const { clientWidth: width, clientHeight: height } = this.#stage;
+    if (!width || !height) return;
+    const boxes = (this.#canvas ? this.#scene.pages : [this.#page]).map((page) => ({
+      ...this.#origin(page),
+      width: page.width,
+      height: page.height,
+    }));
+    const all = around(boxes);
+    const edge = width < 600 ? 16 : 40;
+    const zoom = Math.min((width - 2 * edge) / all.width, (height - 2 * edge) / all.height);
+    this.#zoom = Math.max(least, Math.min(this.#canvas ? 1 : most, zoom));
+    this.#pan = {
+      x: (width - all.width * this.#zoom) / 2 - all.x * this.#zoom,
+      y: (height - all.height * this.#zoom) / 2 - all.y * this.#zoom,
+    };
+    this.#fitted = true;
+    this.#view();
+  }
+  #zoomTo(zoom: number, at?: Point): void {
+    const next = Math.max(least, Math.min(most, zoom));
+    const middle = at ?? { x: this.#stage.clientWidth / 2, y: this.#stage.clientHeight / 2 };
+    this.#pan = {
+      x: middle.x - ((middle.x - this.#pan.x) / this.#zoom) * next,
+      y: middle.y - ((middle.y - this.#pan.y) / this.#zoom) * next,
+    };
+    this.#zoom = next;
+    this.#fitted = false;
+    this.#view();
+  }
+
+  /** A point of the page on the screen of the stage. */
+  #screen(page: Page, x: number, y: number): Point {
+    const origin = this.#origin(page);
+    return {
+      x: (origin.x + x) * this.#zoom + this.#pan.x,
+      y: (origin.y + y) * this.#zoom + this.#pan.y,
+    };
+  }
+  #corners(page: Page, item: Box & { rotation?: number }): Point[] {
+    const [cx, cy] = [item.x + item.width / 2, item.y + item.height / 2];
+    return (
+      [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const
+    ).map(([sx, sy]) => {
+      const off = turn((sx * item.width) / 2, (sy * item.height) / 2, item.rotation ?? 0);
+      return this.#screen(page, cx + off.x, cy + off.y);
+    });
+  }
+
+  #overlay(): void {
+    const page = this.#page;
+    const printing = this.#root.hasAttribute('data-print');
+    const points = (corners: Point[]) => corners.map(({ x, y }) => `${x},${y}`).join(' ');
+    let svg = '';
+    if (this.#canvas)
+      for (const frame of this.#scene.pages) {
+        const at = this.#screen(frame, 0, 0);
+        svg += `<text class="scn-frame-name${frame.id === page.id ? ' is-on' : ''}" data-frame="${frame.id}" x="${at.x}" y="${at.y - 7}">${xml(frame.name)}</text>`;
+      }
+    if (printing) {
+      this.#over.innerHTML = svg;
+      return;
+    }
+    const now = (item: Item) => this.#preview.get(item.id) ?? item;
+    for (const item of page.items)
+      if (this.#changed.has(item.id))
+        svg += `<polygon class="scn-changed" points="${points(this.#corners(page, item))}"/>`;
+    const picked = this.#items.map(now);
+    for (const item of picked)
+      svg += `<polygon class="scn-outline" points="${points(this.#corners(page, item))}"/>`;
+    const handle = (at: Point, name: string, cursor: string) =>
+      `<rect class="scn-handle" data-handle="${name}" x="${at.x - 5}" y="${at.y - 5}" width="10" height="10" rx="2" style="cursor:${cursor}"/>`;
+    const editable = !this.#options.readOnly && !this.#editing && picked.length > 0;
+    const [only] = picked;
+    if (
+      editable &&
+      picked.length === 1 &&
+      only!.type === 'shape' &&
+      (only!.shape === 'line' || only!.shape === 'arrow')
+    ) {
+      tips(only!).forEach((tip, index) => {
+        svg += handle(this.#screen(page, tip.x, tip.y), `end:${index}`, 'move');
+      });
+    } else if (editable) {
+      const box = picked.length === 1 ? only! : around(picked.map(bounds));
+      const corners = this.#corners(page, box);
+      if (picked.length > 1) svg += `<polygon class="scn-group" points="${points(corners)}"/>`;
+      const mid = (a: number, b: number) => ({
+        x: (corners[a]!.x + corners[b]!.x) / 2,
+        y: (corners[a]!.y + corners[b]!.y) / 2,
+      });
+      const small = Math.min(box.width, box.height) * this.#zoom < 28;
+      const spots: [number, number, Point, string][] = [
+        [-1, -1, corners[0]!, 'nwse-resize'],
+        [1, -1, corners[1]!, 'nesw-resize'],
+        [1, 1, corners[2]!, 'nwse-resize'],
+        [-1, 1, corners[3]!, 'nesw-resize'],
+        ...(small
+          ? []
+          : ([
+              [0, -1, mid(0, 1), 'ns-resize'],
+              [1, 0, mid(1, 2), 'ew-resize'],
+              [0, 1, mid(2, 3), 'ns-resize'],
+              [-1, 0, mid(3, 0), 'ew-resize'],
+            ] as [number, number, Point, string][])),
+      ];
+      for (const [hx, hy, at, cursor] of spots) svg += handle(at, `size:${hx}:${hy}`, cursor);
+      if (picked.length === 1) {
+        const top = mid(0, 1);
+        const up = turn(0, -24, only!.rotation);
+        svg += `<line class="scn-stem" x1="${top.x}" y1="${top.y}" x2="${top.x + up.x}" y2="${top.y + up.y}"/><circle class="scn-handle" data-handle="turn" cx="${top.x + up.x}" cy="${top.y + up.y}" r="6"/>`;
+      }
+    }
+    const { x, y } = this.#guides;
+    if (x !== undefined) {
+      const at = this.#screen(page, x, 0).x;
+      svg += `<line class="scn-guide" x1="${at}" y1="0" x2="${at}" y2="${this.#stage.clientHeight}"/>`;
+    }
+    if (y !== undefined) {
+      const at = this.#screen(page, 0, y).y;
+      svg += `<line class="scn-guide" x1="0" y1="${at}" x2="${this.#stage.clientWidth}" y2="${at}"/>`;
+    }
+    if (this.#drag?.kind === 'marquee') {
+      const { from, to } = this.#drag;
+      svg += `<rect class="scn-marquee" x="${Math.min(from.x, to.x)}" y="${Math.min(from.y, to.y)}" width="${Math.abs(to.x - from.x)}" height="${Math.abs(to.y - from.y)}"/>`;
+    }
+    this.#over.innerHTML = svg;
+  }
+
+  #pagesView(): void {
+    const slides = !this.#canvas;
+    const word = slides ? 'Slide' : 'Frame';
+    const look = this.#look;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.go;
+    const html = this.#scene.pages
+      .map((page, index) => {
+        let thumb = this.#thumbs.get(page);
+        if (!thumb || !thumb.startsWith(`<!--${this.#scene.theme}-->`)) {
+          thumb = `<!--${this.#scene.theme}-->` + pageSvg(page, look);
+          this.#thumbs.set(page, thumb);
+        }
+        const on = page.id === this.#pageId;
+        const changed =
+          this.#changed.has(page.id) || page.items.some(({ id }) => this.#changed.has(id));
+        return `<li${changed ? ' data-changed' : ''}><button type="button" data-go="${page.id}" tabindex="${on ? 0 : -1}" aria-current="${on}" aria-label="${word} ${index + 1}: ${xml(page.name)}${changed ? ', changed' : ''}"><span class="scn-number-of" aria-hidden="true">${index + 1}</span><span class="scn-thumb" aria-hidden="true">${thumb}</span></button></li>`;
+      })
+      .join('');
+    this.#strip.innerHTML = html;
+    if (focused) this.#strip.querySelector<HTMLElement>(`[data-go="${focused}"]`)?.focus();
+  }
+
+  #panel(): void {
+    const active = document.activeElement as HTMLElement | null;
+    const layer = active?.dataset.layer;
+    const field = active && this.#props.contains(active) ? selectorOf(active) : '';
+    const page = this.#page;
+    this.#props.innerHTML = this.#options.readOnly
+      ? ''
+      : propertiesView(this.#scene, page, this.#items);
+    const front =
+      layer && this.#selected.size === 0
+        ? layer
+        : (this.#items.at(-1)?.id ?? page.items.at(-1)?.id ?? '');
+    this.#layers.innerHTML = layersView(
+      page,
+      this.#selected,
+      layer && page.items.some(({ id }) => id === layer) ? layer : front,
+    );
+    if (field) this.#props.querySelector<HTMLElement>(field)?.focus();
+    if (layer) this.#layers.querySelector<HTMLElement>(`[data-layer="${layer}"]`)?.focus();
+  }
+  /** Draws what depends on the selection only. */
+  #pick(ids: Iterable<string>): void {
+    this.#selected = new Set(ids);
+    this.#panel();
+    this.#overlay();
+    const [item] = this.#items;
+    this.#say(
+      this.#selected.size > 1
+        ? `${this.#selected.size} items selected`
+        : item
+          ? `${itemLabel(item)} selected`
+          : 'Nothing selected',
+    );
+  }
+  #go(pageId: string): void {
+    this.#finishText();
+    this.#pageId = pageId;
+    this.#selected.clear();
+    this.#render();
+    if (!this.#canvas) return;
+    // A frame out of sight is brought to the middle.
+    const page = this.#page;
+    const at = this.#screen(page, page.width / 2, page.height / 2);
+    const { clientWidth, clientHeight } = this.#stage;
+    if (at.x < 0 || at.y < 0 || at.x > clientWidth || at.y > clientHeight) {
+      this.#pan = {
+        x: this.#pan.x + clientWidth / 2 - at.x,
+        y: this.#pan.y + clientHeight / 2 - at.y,
+      };
+      this.#fitted = false;
+      this.#view();
+    }
+  }
+
+  // Making and removing.
+  #insert(items: Item[]): void {
+    if (!items.length) return;
+    this.#selected = new Set(items.map(({ id }) => id));
+    this.#commit(addItems(this.#scene, this.#pageId, items));
+  }
+  get #scale(): number {
+    const page = this.#page;
+    return Math.min(page.width / 1280, page.height / 720);
+  }
+  #middle(width: number, height: number): Box {
+    const page = this.#page;
+    // Each new one lies a little aside, so it does not hide the one before.
+    let off = 0;
+    const x = Math.round((page.width - width) / 2);
+    const y = Math.round((page.height - height) / 2);
+    while (page.items.some((item) => item.x === x + off && item.y === y + off)) off += 24;
+    return { x: x + off, y: y + off, width: Math.round(width), height: Math.round(height) };
+  }
+  #addText(value = 'Text'): void {
+    const scale = this.#scale;
+    const id = idMaker(this.#scene)('i');
+    const base = decodeItem({
+      id,
+      type: 'text',
+      text: value,
+      ...this.#middle(560 * scale, 60 * scale),
+      size: Math.max(8, Math.round(30 * scale)),
+      font: themes[this.#scene.theme].body,
+    }) as TextItem;
+    this.#insert([fitText(base, measureText, base.size)]);
+    if (value === 'Text') this.#write(id, true);
+  }
+  #addShape(shape: ShapeKind): void {
+    const scale = this.#scale;
+    const open = shape === 'line' || shape === 'arrow';
+    const item = decodeItem({
+      id: idMaker(this.#scene)('i'),
+      type: 'shape',
+      shape,
+      ...this.#middle(320 * scale, open ? 24 * scale : 200 * scale),
+      radius: shape === 'rect' ? Math.round(12 * scale) : 0,
+    })!;
+    this.#insert([item]);
+    this.#stage.focus();
+  }
+  async #addImage(file: File, at?: Point): Promise<void> {
+    if (this.#options.readOnly || !/^image\/(png|jpe?g|gif|webp)$/.test(file.type)) {
+      this.#say('Only PNG, JPEG, GIF and WebP images can be added.');
+      return;
+    }
+    try {
+      const url = await dataUrl(file);
+      const picture = new Image();
+      picture.src = url;
+      await picture.decode();
+      const id = await this.#options.addImage(file);
+      if (!this.#root.isConnected) return;
+      this.#images.set(id, url);
+      this.#asked.add(id);
+      const page = this.#page;
+      const fit = Math.min(
+        1,
+        (page.width * 0.6) / picture.naturalWidth,
+        (page.height * 0.6) / picture.naturalHeight,
+      );
+      const [width, height] = [picture.naturalWidth * fit, picture.naturalHeight * fit];
+      const box = at
+        ? { x: at.x - width / 2, y: at.y - height / 2, width, height }
+        : this.#middle(width, height);
+      const item = decodeItem({ id: idMaker(this.#scene)('i'), type: 'image', file: id, ...box });
+      if (item) this.#insert([item]);
+      this.#say('Image added');
+    } catch {
+      this.#say('This image could not be added.');
+    }
+  }
+  #remove(): void {
+    if (!this.#selected.size) return;
+    const count = this.#selected.size;
+    const ids = this.#selected;
+    this.#selected = new Set();
+    this.#commit(removeItems(this.#scene, this.#pageId, ids));
+    this.#say(count > 1 ? `${count} items deleted` : 'Deleted');
+  }
+  #copies(items: readonly Item[], shift: number): Item[] {
+    const next = idMaker(this.#scene);
+    return items.map((item) => ({ ...item, id: next('i'), x: item.x + shift, y: item.y + shift }));
+  }
+  #duplicate(): void {
+    this.#insert(this.#copies(this.#items, 24));
+  }
+  #paste(items: readonly Item[]): void {
+    const taken = items.some((item) =>
+      this.#page.items.some((other) => other.x === item.x && other.y === item.y),
+    );
+    this.#insert(this.#copies(items, taken ? 24 * ++this.#pasted : 0));
+  }
+  #patch(patch: (item: Item) => ItemPatch, tag = ''): void {
+    const patches = new Map(this.#items.map((item) => [item.id, patch(item)]));
+    this.#commit(changeItems(this.#scene, this.#pageId, patches), tag);
+  }
+  #arrange(action: string): void {
+    const page = this.#page;
+    if (action.startsWith('align:')) {
+      const moves = align(this.#items, action.slice(6) as Alignment, {
+        x: 0,
+        y: 0,
+        width: page.width,
+        height: page.height,
+      });
+      this.#commit(changeItems(this.#scene, page.id, moves));
+    } else this.#commit(reorderItems(this.#scene, page.id, this.#selected, action as Order));
+  }
+
+  #addPage(layout: LayoutName): void {
+    const next = idMaker(this.#scene);
+    const page = blankPage('slides', next('p'), layouts[layout]);
+    page.items = layoutItems(layout, {}, page, this.#scene.theme, () => next('i'), measureText);
+    const at = this.#scene.pages.indexOf(this.#page) + 1;
+    this.#pageId = page.id;
+    this.#selected.clear();
+    this.#commit(addPage(this.#scene, page, at));
+  }
+  #addFrame(preset: (typeof framePresets)[number]): void {
+    const id = idMaker(this.#scene)('p');
+    const page: Page = {
+      ...blankPage('canvas', id, `${preset.name} ${this.#scene.pages.length + 1}`),
+      width: preset.width,
+      height: preset.height,
+      x: freeFrameX(this.#scene),
+      y: this.#page.y ?? 0,
+    };
+    this.#pageId = id;
+    this.#selected.clear();
+    this.#commit(addPage(this.#scene, page));
+    this.#fit();
+  }
+  #pageAction(action: 'copy' | 'remove' | 'up' | 'down'): void {
+    const page = this.#page;
+    const at = this.#scene.pages.indexOf(page);
+    if (action === 'copy') {
+      const made = copyPage(this.#scene, page.id);
+      this.#pageId = made.id;
+      this.#commit(made.scene);
+    } else if (action === 'remove') {
+      this.#pageId = (this.#scene.pages[at + 1] ?? this.#scene.pages[at - 1] ?? page).id;
+      this.#commit(removePage(this.#scene, page.id));
+    } else this.#commit(movePage(this.#scene, page.id, at + (action === 'up' ? -1 : 1)));
+    this.#strip.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+  }
+
+  // Writing in place.
+  #write(id: string, made = false): void {
+    const item = this.#page.items.find((entry) => entry.id === id);
+    if (this.#options.readOnly || item?.type !== 'text') return;
+    this.#editing = { id, before: item.text, made };
+    this.#type.value = item.text;
+    this.#type.hidden = false;
+    this.#nodes.get(id)?.setAttribute('visibility', 'hidden');
+    this.#selected = new Set([id]);
+    this.#panel();
+    this.#overlay();
+    this.#placeText();
+    this.#type.focus();
+    this.#type.select();
+  }
+  #placeText(): void {
+    if (!this.#editing) return;
+    const page = this.#page;
+    const found = page.items.find((entry) => entry.id === this.#editing!.id);
+    if (found?.type !== 'text') return;
+    const item = { ...found, text: this.#type.value };
+    const zoom = this.#zoom;
+    const height = Math.max(item.height, textHeight(item, measureText));
+    const centre = this.#screen(page, item.x + item.width / 2, item.y + item.height / 2);
+    const pad = textPadding(item);
+    const lines = wrapText(item, measureText).length * item.size * item.lineHeight;
+    const spare = Math.max(0, height - 2 * pad - lines);
+    const top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
+    const face = fonts[item.font];
+    Object.assign(this.#type.style, {
+      left: `${centre.x - (item.width * zoom) / 2}px`,
+      top: `${centre.y - (item.height * zoom) / 2}px`,
+      width: `${item.width * zoom + 1}px`,
+      height: `${height * zoom}px`,
+      transform: `rotate(${item.rotation}deg)`,
+      transformOrigin: `${(item.width * zoom) / 2}px ${(item.height * zoom) / 2}px`,
+      padding: `${top * zoom}px ${pad * zoom}px 0 ${(pad + (item.bullets ? bulletIndent(item.size) : 0)) * zoom}px`,
+      fontFamily: `'${face.family}', '${face.office}', ${face.fallback}`,
+      fontSize: `${item.size * zoom}px`,
+      fontWeight: item.bold ? 'bold' : 'normal',
+      fontStyle: item.italic ? 'italic' : 'normal',
+      lineHeight: String(item.lineHeight),
+      textAlign: item.align,
+      color: resolveColor(item.color, this.#scene.theme),
+      background: resolveColor(
+        item.fill === 'none' ? page.background : item.fill,
+        this.#scene.theme,
+      ),
+    });
+  }
+  #finishText(): void {
+    const editing = this.#editing;
+    if (!editing) return;
+    this.#editing = undefined;
+    const value = this.#type.value;
+    this.#type.hidden = true;
+    this.#nodes.get(editing.id)?.removeAttribute('visibility');
+    const page = this.#page;
+    const item = page.items.find((entry) => entry.id === editing.id);
+    if (item?.type !== 'text') return;
+    if (!value.trim() && item.fill === 'none') {
+      this.#selected.delete(item.id);
+      this.#commit(removeItems(this.#scene, page.id, new Set([item.id])));
+    } else if (value !== editing.before) {
+      const next = { ...item, text: value };
+      const height = Math.max(item.height, textHeight(next, measureText));
+      this.#commit(
+        changeItems(this.#scene, page.id, new Map([[item.id, { text: value, height }]])),
+      );
+    } else this.#overlay();
+  }
+
+  #listen(): void {
+    const root = this.#root;
+    root.addEventListener('click', (event) => this.#click(event));
+    root.addEventListener('change', (event) => this.#field(event.target as HTMLInputElement));
+    root.addEventListener('input', (event) => {
+      const target = event.target;
+      if (target === this.#type) this.#placeText();
+      else if (target === this.#notes)
+        this.#commit(changePage(this.#scene, this.#pageId, { notes: this.#notes!.value }), 'notes');
+      else if (target instanceof HTMLInputElement && target.type === 'color') this.#field(target);
+    });
+    root.addEventListener('keydown', (event) => this.#key(event));
+    root.addEventListener('keyup', (event) => {
+      if (event.key === ' ') this.#space = false;
+    });
+    this.#type.addEventListener('blur', () => this.#finishText());
+
+    const stage = this.#stage;
+    stage.addEventListener('pointerdown', (event) => this.#down(event));
+    stage.addEventListener('pointermove', (event) => {
+      if (!this.#drag) return;
+      this.#pointer = event;
+      this.#frame ||= requestAnimationFrame(() => this.#drive());
+    });
+    stage.addEventListener('pointerup', (event) => {
+      if (!this.#drag) return;
+      this.#pointer = event;
+      cancelAnimationFrame(this.#frame);
+      this.#drive();
+      this.#drop();
+    });
+    stage.addEventListener('pointercancel', () => this.#cancel());
+    stage.addEventListener('dblclick', (event) => {
+      const id = (event.target as Element).closest<SVGElement>('[data-item]')?.dataset.item;
+      if (id) this.#write(id);
+    });
+    stage.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        if (command(event))
+          this.#zoomTo(this.#zoom * Math.exp(-event.deltaY / 200), this.#point(event));
+        else {
+          this.#pan = { x: this.#pan.x - event.deltaX, y: this.#pan.y - event.deltaY };
+          this.#fitted = false;
+          this.#view();
+        }
+      },
+      { passive: false },
+    );
+    // Safari and WebKit tell about a pinch this way.
+    let pinched = 1;
+    stage.addEventListener('gesturestart', (event) => {
+      event.preventDefault();
+      pinched = this.#zoom;
+    });
+    stage.addEventListener('gesturechange', (event) => {
+      event.preventDefault();
+      this.#zoomTo(pinched * (event as Event & { scale: number }).scale);
+    });
+    stage.addEventListener('dragover', (event) => event.preventDefault());
+    stage.addEventListener('drop', (event) => {
+      event.preventDefault();
+      const file = event.dataTransfer?.files[0];
+      if (file) void this.#addImage(file);
+    });
+
+    root.addEventListener('copy', (event) => this.#copy(event, false));
+    root.addEventListener('cut', (event) => this.#copy(event, true));
+    root.addEventListener('paste', (event) => {
+      if (typing(event.target) || this.#options.readOnly) return;
+      event.preventDefault();
+      this.#pasting = false;
+      const data = event.clipboardData;
+      const file = [...(data?.files ?? [])].find((entry) => entry.type.startsWith('image/'));
+      const text = data?.getData('text/plain') ?? '';
+      if (file) void this.#addImage(file);
+      else if (text.startsWith(marker)) this.#paste(decodeItems(text.slice(marker.length)));
+      else if (text.trim()) this.#addText(text.slice(0, 20_000));
+      else this.#paste(this.#clip);
+    });
+
+    root.querySelector<HTMLInputElement>('.scn-file')!.addEventListener('change', (event) => {
+      const input = event.target as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = '';
+      if (file) void this.#addImage(file);
+    });
+  }
+  #pasting = false;
+  #copy(event: ClipboardEvent, cut: boolean): void {
+    if (typing(event.target) || !this.#items.length) return;
+    this.#clip = this.#items;
+    this.#pasted = 0;
+    event.clipboardData?.setData('text/plain', marker + JSON.stringify(this.#clip));
+    event.preventDefault();
+    if (cut) this.#remove();
+  }
+
+  #click(event: MouseEvent): void {
+    const target = (event.target as Element).closest<HTMLElement>(
+      '[data-act],[data-menu],[data-go],[data-layer],[data-value]',
+    );
+    if (!target || !this.#root.contains(target)) return;
+    const { act, menu, go, layer, value, field } = target.dataset;
+    if (go) this.#go(go);
+    else if (layer) {
+      this.#finishText();
+      const next = event.shiftKey || command(event) ? new Set(this.#selected) : new Set<string>();
+      if ((event.shiftKey || command(event)) && next.has(layer)) next.delete(layer);
+      else next.add(layer);
+      this.#pick(next);
+      this.#layers.querySelector<HTMLElement>(`[data-layer="${layer}"]`)?.focus();
+    } else if (field && value !== undefined) this.#set(field, value);
+    else if (menu) openMenu(target, this.#root, this.#choices(menu));
+    else if (act === 'undo') this.#step(this.#past, this.#future, 'Undone');
+    else if (act === 'redo') this.#step(this.#future, this.#past, 'Redone');
+    else if (act === 'text') this.#addText();
+    else if (act === 'image') this.#root.querySelector<HTMLInputElement>('.scn-file')!.click();
+    else if (act === 'zoom-in') this.#zoomTo(this.#zoom * 1.2);
+    else if (act === 'zoom-out') this.#zoomTo(this.#zoom / 1.2);
+    else if (act === 'fit') this.#fit();
+    else if (act === 'present') this.#present();
+    else if (act === 'delete') this.#remove();
+    else if (act === 'duplicate') this.#duplicate();
+    else if (act) this.#arrange(act);
+  }
+  #choices(menu: string): Choice[] {
+    if (menu === 'shape')
+      return (
+        [
+          ['rect', 'Rectangle'],
+          ['ellipse', 'Ellipse'],
+          ['line', 'Line'],
+          ['arrow', 'Arrow'],
+        ] as const
+      ).map(([shape, label]) => ({ label, pick: () => this.#addShape(shape) }));
+    if (menu === 'theme')
+      return (Object.keys(themes) as ThemeName[]).map((theme) => ({
+        label: themes[theme].label + (theme === this.#scene.theme ? ' (current)' : ''),
+        pick: () => this.#commit({ ...this.#scene, theme }),
+      }));
+    return this.#canvas
+      ? framePresets.map((preset) => ({
+          label: `${preset.name}, ${preset.width} x ${preset.height}`,
+          pick: () => this.#addFrame(preset),
+        }))
+      : (Object.keys(layouts) as LayoutName[]).map((layout) => ({
+          label: layouts[layout],
+          pick: () => this.#addPage(layout),
+        }));
+  }
+  #present(): void {
+    this.#finishText();
+    const at = this.#scene.pages.indexOf(this.#page);
+    this.#endShow = present(this.#root, this.#scene, at, this.#look, (last) => {
+      this.#endShow = undefined;
+      const page = this.#scene.pages[last];
+      if (page && this.#root.isConnected) this.#go(page.id);
+    });
+  }
+  /** A value picked in the side panel. */
+  #set(field: string, value: string, tag = ''): void {
+    if (field.startsWith('page.')) {
+      const key = field.slice(5);
+      const preset = framePresets.find(({ name }) => name === value);
+      const patch: Partial<Page> =
+        key === 'preset'
+          ? preset
+            ? { width: preset.width, height: preset.height }
+            : {}
+          : key === 'name'
+            ? value.trim()
+              ? { name: value.trim() }
+              : {}
+            : key === 'background'
+              ? { background: value }
+              : Number(value) >= 16
+                ? { [key]: Math.min(20_000, Number(value)) }
+                : {};
+      if (Object.keys(patch).length)
+        this.#commit(changePage(this.#scene, this.#pageId, patch), tag);
+      return;
+    }
+    const words = ['font', 'align', 'valign', 'color', 'fill', 'stroke'];
+    const flags = ['bold', 'italic', 'bullets'];
+    const read = words.includes(field)
+      ? value
+      : flags.includes(field)
+        ? value === 'true'
+        : Number(value);
+    if (typeof read === 'number' && (!value.trim() || !Number.isFinite(read))) return;
+    const patch = (item: Item): ItemPatch => {
+      const next = { [field]: field === 'opacity' ? (read as number) / 100 : read } as ItemPatch;
+      // Words that no longer fit make their box taller.
+      if (
+        item.type === 'text' &&
+        ['size', 'font', 'bold', 'italic', 'bullets', 'width'].includes(field)
+      )
+        next.height = Math.max(
+          item.height,
+          textHeight({ ...item, ...next } as TextItem, measureText),
+        );
+      return next;
+    };
+    this.#patch(patch, tag);
+  }
+  #field(input: HTMLInputElement): void {
+    const field = input.dataset.field;
+    if (field) this.#set(field, input.value, input.type === 'color' ? field : '');
+  }
+
+  #key(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement;
+    const stop = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    if (target === this.#type) {
+      event.stopPropagation();
+      if (event.key === 'Escape' || (event.key === 'Enter' && command(event))) {
+        stop();
+        this.#finishText();
+        this.#stage.focus();
+      }
+      return;
+    }
+    if (typing(target) || target.closest('dialog, .scn-menu')) return;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const strip = target.closest('.scn-pages');
+    const layer = target.dataset.layer;
+    if (command(event)) {
+      if (key === 'z')
+        this.#step(
+          event.shiftKey ? this.#future : this.#past,
+          event.shiftKey ? this.#past : this.#future,
+          event.shiftKey ? 'Redone' : 'Undone',
+        );
+      else if (key === 'y') this.#step(this.#future, this.#past, 'Redone');
+      else if (key === '=' || key === '+') this.#zoomTo(this.#zoom * 1.2);
+      else if (key === '-') this.#zoomTo(this.#zoom / 1.2);
+      else if (key === '0') this.#fit();
+      else if (key === 'd') strip ? this.#pageAction('copy') : this.#duplicate();
+      else if (key === 'a') this.#pick(this.#page.items.map(({ id }) => id));
+      else if (key === ']' || key === '}') this.#arrange(event.shiftKey ? 'front' : 'forward');
+      else if (key === '[' || key === '{') this.#arrange(event.shiftKey ? 'back' : 'backward');
+      else {
+        // Copy and paste come as events of the clipboard. These two make sure they happen.
+        if ((key === 'c' || key === 'x') && this.#items.length) {
+          this.#clip = this.#items;
+          this.#pasted = 0;
+        } else if (key === 'v' && this.#clip.length && !this.#options.readOnly) {
+          this.#pasting = true;
+          setTimeout(() => {
+            if (this.#pasting) this.#paste(this.#clip);
+            this.#pasting = false;
+          }, 60);
+        }
+        return;
+      }
+      stop();
+      return;
+    }
+    if (strip) {
+      const at = this.#scene.pages.indexOf(this.#page);
+      const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[key];
+      if (by && event.altKey) this.#pageAction(by < 0 ? 'up' : 'down');
+      else if (by) {
+        const page = this.#scene.pages[at + by];
+        if (page) {
+          this.#go(page.id);
+          this.#strip.querySelector<HTMLElement>(`[data-go="${page.id}"]`)?.focus();
+        }
+      } else if (key === 'Delete' || key === 'Backspace') this.#pageAction('remove');
+      else return;
+      stop();
+      return;
+    }
+    if (layer) {
+      const ids = this.#page.items.map(({ id }) => id).toReversed();
+      const by = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+      if (by && event.altKey) {
+        if (!this.#selected.has(layer)) this.#pick([layer]);
+        this.#arrange(by < 0 ? 'forward' : 'backward');
+      } else if (by) {
+        const next = ids[ids.indexOf(layer) + by];
+        if (next) {
+          this.#pick(event.shiftKey ? [...this.#selected, layer, next] : [next]);
+          this.#layers
+            .querySelectorAll<HTMLElement>('[data-layer]')
+            .forEach((node) => (node.tabIndex = node.dataset.layer === next ? 0 : -1));
+          this.#layers.querySelector<HTMLElement>(`[data-layer="${next}"]`)?.focus();
+        }
+      } else if (key === ' ') {
+        const next = new Set(this.#selected);
+        if (!next.delete(layer)) next.add(layer);
+        this.#pick(next);
+      } else if (key === 'Delete' || key === 'Backspace') {
+        if (!this.#selected.has(layer)) this.#pick([layer]);
+        this.#remove();
+        this.#layers.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+      } else if (key === 'Enter') {
+        this.#pick([layer]);
+        this.#write(layer);
+      } else return;
+      stop();
+      return;
+    }
+    if (target !== this.#stage) return;
+    const items = this.#items;
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
+      key
+    ];
+    if (key === ' ') this.#space = true;
+    else if (arrow && items.length) {
+      const by = event.shiftKey ? 10 : 1;
+      this.#patch(
+        (item) => ({ x: item.x + arrow[0]! * by, y: item.y + arrow[1]! * by }),
+        `nudge ${[...this.#selected].join()}`,
+      );
+    } else if (arrow && !this.#canvas) {
+      const next = this.#scene.pages[this.#scene.pages.indexOf(this.#page) + arrow[0]! + arrow[1]!];
+      if (next) this.#go(next.id);
+    } else if (arrow) {
+      this.#pan = { x: this.#pan.x - arrow[0]! * 60, y: this.#pan.y - arrow[1]! * 60 };
+      this.#fitted = false;
+      this.#view();
+    } else if (key === 'Delete' || key === 'Backspace') this.#remove();
+    else if (key === 'Enter' && items.length === 1) this.#write(items[0]!.id);
+    else if (key === 'Escape' && (items.length || this.#drag)) {
+      this.#cancel();
+      this.#pick([]);
+    } else if (key === 'Tab') {
+      // Past the last item the focus leaves, so the area is no trap.
+      const ids = this.#page.items.map(({ id }) => id);
+      const at = items.length === 1 ? ids.indexOf(items[0]!.id) : event.shiftKey ? ids.length : -1;
+      const next = ids[at + (event.shiftKey ? -1 : 1)];
+      if (!next) return this.#pick([]);
+      this.#pick([next]);
+    } else return;
+    stop();
+  }
+
+  #point(event: { clientX: number; clientY: number }): Point {
+    const box = this.#stage.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+  #local(page: Page, at: Point): Point {
+    const origin = this.#origin(page);
+    return {
+      x: (at.x - this.#pan.x) / this.#zoom - origin.x,
+      y: (at.y - this.#pan.y) / this.#zoom - origin.y,
+    };
+  }
+  #lines(page: Page, without: ReadonlySet<string>) {
+    return snapLines(page.items.filter(({ id }) => !without.has(id)).map(bounds), {
+      x: 0,
+      y: 0,
+      width: page.width,
+      height: page.height,
+    });
+  }
+
+  #down(event: PointerEvent): void {
+    if (event.target === this.#type) return;
+    this.#finishText();
+    if (event.button === 2) return;
+    const from = this.#point(event);
+    const element = event.target as Element;
+    this.#stage.focus({ preventScroll: true });
+    this.#stage.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    const readOnly = !!this.#options.readOnly;
+    const handle = element.closest<SVGElement>('[data-handle]')?.dataset.handle;
+    const frame = element.closest<SVGElement>('[data-frame]')?.dataset.frame;
+    const hit = element.closest<SVGElement>('[data-item]')?.dataset.item;
+    if (event.button === 1 || this.#space) {
+      this.#drag = { kind: 'pan', from, pan: this.#pan };
+    } else if (handle && !readOnly) {
+      const [kind, a, b] = handle.split(':');
+      const items = this.#items;
+      const page = this.#page;
+      const lines = this.#lines(page, this.#selected);
+      if (kind === 'turn') {
+        const at = this.#local(page, from);
+        const item = items[0]!;
+        const start = Math.atan2(at.y - item.y - item.height / 2, at.x - item.x - item.width / 2);
+        this.#drag = { kind: 'rotate', item, start: (start * 180) / Math.PI - item.rotation };
+      } else if (kind === 'end')
+        this.#drag = { kind: 'end', item: items[0]!, tip: Number(a) as 0 | 1, lines };
+      else {
+        const box = items.length === 1 ? items[0]! : around(items.map(bounds));
+        this.#drag = { kind: 'resize', from, items, box, hx: Number(a), hy: Number(b), lines };
+      }
+    } else if (frame) {
+      this.#go(frame);
+      this.#drag = readOnly
+        ? { kind: 'pan', from, pan: this.#pan }
+        : { kind: 'frame', from, page: this.#page, moved: false };
+    } else if (hit) {
+      const owner = this.#scene.pages.find((page) => page.items.some(({ id }) => id === hit))!;
+      if (owner.id !== this.#pageId) {
+        this.#pageId = owner.id;
+        this.#selected.clear();
+        this.#pagesView();
+      }
+      if (event.shiftKey || command(event)) {
+        const next = new Set(this.#selected);
+        if (!next.delete(hit)) next.add(hit);
+        this.#pick(next);
+        if (!next.has(hit)) return;
+      } else if (!this.#selected.has(hit)) this.#pick([hit]);
+      else this.#overlay();
+      if (readOnly) return;
+      const items = this.#items;
+      this.#drag = {
+        kind: 'move',
+        from,
+        items,
+        box: around(items.map(bounds)),
+        lines: this.#lines(this.#page, this.#selected),
+        moved: false,
+      };
+    } else {
+      if (this.#canvas) {
+        const under = this.#frameUnder(from);
+        if (under && under.id !== this.#pageId) {
+          this.#pageId = under.id;
+          this.#selected.clear();
+          this.#pagesView();
+        }
+      }
+      const kept = event.shiftKey ? new Set(this.#selected) : new Set<string>();
+      this.#drag = { kind: 'marquee', from, to: from, kept };
+      this.#pick(kept);
+    }
+  }
+  #frameUnder(at: Point): Page | undefined {
+    return this.#scene.pages.findLast((page) => {
+      const { x, y } = this.#local(page, at);
+      return x >= 0 && y >= 0 && x <= page.width && y <= page.height;
+    });
+  }
+
+  #drive(): void {
+    this.#frame = 0;
+    const drag = this.#drag;
+    const event = this.#pointer;
+    if (!drag || !event) return;
+    const to = this.#point(event);
+    const page = this.#page;
+    const zoom = this.#zoom;
+    // Six pixels of the screen, whatever the zoom. Alt turns it off.
+    const within = event.altKey ? -1 : 6 / zoom;
+    this.#guides = {};
+    if (drag.kind === 'pan') {
+      this.#pan = { x: drag.pan.x + to.x - drag.from.x, y: drag.pan.y + to.y - drag.from.y };
+      this.#fitted = false;
+      this.#view();
+      return;
+    }
+    if (drag.kind === 'marquee') {
+      drag.to = to;
+      const a = this.#local(page, drag.from);
+      const b = this.#local(page, to);
+      const inside = page.items.filter((item) => {
+        const box = bounds(item);
+        return (
+          box.x < Math.max(a.x, b.x) &&
+          box.x + box.width > Math.min(a.x, b.x) &&
+          box.y < Math.max(a.y, b.y) &&
+          box.y + box.height > Math.min(a.y, b.y)
+        );
+      });
+      const next = new Set([...drag.kept, ...inside.map(({ id }) => id)]);
+      if (next.size !== this.#selected.size || [...next].some((id) => !this.#selected.has(id)))
+        this.#pick(next);
+      else this.#overlay();
+      return;
+    }
+    if (drag.kind === 'rotate') {
+      const { item } = drag;
+      const at = this.#local(page, to);
+      let angle =
+        (Math.atan2(at.y - item.y - item.height / 2, at.x - item.x - item.width / 2) * 180) /
+          Math.PI -
+        drag.start;
+      angle = event.shiftKey
+        ? Math.round(angle / 15) * 15
+        : Math.abs(angle - Math.round(angle / 90) * 90) < 3
+          ? Math.round(angle / 90) * 90
+          : Math.round(angle);
+      this.#show({ ...item, rotation: ((angle % 360) + 360) % 360 }, item);
+    } else if (drag.kind === 'end') {
+      const fixed = tips(drag.item)[drag.tip ? 0 : 1]!;
+      let at = this.#local(page, to);
+      const stuck = snap({ x: at.x, y: at.y, width: 0, height: 0 }, drag.lines, within);
+      at = { x: at.x + stuck.dx, y: at.y + stuck.dy };
+      this.#guides = stuck;
+      const [a, b] = drag.tip ? [fixed, at] : [at, fixed];
+      let angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+      const length = Math.max(8, Math.hypot(b.x - a.x, b.y - a.y));
+      if (event.shiftKey) angle = Math.round(angle / 15) * 15;
+      const half = turn(length / 2, 0, angle);
+      const centre = drag.tip
+        ? { x: a.x + half.x, y: a.y + half.y }
+        : { x: b.x - half.x, y: b.y - half.y };
+      this.#show(
+        {
+          ...drag.item,
+          width: length,
+          x: centre.x - length / 2,
+          y: centre.y - drag.item.height / 2,
+          rotation: (angle + 360) % 360,
+        },
+        drag.item,
+      );
+    } else {
+      let dx = (to.x - drag.from.x) / zoom;
+      let dy = (to.y - drag.from.y) / zoom;
+      if (
+        drag.kind !== 'resize' &&
+        !drag.moved &&
+        Math.hypot(to.x - drag.from.x, to.y - drag.from.y) < 3
+      )
+        return;
+      if (drag.kind === 'frame') {
+        drag.moved = true;
+        this.#frameAt = {
+          x: Math.round((drag.page.x ?? 0) + dx),
+          y: Math.round((drag.page.y ?? 0) + dy),
+        };
+        this.#world
+          .querySelector(`[data-page="${drag.page.id}"]`)
+          ?.setAttribute('transform', `translate(${this.#frameAt.x} ${this.#frameAt.y})`);
+      } else if (drag.kind === 'move') {
+        drag.moved = true;
+        if (event.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
+        const stuck = snap(
+          { ...drag.box, x: drag.box.x + dx, y: drag.box.y + dy },
+          drag.lines,
+          within,
+        );
+        this.#guides = stuck;
+        dx += stuck.dx;
+        dy += stuck.dy;
+        for (const item of drag.items)
+          this.#show({ ...item, x: Math.round(item.x + dx), y: Math.round(item.y + dy) }, item);
+      } else this.#resize(drag, dx, dy, event, within);
+    }
+    this.#overlay();
+  }
+  #resize(
+    drag: Extract<Drag, { kind: 'resize' }>,
+    dx: number,
+    dy: number,
+    event: PointerEvent,
+    within: number,
+  ): void {
+    const { items, box, hx, hy } = drag;
+    const rotation = items.length === 1 ? items[0]!.rotation : 0;
+    if (!rotation) {
+      // The edge being pulled sticks to the lines around it.
+      const stuck = snap(
+        {
+          x: hx ? box.x + (hx > 0 ? box.width : 0) + dx : NaN,
+          y: hy ? box.y + (hy > 0 ? box.height : 0) + dy : NaN,
+          width: 0,
+          height: 0,
+        },
+        drag.lines,
+        within,
+      );
+      dx += stuck.dx;
+      dy += stuck.dy;
+      this.#guides = stuck;
+    }
+    const pull = turn(dx, dy, -rotation);
+    let width = Math.max(8, box.width + pull.x * hx);
+    let height = Math.max(8, box.height + pull.y * hy);
+    // Pictures and groups keep their shape unless Shift asks otherwise, the rest only with it.
+    const keeps = items.length > 1 || items[0]!.type === 'image';
+    if (hx && hy && keeps !== event.shiftKey) {
+      const scale = Math.max(width / box.width, height / box.height);
+      width = box.width * scale;
+      height = box.height * scale;
+    }
+    const grown = turn((hx * (width - box.width)) / 2, (hy * (height - box.height)) / 2, rotation);
+    const next = {
+      x: box.x + box.width / 2 + grown.x - width / 2,
+      y: box.y + box.height / 2 + grown.y - height / 2,
+      width,
+      height,
+    };
+    const [sx, sy] = [next.width / box.width, next.height / box.height];
+    for (const item of items)
+      this.#show(
+        items.length === 1
+          ? {
+              ...item,
+              x: Math.round(next.x),
+              y: Math.round(next.y),
+              width: Math.round(width),
+              height: Math.round(height),
+            }
+          : {
+              ...item,
+              x: Math.round(next.x + (item.x - box.x) * sx),
+              y: Math.round(next.y + (item.y - box.y) * sy),
+              width: Math.max(1, Math.round(item.width * sx)),
+              height: Math.max(1, Math.round(item.height * sy)),
+            },
+        item,
+      );
+  }
+
+  #cancel(): void {
+    if (!this.#drag) return;
+    this.#drag = undefined;
+    this.#preview.clear();
+    this.#frameAt = undefined;
+    this.#guides = {};
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
+    this.#draw();
+    this.#overlay();
+  }
+  #drop(): void {
+    const drag = this.#drag;
+    this.#drag = undefined;
+    this.#guides = {};
+    const changed = [...this.#preview.values()];
+    const frameAt = this.#frameAt;
+    this.#preview.clear();
+    this.#frameAt = undefined;
+    if (drag?.kind === 'frame' && frameAt)
+      this.#commit(changePage(this.#scene, drag.page.id, frameAt));
+    else if (changed.length) {
+      const page = this.#page;
+      let next = changeItems(this.#scene, page.id, new Map(changed.map((item) => [item.id, item])));
+      // An item dropped on another frame belongs to that frame from now on.
+      if (this.#canvas && drag?.kind === 'move') {
+        for (const item of changed) {
+          const centre = {
+            x: item.x + item.width / 2 + (page.x ?? 0),
+            y: item.y + item.height / 2 + (page.y ?? 0),
+          };
+          const inside = (frame: Page) =>
+            centre.x >= (frame.x ?? 0) &&
+            centre.y >= (frame.y ?? 0) &&
+            centre.x <= (frame.x ?? 0) + frame.width &&
+            centre.y <= (frame.y ?? 0) + frame.height;
+          const target = inside(page) ? undefined : this.#scene.pages.findLast(inside);
+          if (!target) continue;
+          next = removeItems(next, page.id, new Set([item.id]));
+          next = addItems(next, target.id, [
+            {
+              ...item,
+              x: item.x + (page.x ?? 0) - (target.x ?? 0),
+              y: item.y + (page.y ?? 0) - (target.y ?? 0),
+            },
+          ]);
+        }
+        const owner = next.pages.find((entry) =>
+          entry.items.some(({ id }) => id === changed[0]!.id),
+        );
+        if (owner) this.#pageId = owner.id;
+      }
+      this.#commit(next);
+    } else this.#overlay();
+  }
+}
+
+/** The two ends of a line, which lies across the middle of its box. */
+function tips(item: Item): [Point, Point] {
+  const centre = { x: item.x + item.width / 2, y: item.y + item.height / 2 };
+  const half = turn(item.width / 2, 0, item.rotation);
+  return [
+    { x: centre.x - half.x, y: centre.y - half.y },
+    { x: centre.x + half.x, y: centre.y + half.y },
+  ];
+}
+const typing = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement;
+const selectorOf = (node: HTMLElement): string => {
+  const { field, value, act } = node.dataset;
+  if (act) return `[data-act="${act}"]`;
+  if (!field) return '';
+  if (node instanceof HTMLButtonElement && value !== 'true' && value !== 'false')
+    return `[data-field="${field}"][data-value="${value}"]`;
+  return node instanceof HTMLInputElement && node.type === 'color'
+    ? `input[type="color"][data-field="${field}"]`
+    : `[data-field="${field}"]`;
+};
+function decodeItems(source: string): Item[] {
+  try {
+    const value: unknown = JSON.parse(source);
+    return Array.isArray(value)
+      ? value.slice(0, 200).flatMap((entry) => decodeItem(entry) ?? [])
+      : [];
+  } catch {
+    return [];
+  }
+}
