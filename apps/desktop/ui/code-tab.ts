@@ -17,7 +17,7 @@ interface Context {
   go(): void;
   modal(title: string, body: string): void;
   close(): void;
-  notice(message: string): void;
+  notice(message: string, openId?: undefined, kind?: 'info' | 'error'): void;
   announce(message: string): void;
   open(url: string): void;
   fail(error: unknown): void;
@@ -226,7 +226,8 @@ export class CodeTab {
     }
     if (!before || before === task.state || (this.#open === task.id && this.#context.here()))
       return;
-    if (task.state === 'waiting') this.#context.notice(`Code asks you something: ${task.title}`);
+    if (task.state === 'waiting')
+      this.#context.notice(`Code asks you something: ${task.title}`, undefined, 'info');
     else if (task.state === 'review')
       this.#context.notice(`Code is ready to look at: ${task.title}`);
   }
@@ -265,7 +266,7 @@ export class CodeTab {
     this.#context.render();
     const [project] = this.#state.projects;
     if (project) await this.#newTask(project.id, goal);
-    else this.#context.notice('Add a project first, then give it the task.');
+    else this.#context.notice('Add a project first, then give it the task.', undefined, 'info');
   }
 
   async #add(path?: string): Promise<void> {
@@ -369,6 +370,8 @@ export class CodeTab {
         if (conflicts.length)
           this.#context.notice(
             `${conflicts.length === 1 ? conflicts[0] + ' was' : conflicts.length + ' files were'} changed by you since, so left as it was.`,
+            undefined,
+            'info',
           );
         else this.#context.announce('Accepted.');
         return this.refresh();
@@ -422,7 +425,7 @@ export class CodeTab {
 
   async #begin(pending: { project: string; start: Record<string, unknown> }): Promise<void> {
     this.#pending = undefined;
-    this.#context.notice('Making a copy of the project…');
+    this.#context.notice('Making a copy of the project…', undefined, 'info');
     const { task } = await this.#bridge.step<{ task: string }>('start', pending.start);
     this.#show(task);
   }

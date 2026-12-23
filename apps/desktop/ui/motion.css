@@ -37,11 +37,6 @@
       opacity: 0;
     }
   }
-  .toast {
-    transition:
-      opacity 180ms ease,
-      transform 180ms ease;
-  }
 }
 @keyframes motion-enter {
   from {

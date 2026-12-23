@@ -11,7 +11,7 @@ interface ActionContext {
   language(): string;
   modal(title: string, body: string): void;
   close(): void;
-  notice(text: string): void;
+  notice(text: string, openId?: undefined, kind?: 'info' | 'error'): void;
   render(): void;
   openRoom(roomId: string): void;
   openLink(url: string): Promise<void>;
@@ -60,12 +60,13 @@ export async function meetingAction(
   context: ActionContext,
 ): Promise<void> {
   const { meetings } = context;
-  if (!meetings) return context.notice('Open the desktop app to take notes of a meeting.');
+  if (!meetings)
+    return context.notice('Open the desktop app to take notes of a meeting.', undefined, 'info');
   const start = (title: string, event?: core.CalendarEvent, offer = '') => {
     const running = meetings.recording;
     if (running) {
       context.openRoom(running.meeting.roomId);
-      return context.notice('A meeting is being recorded already.');
+      return context.notice('A meeting is being recorded already.', undefined, 'info');
     }
     context.modal(
       'Take notes of a meeting',

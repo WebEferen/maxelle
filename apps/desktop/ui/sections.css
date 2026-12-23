@@ -753,10 +753,8 @@
   align-items: center;
   gap: 9px;
 }
-.toast .toast-open {
-  margin-left: 10px;
-}
-.dock-link[data-unread] .dock-glyph {
+.dock-link[data-unread] .dock-glyph,
+.dock-more:has(.dock-tray [data-unread]) > .dock-link .dock-glyph {
   position: relative;
 }
 .dock-tray [data-unread]::after {

@@ -147,7 +147,11 @@ async function approveClash(ctx: ActivityContext, id: string) {
     await ctx.commit((state) => core.approveOverlap(state, shown, new Date()));
   } catch (error) {
     ctx.render();
-    ctx.notice(error instanceof Error ? error.message : 'This meeting could not be moved.');
+    ctx.notice(
+      error instanceof Error ? error.message : 'This meeting could not be moved.',
+      undefined,
+      'error',
+    );
     return;
   }
   if (eventId)

@@ -471,13 +471,6 @@ textarea {
   margin: 0 auto;
   padding-inline: clamp(22px, 4vw, 70px);
 }
-/* A message above the composer never covers its buttons. */
-#app:has(#chat-compose) ~ .toast {
-  right: auto;
-  bottom: 132px;
-  left: calc(50% + 40px);
-  transform: translateX(-50%);
-}
 .head-actions {
   display: flex;
   gap: 6px;

@@ -1,3 +1,4 @@
+import type { Notice } from './notices.js';
 import * as core from '@maxelle/core';
 import type { Message, Room, Workspace } from '@maxelle/core';
 import type { NotificationContent } from '../bridge/platform.js';
@@ -16,7 +17,8 @@ export interface ThreadContext {
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   modal(title: string, body: string): void;
   close(): void;
-  notice(message: string, openRoomId?: string): void;
+  notice(message: string): void;
+  replied(reply: Notice): void;
   /** The person wants to hear about things that happen out of sight. */
   informs(): boolean;
   notify(content: NotificationContent): Promise<unknown>;
@@ -76,11 +78,25 @@ function newReplies(before: Workspace, after: Workspace): { room: Room; message:
   });
 }
 
+const firstWords = (text: string) =>
+  text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`#>|]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+
 function announce(ctx: ThreadContext, room: Room, message: Message) {
   const state = ctx.getState();
   const agent = state.agents.find((item) => item.id === message.agentId)?.name ?? 'Agent';
   const title = room.title.slice(0, 120);
-  ctx.notice(`${agent} replied in ${title}`, room.id);
+  ctx.replied({
+    kind: 'reply',
+    text: firstWords(message.text) || 'Replied',
+    openId: room.id,
+    from: { agentId: message.agentId, name: agent, title },
+  });
   if (!ctx.informs()) return;
   ctx
     .notify({ reminderId: `room:${room.id}:${message.id}`, title: agent, body: title })

@@ -131,7 +131,6 @@ import { WaitingLine } from './waiting.js';
 import { otherAssistant, searchesWeb } from '@maxelle/providers/catalog';
 import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
 import { assistantsSection } from './views/assistants.js';
-import { movable } from './movable.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
 import { codeSettings } from './views/code.js';
@@ -149,6 +148,7 @@ import {
   type OnboardingContext,
 } from './onboarding.js';
 import { settingChange } from './settings-actions.js';
+import { createNotices, type NoticeKind } from './notices.js';
 import { createPainter } from './stable-render.js';
 import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
 import * as views from './views.js';
@@ -310,7 +310,8 @@ const meetingLanguage = () => store.current.settings.dictation || navigator.lang
 async function askInMeeting(roomId: string, text: string) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   if (!room) return;
-  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  if (ui.busy.has(roomId))
+    return notice('A reply is still being written. Try again soon.', undefined, 'info');
   await commit((s) => core.addMessage(s, roomId, { role: 'user', text }));
   render(true);
   await requestReplies(roomId, [(ui.roomId === roomId && ui.speaker) || room.agentIds[0]]);
@@ -399,7 +400,6 @@ function openMore(open: boolean): void {
   more?.querySelector('.dock-tray')?.toggleAttribute('inert', !open);
   webPane?.rendered();
 }
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
 let homeDraft = '';
 const motion = createMotion();
@@ -450,7 +450,7 @@ const updates = new Updates({
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
   },
-  announce: (text) => notice(text),
+  announce: (text) => notice(text, undefined, 'info'),
 });
 const cloud = new CloudSync({
   status: cloudStatus,
@@ -655,7 +655,7 @@ async function accessChanged(id: string) {
   render(true);
 }
 async function documentAction(action: string, id: string) {
-  if (!native) return notice('Open the desktop app to write documents.');
+  if (!native) return notice('Open the desktop app to write documents.', undefined, 'info');
   if (action === 'document-open') return openDocument(id);
   if (action === 'document-source') {
     const [messageId = '', index] = id.split('|');
@@ -732,7 +732,7 @@ const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id)
 ui.tray = trayOf;
 function attachTo(formId: string, files: readonly File[]) {
   if (!files.length) return;
-  if (!native) return notice('Open the desktop app to attach files.');
+  if (!native) return notice('Open the desktop app to attach files.', undefined, 'info');
   shelf.add(boxOf(formId), files);
   app.querySelector<HTMLTextAreaElement>(`#${CSS.escape(formId)} textarea`)?.focus();
 }
@@ -792,7 +792,7 @@ async function makeFiles(
     const messages = store.current.rooms.find((room) => room.id === roomId)?.messages ?? [];
     for (const file of files)
       made.push(await shelf.create(file, core.earlierFile(messages, file.name)));
-    if (cut) notice('The document was cut short. Ask for a shorter one.');
+    if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
   } catch (error) {
     fail(error);
   }
@@ -882,18 +882,9 @@ document.addEventListener('click', (event) => {
   // Not every system can draw web pages inside the app.
   webPane.open(href).catch(() => openLink(href).catch(fail));
 });
-movable(toast);
-function notice(text: string, openRoomId?: string) {
-  toast.textContent = text;
-  if (openRoomId)
-    toast.insertAdjacentHTML(
-      'beforeend',
-      btn('thread-open', 'Open', { id: openRoomId, className: 'toast-open' }),
-    );
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.replaceChildren();
-  }, 5500);
+const showNotice = createNotices(toast);
+function notice(text: string, openRoomId?: string, kind: NoticeKind = 'done') {
+  showNotice({ kind, text, openId: openRoomId });
 }
 
 async function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
@@ -924,7 +915,8 @@ async function askForDraft(roomId: string, text: string) {
   const agentId = room?.agentIds[0];
   if (!room || !agentId) throw new Error('This conversation no longer exists.');
   openRoom(roomId);
-  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  if (ui.busy.has(roomId))
+    return notice('A reply is still being written. Try again soon.', undefined, 'info');
   await commit((s) => core.addMessage(s, roomId, { role: 'user', text: text.slice(0, 12000) }));
   render();
   await requestReplies(roomId, [agentId]);
@@ -1095,6 +1087,7 @@ function threadContext(): ThreadContext {
     notice,
     notify: inform,
     badge: unreadBadge,
+    replied: showNotice,
     informs,
     render,
     go,
@@ -1106,7 +1099,7 @@ async function billingAction(action: string, id: string): Promise<void> {
     await cloud.pay('checkout', id === 'ultimate' ? 'ultimate' : 'premium');
   else await cloud.pay(action === 'billing-credits' ? 'credits' : 'portal');
   close();
-  notice('Finish in your browser.');
+  notice('Finish in your browser.', undefined, 'info');
 }
 function modal(title: string, body: string) {
   if (!dialog.open) {
@@ -1141,7 +1134,7 @@ function fail(err: unknown) {
     const box = requiredElement<HTMLElement>('#dialog-error');
     box.textContent = message;
     box.hidden = false;
-  } else notice(message);
+  } else notice(message, undefined, 'error');
 }
 // Replacing a button between press and release would lose the click.
 let pressed = false;
@@ -1407,7 +1400,7 @@ async function saveToMemory(messageId: string) {
   const roomId = ui.roomId;
   const id = 'message-' + messageId;
   if (core.assistantOf(store.current).memory.some((note) => note.id === id)) {
-    notice('Already in memory.');
+    notice('Already in memory.', undefined, 'info');
     return;
   }
   const long = text.length > 600;
@@ -1701,6 +1694,8 @@ async function requestReply(
       if (skipped)
         notice(
           `${skipped} ${skipped === 1 ? 'change did' : 'changes did'} not fit, because the document is different there now.`,
+          undefined,
+          'info',
         );
     }
     const written = await makeFiles(roomId, editing ? editing.rest(reply.text) : reply.text);
@@ -1803,8 +1798,10 @@ async function requestReply(
     // After reading a document, looking for the service waits for a click too.
     if (linked.connect && from === 'here' && !meeting && !sources.length)
       connects.start(roomId, id, linked.connect);
-    if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
-    if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
+    if (prepared.invalid)
+      notice('The mail or event was not complete. Ask for it once more.', undefined, 'error');
+    if (invalid || repeated.invalid)
+      notice('Nothing was added. Say the day and time once more.', undefined, 'error');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
   } finally {
@@ -2046,6 +2043,7 @@ async function runAutomation(id: string, scheduled: boolean, stay = false) {
             ? `${item.title} waits for your approval.`
             : `${item.title} is ready.`,
         roomId,
+        failed ? 'error' : waits ? 'info' : 'done',
       );
   } finally {
     runningAutomations.delete(id);
@@ -2120,7 +2118,7 @@ async function runBlocks(item: core.Automation, flow: core.Block[], roomId: stri
       addTask: (title) =>
         commit((s) => core.addTask(s, { id: core.newId(), title, agentId: item.agentId })),
       async notify(body) {
-        notice(body, roomId);
+        notice(body, roomId, 'info');
         if (native)
           await inform({
             reminderId: `room:${roomId}:${core.newId()}`,
@@ -2474,7 +2472,7 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
   }
   const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
   if (ui.busy.has(roomId)) {
-    notice('Please wait for the current response.');
+    notice('Please wait for the current response.', undefined, 'info');
     return;
   }
   const files = await shelf.ready(roomId);
@@ -2690,7 +2688,11 @@ async function handleAction(
       break;
     case 'call-start':
       if (meetings?.recording)
-        return notice('Stop the meeting recording first, or the call ends up in it.');
+        return notice(
+          'Stop the meeting recording first, or the call ends up in it.',
+          undefined,
+          'info',
+        );
       // A dictation in progress gives up the microphone.
       voiceEscape();
       calls.start(ui.roomId, ui.speaker);
@@ -2809,13 +2811,14 @@ async function handleAction(
       break;
     }
     case 'web-open':
-      if (!webPane) return notice('Open the desktop app to use the browser.');
+      if (!webPane) return notice('Open the desktop app to use the browser.', undefined, 'info');
       await webPane.open();
       break;
     case 'composer-cloud': {
       if (cloud.view.plan === 'basic')
         return modal('Maxelle Premium', premiumDialog(native ? cloud.view : undefined));
-      if (!hasCloudComputer()) return notice('Sign in under Settings, Account and sync.');
+      if (!hasCloudComputer())
+        return notice('Sign in under Settings, Account and sync.', undefined, 'info');
       const draft = id === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
       setDraft(id, `Use the cloud computer: ${draft}`);
       break;
@@ -2854,7 +2857,7 @@ async function handleAction(
       const title = draftOf(form).replace(/\s+/g, ' ').slice(0, 240);
       if (title) recordEditor('task', '', { title });
       else {
-        notice('Write something first.');
+        notice('Write something first.', undefined, 'info');
         form?.querySelector('textarea')?.focus();
       }
       break;
@@ -3482,7 +3485,7 @@ async function init() {
     try {
       ui.hasKey = (await providerStatus()).hasKey;
     } catch (err) {
-      notice(messageText(err));
+      notice(messageText(err), undefined, 'error');
     }
   }
   render();
