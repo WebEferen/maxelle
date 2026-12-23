@@ -8,6 +8,12 @@ import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeFileAsks } from './file-asks.js';
 import { decodeDocuments } from './documents.js';
+import {
+  decodeMeetingOffer,
+  decodeMeetings,
+  meetingLink,
+  type MessageMeeting,
+} from './meetings.js';
 import { decodeMindAsks, decodeMinds } from './mind-share.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeFlow } from './flow.js';
@@ -210,6 +216,12 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
+function meeting(value: unknown): MessageMeeting {
+  const v = object(value, 'message.meeting');
+  if (v.state !== 'offered' && v.state !== 'started' && v.state !== 'dismissed')
+    return invalid('message.meeting');
+  return { state: v.state, ...decodeMeetingOffer(v) };
+}
 export function parseFiles(value: unknown): MessageFile[] {
   const files = list(
     value,
@@ -259,6 +271,7 @@ function message(value: unknown): Message {
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
+    ...(v.meeting === undefined ? {} : { meeting: meeting(v.meeting) }),
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
@@ -346,6 +359,7 @@ function event(value: unknown): CalendarEvent {
     start,
     end,
     reminderAt: optionalString(v.reminderAt, instant),
+    ...(typeof v.link === 'string' && meetingLink(v.link) ? { link: meetingLink(v.link) } : {}),
   };
 }
 function receipt(value: unknown): TaskEvidence {
@@ -459,6 +473,7 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(v.mindAsks === undefined ? {} : { mindAsks: decodeMindAsks(v.mindAsks) }),
     ...(v.fileAsks === undefined ? {} : { fileAsks: decodeFileAsks(v.fileAsks) }),
     ...(v.documents === undefined ? {} : { documents: decodeDocuments(v.documents) }),
+    ...(v.meetings === undefined ? {} : { meetings: decodeMeetings(v.meetings) }),
     ...(v.automations === undefined
       ? {}
       : {

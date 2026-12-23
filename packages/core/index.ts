@@ -48,6 +48,8 @@ export * from './mind.js';
 export * from './mind-share.js';
 export * from './file-asks.js';
 export * from './documents.js';
+export * from './meetings.js';
+import { meetingLink } from './meetings.js';
 export * from './document-edits.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
@@ -431,12 +433,16 @@ function eventValues(input: EventInput): Omit<CalendarEvent, 'id'> {
   const start = clock(input.start, true);
   const end = clock(input.end, true);
   if (end <= start) throw new Error('The event must end after it starts on the same day.');
+  const link = input.link?.trim() ? meetingLink(input.link) : '';
+  if (input.link?.trim() && !link)
+    throw new Error('The meeting link has to be a Google Meet, Zoom or Teams address.');
   return {
     title: text(input.title, 'Event', 500, true),
     date: dateValue(input.date, true),
     start,
     end,
     reminderAt: reminder(input.reminderAt),
+    ...(link ? { link } : {}),
   };
 }
 

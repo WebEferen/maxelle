@@ -1,4 +1,5 @@
 import type { WorkDocument } from './documents.js';
+import type { Meeting, MessageMeeting } from './meetings.js';
 import type { Proactive } from './proactive.js';
 import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
@@ -81,6 +82,7 @@ export interface Message {
   memory?: MessageMemory;
   automation?: MessageAutomation;
   connect?: MessageConnect;
+  meeting?: MessageMeeting;
   act?: MessageAct;
   files?: MessageFile[];
   work?: MessageWork;
@@ -126,6 +128,8 @@ export interface CalendarEvent {
   start: string;
   end: string;
   reminderAt: string;
+  /** Where the meeting happens, when it is a Meet, Zoom or Teams one. */
+  link?: string;
 }
 export interface Workspace {
   version: 1;
@@ -151,6 +155,8 @@ export interface Workspace {
   fileAsks?: FileAsk[];
   /** Documents on this computer. They do not travel to other ones yet. */
   documents?: WorkDocument[];
+  /** Notes of meetings. They do not travel to other computers, their transcripts never do. */
+  meetings?: Meeting[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
 /** A computer of the person. */
