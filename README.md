@@ -186,7 +186,7 @@ npm run ios -w @maxelle/mobile       # or: npm run android -w @maxelle/mobile
 npm run web -w @maxelle/mobile       # a preview in the browser: not encrypted, no reminders
 ```
 
-`npm test` covers its logic and renders its screens. Signing in needs a Clerk OAuth client for the phone, set as `mobileClient` in [`packages/sync/cloud.ts`](packages/sync/cloud.ts).
+`npm test` covers its logic and renders its screens. Signing in uses the addresses and the public key in [`packages/sync/cloud.ts`](packages/sync/cloud.ts).
 
 ### Before you send a change
 

@@ -1,3 +1,5 @@
+import { emailSignIn } from '../../packages/sync/cloud.ts';
+
 export interface Page {
   path: string;
   name: string;
@@ -85,10 +87,12 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'An account and syncing',
-          'Both are optional. When you sign in, we process your email address, the name you give and technical data about the sign-in. Clerk runs the sign-in for us.',
-          'Your conversations, tasks, calendar, agents, automations and profile are then encrypted on your device and copied to our database in Frankfurt, run by Neon and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. API keys for models are part of the encrypted copy unless you turn that off in Settings. A copy of what Maxelle learned about you (memory notes, routines and habits) is part of it too, so your phone can show it to you. Connections and their keys stay on your computer.',
+          emailSignIn
+            ? 'Both are optional. You sign in with Google, GitHub or a code we email you. When you do, we process your email address, the name you give and technical data about the sign-in. Supabase runs the sign-in for us, and Send.io delivers the email with the code.'
+            : 'Both are optional. You sign in with Google or GitHub. When you do, we process your email address, the name you give and technical data about the sign-in. Supabase runs the sign-in for us.',
+          'Your conversations, tasks, calendar, agents, automations and profile are then encrypted on your device and copied to our database in Frankfurt, run by Supabase and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. API keys for models are part of the encrypted copy unless you turn that off in Settings. A copy of what Maxelle learned about you (memory notes, routines and habits) is part of it too, so your phone can show it to you. Connections and their keys stay on your computer.',
           'When you add a webhook while signed in, other services send its events to an address at maxelle.ai. We encrypt each event for your computer as it arrives, keep it until your computer takes it or for 3 days, and cannot read it afterwards.',
-          'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. To delete the sign-in as well, write to us. Clerk, Neon and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
+          'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. Delete account there removes your sign-in too; records of purchases stay as described below. Supabase and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
         ],
         [
           'The cloud computer',
