@@ -79,7 +79,8 @@ setInterval(() => {}, 1000);`,
 
 test('output is bounded and plain', async () => {
   const flood = await runOnce(
-    spec(`process.stdout.write('start\\n' + 'x'.repeat(3e6) + '\\nthe end')`),
+    (output) =>
+      supervise(spec(`process.stdout.write('start\\n' + 'x'.repeat(3e6) + '\\nthe end')`), output),
     new AbortController().signal,
     20_000,
   );
@@ -95,7 +96,7 @@ test('output is bounded and plain', async () => {
     'ok\n90%\nlink!',
   );
   const slow = await runOnce(
-    spec('setInterval(() => {}, 1000)'),
+    (output) => supervise(spec('setInterval(() => {}, 1000)'), output),
     new AbortController().signal,
     200,
   );

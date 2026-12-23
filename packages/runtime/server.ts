@@ -183,6 +183,7 @@ const code = createCode({
   reply: (input, tools, signal, onText, onThought) =>
     modelReply(input, { tools, signal }, onText, undefined, onThought),
   attach: (input) => files.attach(input),
+  cloud: { socket: () => cloud.code(), hold: () => cloud.hold(), view: () => cloud.view() },
 });
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {

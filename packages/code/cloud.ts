@@ -1,0 +1,354 @@
+// Code in the cloud computer. The copy on this computer stays the one that is read, reviewed and
+// accepted. The cloud computer gets what a command needs and gives back what the command changed.
+import { createHash } from 'node:crypto';
+import { chmod, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { isObject, type JsonObject } from '../integrations/contracts.js';
+import { isRepository, skipped, sourceFiles, type Copy } from './copy.js';
+import { cleanPath, isSecretPath, realWithin, Refused } from './paths.js';
+import type { Supervised } from './processes.js';
+import type { CodeCloudOutline } from './types.js';
+
+/** The cloud computer as Code needs it. */
+export interface CodeCloud {
+  /** Starts the computer when it is off and opens the socket for Code. */
+  socket(): Promise<WebSocket>;
+  /** Keeps its hours running while something is under way. */
+  hold(): () => void;
+  view(): { state: 'off' | 'starting' | 'on'; secondsLeft: number };
+}
+
+export const cloudLimits = { file: 5 * 1024 * 1024, total: 100 * 1024 * 1024, files: 20_000 };
+const chunk = 120_000;
+const answerMs = 60_000;
+const gone = 'The cloud computer was turned off.';
+const hashOf = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+
+export interface Remote {
+  exists: boolean;
+  files: Map<string, { hash: string; size: number; exec: boolean }>;
+  links: Set<string>;
+}
+export interface CloudLink {
+  network: boolean;
+  readonly closed: boolean;
+  list(chat: string): Promise<Remote>;
+  put(chat: string, path: string, data: Buffer, exec: boolean): Promise<void>;
+  delete(chat: string, path: string): Promise<void>;
+  get(chat: string, path: string, size: number): Promise<Buffer>;
+  remove(chat: string): Promise<void>;
+  run(
+    chat: string,
+    command: { argv: string[]; network: boolean; ci: boolean },
+    output: (text: string) => void,
+  ): Supervised;
+  close(): void;
+}
+
+/** Everything that arrives here comes from the cloud computer and is checked before use. */
+export async function openLink(socket: WebSocket): Promise<CloudLink> {
+  interface Waiter {
+    resolve(value: unknown): void;
+    reject(error: Error): void;
+    output?: (text: string) => void;
+  }
+  const waiting = new Map<number, Waiter>();
+  let next = 0;
+  let closed = false;
+  let hello!: { network: boolean };
+  await new Promise<void>((resolve, reject) => {
+    const late = setTimeout(() => socket.close(), answerMs);
+    const failed = () => {
+      closed = true;
+      clearTimeout(late);
+      // The program inside a computer that was not updated knows nothing of Code.
+      reject(new Refused('The cloud computer cannot run code. Turn it off and on to update it.'));
+      for (const waiter of waiting.values()) waiter.reject(new Refused(gone));
+      waiting.clear();
+    };
+    socket.addEventListener('close', failed);
+    socket.addEventListener('error', () => socket.close());
+    socket.addEventListener('message', ({ data }) => {
+      let message: unknown;
+      try {
+        message = JSON.parse(String(data));
+      } catch {
+        return socket.close();
+      }
+      if (!isObject(message)) return;
+      if (isObject(message.hello) && message.hello.version === 1) {
+        hello = { network: message.hello.network === true };
+        clearTimeout(late);
+        return resolve();
+      }
+      const waiter = waiting.get(Number(message.id));
+      if (!waiter) return;
+      if (typeof message.out === 'string') return waiter.output?.(message.out.slice(0, 64_000));
+      waiting.delete(Number(message.id));
+      if (typeof message.error === 'string')
+        waiter.reject(new Refused(message.error.slice(0, 300)));
+      else waiter.resolve(message.ok);
+    });
+  });
+
+  function call(op: string, body: JsonObject, output?: (text: string) => void, ms = answerMs) {
+    const id = ++next;
+    const answer = new Promise<unknown>((resolve, reject) => {
+      if (closed) return reject(new Refused(gone));
+      const late = ms
+        ? setTimeout(() => {
+            waiting.delete(id);
+            reject(new Refused('The cloud computer does not answer.'));
+            socket.close();
+          }, ms)
+        : undefined;
+      waiting.set(id, {
+        resolve: (value) => (clearTimeout(late), resolve(value)),
+        reject: (error) => (clearTimeout(late), reject(error)),
+        ...(output ? { output } : {}),
+      });
+      socket.send(JSON.stringify({ ...body, id, op }));
+    });
+    return { id, answer };
+  }
+  const ask = (op: string, body: JsonObject) => call(op, body).answer;
+  const broken = () => new Refused('The cloud computer did not answer properly.');
+
+  return {
+    ...hello,
+    get closed() {
+      return closed;
+    },
+    async list(chat) {
+      const found = await ask('list', { chat });
+      if (!isObject(found) || !Array.isArray(found.files) || !Array.isArray(found.links))
+        throw broken();
+      if (found.more || found.files.length > cloudLimits.files)
+        throw new Refused('There are too many files in the cloud computer to bring back.');
+      const files: Remote['files'] = new Map();
+      for (const entry of found.files) {
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string') throw broken();
+        const [path, hash, size, exec] = entry;
+        if (typeof size !== 'number' || !(size >= 0)) throw broken();
+        files.set(path, { hash: String(hash), size, exec: exec === true });
+      }
+      return {
+        exists: found.exists === true,
+        files,
+        links: new Set(found.links.map(String)),
+      };
+    },
+    async put(chat, path, data, exec) {
+      let at = 0;
+      do {
+        await ask('put', {
+          chat,
+          path,
+          data: data.subarray(at, at + chunk).toString('base64'),
+          first: at === 0,
+          exec,
+        });
+        at += chunk;
+      } while (at < data.length);
+    },
+    delete: async (chat, path) => void (await ask('delete', { chat, path })),
+    async get(chat, path, size) {
+      const parts: Buffer[] = [];
+      let at = 0;
+      while (at < size) {
+        const got = await ask('get', { chat, path, offset: at });
+        if (!isObject(got) || typeof got.data !== 'string') throw broken();
+        const part = Buffer.from(got.data, 'base64');
+        if (!part.length || at + part.length > size) break;
+        parts.push(part);
+        at += part.length;
+      }
+      return Buffer.concat(parts);
+    },
+    remove: async (chat) => void (await ask('remove', { chat })),
+    run(chat, command, output) {
+      const { id, answer } = call('run', { chat, ...command }, output, 0);
+      const exited = answer.then(
+        (ok) => (isObject(ok) && Number.isInteger(ok.code) ? (ok.code as number) : 1),
+        (error: unknown) => {
+          output((error instanceof Error ? error.message : gone) + '\n');
+          return 143;
+        },
+      );
+      return {
+        exited,
+        stop: () => void call('kill', { run: id }).answer.catch(() => {}),
+      };
+    },
+    close: () => socket.close(),
+  };
+}
+
+/** What the copy of a chat and its place in the cloud computer last agreed on. */
+export interface Agreed {
+  files: Record<string, string>;
+  /** Too large to travel, so neither side touches the other's. */
+  left: string[];
+}
+
+export async function readAgreed(taskDir: string): Promise<Agreed> {
+  try {
+    return JSON.parse(await readFile(join(taskDir, 'cloud.json'), 'utf8')) as Agreed;
+  } catch {
+    return { files: {}, left: [] };
+  }
+}
+const keep = (taskDir: string, agreed: Agreed) =>
+  writeFile(join(taskDir, 'cloud.json'), JSON.stringify(agreed), { mode: 0o600 });
+
+/** Sends what differs. Says when the computer had lost what was there before. */
+export async function push(
+  link: CloudLink,
+  copy: Copy,
+  taskDir: string,
+  chat: string,
+): Promise<{ first: boolean; reset: boolean; count: number; left: string[] }> {
+  const agreed = await readAgreed(taskDir);
+  const remote = await link.list(chat);
+  const reset = !remote.exists && Object.keys(agreed.files).length > 0;
+  const files: Agreed['files'] = {};
+  const left: string[] = [];
+  let total = 0;
+  const sending = new Set<Promise<void>>();
+  for (const path of await copy.files()) {
+    // The copy was made without them. Something may have written one into it since.
+    if (skipped(path)) continue;
+    const full = join(copy.dir, path);
+    const found = await lstat(full).catch(() => null);
+    // Links stay here.
+    if (!found?.isFile()) continue;
+    if (found.size > cloudLimits.file) {
+      left.push(path);
+      continue;
+    }
+    total += found.size;
+    if (total > cloudLimits.total)
+      throw new Refused('This project is too large for the cloud computer.');
+    const data = await readFile(full);
+    const hash = hashOf(data);
+    files[path] = hash;
+    if (remote.files.get(path)?.hash === hash) continue;
+    const sent = link.put(chat, path, data, (found.mode & 0o100) !== 0);
+    sending.add(sent);
+    void sent.then(
+      () => sending.delete(sent),
+      () => {},
+    );
+    // A few at a time, so a large project does not wait for every answer.
+    if (sending.size >= 16) await Promise.race(sending);
+  }
+  await Promise.all(sending);
+  // Only what was sent before: what commands made there is theirs until it comes back.
+  for (const path of Object.keys(agreed.files))
+    if (!(path in files) && remote.files.has(path)) await link.delete(chat, path);
+  await keep(taskDir, { files, left });
+  const first = !Object.keys(agreed.files).length;
+  return { first, reset, count: Object.keys(files).length, left };
+}
+
+/** A path the cloud computer named, or nothing when it may not be written here. */
+function accepted(path: string): boolean {
+  try {
+    return cleanPath(path) === path && !skipped(path) && !isSecretPath(path);
+  } catch {
+    return false;
+  }
+}
+
+/** A file of the copy, reached through no link. */
+async function target(copy: Copy, path: string): Promise<string> {
+  const root = await realWithin(copy.dir, copy.dir);
+  const full = join(root, path);
+  if ((await realWithin(copy.dir, dirname(full))) !== dirname(full))
+    throw new Refused('A link is in the way.');
+  return full;
+}
+
+/** Brings back what commands changed there, into the copy and nowhere else. */
+export async function pull(
+  link: CloudLink,
+  copy: Copy,
+  taskDir: string,
+  chat: string,
+): Promise<{ left: string[] }> {
+  const agreed = await readAgreed(taskDir);
+  const remote = await link.list(chat);
+  if (!remote.exists) return { left: [] };
+  const changed = [...remote.files].filter(
+    ([path, { hash }]) => agreed.files[path] !== hash && !agreed.left.includes(path),
+  );
+  const left: string[] = [];
+  const wanted: typeof changed = [];
+  for (const entry of changed) {
+    if (!accepted(entry[0])) continue;
+    // Git refuses to judge a path behind a link, and nothing is written there anyway.
+    if (await target(copy, entry[0]).then(Boolean, () => false)) wanted.push(entry);
+    else left.push(entry[0]);
+  }
+  // What was sent may change, also when it is committed in spite of the rules.
+  const ignored = await copy.ignored(
+    wanted.map(([path]) => path).filter((path) => !(path in agreed.files)),
+  );
+  let total = 0;
+  for (const [path, { size, hash, exec }] of wanted) {
+    if (ignored.has(path)) continue;
+    total += size;
+    if (size > cloudLimits.file || total > cloudLimits.total) {
+      left.push(path);
+      continue;
+    }
+    const data = await link.get(chat, path, size);
+    if (hashOf(data) !== hash) continue;
+    try {
+      const full = await target(copy, path);
+      const found = await lstat(full).catch(() => null);
+      // A link of the project stays a link, and a folder a folder.
+      if (found && !found.isFile()) continue;
+      await mkdir(dirname(full), { recursive: true });
+      await writeFile(full, data);
+      await chmod(full, exec ? 0o755 : 0o644);
+      agreed.files[path] = hash;
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      left.push(path);
+    }
+  }
+  for (const path of Object.keys(agreed.files)) {
+    if (remote.files.has(path) || remote.links.has(path) || !accepted(path)) continue;
+    const full = await target(copy, path).catch(() => '');
+    if (full && (await lstat(full).catch(() => null))?.isFile()) await rm(full);
+    delete agreed.files[path];
+  }
+  await keep(taskDir, agreed);
+  return { left };
+}
+
+/** What a first upload of this project would take, and what stays here. */
+export async function outline(project: string, scratch: string): Promise<CodeCloudOutline> {
+  const repo = await isRepository(project);
+  const found: CodeCloudOutline = { files: 0, bytes: 0, secrets: [], large: [], links: 0 };
+  for (const path of new Set(await sourceFiles(project, repo, scratch))) {
+    if (path.endsWith('/')) continue;
+    if (isSecretPath(path)) {
+      found.secrets.push(path);
+      continue;
+    }
+    if (skipped(path)) continue;
+    const about = await lstat(join(project, path)).catch(() => null);
+    if (about?.isSymbolicLink()) found.links++;
+    if (!about?.isFile()) continue;
+    if (about.size > cloudLimits.file) found.large.push(path);
+    else {
+      found.files++;
+      found.bytes += about.size;
+    }
+  }
+  found.secrets = found.secrets.slice(0, 8);
+  found.large = found.large.slice(0, 8);
+  return found;
+}

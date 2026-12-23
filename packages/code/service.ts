@@ -17,6 +17,7 @@ import {
   splitCommand,
   type Rule,
 } from './commands.js';
+import { openLink, outline, pull, push, type CloudLink, type CodeCloud } from './cloud.js';
 import { clearCopy, createCopy, openCopy, type Copy } from './copy.js';
 import { git } from './git.js';
 import { Refused, within } from './paths.js';
@@ -26,6 +27,7 @@ import {
   supervise,
   tail,
   type Spawn,
+  type Start,
   type Supervised,
 } from './processes.js';
 import { cleanEnvironment, findProgram, profile, sandboxed, sandboxProgram } from './sandbox.js';
@@ -40,6 +42,7 @@ import type {
   CodeFile,
   CodeGoal,
   CodeMessage,
+  CodePlace,
   CodeProcess,
   CodeState,
   CodeTodo,
@@ -62,6 +65,8 @@ export interface CodeOptions {
   /** Puts what attached files say into the messages that came with them. */
   attach?: (input: JsonObject) => Promise<JsonObject>;
   sandbox?: boolean;
+  /** The person's cloud computer, where the app has one. */
+  cloud?: CodeCloud;
   /** A minute of the time limit, shorter in tests. */
   minute?: number;
 }
@@ -74,13 +79,15 @@ interface Project {
   rules: Rule[];
   agent: string;
   instructions: string;
+  where?: CodePlace;
+  cloud?: boolean;
 }
 /** Its messages are in a file of their own, so a step of one chat does not rewrite them all. */
 interface Chat {
   id: string;
   project: string;
   title: string;
-  where: 'here';
+  where: CodePlace;
   agent: string;
   agentName: string;
   instructions: string;
@@ -282,6 +289,7 @@ export function createCode({
   reply,
   attach,
   sandbox = sandboxed(),
+  cloud,
   minute = 60_000,
 }: CodeOptions) {
   mkdirSync(join(dir, 'tasks'), { recursive: true, mode: 0o700 });
@@ -289,6 +297,8 @@ export function createCode({
   let projects: Project[] = [];
   let chats: Chat[] = [];
   let todos: Todo[] = [];
+  /** Removed chats whose files are still in the cloud computer. */
+  let gone: string[] = [];
   const talks = new Map<string, CodeMessage[]>();
   const taskDir = (id: string) => join(dir, 'tasks', id);
   const talkFile = (id: string) => join(taskDir(id), 'messages.json');
@@ -312,7 +322,7 @@ export function createCode({
     mkdirSync(taskDir(id), { recursive: true, mode: 0o700 });
     write(talkFile(id), talkOf(id));
   };
-  const save = () => write(file, { version: 2, projects, chats, todos });
+  const save = () => write(file, { version: 2, projects, chats, todos, gone });
 
   /** Each task of before becomes a chat: the goal, then what was said and done about it. */
   function migrate(tasks: readonly OldTask[]): void {
@@ -370,8 +380,9 @@ export function createCode({
       chats: Chat[];
       todos: Todo[];
       tasks: OldTask[];
+      gone?: string[];
     };
-    if (stored.version === 2) ({ projects, chats, todos } = stored);
+    if (stored.version === 2) ({ projects, chats, todos, gone = [] } = stored);
     else {
       // Kept as it was, so nothing of before can be lost.
       writeFileSync(join(dir, 'state.v1.json'), text, { mode: 0o600 });
@@ -508,6 +519,112 @@ export function createCode({
     return { command: sandboxProgram, args: ['-p', walls, program, ...args], cwd: copy.dir, env };
   }
 
+  let link: CloudLink | undefined;
+  let linking: Promise<CloudLink> | undefined;
+
+  /** Files of removed chats go when the computer runs anyway, so removing costs no hours. */
+  async function forget(): Promise<void> {
+    for (const id of [...gone]) {
+      if (!link || link.closed) return;
+      await link.remove(id);
+      gone = gone.filter((entry) => entry !== id);
+      save();
+    }
+  }
+
+  function linkOf(): Promise<CloudLink> {
+    if (link && !link.closed) return Promise.resolve(link);
+    linking ??= (async () => {
+      try {
+        if (!cloud) throw new Refused('This app has no cloud computer.');
+        link = await openLink(await cloud.socket());
+        void forget().catch(() => {});
+        return link;
+      } catch (error) {
+        // Out of hours, offline and the like are said as the service says them.
+        if (error instanceof ApiError) throw new Refused(error.message);
+        throw error;
+      }
+    })().finally(() => (linking = undefined));
+    return linking;
+  }
+
+  const note = (chat: Chat, text: string) => {
+    const message = runs.get(chat.id)?.message;
+    if (!message || message.notes?.includes(text)) return;
+    message.notes = [...(message.notes ?? []), text];
+    saveTalk(chat.id);
+    touch(chat);
+  };
+  const leftThere = (chat: Chat, left: string[]) => {
+    if (left.length)
+      note(chat, `Not copied between this computer and the cloud: ${left.slice(0, 6).join(', ')}.`);
+  };
+
+  /** Brings back what commands changed there, then sends what changed here. */
+  const sync = (chat: Chat, to: CloudLink): Promise<void> =>
+    alone(chat.id, async (copy) => {
+      const dir = taskDir(chat.id);
+      leftThere(chat, (await pull(to, copy, dir, chat.id)).left);
+      const { first, reset, count, left } = await push(to, copy, dir, chat.id);
+      changed.delete(chat.id);
+      if (reset) step(chat, 'The cloud computer was reset, so the copy was sent again');
+      if (!first) return leftThere(chat, left);
+      step(chat, `Sent ${count} files to your cloud computer`);
+      note(
+        chat,
+        'Not sent to the cloud computer: files your ignore rules name, files with secrets and keys, installed packages and the git history.',
+      );
+      leftThere(chat, left);
+    });
+
+  /** Where a command of this chat starts, with its files in place. */
+  async function place(chat: Chat, argv: string[], network: boolean, ci: boolean): Promise<Start> {
+    if (chat.where === 'here') {
+      const spec = await spawnOf(chat, argv, network, ci ? { CI: '1' } : {});
+      return (output) => supervise(spec, output);
+    }
+    const to = await linkOf();
+    if (network && !to.network)
+      throw new Refused('Commands cannot get the network on the cloud computer.');
+    await sync(chat, to);
+    return (output) => {
+      const child = to.run(chat.id, { argv, network, ci }, output);
+      return {
+        stop: child.stop,
+        exited: child.exited.then(async (code) => {
+          if (closed) return code;
+          try {
+            await alone(chat.id, async (copy) =>
+              leftThere(chat, (await pull(to, copy, taskDir(chat.id), chat.id)).left),
+            );
+          } catch (error) {
+            output(
+              `${error instanceof Refused ? error.message : 'The changes could not be brought back.'}\n`,
+            );
+          }
+          return code;
+        }),
+      };
+    };
+  }
+
+  /** Keeps the hours of the cloud computer running while this is under way. */
+  async function holding<T>(chat: Chat, work: () => Promise<T>): Promise<T> {
+    const release = chat.where === 'cloud' ? cloud?.hold() : undefined;
+    try {
+      return await work();
+    } finally {
+      release?.();
+    }
+  }
+
+  /** A program that runs there reads the files, so they follow what changes here. */
+  async function follow(chat: Chat): Promise<void> {
+    if (!link || link.closed || !running((info) => info.chat === chat.id).length) return;
+    await sync(chat, link).catch(() => {});
+  }
+
   function question(chat: Chat, run: Run, ask: Omit<CodeAsk, 'id'>): Promise<string> {
     run.abort.signal.throwIfAborted();
     return new Promise((resolve, reject) => {
@@ -548,20 +665,24 @@ export function createCode({
     const copy = await copyOf(chat.id);
     const verdict = judge(argv, copy.dir, wantsNetwork);
     if (verdict.refused) throw new Refused(verdict.refused);
-    // Inside the sandbox nothing outside can be deleted, so asking would promise what cannot happen.
-    if (sandbox && verdict.always.includes(deletesOutside))
+    const away = chat.where === 'cloud';
+    const walled = away || sandbox;
+    // Inside the walls nothing outside can be deleted, so asking would promise what cannot happen.
+    if (walled && verdict.always.includes(deletesOutside))
       throw new Refused('Commands cannot delete or move anything outside the copy.');
     const always = verdict.always.length > 0;
-    if (sandbox && !always && (chosen || project.rules.some((rule) => matches(rule, argv))))
+    if (walled && !always && (chosen || project.rules.some((rule) => matches(rule, argv))))
       return false;
-    const remember = sandbox && !always && !!verdict.rule;
+    const remember = walled && !always && !!verdict.rule;
     const answer = await question(chat, run, {
       kind: 'command',
       text: always
         ? `${verdict.always.join(' ')} It runs only if you say yes, this time.`
-        : sandbox
-          ? 'It can write only in the copy and has no network.'
-          : 'On this system it runs without a sandbox, with your rights.',
+        : away
+          ? 'It runs in your cloud computer and has no network.'
+          : sandbox
+            ? 'It can write only in the copy and has no network.'
+            : 'On this system it runs without a sandbox, with your rights.',
       command: showCommand(argv),
       ...(remember ? { remember } : {}),
     });
@@ -573,13 +694,14 @@ export function createCode({
   }
 
   async function execute(chat: Chat, run: Run, argv: string[], network: boolean, seconds: number) {
-    const spec = await spawnOf(chat, argv, network, { CI: '1' });
-    const result = await runOnce(spec, run.abort.signal, seconds * 1000);
+    const result = await holding(chat, async () =>
+      runOnce(await place(chat, argv, network, true), run.abort.signal, seconds * 1000),
+    );
     changed.delete(chat.id);
     return result;
   }
 
-  function launch(chat: Chat, name: string, argv: string[], network: boolean, spec: Spawn) {
+  function launch(chat: Chat, name: string, argv: string[], network: boolean, start: Start) {
     const id = randomUUID();
     const output = tail();
     const info: CodeProcess = {
@@ -593,12 +715,14 @@ export function createCode({
       output: '',
     };
     let seen = '';
-    const child = supervise(spec, (more) => {
+    const child = start((more) => {
       output.add(more);
-      if (info.url) return;
+      if (info.url || info.elsewhere) return;
       seen = (seen + more).slice(-2000);
       const url = localAddress(output.text(2000)) ?? localAddress(seen);
-      if (url) info.url = url;
+      // An address of the cloud computer would open something else here.
+      if (url && chat.where === 'cloud') info.elsewhere = true;
+      else if (url) info.url = url;
     });
     void child.exited.then((code) => {
       info.state = 'exited';
@@ -661,13 +785,15 @@ export function createCode({
     if (running((info) => info.project === chat.project).length >= 5)
       throw new Refused('Five processes are running. Stop one first.');
     const online = await permit(chat, run, argv, network);
-    const spec = await spawnOf(chat, argv, online);
-    run.abort.signal.throwIfAborted();
-    const entry = launch(chat, name, argv, online, spec);
-    step(chat, `Started ${name}`);
-    // Long enough to see whether it came up.
-    await Promise.race([entry.child.exited, new Promise((resolve) => setTimeout(resolve, 1500))]);
-    return entry;
+    return holding(chat, async () => {
+      const start = await place(chat, argv, online, false);
+      run.abort.signal.throwIfAborted();
+      const entry = launch(chat, name, argv, online, start);
+      step(chat, `Started ${name}`);
+      // Long enough to see whether it came up.
+      await Promise.race([entry.child.exited, new Promise((resolve) => setTimeout(resolve, 1500))]);
+      return entry;
+    });
   }
 
   /** A script of the project, run in a copy like any other command, with no model. */
@@ -698,7 +824,10 @@ export function createCode({
     return {
       copy,
       step: (label) => step(chat, label),
-      changed: () => void changed.delete(chat.id),
+      changed: () => {
+        changed.delete(chat.id);
+        if (chat.where === 'cloud') void follow(chat);
+      },
       plan: (plan) => {
         if (!run.message) return;
         run.message.plan = plan;
@@ -738,6 +867,7 @@ export function createCode({
           projectOf(chat.project).path,
           taskDir(chat.id),
           `maxelle-${chat.id.slice(0, 8)}`,
+          chat.where === 'here',
         );
         if (made.notes.length) message.notes = made.notes;
         copies.set(chat.id, Promise.resolve(made.copy));
@@ -752,7 +882,7 @@ export function createCode({
       if ((await copy.changes()).every(({ state }) => state === 'accepted')) {
         // Not under a running program, which reads them.
         const idle = !running((info) => info.chat === chat.id).length;
-        const { files, packages } = await copy.refresh(idle);
+        const { files, packages } = await copy.refresh(idle && chat.where === 'here');
         if (files) step(chat, 'Brought the copy up to date with your files');
         if (packages) step(chat, 'Refreshed the installed packages');
       }
@@ -786,6 +916,9 @@ export function createCode({
       chat.instructions,
       own ? `The person's instructions for this project:\n${own}` : '',
       rules,
+      chat.where === 'cloud'
+        ? 'Commands run on Linux in the person’s cloud computer. Installed packages are not there until a command installs them, which needs the network.'
+        : '',
       goal ? goalRules : askRules,
       held.length
         ? `The copy already holds changes that wait for the person, in: ${held.join(', ')}.`
@@ -827,6 +960,7 @@ export function createCode({
   }
 
   async function settle(chat: Chat, run: Run): Promise<void> {
+    if (chat.where === 'cloud') await follow(chat);
     changed.delete(chat.id);
     const changes = await alone(chat.id, (copy) => copy.changes());
     run.abort.signal.throwIfAborted();
@@ -1071,6 +1205,10 @@ export function createCode({
       () => {},
     );
     const files = talkOf(chat.id).flatMap((message) => message.files ?? []);
+    if (chat.where === 'cloud') {
+      gone.push(chat.id);
+      void forget().catch(() => {});
+    }
     await rm(taskDir(chat.id), { recursive: true, force: true });
     await dropTemp(chat.id);
     for (const map of [copies, queues, changed, talks]) map.delete(chat.id);
@@ -1100,12 +1238,15 @@ export function createCode({
   function state(): CodeState {
     return {
       sandboxed: sandbox,
+      ...(cloud ? { cloud: cloud.view() } : {}),
       projects: projects.map((project) => ({
         id: project.id,
         name: project.name,
         path: project.path,
         shortPath: shortPath(project.path),
         branch: branchOf(project.path),
+        where: project.where ?? 'here',
+        cloud: project.cloud === true,
         providers: project.providers,
         rules: project.rules.map((rule) => showCommand(rule.argv) + (rule.exact ? '' : ' …')),
         agent: project.agent,
@@ -1241,7 +1382,10 @@ export function createCode({
       if (!(await runScripts(project.path)).includes(script))
         throw new ApiError(400, 'This project has no such script.');
       const title = `Run ${script}`;
-      let chat = chats.find((entry) => entry.project === project.id && entry.script === script);
+      const where = cloud && project.cloud && project.where === 'cloud' ? 'cloud' : 'here';
+      let chat = chats.find(
+        (entry) => entry.project === project.id && entry.script === script && entry.where === where,
+      );
       if (chat && (runs.has(chat.id) || queued(chat.id))) return { chat: chat.id };
       // Started again, not started twice.
       const id = chat?.id;
@@ -1255,7 +1399,7 @@ export function createCode({
           project: project.id,
           title,
           script,
-          where: 'here',
+          where,
           agent: '',
           agentName: '',
           instructions: '',
@@ -1275,6 +1419,21 @@ export function createCode({
       if (body.agent !== undefined) project.agent = field(body, 'agent', 80, false);
       if (body.instructions !== undefined)
         project.instructions = field(body, 'instructions', 4000, false);
+      save();
+      return state();
+    },
+    /** What a first upload would take, for the person to see before saying yes. */
+    async 'cloud-outline'(body) {
+      const { path } = projectOf(field(body, 'project', 64));
+      const scratch = await mkdtemp(join(tmpdir(), 'mx-outline-'));
+      try {
+        return await outline(path, scratch);
+      } finally {
+        await rm(scratch, { recursive: true, force: true });
+      }
+    },
+    'allow-cloud'(body) {
+      projectOf(field(body, 'project', 64)).cloud = true;
       save();
       return state();
     },
@@ -1305,6 +1464,11 @@ export function createCode({
       const todo = body.task === undefined ? undefined : todoOf(field(body, 'task', 64));
       if (old && (runs.has(old.id) || queued(old.id)))
         throw new ApiError(409, 'This chat is still working.');
+      // Where a chat runs is chosen with its first message and stays.
+      const where: CodePlace = old?.where ?? (body.where === 'cloud' ? 'cloud' : 'here');
+      if (where === 'cloud' && !cloud) throw new ApiError(400, 'This app has no cloud computer.');
+      if (where === 'cloud' && !project.cloud)
+        throw new ApiError(400, 'Allow copying this project to your cloud computer first.');
       if (!old && newest(project.id).length >= 100)
         throw new ApiError(400, 'Remove an old chat of this project first.');
       const now = new Date().toISOString();
@@ -1312,7 +1476,7 @@ export function createCode({
         id: randomUUID(),
         project: project.id,
         title: (todo?.title ?? (text.split('\n')[0] || files[0].name)).slice(0, 90),
-        where: 'here',
+        where,
         agent: '',
         agentName: '',
         instructions: '',
@@ -1321,7 +1485,10 @@ export function createCode({
         createdAt: now,
         updatedAt: now,
       };
-      if (!old) chats.push(chat);
+      if (!old) {
+        chats.push(chat);
+        project.where = where;
+      }
       delete chat.script;
       const { goal, ...agent } = settings;
       Object.assign(chat, agent);
@@ -1447,9 +1614,11 @@ export function createCode({
       const chat = chatOf(old.info.chat);
       old.child.stop();
       await old.child.exited;
-      const spec = await spawnOf(chat, old.argv, old.network);
-      processes.delete(old.info.id);
-      launch(chat, old.info.name, old.argv, old.network, spec);
+      await holding(chat, async () => {
+        const start = await place(chat, old.argv, old.network, false);
+        processes.delete(old.info.id);
+        launch(chat, old.info.name, old.argv, old.network, start);
+      });
       return {};
     },
     async close() {
@@ -1484,6 +1653,7 @@ export function createCode({
         return await work(copy, paths);
       } finally {
         changed.delete(chat.id);
+        if (chat.where === 'cloud') void follow(chat);
         if (chat.state === 'review' && !waiting(await copy.changes()).length)
           touch(chat, { state: 'idle', reason: '' });
       }
@@ -1513,6 +1683,7 @@ export function createCode({
           /* A chat left as running shows as interrupted next time too. */
         }
       await stopProcesses(() => true);
+      link?.close();
       await Promise.all([...temps.keys()].map(dropTemp));
     },
   };
