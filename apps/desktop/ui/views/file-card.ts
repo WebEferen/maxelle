@@ -10,19 +10,23 @@ import {
 import { button, icon } from '@maxelle/design-system';
 import type { Attached, Look } from '../files.js';
 import { renderMarkdown } from '../markdown.js';
+import { cardKind, titleOfFile } from '../kinds.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
+import { csvRows, paper } from './previews.js';
 
-const kinds: Readonly<Record<string, string>> = {
+const formats: Readonly<Record<string, string>> = {
   jpeg: 'JPG',
   md: 'Markdown',
   txt: 'Text',
   docx: 'Word',
   xlsx: 'Excel',
   pptx: 'PowerPoint',
+  maxslides: 'Presentation',
+  maxcanvas: 'Canvas',
 };
 export const kindName = (name: string): string => {
   const kind = fileKind(name) ?? '';
-  return kinds[kind] ?? kind.toUpperCase();
+  return formats[kind] ?? kind.toUpperCase();
 };
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return bytes + ' B';
@@ -41,6 +45,8 @@ const cover = (name: string, thumb: string) =>
   thumb
     ? `<img src="data:image/jpeg;base64,${e(thumb)}" alt="" draggable="false">`
     : `<span class="file-kind">${e((fileKind(name) ?? '').toUpperCase())}</span>`;
+
+export { csvRows, miniSheet, paper } from './previews.js';
 
 export function changeText({ added, removed }: FileChange): string {
   if (!added && !removed) return 'No changes';
@@ -74,40 +80,21 @@ function card(file: MessageFile, look: Look | undefined): string {
     return `<li class="file-card is-missing"><span class="file-open"><span class="file-cover">${cover(name, '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>On another computer</small></span></span></li>`;
   if (isPicture(name))
     return `<li class="file-shot"><button type="button" data-action="file-preview" data-id="${e(id)}" aria-haspopup="dialog" aria-label="Preview ${e(name)}">${look ? cover(name, look.thumb) : ''}</button></li>`;
-  if (['docx', 'xlsx', 'csv'].includes(fileKind(name) ?? '')) return editorCard(file, look);
+  if (cardKind(name)) return editorCard(file, look);
   return `<li class="file-card"><button type="button" class="file-open" data-action="${change ? 'file-changes' : 'file-preview'}" data-id="${e(id)}" aria-haspopup="dialog" title="${change ? 'See what changed' : 'Preview'}"><span class="file-cover">${cover(name, look?.thumb ?? '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>${e(change ? changeText(change) : `${kindName(name)}, ${sizeText(size)}`)}</small></span></button>${small('file-add', id, 'Add to chat', name, 'plus')}${small('file-reveal', id, revealLabel, name, 'open')}</li>`;
 }
 
-/** A page of a document, only to look at. Long ones show their start. */
-export const paper = (text: string): string =>
-  `<div class="paper" inert aria-hidden="true"><div class="msg-body">${renderMarkdown(text, 'paper')}</div></div>`;
 const pageText = (text: string) => (text.length > 2400 ? text.slice(0, 2400) + '…' : text);
-
-/** The first cells of a spreadsheet, only to look at. */
-export function miniSheet(text: string): string {
-  const lines = text.replace(/^\ufeff/, '').slice(0, 4000);
-  const rows = lines.startsWith('[')
-    ? lines
-        .split('\n\n')[0]!
-        .split('\n')
-        .slice(1)
-        .map((line) => line.split('\t'))
-    : csvRows(lines, 12);
-  const cells = Array.from({ length: 12 }, (_, row) =>
-    Array.from({ length: 4 }, (_, col) => `<i>${e((rows[row]?.[col] ?? '').slice(0, 24))}</i>`),
-  );
-  return `<div class="paper mini-sheet" inert aria-hidden="true"><div>${cells.flat().join('')}</div></div>`;
-}
 
 /** Opens in the editor of the app. A change to a document that is already here stays one line. */
 function editorCard({ id, name, change }: MessageFile, look: Look | undefined): string {
-  const sheet = fileKind(name) !== 'docx';
-  const title = name.replace(/\.(docx|xlsx|csv)$/i, '');
-  const about = change ? changeText(change) : sheet ? 'Spreadsheet' : 'Word document';
+  const kind = cardKind(name)!;
+  const title = titleOfFile(name);
+  const about = change ? changeText(change) : kind.id === 'document' ? 'Word document' : kind.name;
   const open = `<button type="button" class="file-open" data-action="document-file" data-id="${e(id)}" title="Open"><span class="file-cover" aria-hidden="true">${cover(name, '')}</span><span class="file-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></button>${small('file-reveal', id, revealLabel, name, 'open')}`;
   return change || !look?.text
     ? `<li class="file-card">${open}</li>`
-    : `<li class="file-card word-card">${sheet ? miniSheet(look.text) : paper(pageText(look.text))}<div class="word-foot">${open}</div></li>`;
+    : `<li class="file-card word-card">${kind.id === 'document' ? paper(pageText(look.text)) : kind.preview(look.text)}<div class="word-foot">${open}</div></li>`;
 }
 
 export const fileCards = (
@@ -204,30 +191,6 @@ export function changeView(lines: readonly DiffLine[]): string {
 }
 
 const maxRows = 300;
-/** Rows of a CSV file, with quoted cells. Commas, semicolons or tabs, whichever comes first most. */
-export function csvRows(text: string, most = maxRows + 1): string[][] {
-  const head = text.split('\n', 1)[0];
-  const count = (mark: string) => head.split(mark).length;
-  const mark = [',', ';', '\t'].reduce((a, b) => (count(b) > count(a) ? b : a));
-  const rows: string[][] = [[]];
-  let cell = '';
-  let quoted = false;
-  for (let index = 0; index < text.length && rows.length <= most; index++) {
-    const letter = text[index];
-    if (quoted) {
-      if (letter !== '"') cell += letter;
-      else if (text[index + 1] === '"') cell += text[++index];
-      else quoted = false;
-    } else if (letter === '"' && !cell) quoted = true;
-    else if (letter === mark || letter === '\n') {
-      rows[rows.length - 1].push(cell.replace(/\r$/, ''));
-      cell = '';
-      if (letter === '\n') rows.push([]);
-    } else cell += letter;
-  }
-  rows[rows.length - 1].push(cell);
-  return rows.filter((row) => row.some((value) => value.trim()));
-}
 function grid(rows: readonly string[][]): string {
   const [head = [], ...rest] = rows;
   const line = (row: readonly string[], tag: 'th' | 'td') =>
@@ -246,7 +209,7 @@ export function fileBody(file: MessageFile, data: string, text: string): string 
   if (isPicture(file.name))
     return `<img class="file-picture" src="data:${fileTypes[kind]};base64,${e(data)}" alt="${e(file.name)}">`;
   if (!text.trim()) return '<p class="file-wait">This file is empty.</p>';
-  if (kind === 'csv') return grid(csvRows(text.replace(/^\ufeff/, '')));
+  if (kind === 'csv') return grid(csvRows(text.replace(/^\ufeff/, ''), maxRows + 1));
   if (kind === 'xlsx')
     return text
       .split(/\n\n(?=\[)/)

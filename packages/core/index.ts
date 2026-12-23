@@ -588,3 +588,4 @@ export function markReminderDelivered(state: Workspace, id: string): Workspace {
 }
 export * from './sheet-refs.js';
 export * from './sheet-edits.js';
+export * from './scene.js';

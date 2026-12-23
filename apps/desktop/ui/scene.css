@@ -1,0 +1,19 @@
+.scene-doc {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 960px);
+  margin-inline: auto;
+}
+.scene-doc svg {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.scene-soon {
+  margin: 0;
+  color: #c9c9c9;
+  font-size: 13px;
+}
+#document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-tools {
+  display: none;
+}

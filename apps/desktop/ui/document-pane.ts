@@ -1,5 +1,6 @@
 import { newestVersion, type WorkDocument } from '@maxelle/core';
-import { isSheet, type Desk, type OpenDocument } from './desk.js';
+import type { Desk, OpenDocument } from './desk.js';
+import { kindOf } from './kinds.js';
 import type { Tool } from './writer.js';
 import { documentPane, paragraphStyles, saveText } from './views/documents.js';
 
@@ -97,8 +98,8 @@ export class DocumentPane {
   async open(id: string): Promise<void> {
     if (this.#id === id) return this.rendered();
     const known = this.#context.find(id);
-    const styles =
-      known && isSheet(newestVersion(known).file.name) ? './sheet.css' : './writer.css';
+    const kind = known && kindOf(newestVersion(known).file.name);
+    const styles = kind?.styles ?? './writer.css';
     if (!window.document.querySelector(`link[href="${styles}"]`)) {
       const link = window.document.createElement('link');
       link.rel = 'stylesheet';
@@ -117,9 +118,9 @@ export class DocumentPane {
       this.#copy = copy;
       const sheet = copy.writer.kind === 'sheet';
       this.#root.toggleAttribute('data-sheet', sheet);
-      this.#find('[data-document="outside"]').textContent = sheet
-        ? 'Open in Excel'
-        : 'Open in Word';
+      this.#root.dataset.kind = kind?.id ?? '';
+      this.#find('[data-document="outside"]').textContent = kind?.outside ?? 'Show in folder';
+      this.#find('[data-document="hide"]').hidden = !kind?.hides;
       if (copy.writer.kind === 'document')
         copy.writer.place.style.maxWidth = copy.writer.width + 'px';
       this.#find('.doc-pages').replaceChildren(copy.writer.place);
@@ -231,7 +232,7 @@ export class DocumentPane {
       const { before } = this.#last ?? {};
       this.#said('');
       if (writer?.kind === 'sheet') return writer.takeBack();
-      for (let step = 0; writer && step < 60 && writer.text() !== before; step++)
+      for (let step = 0; writer && 'use' in writer && step < 60 && writer.text() !== before; step++)
         writer.use('history.undo');
     }
     if (action === 'keep') this.#said('');
@@ -261,7 +262,7 @@ export class DocumentPane {
     const state = this.#find('.doc-state');
     if (state.textContent !== saveText[copy.state]) state.textContent = saveText[copy.state];
     // A spreadsheet has its own bar.
-    if (copy.writer.kind === 'sheet') return;
+    if (copy.writer.kind !== 'document') return;
     const { style, on, undo, redo } = copy.writer.state();
     const active = new Set<string>(on);
     for (const button of this.#root.querySelectorAll<HTMLButtonElement>('[data-tool]')) {

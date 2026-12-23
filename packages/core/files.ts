@@ -15,6 +15,8 @@ export const fileTypes = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  maxslides: 'application/json',
+  maxcanvas: 'application/json',
 } as const;
 export type FileKind = keyof typeof fileTypes;
 export const fileLimits = { bytes: 20 * 1024 * 1024, perMessage: 10, name: 120 } as const;

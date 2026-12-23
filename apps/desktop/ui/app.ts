@@ -1,4 +1,5 @@
-import { Desk, fileNameOf, isSheet, type EditSession, type SheetSession } from './desk.js';
+import { Desk, fileNameOf, type EditSession, type SheetSession } from './desk.js';
+import { kindById, kindOf, titleOfFile } from './kinds.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
 import { CodeTab } from './code-tab.js';
@@ -687,18 +688,12 @@ async function importDocument(source: File) {
   if (source.size > core.fileLimits.bytes) throw new Error('Files can have up to 20 MB.');
   const data = new Uint8Array(await source.arrayBuffer());
   const title = source.name.replace(/\.[^.]+$/, '');
-  if (isSheet(source.name)) {
-    // It is kept as it came, once it is known to open.
-    const { SheetWriter } = await import('./sheet.js');
-    const csv = core.fileKind(source.name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
-    const sheet = new SheetWriter(data, csv, { changed() {}, moved() {}, failed: fail });
-    await sheet.ready();
-    const text = sheet.text();
-    sheet.close();
-    return addDocument(title, data, text, core.fileKind(source.name));
+  const kind = kindOf(source.name);
+  if (kind) {
+    const made = await kind.import(data, source.name, fail);
+    return addDocument(title, made.data, made.text, made.ending);
   }
-  const { readWord, wordFrom } = await import('./writer.js');
-  if (core.fileKind(source.name) === 'docx') return addDocument(title, data, await readWord(data));
+  const { wordFrom } = await import('./writer.js');
   const text = decodeText(data, true) ?? '';
   return addDocument(title, await wordFrom(text, navigator.language), text);
 }
@@ -711,14 +706,15 @@ async function readParts(document: core.WorkDocument): Promise<core.KnowledgePar
   if (known) return known;
   try {
     let parts: core.KnowledgePart[];
-    if (isSheet(name)) {
+    const kind = kindOf(name);
+    if (kind?.id === 'sheet') {
       const [data, { readRows }] = await Promise.all([shelf.bytes(id), import('./sheet.js')]);
       const csv = core.fileKind(name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
       parts = core.splitSheets(readRows(data, csv));
     } else {
       const text = await shelf.text(id);
       if (text === undefined) return undefined;
-      parts = core.splitText(text);
+      parts = core.splitText(kind?.read(text) ?? text);
     }
     partsRead.set(id, parts);
     return parts;
@@ -772,22 +768,19 @@ async function documentAction(action: string, id: string) {
     const { id: fileId, name, size } = fileById(id);
     const file = { id: fileId, name, size };
     const made = core.newId();
-    const title = file.name.replace(/\.(docx|xlsx|csv)$/i, '');
+    const title = titleOfFile(file.name);
     await commit((s) => core.addDocument(s, { id: made, title, roomId: ui.roomId, file }));
     return openDocument(made);
   }
   if (action === 'document-new') {
-    const { wordFrom } = await import('./writer.js');
-    return addDocument('Untitled document', await wordFrom('', navigator.language), '');
-  }
-  if (action === 'document-sheet') {
-    const { blankWorkbook } = await import('./sheet.js');
-    return addDocument('Untitled spreadsheet', blankWorkbook(), '', 'xlsx');
+    const kind = kindById(id);
+    const { data, text, ending } = await kind.blank();
+    return addDocument(`Untitled ${kind.name.toLowerCase()}`, data, text, ending);
   }
   if (action === 'document-import') {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.docx,.xlsx,.csv,.md,.txt';
+    input.accept = '.docx,.xlsx,.csv,.md,.txt,.maxslides,.maxcanvas';
     input.addEventListener('change', () => {
       const [source] = input.files ?? [];
       if (source) importDocument(source).catch(fail);
@@ -1887,7 +1880,8 @@ async function requestReply(
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
     const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
-    editing = paper && (await desk.edit(paper.id, agentId).catch(() => undefined));
+    const editable = paper && kindOf(core.newestVersion(paper).file.name)?.instruction;
+    editing = editable ? await desk.edit(paper.id, agentId).catch(() => undefined) : undefined;
     if (editing) edits.set(roomId, editing);
     const question =
       prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
@@ -1927,8 +1921,9 @@ async function requestReply(
         ...(paper && editing
           ? {
               document: {
-                title: paper.title,
-                sheet: isSheet(core.newestVersion(paper).file.name),
+                instruction: kindOf(core.newestVersion(paper).file.name)?.instruction?.(
+                  paper.title,
+                ),
                 text: shown!,
                 files: paper.versions.map(({ file }) => file.id),
               },

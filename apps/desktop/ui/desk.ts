@@ -7,10 +7,10 @@ import {
   saveVersion,
   type MessageFile,
   extractSheetEdits,
-  fileKind,
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
+import { kindOf, type AnyWriter } from './kinds.js';
 import type { SheetWriter } from './sheet.js';
 import type { Line, Writer } from './writer.js';
 
@@ -28,7 +28,7 @@ interface Host {
 
 export interface OpenDocument {
   readonly id: string;
-  readonly writer: Writer | SheetWriter;
+  readonly writer: AnyWriter;
   /** How many places need it: the window and every agent that writes in it. */
   users: number;
   state: 'saved' | 'changed' | 'saving' | 'failed';
@@ -46,8 +46,6 @@ export const fileNameOf = (title: string, ending = 'docx'): string =>
     .trim() || 'Document') +
   '.' +
   ending;
-
-export const isSheet = (name: string): boolean => ['xlsx', 'csv'].includes(fileKind(name) ?? '');
 
 /** The documents that are open now. The window shows one, and agents can write in any. */
 export class Desk {
@@ -77,15 +75,24 @@ export class Desk {
   }
   async #load(id: string): Promise<OpenDocument> {
     const { file } = newestVersion(this.#document(id));
+    const kind = kindOf(file.name);
+    if (!kind) throw new Error('This kind of file cannot be opened here.');
+    // Set once the document is open, because opening it is not a change.
+    const opened: { copy?: OpenDocument } = {};
     const [make, data] = await Promise.all([
-      isSheet(file.name) ? this.#sheet(id, file.name) : this.#word(id),
+      kind.open({
+        name: file.name,
+        author: this.#host.current().profile.name || 'Me',
+        language: navigator.language,
+        changed: () => opened.copy && this.#touched(opened.copy),
+        moved: () => this.#host.changed(id),
+        failed: this.#host.failed,
+      }),
       this.#host.bytes(file.id).catch(() => {
         throw new Error('This document is on another computer.');
       }),
     ]);
-    // Set once the document is open, because opening it is not a change.
-    const opened: { copy?: OpenDocument } = {};
-    const writer = make(data, () => opened.copy && this.#touched(opened.copy));
+    const writer = make(data);
     await writer.ready();
     const copy: OpenDocument = {
       id,
@@ -99,28 +106,6 @@ export class Desk {
     opened.copy = copy;
     return copy;
   }
-  async #word(id: string) {
-    const { Writer } = await import('./writer.js');
-    return (data: Uint8Array, changed: () => void) =>
-      new Writer(
-        data,
-        { author: this.#host.current().profile.name || 'Me', language: navigator.language },
-        { changed, moved: () => this.#host.changed(id) },
-      );
-  }
-  async #sheet(id: string, name: string) {
-    const [{ SheetWriter }, { decodeText }] = await Promise.all([
-      import('./sheet.js'),
-      import('./files.js'),
-    ]);
-    return (data: Uint8Array, changed: () => void) =>
-      new SheetWriter(data, fileKind(name) === 'csv' ? (decodeText(data, true) ?? '') : undefined, {
-        changed,
-        moved: () => this.#host.changed(id),
-        failed: this.#host.failed,
-      });
-  }
-
   #touched(copy: OpenDocument): void {
     copy.state = 'changed';
     copy.changes++;
@@ -143,7 +128,8 @@ export class Desk {
     try {
       const { title } = this.#document(copy.id);
       const data = await copy.writer.save();
-      const name = fileNameOf(title, copy.writer.kind === 'sheet' ? 'xlsx' : 'docx');
+      const { name: current } = newestVersion(this.#document(copy.id)).file;
+      const name = fileNameOf(title, kindOf(current)?.saveAs(current));
       const file = await this.#host.keep(name, data, copy.writer.text());
       await this.#host.commit((state) => saveVersion(state, copy.id, file, by));
       // Something written during the save waits for the next one.

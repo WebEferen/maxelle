@@ -1,0 +1,201 @@
+/**
+ * What the app knows about each kind of document. The editors load only when one is opened, so
+ * everything heavy here is a dynamic import.
+ */
+import {
+  decodeScene,
+  editInstruction,
+  emptyScene,
+  fileKind,
+  sceneText,
+  sheetInstruction,
+  type Scene,
+} from '@maxelle/core';
+import type { IconName } from '@maxelle/design-system';
+import { scenePicture } from './scene/index.js';
+import type { SceneWriter } from './scene-writer.js';
+import type { SheetWriter } from './sheet.js';
+import { miniSheet, paper } from './views/previews.js';
+import type { Writer } from './writer.js';
+
+export type KindId = 'document' | 'sheet' | 'slides' | 'canvas';
+export type AnyWriter = Writer | SheetWriter | SceneWriter;
+
+export interface WriterContext {
+  name: string;
+  author: string;
+  language: string;
+  changed(): void;
+  moved(): void;
+  failed(error: unknown): void;
+}
+export interface Made {
+  data: Uint8Array;
+  text: string;
+  ending: string;
+}
+
+export interface Kind {
+  id: KindId;
+  name: string;
+  about: string;
+  icon: IconName;
+  /** File endings it opens. */
+  endings: readonly string[];
+  /** Endings whose files in a conversation open in the editor. */
+  cards: readonly string[];
+  /** The ending a file of this name is saved with. */
+  saveAs(name: string): string;
+  styles: string;
+  /** What the button that leaves the app says. */
+  outside: string;
+  /** Personal data can be hidden in it. */
+  hides: boolean;
+  blank(): Promise<Made>;
+  open(context: WriterContext): Promise<(data: Uint8Array) => AnyWriter>;
+  import(data: Uint8Array, name: string, failed: (error: unknown) => void): Promise<Made>;
+  /** The picture on its card, from the text kept with the file. */
+  preview(text: string): string;
+  /** The words of it, for search and agents, from the text kept with the file. */
+  read(text: string): string;
+  /** How an agent is told to change it. Missing when agents cannot yet. */
+  instruction?(title: string): string;
+}
+
+const utf8 = (data: Uint8Array) => new TextDecoder().decode(data);
+const same = (text: string) => text;
+const long = (text: string) => (text.length > 2400 ? text.slice(0, 2400) : text);
+const imported = async (name: string, data: Uint8Array): Promise<string> =>
+  (await import('./files.js')).decodeText(data, fileKind(name) !== undefined) ?? '';
+
+async function sheetText(data: Uint8Array, name: string, failed: (error: unknown) => void) {
+  const { SheetWriter } = await import('./sheet.js');
+  const csv = fileKind(name) === 'csv' ? await imported(name, data) : undefined;
+  const sheet = new SheetWriter(data, csv, { changed() {}, moved() {}, failed });
+  await sheet.ready();
+  try {
+    return sheet.text();
+  } finally {
+    sheet.close();
+  }
+}
+
+function scene(
+  id: 'slides' | 'canvas',
+  ending: string,
+  about: Pick<Kind, 'name' | 'about' | 'icon'>,
+): Kind {
+  const read = (text: string): Scene => decodeScene(text, id);
+  return {
+    id,
+    ...about,
+    endings: [ending],
+    cards: [ending],
+    saveAs: () => ending,
+    styles: './scene.css',
+    outside: 'Show in folder',
+    hides: false,
+    async blank() {
+      const text = JSON.stringify(emptyScene(id));
+      return { data: new TextEncoder().encode(text), text, ending };
+    },
+    async open(context) {
+      const { SceneWriter } = await import('./scene-writer.js');
+      return (data) => new SceneWriter(data, id, context);
+    },
+    async import(data) {
+      return { data, text: utf8(data), ending };
+    },
+    preview(text) {
+      const found = read(text);
+      return `<div class="paper scene-card" inert aria-hidden="true">${scenePicture(found, found.pages[0]!)}</div>`;
+    },
+    read: (text) => sceneText(read(text)),
+  };
+}
+
+export const kinds: readonly Kind[] = [
+  {
+    id: 'document',
+    name: 'Document',
+    about: 'Letters, contracts and reports, like in Word',
+    icon: 'documents',
+    endings: ['docx'],
+    cards: ['docx'],
+    saveAs: () => 'docx',
+    styles: './writer.css',
+    outside: 'Open in Word',
+    hides: true,
+    async blank() {
+      const { wordFrom } = await import('./writer.js');
+      return { data: await wordFrom('', navigator.language), text: '', ending: 'docx' };
+    },
+    async open({ author, language, changed, moved }) {
+      const { Writer } = await import('./writer.js');
+      return (data) => new Writer(data, { author, language }, { changed, moved });
+    },
+    async import(data) {
+      const { readWord } = await import('./writer.js');
+      return { data, text: await readWord(data), ending: 'docx' };
+    },
+    preview: (text) => paper(long(text)),
+    read: same,
+    instruction: editInstruction,
+  },
+  {
+    id: 'sheet',
+    name: 'Spreadsheet',
+    about: 'Tables and formulas, like in Excel',
+    icon: 'table',
+    endings: ['xlsx', 'csv'],
+    cards: ['xlsx', 'csv'],
+    saveAs: () => 'xlsx',
+    styles: './sheet.css',
+    outside: 'Open in Excel',
+    hides: true,
+    async blank() {
+      const { blankWorkbook } = await import('./sheet.js');
+      return { data: blankWorkbook(), text: '', ending: 'xlsx' };
+    },
+    async open({ name, changed, moved, failed }) {
+      const [{ SheetWriter }, { decodeText }] = await Promise.all([
+        import('./sheet.js'),
+        import('./files.js'),
+      ]);
+      return (data) =>
+        new SheetWriter(
+          data,
+          fileKind(name) === 'csv' ? (decodeText(data, true) ?? '') : undefined,
+          { changed, moved, failed },
+        );
+    },
+    // It is kept as it came, once it is known to open.
+    async import(data, name, failed) {
+      return { data, text: await sheetText(data, name, failed), ending: fileKind(name)! };
+    },
+    preview: miniSheet,
+    read: same,
+    instruction: sheetInstruction,
+  },
+  scene('slides', 'maxslides', {
+    name: 'Presentation',
+    about: 'Slides to show in full screen',
+    icon: 'play',
+  }),
+  scene('canvas', 'maxcanvas', {
+    name: 'Canvas',
+    about: 'A free board for layouts and sketches',
+    icon: 'image',
+  }),
+];
+
+export const kindById = (id: string): Kind => kinds.find((kind) => kind.id === id) ?? kinds[0]!;
+
+const endingOf = (name: string): string => fileKind(name) ?? '';
+export const kindOf = (name: string): Kind | undefined =>
+  kinds.find((kind) => kind.endings.includes(endingOf(name)));
+/** The kind of a file in a conversation that opens in the editor. */
+export const cardKind = (name: string): Kind | undefined =>
+  kinds.find((kind) => kind.cards.includes(endingOf(name)));
+export const titleOfFile = (name: string): string =>
+  kindOf(name) ? name.replace(/\.[^.]+$/, '') : name;
