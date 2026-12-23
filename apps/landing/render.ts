@@ -56,6 +56,7 @@ function dialog(media: ReadonlySet<string>): string {
 export interface Service {
   id: string;
   name: string;
+  category: string;
   logo?: string;
 }
 /** Shown by name. The rest is only counted. */
@@ -70,7 +71,6 @@ const known = [
   'google-drive',
   'suno',
   'todoist',
-  'apple-notes',
   'dropbox',
   'canva',
   'airtable',
@@ -86,6 +86,8 @@ const known = [
   'intercom',
 ];
 function integrations(services: readonly Service[]): string {
+  // The apps of a Mac are in the catalogue only there, and the page is built anywhere.
+  const everywhere = services.filter(({ category }) => category !== 'mac').length;
   const items = known.map((id) => {
     const service = services.find((entry) => entry.id === id);
     if (!service) throw new Error('Unknown service on the page: ' + id);
@@ -94,7 +96,7 @@ function integrations(services: readonly Service[]): string {
       : '';
     return `<li>${logo}${e(service.name.replace(/ MCP$/, ''))}</li>`;
   });
-  return `<p>${services.length} are ready to add. Need another one? Name it in a conversation and Maxelle looks for it in the public MCP directory, where there are hundreds more.</p><ul class="services">${items.join('')}</ul>`;
+  return `<p>${everywhere} are ready to add, and on a Mac also Calendar, Mail, Notes, Reminders and Contacts. Need another one? Name it in a conversation and Maxelle looks for it in the public MCP directory, where there are hundreds more.</p><ul class="services">${items.join('')}</ul>`;
 }
 
 const systems = [

@@ -28,7 +28,7 @@ export const questions: readonly Question[] = [
   {
     ask: 'What does it connect to?',
     answer:
-      'More than 50 services, among them GitHub, Notion, Jira, Linear and the calendar, mail and notes on your Mac. More come from the public MCP directory. Agents read there, and a mail or an event goes out only after your click. Keys are kept encrypted on your computer and are never shown to a model.',
+      'About 50 services, among them GitHub, Notion, Jira, Linear and the calendar, mail and notes on your Mac. More come from the public MCP directory. Agents read there, and a mail or an event goes out only after your click. Keys are kept encrypted on your computer and are never shown to a model.',
   },
   {
     ask: 'Which computers does it run on?',

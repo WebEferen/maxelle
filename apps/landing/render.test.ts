@@ -35,7 +35,10 @@ test('the page names only services the app has, and an unknown slot fails the bu
   const slot = '<!-- slot:integrations -->';
   const { catalog } = createConnectorRegistry([], '');
   const html = renderLanding(slot, new Set(), catalog);
-  assert.match(html, new RegExp(`${catalog.length} are ready to add`));
+  assert.match(
+    html,
+    new RegExp(`${catalog.filter(({ category }) => category !== 'mac').length} are ready to add`),
+  );
   assert.match(html, /<\/svg>Linear<\/li>/);
   assert.throws(() => renderLanding(slot, new Set(), []), /Unknown service/);
   assert.throws(() => renderLanding('<!-- slot:nope -->', new Set(), []), /Unknown slot/);
