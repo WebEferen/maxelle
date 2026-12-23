@@ -1,5 +1,6 @@
 import type { Message } from '@maxelle/core';
 import { button as control, field, icon, input } from '@maxelle/design-system';
+import type { FoundProgram, ProgramSetting } from '@maxelle/integrations/contracts';
 import type { ConnectProgress } from '../connects.js';
 import { connectorMark, tokenGuide } from '../integration-catalog.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
@@ -44,18 +45,59 @@ function vault(id: string, fields: string, note: string, steps: readonly string[
     <div class="connect-actions">${btn('connect-dismiss', 'Not now', { id })}${control({ type: 'submit', variant: 'primary', label: 'Connect' })}</div></form>`;
 }
 
+const registryName = (program: FoundProgram) => (program.registry === 'npm' ? 'npm' : 'PyPI');
+const link = (url: string, label = url) =>
+  `<a class="md-link" href="${e(url)}" rel="noreferrer">${e(label)}</a>`;
+
+const setting = ({ name, about, required, secret, value, choices }: ProgramSetting) =>
+  `${field(
+    required ? name : `${name} (optional)`,
+    input({
+      type: secret ? 'password' : 'text',
+      name: 'env:' + name,
+      value,
+      attrs: { required, maxlength: 4096, autocomplete: 'off', spellcheck: 'false' },
+    }),
+  )}${about || choices.length ? `<small class="connect-hint">${e([about, choices.length ? `One of: ${choices.join(', ')}` : ''].filter(Boolean).join(' '))}</small>` : ''}`;
+
+/** Everything about a program, before anything is downloaded. Only the button installs it. */
+function review(id: string, name: string, program: FoundProgram, problem: string): string {
+  const facts = [
+    ['Package', e(`${program.package} ${program.version}`)],
+    ['From', registryName(program)],
+    ['Source', program.repository ? link(program.repository) : 'No repository given'],
+    ['Command', `<code>${e(program.command)}</code>`],
+    ['Settings', e(program.settings.map((item) => item.name).join(', ') || 'None')],
+  ];
+  const { missing } = program;
+  const secret = program.settings.some((item) => item.secret);
+  return (
+    row(name, 'Runs on this computer') +
+    `<dl class="connect-facts">${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${value}</dd></div>`).join('')}</dl>` +
+    `<p class="connect-safe connect-warning">This program runs on this computer with the same access as your own programs, and Maxelle has not checked it.</p>` +
+    (problem ? `<p class="connect-problem" role="alert">${e(problem)}</p>` : '') +
+    (missing
+      ? `<p class="connect-problem" role="alert">${e(missing.runner)} was not found on this computer. ${link(missing.url, 'How to install it')}</p>` +
+        foot(
+          '',
+          btn('connect-dismiss', 'Not now', { id }) + btn('connect-again', 'Check again', { id }),
+        )
+      : `<form id="connect-form" class="connect-form" data-key="connect-program:${e(id)}" data-id="${e(id)}">${program.settings.map(setting).join('')}${secret ? `<p class="connect-safe">${icon('key')}<span>What you type is stored encrypted on this computer and given to this program only. It never reaches the conversation or a model.</span></p>` : ''}<div class="connect-actions">${btn('connect-dismiss', 'Not now', { id })}${control({ type: 'submit', variant: 'primary', label: 'Install' })}</div></form>`)
+  );
+}
+
 function chooser(id: string, service: string, now: ConnectProgress): string {
   const options = now.options
     .map(
       (option, index) =>
-        `<li><button type="button" class="connect-option" data-action="connect-pick" data-id="${e(id)}:${index}"><strong>${e(option.name)}</strong><span>${e(hostOf(option.url))}</span>${option.about ? `<small>${e(option.about)}</small>` : ''}</button></li>`,
+        `<li><button type="button" class="connect-option" data-action="connect-pick" data-id="${e(id)}:${index}"><strong>${e(option.name)}</strong><span>${e(option.program ? `${registryName(option.program)} ${option.program.package} ${option.program.version}, runs on this computer` : hostOf(option.url))}</span>${option.about ? `<small>${e(option.about)}</small>` : ''}</button></li>`,
     )
     .join('');
   return (
     (options
-      ? now.options.every((option) => option.provider !== 'custom')
+      ? now.options.every((option) => option.provider !== 'custom' && !option.program)
         ? `<p class="connect-lead">Which one?</p><ul class="connect-options">${options}</ul>`
-        : `<p class="connect-lead">Servers for ${e(service)}. Anyone can publish in the MCP directory, so pick the one whose address belongs to the service.</p><ul class="connect-options">${options}</ul>`
+        : `<p class="connect-lead">Servers for ${e(service)}. Anyone can publish in the MCP directory, so pick the one that belongs to the service.</p><ul class="connect-options">${options}</ul>`
       : `<p class="connect-lead">The MCP directory has no server for ${e(service)}.</p>`) +
     `<form id="connect-form" class="connect-form" data-key="connect-address:${e(id)}" data-id="${e(id)}">${field(
       options ? 'Or enter another address' : 'Enter its address',
@@ -92,7 +134,12 @@ function body(id: string, service: string, now: ConnectProgress | undefined): st
         btn('connect-dismiss', 'Not now', { id }) + btn('connect-again', 'Try again', { id }),
       )
     );
-  if (now.phase === 'working') return row(name, host, now.known) + foot(now.text + '…', '');
+  if (now.phase === 'working')
+    return (
+      row(name, now.program ? 'Runs on this computer' : host, now.known) +
+      foot(now.text + '…', now.program ? btn('connect-stop', 'Stop', { id }) : '')
+    );
+  if (now.phase === 'ready' && now.program) return review(id, name, now.program, now.text);
   if (now.phase === 'waiting')
     return (
       row(name, host, now.known) +
@@ -150,6 +197,9 @@ export function connectCard(message: Message, now: ConnectProgress | undefined):
   const inside =
     connect.state === 'connected'
       ? row(connect.service, now?.text || 'Connected', now?.known) +
+        (now?.program?.repository
+          ? `<p class="connect-safe connect-warning">Some programs also need something inside the app they control. ${link(now.program.repository, 'Instructions')}</p>`
+          : '') +
         foot('Agents can read from it now', btn('go', 'Open', { id: 'integrations' }))
       : body(id, connect.service, now);
   return `<section class="plan-card connect-card" data-drafts data-state="${connect.state}" aria-label="Connection for ${e(connect.service)}">${inside}</section>`;

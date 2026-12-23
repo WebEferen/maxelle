@@ -1,8 +1,15 @@
 import { setConnect, type MessageConnect, type Workspace } from '@maxelle/core';
-import { isObject, type Access, type ConnectorCatalogEntry } from '@maxelle/integrations/contracts';
+import {
+  isObject,
+  type Access,
+  type ConnectorCatalogEntry,
+  type FoundProgram,
+} from '@maxelle/integrations/contracts';
+import { isFoundProgram } from './integration-responses.js';
 import {
   catalogNow,
   knownServices,
+  linkProgram,
   linkService,
   stopped,
   type Credential,
@@ -12,11 +19,14 @@ import {
 
 export interface Option extends Target {
   about: string;
+  /** A package that would run on this computer. It has no address. */
+  program?: FoundProgram;
 }
 export interface ConnectProgress {
   phase: 'looking' | 'choose' | 'ready' | 'waiting' | 'working' | 'done' | 'failed';
   options: Option[];
   target?: Target;
+  program?: FoundProgram;
   /** The catalogue's own words and logo, when it knows the service. */
   known?: ConnectorCatalogEntry;
   access?: Access;
@@ -37,6 +47,8 @@ interface Entry {
   progress: ConnectProgress;
   catalog: readonly ConnectorCatalogEntry[];
   run: number;
+  /** An install that was stopped still has to take its program away before the next one. */
+  installing?: Promise<void>;
 }
 const accesses: readonly string[] = ['open', 'sign-in', 'own-app', 'key'];
 const isAccess = (value: unknown): value is Access =>
@@ -106,6 +118,16 @@ export class Connects {
     const text = (name: string) => String(data.get(name) ?? '').trim();
     // Nothing secret stays in the page while the connection is tested.
     form.reset();
+    const { program } = entry.progress;
+    if (program && entry.progress.phase === 'ready') {
+      const settings = Object.fromEntries(
+        program.settings
+          .map(({ name }) => [name, text('env:' + name)])
+          .filter(([, value]) => value),
+      ) as Record<string, string>;
+      const install = () => this.#run(messageId, entry, program, settings);
+      return (entry.installing = entry.installing ? entry.installing.then(install) : install());
+    }
     const address = text('address');
     if (address)
       return this.#attempt(entry, () =>
@@ -175,6 +197,16 @@ export class Connects {
           url: server.url,
           about: typeof server.description === 'string' ? server.description : '',
         });
+    const programs: unknown[] =
+      isObject(answer) && Array.isArray(answer.programs) ? answer.programs : [];
+    for (const program of programs.filter(isFoundProgram))
+      options.push({
+        provider: 'local',
+        name: program.name,
+        url: '',
+        about: program.description,
+        program,
+      });
     this.#set(entry, { phase: 'choose', options });
   }
 
@@ -183,18 +215,33 @@ export class Connects {
     this.#set(entry, {
       phase: 'ready',
       known,
+      program: undefined,
       target: { provider: id, name: name.replace(/ MCP$/, ''), url },
       access,
       takesKey: !!tokenHelp,
     });
   }
 
-  async #pick(entry: Entry, { provider, name, url }: Target): Promise<void> {
+  async #pick(
+    entry: Entry,
+    { provider, name, url, program }: Target & { program?: FoundProgram },
+  ): Promise<void> {
+    if (program)
+      return this.#set(entry, {
+        phase: 'ready',
+        known: undefined,
+        program,
+        target: { provider, name, url },
+        access: undefined,
+        takesKey: false,
+        text: '',
+      });
     const known = entry.catalog.find((item) => item.id === provider);
     if (known) return this.#known(entry, known);
     this.#set(entry, {
       phase: 'working',
       known: undefined,
+      program: undefined,
       target: { provider, name, url },
       text: 'Checking the address',
     });
@@ -202,6 +249,41 @@ export class Connects {
     if (!isObject(answer) || !isAccess(answer.access))
       throw new Error('This server gave an unexpected answer.');
     this.#set(entry, { phase: 'ready', access: answer.access, takesKey: false, text: '' });
+  }
+
+  async #run(
+    messageId: string,
+    entry: Entry,
+    { offer, name }: FoundProgram,
+    settings: Record<string, string>,
+  ): Promise<void> {
+    const run = ++entry.run;
+    const began = Date.now();
+    this.#set(entry, { phase: 'working', text: 'Installing' });
+    try {
+      const detail = await linkProgram(this.#host.request, offer, settings, {
+        starting: () => {
+          if (entry.run !== run) return;
+          const seconds = Math.round((Date.now() - began) / 1000);
+          this.#set(entry, {
+            text: `Downloading and starting, ${seconds} s. The first time can take a few minutes`,
+          });
+        },
+        cancelled: () => entry.run !== run,
+      });
+      await this.#connected(messageId, entry, name, detail);
+    } catch (error) {
+      if (entry.run !== run || words(error) === stopped) return;
+      this.#set(entry, { phase: 'ready', text: words(error) });
+    }
+  }
+
+  async #connected(messageId: string, entry: Entry, service: string, detail: string) {
+    await this.#host.commit((s) =>
+      setConnect(s, entry.roomId, messageId, { state: 'connected', service }),
+    );
+    this.#set(entry, { phase: 'done', text: detail });
+    this.#host.installed();
   }
 
   async #link(messageId: string, entry: Entry, credential: Credential): Promise<void> {
@@ -216,11 +298,7 @@ export class Connects {
         },
         cancelled: () => entry.run !== run,
       });
-      await this.#host.commit((s) =>
-        setConnect(s, entry.roomId, messageId, { state: 'connected', service: target.name }),
-      );
-      this.#set(entry, { phase: 'done', text: detail });
-      this.#host.installed();
+      await this.#connected(messageId, entry, target.name, detail);
     } catch (error) {
       if (entry.run !== run || words(error) === stopped) return;
       // The way in is known, so the same fields come back with the reason.

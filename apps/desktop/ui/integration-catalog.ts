@@ -19,7 +19,9 @@ export interface Service {
   description: string;
   parts: Part[];
 }
-export type Check = { state: 'checking' } | { state: 'ok' | 'failed'; detail: string };
+export type Check =
+  | { state: 'checking'; detail?: string }
+  | { state: 'ok' | 'failed'; detail: string };
 export interface PartStatus {
   tone: 'ok' | 'warn' | 'failed' | 'idle';
   label: string;
@@ -62,7 +64,12 @@ export function services(
       result.set(record.id, {
         key: record.id,
         name: record.name,
-        description: record.kind === 'mcp' ? 'Custom MCP server.' : 'Custom signed webhook.',
+        description:
+          record.provider === 'local'
+            ? 'A program on this computer.'
+            : record.kind === 'mcp'
+              ? 'Custom MCP server.'
+              : 'Custom signed webhook.',
         parts: [{ role: role(record.kind), record }],
       });
   return [...result.values()];
@@ -92,9 +99,12 @@ export function partStatus(
       label: part.entry?.access === 'key' ? 'Needs a token' : 'Needs signing in',
       detail: '',
     };
-  if (check?.state === 'checking') return { tone: 'idle', label: 'Checking…', detail: '' };
+  if (check?.state === 'checking')
+    return { tone: 'idle', label: 'Checking…', detail: check.detail ?? '' };
   if (check?.state === 'ok') return { tone: 'ok', label: 'Connected', detail: check.detail };
   if (check?.state === 'failed') return { tone: 'failed', label: 'Failed', detail: check.detail };
+  if (part.record.provider === 'local')
+    return { tone: 'idle', label: 'Added', detail: 'Starts when an agent needs it.' };
   return part.entry?.category === 'mac'
     ? { tone: 'ok', label: 'Added', detail: 'Reads from this Mac when an agent needs it.' }
     : { tone: 'idle', label: 'Not checked', detail: '' };

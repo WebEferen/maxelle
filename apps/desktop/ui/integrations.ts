@@ -209,8 +209,16 @@ function runCheck(ctx: IntegrationContext, record: InstalledIntegration): Promis
   if (current) return current;
   checks.set(record.id, { state: 'checking' });
   redraw(ctx);
-  const attempt: Promise<Check> = integrationRequest('POST', apiPath(record, '/test'), {})
-    .then(decodeCheck)
+  const test = async () => {
+    for (;;) {
+      const outcome = decodeCheck(await integrationRequest('POST', apiPath(record, '/test'), {}));
+      if (!outcome.starting || inFlight.get(record.id) !== attempt) return outcome;
+      checks.set(record.id, { state: 'checking', detail: outcome.detail });
+      redraw(ctx);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  };
+  const attempt: Promise<Check> = test()
     .then(
       (outcome): Check => ({ state: outcome.ok ? 'ok' : 'failed', detail: outcome.detail }),
       (error: unknown): Check => ({
@@ -233,9 +241,10 @@ function runCheck(ctx: IntegrationContext, record: InstalledIntegration): Promis
 
 function checkInstalled(ctx: IntegrationContext) {
   for (const part of services(catalog, installed).flatMap((service) => service.parts))
-    // A test of an app on this Mac would open that app.
+    // A test of an app on this Mac would open that app, and of a program would start it.
     if (
       part.entry?.category !== 'mac' &&
+      part.record?.provider !== 'local' &&
       part.record?.kind === 'mcp' &&
       !needsToken(part) &&
       !checks.has(part.record.id)
@@ -488,14 +497,18 @@ function connectorPart(service: Service, part: Part): string {
           ? ''
           : button('test', 'Test connection', record.id, 'primary', off) +
             button('tools', 'Browse tools', record.id, 'soft', off)) +
-        (entry?.category === 'mac' ? '' : button('edit', 'Settings', record.id, 'soft', off))
+        (entry?.category === 'mac' || record.provider === 'local'
+          ? ''
+          : button('edit', 'Settings', record.id, 'soft', off))
       : '';
   return wrap(
     line +
       (lost ? wayIn('update', record.id, 'Save and test', record.name) : '') +
-      (part.role === 'tools'
-        ? `<code>${e(displayUrl(record.url) || 'On this Mac')}</code>`
-        : hookAddress(record)) +
+      (record.command
+        ? `<code>${e(record.command)}</code>${record.repository ? `<p class="small muted"><a class="md-link" href="${e(record.repository)}" rel="noreferrer">${e(record.repository)}</a></p>` : ''}`
+        : part.role === 'tools'
+          ? `<code>${e(displayUrl(record.url) || 'On this Mac')}</code>`
+          : hookAddress(record)) +
       `<div class="integration-detail-actions">${actions}${button('remove', 'Remove', record.id, 'text-button', off)}</div>`,
   );
 }

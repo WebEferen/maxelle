@@ -165,6 +165,34 @@
   height: 16px;
   margin-top: 1px;
 }
+.connect-facts {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 6px 14px 12px;
+  font-size: 13px;
+}
+.connect-facts div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+.connect-facts dt {
+  color: #a9a9a9;
+}
+.connect-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.connect-warning {
+  display: block;
+  padding: 0 14px 12px;
+}
+.connect-hint {
+  margin-top: -8px;
+  color: #a9a9a9;
+  font-size: 12.5px;
+}
 .connect-actions {
   display: flex;
   justify-content: flex-end;

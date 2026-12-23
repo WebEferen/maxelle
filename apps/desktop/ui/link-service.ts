@@ -1,4 +1,8 @@
-import type { ConnectorCatalogEntry, InstalledIntegration } from '@maxelle/integrations/contracts';
+import {
+  isObject,
+  type ConnectorCatalogEntry,
+  type InstalledIntegration,
+} from '@maxelle/integrations/contracts';
 import { decodeCatalog, decodeCheck, decodeInstall } from './integration-responses.js';
 
 export type Request = (
@@ -104,6 +108,36 @@ export async function linkService(
     return { record, detail: check.detail };
   } catch (error) {
     if (!before) await request('DELETE', path).catch(() => {});
+    throw error;
+  }
+}
+
+/**
+ * Installs a program the person approved and waits until it answers. Stopping or failing takes a
+ * new one away again, which also ends its process.
+ */
+export async function linkProgram(
+  request: Request,
+  offer: string,
+  settings: Record<string, string>,
+  { starting, cancelled }: { starting(): void; cancelled(): boolean },
+): Promise<string> {
+  const answer = await request('POST', '/v1/integrations/program', { offer, settings });
+  const { integration } = decodeInstall(answer);
+  const path = '/v1/integrations/' + encodeURIComponent(integration.id);
+  try {
+    for (;;) {
+      if (cancelled()) throw new Error(stopped);
+      const check = decodeCheck(await request('POST', path + '/test', {}));
+      if (cancelled()) throw new Error(stopped);
+      if (check.ok) return check.detail;
+      if (!check.starting) throw new Error(check.detail);
+      starting();
+      await pause(pollMs);
+    }
+  } catch (error) {
+    if (!(isObject(answer) && answer.existed === true))
+      await request('DELETE', path).catch(() => {});
     throw error;
   }
 }

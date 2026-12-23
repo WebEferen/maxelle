@@ -5,6 +5,8 @@ import {
   isConnectorKind,
   type ConnectorCatalogEntry,
   type ConnectorGuide,
+  type FoundProgram,
+  type ProgramSetting,
   type InboxEvent,
   type InstalledIntegration,
   type InstallResult,
@@ -48,7 +50,39 @@ function installedIntegration(value: unknown): value is InstalledIntegration {
     typeof value.url === 'string' &&
     typeof value.hasToken === 'boolean' &&
     (value.webhookPath === null || typeof value.webhookPath === 'string') &&
-    (value.webhookUrl === undefined || typeof value.webhookUrl === 'string')
+    (value.webhookUrl === undefined || typeof value.webhookUrl === 'string') &&
+    (value.command === undefined || typeof value.command === 'string') &&
+    (value.repository === undefined || typeof value.repository === 'string')
+  );
+}
+
+function programSetting(value: unknown): value is ProgramSetting {
+  return (
+    isObject(value) &&
+    typeof value.name === 'string' &&
+    typeof value.about === 'string' &&
+    typeof value.required === 'boolean' &&
+    typeof value.secret === 'boolean' &&
+    typeof value.value === 'string' &&
+    Array.isArray(value.choices) &&
+    value.choices.every((choice) => typeof choice === 'string')
+  );
+}
+
+/** A card that cannot show all of a program does not offer it. */
+export function isFoundProgram(value: unknown): value is FoundProgram {
+  return (
+    isObject(value) &&
+    (value.registry === 'npm' || value.registry === 'pypi') &&
+    ['offer', 'name', 'description', 'package', 'version', 'command', 'repository'].every(
+      (key) => typeof value[key] === 'string',
+    ) &&
+    Array.isArray(value.settings) &&
+    value.settings.every(programSetting) &&
+    (value.missing === undefined ||
+      (isObject(value.missing) &&
+        typeof value.missing.runner === 'string' &&
+        typeof value.missing.url === 'string'))
   );
 }
 
@@ -104,10 +138,14 @@ export function decodeTools(value: unknown): ReadTool[] {
   return readArray(value.tools, readTool);
 }
 
-export function decodeCheck(value: unknown): { ok: boolean; detail: string } {
+export function decodeCheck(value: unknown): { ok: boolean; detail: string; starting?: true } {
   if (!isObject(value) || typeof value.ok !== 'boolean' || typeof value.detail !== 'string')
     throw invalidResponse();
-  return { ok: value.ok, detail: value.detail };
+  return {
+    ok: value.ok,
+    detail: value.detail,
+    ...(value.starting === true ? { starting: true } : {}),
+  };
 }
 
 export function decodeResult(value: unknown): unknown {
