@@ -101,3 +101,55 @@ test('errors are plain and never repeat what the service answered', async () => 
     /could not be reached/,
   );
 });
+
+const said = (text: string) =>
+  data({ event_type: 'step.delta', index: 0, delta: { type: 'text', text } });
+const completed = (status = 'completed') =>
+  data({ event_type: 'interaction.completed', interaction: { status } });
+
+test('a Gemini reply is read, nothing is stored there and the key goes only in its header', async () => {
+  const server = stream([said('Hel'), said('lo'), completed(), 'data: [DONE]\n\n']);
+  const request = ask('gemini');
+  request.messages = [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Look' },
+        { type: 'image', mediaType: 'image/png', data: 'aGk=' },
+        { type: 'pdf', name: 'a.pdf', data: 'cGRm' },
+      ],
+    },
+    { role: 'assistant', content: 'Yes' },
+  ];
+  assert.equal(await streamReply(request, { fetch: server.fetch }), 'Hello');
+  const { url, init } = server.sent[0]!;
+  assert.equal(url, 'https://generativelanguage.googleapis.com/v1/interactions');
+  assert.equal((init.headers as Record<string, string>)['x-goog-api-key'], 'secret-key');
+  assert.doesNotMatch(String(init.body), /secret-key/);
+  const body = JSON.parse(String(init.body));
+  assert.equal(body.store, false);
+  assert.equal(body.system_instruction, 'Be brief.');
+  assert.deepEqual(body.input, [
+    {
+      type: 'user_input',
+      content: [
+        { type: 'text', text: 'Look' },
+        { type: 'image', mime_type: 'image/png', data: 'aGk=' },
+        { type: 'document', mime_type: 'application/pdf', data: 'cGRm' },
+      ],
+    },
+    { type: 'model_output', content: [{ type: 'text', text: 'Yes' }] },
+  ]);
+});
+
+test('what Gemini refuses is said plainly', async () => {
+  const fails = (chunks: string[], message: RegExp, status = 200) =>
+    assert.rejects(streamReply(ask('gemini'), { fetch: stream(chunks, status).fetch }), message);
+  const error = (code: unknown, message: string) => [JSON.stringify({ error: { code, message } })];
+  await fails(error(400, 'API key not valid: secret-key'), /did not accept the key/, 400);
+  await fails(error('safety', 'Blocked'), /declined/, 400);
+  await fails(error('payment_required', 'Empty'), /credit ran out/, 402);
+  await fails([data({ event_type: 'error', error: { code: 'safety' } })], /declined/);
+  await fails([said('Half'), 'data: [DONE]\n\n'], /cut off/);
+  await fails([said('Half'), completed('failed')], /cut off/);
+});

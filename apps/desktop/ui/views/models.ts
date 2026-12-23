@@ -8,7 +8,7 @@ import {
   type ModelDraft,
   type ModelList,
 } from '../accounts.js';
-import type { AccountLimits, AccountStatuses } from '../../bridge/platform.js';
+import type { AccountLimits, AccountStatuses, KeyProvider } from '../../bridge/platform.js';
 import { act } from './activity.js';
 import { limitsView, reachedLine } from './limits.js';
 
@@ -18,12 +18,19 @@ export interface ChooserState {
   limits?: AccountLimits | undefined;
   models: ReadonlyMap<string, ModelList>;
   hasKey: boolean;
+  hasGeminiKey?: boolean;
 }
+
+export const takesKey = (provider: string): provider is KeyProvider =>
+  provider === 'openai' || provider === 'gemini';
+export const savedKey = (provider: KeyProvider, state: ChooserState): boolean =>
+  provider === 'gemini' ? state.hasGeminiKey === true : state.hasKey;
 
 export const providerNames: Record<string, string> = {
   'codex-sdk': 'ChatGPT',
   'claude-sdk': 'Claude',
   openai: 'OpenAI API key',
+  gemini: 'Google Gemini',
   ollama: 'On this computer',
 };
 export const fallbackModel = (provider: string) =>
@@ -36,6 +43,7 @@ const cards = [
     'Billed to your Anthropic API account. Claude Pro and Max plans cannot be used in other apps.',
   ],
   ['openai', 'Pay as you go with a key from your OpenAI account.'],
+  ['gemini', 'Pay as you go with a Gemini API key from Google AI Studio.'],
 ] as const;
 const payers = {
   'codex-sdk': 'uses your plan',
@@ -53,6 +61,8 @@ export const sharing: Record<string, string> = {
     'Sending a message shares your profile and recent conversation with Anthropic through Claude.',
   openai:
     'Sending a message shares your profile, the selected agent’s instructions and recent conversation with OpenAI.',
+  gemini:
+    'Sending a message shares your profile, the selected agent’s instructions and recent conversation with Google. Without billing on your key, Google may use it to improve its products.',
   ollama: 'Start Ollama on this computer and download the model first.',
 };
 
@@ -191,7 +201,7 @@ export function modelChooser(
   return (
     '<div class="model-chooser" data-chooser data-key="chooser:accounts">' +
     `<ul class="acct-cards" aria-label="Where replies come from">${list}</ul>` +
-    (chosen === 'openai' ? keyField : '') +
+    (takesKey(chosen) ? keyField : '') +
     (chosen && !ready
       ? `<input type="hidden" name="model" value="${e(draft.model || fallbackModel(chosen))}">`
       : '') +
@@ -210,7 +220,7 @@ export function readyModel(draft: ModelDraft, state: ChooserState): string {
   if (!provider || (custom && !model)) return '';
   if (!state.native) return model || fallbackModel(provider);
   if (isAccountProvider(provider) && state.statuses?.[provider].state !== 'signed-in') return '';
-  if (provider === 'openai' && !state.hasKey) return '';
+  if (takesKey(provider) && !savedKey(provider, state)) return '';
   const list = state.models.get(provider);
   if (!list || list.state === 'loading') return custom ? model : '';
   if (list.state === 'failed' || !list.models.length)
@@ -221,7 +231,7 @@ export function readyModel(draft: ModelDraft, state: ChooserState): string {
 /** Which model list the chooser is showing, so only that one is fetched. */
 export function listedProvider(draft: ModelDraft, state: ChooserState): string {
   if (draft.local) return draft.provider === 'ollama' ? 'ollama' : '';
-  if (draft.provider === 'openai') return 'openai';
+  if (takesKey(draft.provider)) return draft.provider;
   if (!isAccountProvider(draft.provider)) return '';
   return state.statuses?.[draft.provider].state === 'signed-in' ? draft.provider : '';
 }

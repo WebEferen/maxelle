@@ -9,7 +9,7 @@ export const effortNames: Record<Effort | '', string> = {
   medium: 'Medium',
   high: 'High',
 };
-const shortNames: Record<string, string> = { openai: 'OpenAI', ollama: 'Local' };
+const shortNames: Record<string, string> = { openai: 'OpenAI', gemini: 'Gemini', ollama: 'Local' };
 export const nameOf = (provider: string) =>
   shortNames[provider] ?? providerNames[provider] ?? provider;
 

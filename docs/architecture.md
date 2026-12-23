@@ -46,6 +46,8 @@ Memory notes have a scope: the user, the team, one agent or one conversation. An
 
 `packages/runtime/accounts.ts` starts the vendor's own CLI for sign-in: `codex app-server` for ChatGPT and `claude auth login --console` for Claude Console. Each uses a profile directory under the runtime data directory and gets an environment without unrelated keys. The runtime opens only `https://auth.openai.com` addresses, and reports a plan name, never an email or token. After the last running Codex turn it deletes everything from the profile except the credentials, since conversations belong to the workspace. A Claude login of type `claude.ai` is treated as signed out.
 
+OpenAI and Gemini take a key instead. It stays in the system credential store and the host adds it to the request. Gemini is called with `store: false`, so Google keeps no conversation state. Google forbids other apps to use the sign-in of its consumer plans, so there is no Gemini sign-in. Web search is off for Gemini: Google requires its Search Suggestions to be shown with every grounded answer, which the app does not do.
+
 A reply may end with one of two fenced blocks, which are removed before the text is saved:
 
 - `maxelle-plan` lists tasks and events. `packages/core/plan.ts` validates the whole list or drops it. A plan from an ordinary reply is applied and can be undone. A plan from a reply that used a connected tool or another conversation waits for a click, because that text may contain instructions of its own.
@@ -57,7 +59,7 @@ A reply may end with one of two fenced blocks, which are removed before the text
 
 - **Browser.** The runtime starts an installed Chrome, Edge or Brave with its own profile and talks to it over the Chrome DevTools Protocol. The model sees page text with numbered controls.
 - **Computer.** The app binary runs a second time as a helper that speaks JSON lines. It reads and presses controls through Accessibility on macOS and UI Automation on Windows. A picture is taken only when text is not enough, which needs Screen Recording on macOS.
-- **Models.** OpenAI and Ollama get the tools through a tool loop. Claude and Codex reach them over a loopback MCP server with a random port and a key that lives as long as the task.
+- **Models.** OpenAI, Gemini and Ollama get the tools through a tool loop. Claude and Codex reach them over a loopback MCP server with a random port and a key that lives as long as the task.
 
 The code in `guard.ts` and `computer.ts`, not the prompt, decides what needs a yes: buying, sending, deleting and similar clicks, Enter in a messenger, and clicks by position. Secret fields are never filled in. Terminals, password managers, system settings and Maxelle itself are blocked. A task ends on Stop, on Escape during computer control, after 20 minutes, or 20 seconds after the app stops asking about it.
 

@@ -88,7 +88,7 @@ export function contextView(usage: ContextUsage): string {
 export interface ModelPanelContext {
   getState(): Workspace;
   room(): { room: Room | undefined; agentId: string };
-  hasKey(): boolean;
+  hasKey(provider: string): boolean;
   modal(title: string, body: string): void;
   /** Without a choice the agent goes back to the default. */
   save(agentId: string, choice?: ModelChoice): Promise<void>;
@@ -102,7 +102,7 @@ interface Target {
 }
 
 const useDefault = 'default';
-const providers = ['codex-sdk', 'claude-sdk', 'openai', 'ollama'] as const;
+const providers = ['codex-sdk', 'claude-sdk', 'openai', 'gemini', 'ollama'] as const;
 
 export function createModelPanel(ctx: ModelPanelContext) {
   const lists = new Map<string, ModelList>();
@@ -117,7 +117,8 @@ export function createModelPanel(ctx: ModelPanelContext) {
 
   function reason(id: string): string {
     if (!native) return 'Models are available in the desktop app.';
-    if (id === 'openai' && !ctx.hasKey()) return 'Add an OpenAI API key first.';
+    if (id === 'openai' && !ctx.hasKey(id)) return 'Add an OpenAI API key first.';
+    if (id === 'gemini' && !ctx.hasKey(id)) return 'Add a Gemini API key first.';
     if (id !== 'codex-sdk' && id !== 'claude-sdk') return '';
     if (statuses && statuses[id].state !== 'signed-in')
       return `You are not signed in to ${nameOf(id)}.`;

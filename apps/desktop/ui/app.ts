@@ -12,6 +12,7 @@ import {
   providerStatus,
   setApiKey,
   forgetApiKey,
+  type KeyProvider,
   assist,
   replyDraft,
   focusState,
@@ -80,7 +81,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, readyModel, type ChooserState } from './views/models.js';
+import { listedProvider, readyModel, takesKey, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -213,6 +214,7 @@ const ui: UIState = {
   errors: new Map<string, string>(),
   questions: new Map<string, ServiceQuestion>(),
   hasKey: false,
+  hasGeminiKey: false,
   source: null,
 };
 const store = new WorkspaceStore();
@@ -411,7 +413,7 @@ const modelPanel = createModelPanel({
     ui.page === 'room'
       ? { room: currentRoom(), agentId: ui.speaker }
       : { room: undefined, agentId: ui.selected },
-  hasKey: () => ui.hasKey,
+  hasKey: (provider) => (provider === 'gemini' ? ui.hasGeminiKey === true : ui.hasKey),
   modal,
   async save(agentId, choice) {
     await commit((s) => core.setAgentModel(s, agentId, choice));
@@ -447,7 +449,7 @@ const cloud = new CloudSync({
   enter: cloudEnterCode,
   sync: async (workspace) => {
     const answer = await cloudSync(workspace);
-    if (answer.keysChanged) ui.hasKey = (await providerStatus()).hasKey;
+    if (answer.keysChanged) Object.assign(ui, await providerStatus());
     return answer;
   },
   keep: cloudKeep,
@@ -965,12 +967,13 @@ function activityContext(): ActivityContext {
     requestNotifications,
   };
 }
-async function saveKey(key: string) {
+async function saveKey(key: string, provider: KeyProvider) {
   if (!native) throw new Error('API keys can only be saved in the desktop app.');
-  await setApiKey(key);
-  ui.hasKey = true;
+  await setApiKey(key, provider);
+  if (provider === 'gemini') ui.hasGeminiKey = true;
+  else ui.hasKey = true;
   cloud.soon();
-  accounts.forget('openai');
+  accounts.forget(provider);
 }
 const chooserState = (): ChooserState => ({
   native,
@@ -978,6 +981,7 @@ const chooserState = (): ChooserState => ({
   limits: accounts.limits,
   models: accounts.models,
   hasKey: ui.hasKey,
+  hasGeminiKey: ui.hasGeminiKey,
 });
 function settingsDraft(): ModelDraft {
   const { provider, model } = store.current.settings;
@@ -1034,9 +1038,10 @@ async function modelAction(action: string, id: string) {
       await accounts.load(id);
       return;
     case 'model-save-key': {
-      const field = app.querySelector<HTMLInputElement>('input[name="key"]');
+      const field = app.querySelector<HTMLInputElement>('.ob-key input');
       if (!field?.value.trim()) throw new Error('Enter a key first.');
-      await saveKey(field.value.trim());
+      if (!takesKey(draft.provider)) return;
+      await saveKey(field.value.trim(), draft.provider);
       field.value = '';
       notice('API key saved.');
       break;
@@ -2963,8 +2968,11 @@ async function handleAction(
       break;
     }
     case 'forget-key':
-      await forgetApiKey();
-      ui.hasKey = false;
+      if (!takesKey(id)) return;
+      await forgetApiKey(id);
+      if (id === 'gemini') ui.hasGeminiKey = false;
+      else ui.hasKey = false;
+      accounts.forget(id);
       cloud.soon();
       render();
       notice('API key removed.');
@@ -3144,7 +3152,7 @@ async function handleForm(form: HTMLFormElement) {
       await keepModel();
       break;
     case 'key-form':
-      await saveKey(get('key'));
+      await saveKey(get('key'), get('provider') === 'gemini' ? 'gemini' : 'openai');
       form.reset();
       render();
       notice('API key saved.');
@@ -3438,7 +3446,7 @@ async function init() {
   });
   if (native) {
     try {
-      ui.hasKey = (await providerStatus()).hasKey;
+      Object.assign(ui, await providerStatus());
     } catch (err) {
       notice(messageText(err));
     }

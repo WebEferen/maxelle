@@ -9,6 +9,12 @@ export const providers = {
     keyHint: 'sk-…',
     url: 'https://api.openai.com/v1/chat/completions',
   },
+  gemini: {
+    label: 'Gemini',
+    defaultModel: 'gemini-3.8-flash',
+    keyHint: 'AIza…',
+    url: 'https://generativelanguage.googleapis.com/v1/interactions',
+  },
   anthropic: {
     label: 'Anthropic',
     defaultModel: 'claude-opus-5-6',
@@ -45,6 +51,22 @@ const limit = 512_000;
 /** Models that can hand a refused request to another model on the server. */
 const withFallback = /^claude-(?:fable-5|opus-5|sonnet-5-[56])/;
 
+/** Gemini takes a conversation as steps, and every part of a step names its kind. */
+function step({ role, content }: Turn) {
+  const parts = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content;
+  return {
+    type: role === 'assistant' ? 'model_output' : 'user_input',
+    content: parts.map((part) => {
+      if (part.type === 'text') return part;
+      return {
+        type: part.type === 'image' ? 'image' : 'document',
+        mime_type: part.type === 'image' ? part.mediaType : 'application/pdf',
+        data: part.data,
+      };
+    }),
+  };
+}
+
 /** The shape each company takes a file in. */
 function wire(provider: ProviderId, { role, content }: Turn) {
   if (typeof content === 'string') return { role, content };
@@ -70,6 +92,16 @@ function wire(provider: ProviderId, { role, content }: Turn) {
 }
 
 function body({ provider, model, system, messages: turns }: Request) {
+  if (provider === 'gemini')
+    return {
+      model,
+      system_instruction: system,
+      input: turns.map(step),
+      // Without this Google keeps every conversation on its side.
+      store: false,
+      stream: true,
+      generation_config: { max_output_tokens: 16_384 },
+    };
   const messages = turns.map((turn) => wire(provider, turn));
   if (provider === 'openai')
     return {
@@ -92,6 +124,7 @@ function body({ provider, model, system, messages: turns }: Request) {
 function headers({ provider, key, model }: Request): Record<string, string> {
   if (provider === 'openai')
     return { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  if (provider === 'gemini') return { 'x-goog-api-key': key, 'Content-Type': 'application/json' };
   return {
     'x-api-key': key,
     'anthropic-version': '2023-06-01',
@@ -113,6 +146,19 @@ function refused(status: number, label: string, files: boolean): string {
 }
 
 type Event = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/** Why Google blocks an answer, as it names it. */
+const blocked =
+  /^(?:safety|recitation|language|prohibited_content|spii|blocklist|content_blocked)$/;
+
+/** Gemini answers a bad key and a blocked request like any other bad request. */
+async function geminiStatus(response: Response, label: string): Promise<number> {
+  const said = (await response.json().catch(() => undefined)) as Event | undefined;
+  const error = (Array.isArray(said) ? said[0] : said)?.error;
+  if (blocked.test(error?.code)) throw new Error(`${label} declined to answer this.`);
+  if (response.status === 402) return 429;
+  return /API.?key/i.test(error?.message) ? 401 : response.status;
+}
 
 /** Splits a server-sent event stream into the JSON of its data lines, across chunk borders. */
 export function eventReader(onData: (data: string) => void) {
@@ -147,7 +193,9 @@ export async function streamReply(request: Request, options: Options): Promise<s
     const files = request.messages.some(
       ({ content }) => typeof content !== 'string' && content.some(({ type }) => type !== 'text'),
     );
-    throw new Error(refused(response.status, label, files));
+    const status =
+      request.provider === 'gemini' ? await geminiStatus(response, label) : response.status;
+    throw new Error(refused(status, label, files));
   }
   if (!response.body) throw new Error(`${label} sent no reply.`);
 
@@ -162,7 +210,8 @@ export async function streamReply(request: Request, options: Options): Promise<s
     else options.onText?.(text);
   };
   const feed = eventReader((data) => {
-    if (data === '[DONE]') return void (done = true);
+    // Gemini sends this after a failure too.
+    if (data === '[DONE]') return void (done ||= request.provider !== 'gemini');
     let event: Event;
     try {
       event = JSON.parse(data) as Event;
@@ -173,6 +222,18 @@ export async function streamReply(request: Request, options: Options): Promise<s
       const choice = event.choices?.[0];
       grow(choice?.delta?.content ?? choice?.delta?.refusal);
       if (event.error) failed = true;
+    } else if (request.provider === 'gemini') {
+      if (event.event_type === 'step.start' && event.step?.type === 'model_output')
+        for (const part of event.step.content ?? []) grow(part.text);
+      else if (event.event_type === 'step.delta' && event.delta?.type === 'text')
+        grow(event.delta.text);
+      else if (event.event_type === 'interaction.completed') {
+        done = true;
+        failed ||= !['completed', 'incomplete'].includes(event.interaction?.status);
+      } else if (event.event_type === 'error') {
+        declined = blocked.test(event.error?.code);
+        failed = true;
+      }
     } else if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta')
       grow(event.delta.text);
     else if (event.type === 'message_delta') declined = event.delta?.stop_reason === 'refusal';

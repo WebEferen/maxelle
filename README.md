@@ -30,7 +30,7 @@
 | **iPhone and Android** | Works from source, not in the stores yet                    | See [Run the phone app](#run-the-phone-app) |
 
 1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, open the package.
-2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI key, or use a free model on your own computer with [Ollama](https://ollama.com).
+2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI or Gemini key, or use a free model on your own computer with [Ollama](https://ollama.com).
 3. **Say something.** _“Dentist on Friday at nine, and I still owe Ola the photos.”_ One lands in your calendar, the other on your list.
 
 Everything else is optional. You can turn on learning, connections and control of your browser later, one by one. The Mac and Windows apps tell you about a new version and install it when you agree.
@@ -136,6 +136,7 @@ Premium and Ultimate are not on sale yet. On the cloud computer you watch the ag
 | **ChatGPT** (Codex SDK) | Sign in on OpenAI's page. Uses your ChatGPT plan.                                                                                                                                                                              |
 | **Claude** (Agent SDK)  | Sign in on the Claude Console page. Billed as API usage. Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other apps to run on Claude Pro or Max plans, so Maxelle refuses that kind of login. |
 | **OpenAI API**          | Save your key in Settings. It goes to the system credential store.                                                                                                                                                             |
+| **Google Gemini**       | Save your key from Google AI Studio in Settings. It goes to the system credential store. A Google AI Pro or Ultra plan cannot be used.                                                                                         |
 | **Ollama**              | Start Ollama and download a model, for example `ollama pull llama3.2`. Only models stored on your computer are accepted.                                                                                                       |
 
 Pick a model from the provider's own list, or type its name. Maxelle never sees your password: sign-in runs in the vendor's command line tool, in a profile separate from any other login on your computer.

@@ -47,6 +47,7 @@ export interface UIState {
   look?(fileId: string): Look | undefined;
   tray?(roomId: string): string;
   hasKey: boolean;
+  hasGeminiKey?: boolean;
   /** The Code tab is on. */
   codeOn?: () => boolean;
   /** There is a cloud computer to open. */

@@ -1,3 +1,4 @@
+import type * as Genai from '@google/genai';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +75,78 @@ export const openaiModels: Lister = async ({ apiKey, signal }) => {
   });
   const page = await client.models.list({ signal });
   return chatModels(page.data.map((model) => model.id));
+};
+
+export const geminiApi = 'https://generativelanguage.googleapis.com';
+export const geminiBadKey = 'Google did not accept the Gemini API key. Check it in Settings.';
+export const geminiDeclined = 'Google declined to answer this.';
+export const geminiUnfinished = 'Google did not finish this reply.';
+const geminiBlocked =
+  /^(?:safety|recitation|language|prohibited_content|spii|blocklist|content_blocked)$/;
+const geminiStatuses: Record<string, number> = {
+  authentication: 401,
+  permission_denied: 403,
+  failed_precondition: 403,
+  payment_required: 429,
+  rate_limit_exceeded: 429,
+  quota_exceeded: 429,
+  too_many_requests: 429,
+};
+
+/** Google's own words can repeat parts of the request, so only a status or our own text leaves. */
+export function geminiFailure(failure: unknown): Error {
+  const given = isRecord(failure) || failure instanceof Error ? (failure as object) : {};
+  const { status: http, error, code: own, message } = given as Record<string, unknown>;
+  const body = isRecord(error) && isRecord(error.error) ? error.error : error;
+  const code = text(isRecord(body) ? body.code : own);
+  if (geminiBlocked.test(code)) return new Error(geminiDeclined);
+  if (http === 400 && /API.?key/i.test(text(message))) return new Error(geminiBadKey);
+  const status = typeof http === 'number' ? (http === 402 ? 429 : http) : geminiStatuses[code];
+  return Object.assign(new Error(geminiUnfinished), status ? { status } : {});
+}
+
+/** `vertexai` is named so that the environment cannot send the key anywhere else. */
+export const geminiClient = ({ GoogleGenAI }: typeof Genai, apiKey: string, baseUrl: string) =>
+  new GoogleGenAI({ apiKey, vertexai: false, httpOptions: { baseUrl, fetch: safeFetch } });
+
+/** The other Gemini 3 and 4 models refuse the lowest level. */
+export const thinksMinimally = (model: string) =>
+  /^gemini-(?:helium|3\.6-flash|3\.5-flash-lite|3\.1-flash-lite|3-flash)/.test(model);
+
+export const geminiModels = async (
+  { apiKey, signal }: { apiKey?: string; signal: AbortSignal },
+  baseUrl = geminiApi,
+): Promise<ModelOption[]> => {
+  const key = apiKey ?? process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('Add a Gemini API key in Settings.');
+  const client = geminiClient(await import('@google/genai'), key, baseUrl);
+  const models: ModelOption[] = [];
+  try {
+    const pages = await client.models.list({ config: { pageSize: 1000, abortSignal: signal } });
+    for await (const model of pages) {
+      const id = text(model.name).replace(/^models\//, '');
+      // The list holds every model of the account, including ones that cannot hold a conversation.
+      if (
+        !id.startsWith('gemini-') ||
+        !model.supportedActions?.includes('generateContent') ||
+        /audio|image|live|tts|embedding|transcribe|robotics|omni|computer|nano/.test(id)
+      )
+        continue;
+      models.push({
+        id,
+        name: model.displayName || id,
+        description: '',
+        isDefault: id === 'gemini-3.8-flash',
+        efforts: model.thinking
+          ? known([...(thinksMinimally(id) ? ['minimal'] : []), 'low', 'medium', 'high'])
+          : [],
+      });
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw geminiFailure(error);
+  }
+  return models.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }));
 };
 
 export const ollamaModels: Lister = async ({ signal }) => {

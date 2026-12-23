@@ -83,7 +83,7 @@ export function accountSection(view: CloudView | undefined, now: Date): string {
     switchRow(
       'cloud-keys',
       'Sync API keys',
-      'Your OpenAI and Anthropic keys reach your other devices, encrypted with your sync code. ChatGPT and Claude sign-ins stay here.',
+      'Your OpenAI, Gemini and Anthropic keys reach your other devices, encrypted with your sync code. ChatGPT and Claude sign-ins stay here.',
       view.keys,
     ) +
     '</div>' +

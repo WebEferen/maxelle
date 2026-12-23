@@ -324,7 +324,7 @@ export function WhereStep({ onDone }: { onDone: () => void }) {
         <Choice
           title="On this phone, with my own key"
           plan="basic"
-          text="Add an OpenAI or Anthropic key later in Settings."
+          text="Add an OpenAI, Gemini or Anthropic key later in Settings."
           chosen={choice === 'phone'}
           onPress={() => setChoice('phone')}
         />
