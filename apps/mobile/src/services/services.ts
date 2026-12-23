@@ -42,7 +42,7 @@ export interface Platform {
   random: AccountOptions['random'];
   fetch: Options['fetch'];
   files: FileStore;
-  clientId: string;
+  syncAvailable: boolean;
   redirectUri: string;
   /** Set by tests only. The switch lives in packages/sync/cloud.ts. */
   emailSignIn?: boolean;
@@ -70,7 +70,6 @@ export function createServices(platform: Platform) {
   const key = (provider: ProviderId) => platform.secrets.get(keyName(provider));
   const replier = new Replier({ store, key, fetch: platform.fetch, files: platform.files });
   const account: Account = createAccount({
-    clientId: platform.clientId,
     redirectUri: platform.redirectUri,
     secrets: platform.secrets,
     storage: platform.storage,
@@ -326,7 +325,7 @@ export function createServices(platform: Platform) {
     },
     encrypted: () => platform.encrypted(),
     remindersAvailable: platform.notifier.available,
-    syncAvailable: platform.clientId !== '',
+    syncAvailable: platform.syncAvailable,
     emailSignIn: platform.emailSignIn ?? emailSignIn,
 
     async saveKey(provider: ProviderId, value: string): Promise<void> {

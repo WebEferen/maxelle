@@ -88,7 +88,7 @@ test('everything on both screens has a name and room for a finger', async () => 
 
 test('the account panel keeps the code and the deletion behind a panel of their own', async () => {
   const phone = fakePlatform({ workspace: used() });
-  phone.platform.clientId = 'phone';
+  phone.platform.syncAvailable = true;
   phone.secrets.set(
     'account.session',
     JSON.stringify({

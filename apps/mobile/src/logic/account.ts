@@ -30,7 +30,6 @@ import type { Storage } from './store.js';
 
 /** The phone's side of the account. It follows packages/runtime/account.ts of the desktop. */
 export interface AccountOptions {
-  clientId: string;
   redirectUri: string;
   /** The system's key store. */
   secrets: {
@@ -61,7 +60,7 @@ interface Session {
   access: string;
   refresh: string;
   expires: number;
-  /** Missing on a session from before the move, which Clerk still renews. */
+  /** Missing on a session of the sign-in used before Supabase, which nothing renews. */
   provider?: 'supabase';
 }
 export class AccountError extends Error {
@@ -86,26 +85,8 @@ const base64url = (value: Uint8Array) =>
     .replaceAll('=', '');
 const hash = (text: string) => base64url(sha256(new TextEncoder().encode(text)));
 
-/** The token came straight from the issuer over TLS, so its signature adds nothing here. */
-function claims(token: unknown): Record<string, unknown> {
-  if (typeof token !== 'string') return {};
-  try {
-    const part = (token.split('.')[1] ?? '').replaceAll('-', '+').replaceAll('_', '/');
-    const bytes = Uint8Array.from(atob(part), (letter) => letter.charCodeAt(0));
-    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-const form = (fields: Record<string, string>) =>
-  Object.entries(fields)
-    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
-    .join('&');
-
 export function createAccount(options: AccountOptions) {
-  const { clientId, redirectUri, secrets, storage, request } = options;
+  const { redirectUri, secrets, storage, request } = options;
   const needEmail = () => {
     if (!(options.emailSignIn ?? emailSignIn))
       throw new AccountError(404, 'Signing in with email is not available.');
@@ -145,30 +126,6 @@ export function createAccount(options: AccountOptions) {
 
   const send: Send = (url, init, ms) => limited(url, init, ms);
 
-  async function clerkToken(body: Record<string, string>): Promise<Record<string, unknown>> {
-    let response: Response;
-    let answer: unknown;
-    try {
-      response = await limited(
-        cloud.clerk.issuer + '/oauth/token',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form({ client_id: clientId, ...body }),
-        },
-        20_000,
-      );
-      answer = await response.json().catch(() => undefined);
-    } catch {
-      throw new AccountError(503, offline);
-    }
-    if (response.status >= 500 || response.status === 429) throw new AccountError(503, offline);
-    const record = answer as Record<string, unknown> | undefined;
-    if (!response.ok || typeof record?.access_token !== 'string')
-      throw new AccountError(401, 'Sign in again to keep syncing.');
-    return record;
-  }
-
   async function keepTokens(tokens: Tokens, before?: Session): Promise<Session> {
     const session: Session = {
       user: tokens.user || (before?.user ?? ''),
@@ -182,35 +139,13 @@ export function createAccount(options: AccountOptions) {
     return session;
   }
 
-  async function keepClerkSession(
-    answer: Record<string, unknown>,
-    before: Session,
-  ): Promise<Session> {
-    const person = claims(answer.id_token);
-    const session: Session = {
-      user: String(person.sub ?? before.user),
-      label: String(person.email ?? before.label).slice(0, 200),
-      access: String(answer.access_token),
-      refresh: String(answer.refresh_token ?? before.refresh),
-      expires: Date.now() + (Number(answer.expires_in) || 3600) * 1000,
-    };
-    await write('session', session);
-    return session;
-  }
-
   /** A refresh token works once, so callers share one renewal. */
   async function session(): Promise<Session> {
     const saved = await read<Session>('session');
     if (!saved) throw new AccountError(401, 'Sign in to sync.');
-    if (saved.expires - early > Date.now()) return saved;
+    if (saved.provider && saved.expires - early > Date.now()) return saved;
     const next = async (): Promise<() => Promise<Session>> => {
-      if (!saved.provider) {
-        const answer = await clerkToken({
-          grant_type: 'refresh_token',
-          refresh_token: saved.refresh,
-        });
-        return () => keepClerkSession(answer, saved);
-      }
+      if (!saved.provider) throw new AccountError(401, 'Sign in again to keep syncing.');
       const tokens = await renew(send, saved.refresh).catch((reason: unknown) => {
         const over = reason instanceof SignInError && reason.status === 401;
         throw over ? new AccountError(401, reason.message) : new AccountError(503, offline);
@@ -237,7 +172,7 @@ export function createAccount(options: AccountOptions) {
   }
 
   async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-    const { access, provider } = await session();
+    const { access } = await session();
     let response: Response;
     let answer: unknown;
     try {
@@ -263,11 +198,6 @@ export function createAccount(options: AccountOptions) {
       await drop('session');
       error = 'The synced copy was deleted. Everything on this phone is still here.';
       throw new AccountError(410, error);
-    }
-    // The old sign-in was turned off, so only a new one helps.
-    if (response.status === 401 && !provider) {
-      await drop('session');
-      error = 'Sign in again to keep syncing.';
     }
     const said = (answer as { error?: unknown } | undefined)?.error;
     throw new AccountError(
@@ -417,18 +347,7 @@ export function createAccount(options: AccountOptions) {
 
   /** Ends the session of this device only. The others stay signed in. */
   async function revoke(saved: Session): Promise<void> {
-    if (!saved.provider) {
-      await limited(
-        cloud.clerk.issuer + '/oauth/token/revoke',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form({ client_id: clientId, token: saved.refresh }),
-        },
-        5000,
-      );
-      return;
-    }
+    if (!saved.provider) return;
     const access =
       saved.expires > Date.now() ? saved.access : (await renew(send, saved.refresh)).access;
     await signOut(send, access);

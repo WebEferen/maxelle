@@ -33,7 +33,6 @@ const eraseEverything = signedIn((user) =>
       },
       computer: () => eraseOwnComputer(user),
       supabaseSecret: process.env.SUPABASE_SECRET_KEY,
-      clerkSecret: process.env.CLERK_SECRET_KEY,
     }),
   ),
 );

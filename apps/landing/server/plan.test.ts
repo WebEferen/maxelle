@@ -44,7 +44,7 @@ test('the plan is in our table, and a failure says nothing instead of Basic', as
 
 test('billing reads the person and writes what it bought and what was given by hand', async () => {
   const { db, sql } = await database();
-  const user = await accountFor(sql, { provider: 'clerk', subject: 'user_1', email: 'a@b.pl' });
+  const user = await accountFor(sql, { provider: 'supabase', subject: 'uuid-1', email: 'a@b.pl' });
   const people = databasePeople(sql);
   assert.deepEqual(await people.read(user), { email: 'a@b.pl' });
   assert.equal(await people.read('gone'), undefined);

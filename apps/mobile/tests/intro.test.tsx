@@ -27,7 +27,7 @@ const title = (name: string) => screen.getByRole('header', { name });
 /** A phone on which signing in is possible. */
 function withSync() {
   const phone = fakePlatform();
-  return { ...phone, services: createServices({ ...phone.platform, clientId: 'phone' }) };
+  return { ...phone, services: createServices({ ...phone.platform, syncAvailable: true }) };
 }
 
 /** Stands in for the account service: signing in ends in the given state. */
@@ -146,7 +146,7 @@ describe('a new phone', () => {
 
   test('takes a code from an email that sends itself at six digits', async () => {
     const phone = fakePlatform();
-    const services = createServices({ ...phone.platform, clientId: 'phone', emailSignIn: true });
+    const services = createServices({ ...phone.platform, syncAvailable: true, emailSignIn: true });
     let view = { state: 'off', label: '', error: '', syncing: false, last: '' };
     const listeners = new Set<() => void>();
     const change = (next: object) => {

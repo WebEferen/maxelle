@@ -6,15 +6,9 @@ import { connection } from './database.ts';
 import { accountFor, userOf, type Identity, type Keys } from './identity.ts';
 
 const maxBody = 4_000_000;
-const published = (base: string) => createRemoteJWKSet(new URL(base + '/.well-known/jwks.json'));
-const supabase = published(cloud.auth);
-const clerk = published(cloud.clerk.issuer);
-/** `CLERK_SIGN_IN=off` turns the old sign-in off. */
-const keys = (): Keys => ({
-  supabase,
-  ...(process.env.CLERK_SIGN_IN === 'off' ? {} : { clerk }),
-});
-let marked = false;
+const keys: Keys = {
+  supabase: createRemoteJWKSet(new URL(cloud.auth + '/.well-known/jwks.json')),
+};
 let pool: Pool | undefined;
 
 export async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
@@ -30,10 +24,6 @@ export async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T
     query: (text, values) => client.query<Record<string, unknown>>(text, values),
   };
   try {
-    if (!marked) {
-      await sql.query('insert into maxelle.live default values on conflict do nothing');
-      marked = true;
-    }
     return await work(sql);
   } finally {
     client.release();
@@ -72,7 +62,7 @@ function authenticated(
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     try {
-      const identity = await userOf(request.headers.get('authorization'), keys());
+      const identity = await userOf(request.headers.get('authorization'), keys);
       let body: unknown;
       if (request.method === 'POST') {
         const text = await request.text();
