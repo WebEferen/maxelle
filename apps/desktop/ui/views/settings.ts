@@ -3,7 +3,7 @@ import { escapeText as e, input, field, select, titleBlock } from '@maxelle/desi
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
-import { modelChooser, type ChooserState } from './models.js';
+import { modelChooser, providerNames, readyModel, type ChooserState } from './models.js';
 import type { ModelDraft } from '../accounts.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
@@ -27,7 +27,20 @@ const panel = (body: string) => `<div class="set-panel">${body}</div>`;
 const save = (label: string) =>
   `<div class="set-save"><button type="submit" class="jx-button jx-button--secondary act">${label}</button></div>`;
 
-function modelSection(draft: ModelDraft, chooser: ChooserState): string {
+/** Said only while the choice on screen is not the one in use. */
+function stillUsing(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
+  const { provider } = s.settings;
+  if (!draft.provider || draft.provider === provider || readyModel(draft, chooser)) return '';
+  const until =
+    draft.provider === 'openai'
+      ? 'until you save a key'
+      : draft.provider === 'ollama'
+        ? 'until a model is ready here'
+        : 'until you sign in';
+  return `<p class="hint" role="status">Replies come from ${e(providerNames[provider] ?? provider)} ${until}.</p>`;
+}
+
+function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
   const key = chooser.native
     ? panel(
         '<form class="set-form" id="key-form"><p class="set-title">OpenAI key</p><p class="set-hint">' +
@@ -52,9 +65,9 @@ function modelSection(draft: ModelDraft, chooser: ChooserState): string {
   return section(
     'model',
     'Default model',
-    `<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p><form id="provider-form" class="set-model"><input type="hidden" name="provider" value="${e(draft.provider)}">` +
+    `<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p><form id="provider-form" class="set-model">` +
       modelChooser(draft, chooser, { settings: true }) +
-      save('Save default model') +
+      stillUsing(s, draft, chooser) +
       '</form>' +
       (draft.provider === 'openai' && !draft.local ? key : ''),
   );
@@ -305,7 +318,7 @@ export function settingsView(
       ),
     ) +
     section('account', 'Account and sync', account) +
-    modelSection(draft, chooser) +
+    modelSection(s, draft, chooser) +
     dictationSection(s) +
     learningSection(s) +
     permissionSection(s, now, system) +

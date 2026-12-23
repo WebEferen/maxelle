@@ -13,7 +13,7 @@ import {
 } from './accounts.js';
 import { finishOnboardingState, startOnboarding } from './onboarding.js';
 import { limitsView } from './views/limits.js';
-import { modelChooser, type ChooserState } from './views/models.js';
+import { modelChooser, readyModel, type ChooserState } from './views/models.js';
 
 const models: ModelOption[] = [
   { id: 'a', name: 'A', description: 'Small', isDefault: false, efforts: [] },
@@ -201,4 +201,21 @@ test('a signed-in ChatGPT plan shows what is used and when it resets', async (t)
   assert.match(html, /100% used/);
   assert.match(html, /Resets /);
   assert.equal(limitsView(undefined), '');
+});
+
+test('a default model is taken only once it can answer', () => {
+  const state: ChooserState = {
+    native: true,
+    statuses: { 'codex-sdk': { ...out, state: 'signed-in' }, 'claude-sdk': out },
+    models: new Map([['codex-sdk', { state: 'ready', models }]]),
+    hasKey: false,
+  };
+  const draft = { provider: 'codex-sdk', model: '', local: false, custom: false };
+  assert.equal(readyModel(draft, state), 'b');
+  assert.equal(readyModel({ ...draft, model: 'mine', custom: true }, state), 'mine');
+  assert.equal(readyModel({ ...draft, custom: true }, state), '');
+  assert.equal(readyModel({ ...draft, provider: 'claude-sdk' }, state), '');
+  assert.equal(readyModel({ ...draft, provider: 'openai' }, state), '');
+  assert.equal(readyModel({ ...draft, provider: 'ollama', local: true }, state), '');
+  assert.equal(readyModel(draft, { ...state, models: new Map() }), '');
 });

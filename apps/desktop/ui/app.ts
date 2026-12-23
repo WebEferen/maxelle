@@ -56,7 +56,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, type ChooserState } from './views/models.js';
+import { listedProvider, readyModel, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -588,10 +588,29 @@ function settingsDraft(): ModelDraft {
   settingsModel ??= { provider, model, local: provider === 'ollama', custom: false };
   return settingsModel;
 }
+/** Set by a choice on the screen, so opening Settings alone never changes the model. */
+let modelTouched = false;
+/** Saves the chosen default as soon as it can answer: signed in, with a key, or downloaded. */
+async function keepModel() {
+  if (!modelTouched || onboardingDraft()) return;
+  const draft = settingsDraft();
+  const model = readyModel(draft, chooserState());
+  if (!model) return;
+  modelTouched = false;
+  const { provider } = draft;
+  const saved = store.current.settings;
+  if (saved.provider === provider && saved.model === model) return;
+  await commit((s) => core.setSettings(s, { provider, model }));
+  render();
+  notice('Default model saved.');
+}
 const modelDraft = () => onboardingDraft() ?? settingsDraft();
 function showModels() {
   const chooser = !!app.querySelector('[data-chooser]');
-  if (!chooser) settingsModel = undefined;
+  if (!chooser) {
+    settingsModel = undefined;
+    modelTouched = false;
+  }
   accounts.show({
     chooser,
     provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
@@ -601,6 +620,7 @@ function showModels() {
 async function modelAction(action: string, id: string) {
   const draft = modelDraft();
   const saved = store.current.settings;
+  if (/^(?:model-(?:choose|local|cloud)|account-login)$/.test(action)) modelTouched = true;
   switch (action) {
     case 'model-choose':
       if (draft.provider !== id) chooseProvider(draft, id, saved);
@@ -781,7 +801,10 @@ function render(background = false) {
   const reading = app.querySelector<HTMLElement>('#thread');
   if (reading) follow.read(reading);
   const readAt = reading?.scrollTop;
-  paint(desktopShell(ui.page, expanded, body, updateButton(updates.state)), background);
+  paint(
+    desktopShell(ui.page, expanded, body, updateButton(updates.state), cloud.view.plan),
+    background,
+  );
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
   if (ui.page === 'home') {
@@ -873,6 +896,7 @@ const dockGlass = createDockGlass();
 installSwitches();
 function rendered() {
   showModels();
+  keepModel().catch(fail);
   voiceRendered();
   calls.rendered(ui.page === 'room' ? ui.roomId : '');
   webPane?.rendered();
@@ -2122,11 +2146,7 @@ async function handleForm(form: HTMLFormElement) {
       break;
     }
     case 'provider-form':
-      if (!get('provider') || !get('model')) throw new Error('Choose an account and a model.');
-      await commit((s) => core.setSettings(s, { provider: get('provider'), model: get('model') }));
-      settingsModel = undefined;
-      render();
-      notice('Model selection saved.');
+      await keepModel();
       break;
     case 'key-form':
       await saveKey(get('key'));
@@ -2200,6 +2220,8 @@ function modelChosen(value: string) {
   const wrapper = input.closest<HTMLElement>('.model-custom');
   if (wrapper) wrapper.hidden = !draft.custom;
   if (draft.custom) input.focus();
+  modelTouched = true;
+  keepModel().catch(fail);
 }
 function switchChanged(input: HTMLInputElement) {
   const key = input.dataset.assist ?? '';
@@ -2237,6 +2259,11 @@ document.addEventListener('change', (ev) => {
     ev.target.closest('#model-panel')
   ) {
     modelPanel.changed(ev.target).catch(fail);
+    return;
+  }
+  if (ev.target.id === 'model-name') {
+    modelTouched = true;
+    keepModel().catch(fail);
     return;
   }
   if (!(ev.target instanceof HTMLSelectElement)) return;
