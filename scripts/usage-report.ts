@@ -62,7 +62,8 @@ export async function usageReport(sql: Sql, month: string): Promise<string> {
 async function main(): Promise<void> {
   const [month] = process.argv.slice(2);
   const address = process.env.SUPABASE_DATABASE_URL;
-  if (!month || !address) throw new Error('SUPABASE_DATABASE_URL and the month are needed, as 2026-12.');
+  if (!month || !address)
+    throw new Error('SUPABASE_DATABASE_URL and the month are needed, as 2026-12.');
   const db = new Client(connection(address));
   await db.connect();
   try {
