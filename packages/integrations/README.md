@@ -34,6 +34,8 @@ export default defineConnector({
 | `headers`       | Extra headers for every request                                                                                                               |
 | `basicAuth`     | A token shaped like `email:token` goes as Basic auth                                                                                          |
 
+Programs that run on this computer are not connector files. They come from the public MCP directory: npm or PyPI packages over stdio with an exact version and no arguments to fill in. See `directory.ts` for what is accepted and `local.ts` for how they run.
+
 Services that send events implement `WebhookDefinition` instead, see `connectors/github-webhook.ts`.
 
 Logos come from [Simple Icons](https://simpleicons.org) (CC0). They are trademarks of their owners and only identify the service.
