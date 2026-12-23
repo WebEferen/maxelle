@@ -8,7 +8,7 @@ import {
   parseArea,
   type Area,
   type NumberFormat,
-  type Spot,
+  type CellSpot,
 } from '@maxelle/core';
 import { icon, select } from '@maxelle/design-system';
 import {
@@ -81,11 +81,11 @@ export class SheetGrid {
   readonly #size = new ResizeObserver(() => this.draw());
   #sheet: number;
   /** The cell with the focus, and the far corner of the selection. */
-  #at: Spot = { row: 0, col: 0 };
-  #to: Spot = { row: 0, col: 0 };
+  #at: CellSpot = { row: 0, col: 0 };
+  #to: CellSpot = { row: 0, col: 0 };
   #marked: ReadonlySet<Cell> = new Set();
   /** Set while a cell is edited. Typing over a cell lets the arrows leave it. */
-  #editing: { typed: boolean; field: HTMLInputElement; spot: Spot; sheet: number } | undefined;
+  #editing: { typed: boolean; field: HTMLInputElement; spot: CellSpot; sheet: number } | undefined;
   #lefts: number[] = [0];
   #used: { revision: number; sheet: number; rows: number; cols: number } | undefined;
   #frame = 0;
@@ -275,7 +275,7 @@ export class SheetGrid {
     this.draw();
   }
 
-  #reveal({ row, col }: Spot): void {
+  #reveal({ row, col }: CellSpot): void {
     const grid = this.#grid;
     const top = row * rowHeight;
     const height = grid.clientHeight - rowHeight * 2;
@@ -287,7 +287,7 @@ export class SheetGrid {
     if (left < grid.scrollLeft) grid.scrollLeft = left;
     else if (width > 0 && left > grid.scrollLeft + width) grid.scrollLeft = left - width;
   }
-  #select(to: Spot, extend = false): void {
+  #select(to: CellSpot, extend = false): void {
     const spot = {
       row: Math.min(maxRows - 1, Math.max(0, to.row)),
       col: Math.min(maxColumns - 1, Math.max(0, to.col)),
@@ -299,7 +299,7 @@ export class SheetGrid {
     this.draw();
   }
   /** The far end of the filled cells in this direction, as Ctrl with an arrow goes. */
-  #edge(from: Spot, rows: number, cols: number): Spot {
+  #edge(from: CellSpot, rows: number, cols: number): CellSpot {
     const sheet = this.sheet;
     const used = this.#context.book.used(sheet);
     const full = (row: number, col: number) => filled(sheet.cells.get(keyOf(row, col)));

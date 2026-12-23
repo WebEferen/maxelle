@@ -2,7 +2,7 @@ export const maxRows = 1_048_576;
 export const maxColumns = 16_384;
 
 /** Both count from zero. */
-export interface Spot {
+export interface CellSpot {
   row: number;
   col: number;
 }
@@ -27,7 +27,7 @@ export const areaName = ({ top, left, bottom, right }: Area): string =>
     ? spotName(top, left)
     : `${spotName(top, left)}:${spotName(bottom, right)}`;
 
-export function parseSpot(text: string): Spot | undefined {
+export function parseSpot(text: string): CellSpot | undefined {
   const [, letters, digits] = /^\$?([a-z]{1,3})\$?(\d{1,7})$/i.exec(text.trim()) ?? [];
   if (!letters || !digits) return undefined;
   const spot = { row: Number(digits) - 1, col: columnNumber(letters) };
