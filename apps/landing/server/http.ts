@@ -13,7 +13,7 @@ let pool: Pool | undefined;
 
 export async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
   pool ??= new Pool({
-    ...connection(process.env.DATABASE_URL ?? ''),
+    ...connection(process.env.SUPABASE_DATABASE_URL ?? ''),
     max: 3,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 8000,
