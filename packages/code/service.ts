@@ -290,6 +290,7 @@ export function createCode({
       copy: copy.dir,
       temp,
       project: projectOf(task.project).path,
+      git: copy.git,
       data: appData,
       network,
     });

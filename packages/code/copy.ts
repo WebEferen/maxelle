@@ -40,6 +40,8 @@ interface Manifest {
   project: string;
   /** The copy is a git worktree of the project. */
   repo: boolean;
+  /** The repository's own folder, which is elsewhere when the project is a worktree itself. */
+  git: string;
   dir: string;
   base: Record<string, Entry>;
   accepted: Record<string, { before: Entry | null; after: Entry | null }>;
@@ -182,7 +184,17 @@ async function fill(
     await git(['worktree', 'add', '-q', '--detach', '--no-checkout', dir, 'HEAD'], { cwd: root });
     await git(['read-tree', 'HEAD'], { cwd: dir });
   } else await mkdir(dir, { recursive: true });
-  const manifest: Manifest = { project: root, repo, dir, base: {}, accepted: {} };
+  const store = repo
+    ? await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root })
+    : '';
+  const manifest: Manifest = {
+    project: root,
+    repo,
+    git: store.trim(),
+    dir,
+    base: {},
+    accepted: {},
+  };
   const secrets: string[] = [];
   const links: string[] = [];
   let bytes = 0;
@@ -259,6 +271,10 @@ export class Copy {
 
   get dir(): string {
     return this.#manifest.dir;
+  }
+
+  get git(): string {
+    return this.#manifest.git;
   }
 
   async save(): Promise<void> {

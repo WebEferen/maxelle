@@ -422,6 +422,7 @@ export class CodeTab {
 
   async #begin(pending: { project: string; start: Record<string, unknown> }): Promise<void> {
     this.#pending = undefined;
+    this.#context.notice('Making a copy of the project…');
     const { task } = await this.#bridge.step<{ task: string }>('start', pending.start);
     this.#show(task);
   }

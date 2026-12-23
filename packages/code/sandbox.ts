@@ -64,8 +64,10 @@ export interface Walls {
   copy: string;
   /** A temporary folder of the task. */
   temp: string;
-  /** The person's project. Only its git folder stays readable, for the worktree. */
+  /** The person's project. */
   project: string;
+  /** The git folder the copy is a worktree of. It stays readable. */
+  git?: string;
   /** The app's own data. */
   data: string;
   network: boolean;
@@ -73,7 +75,15 @@ export interface Walls {
 }
 
 /** A sandbox profile for macOS. In these profiles the last rule that matches wins. */
-export function profile({ copy, temp, project, data, network, home = homedir() }: Walls): string {
+export function profile({
+  copy,
+  temp,
+  project,
+  git,
+  data,
+  network,
+  home = homedir(),
+}: Walls): string {
   const at = (path: string) => `(subpath ${JSON.stringify(real(path))})`;
   const exact = (path: string) => `(literal ${JSON.stringify(path)})`;
   const hidden = [
@@ -95,7 +105,7 @@ export function profile({ copy, temp, project, data, network, home = homedir() }
     '(allow file-read-metadata)',
     `(allow file-read* ${toolFolders.map((name) => at(join(home, name))).join(' ')})`,
     `(deny file-read* ${toolSecrets.map((name) => at(join(home, name))).join(' ')})`,
-    `(allow file-read* ${at(copy)} ${at(temp)} ${at(join(project, '.git'))})`,
+    `(allow file-read* ${at(copy)} ${at(temp)} ${git ? at(git) : ''})`,
     `(allow file-write* ${at(copy)} ${at(temp)} ${exact('/dev/null')} ${exact('/dev/tty')} ${exact('/dev/dtracehelper')})`,
     `(deny file-write* ${at(join(copy, '.git'))} ${exact(join(real(copy), '.git'))})`,
     ...(network
@@ -167,6 +177,12 @@ export function cleanEnvironment(
   return result;
 }
 
+/** The git behind the one in /usr/bin, which looks for it anew each time and may not remember. */
+const appleGit = [
+  '/Library/Developer/CommandLineTools/usr/bin/git',
+  '/Applications/Xcode.app/Contents/Developer/usr/bin/git',
+];
+
 export function findProgram(
   program: string,
   copy: string,
@@ -186,6 +202,10 @@ export function findProgram(
   }
   const names = process.platform === 'win32' ? [program + '.exe', program] : [program];
   for (const folder of folders)
-    for (const name of names) if (usable(join(folder, name))) return join(folder, name);
+    for (const name of names) {
+      const path = join(folder, name);
+      if (!usable(path)) continue;
+      return path === '/usr/bin/git' ? (appleGit.find(usable) ?? path) : path;
+    }
   return undefined;
 }

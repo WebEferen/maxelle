@@ -33,7 +33,15 @@ test('the sandbox holds', { skip: !sandboxed() && 'macOS only' }, async (t) => {
   for (const path of [...hidden, join(data, 'token'), join(project, '.env')])
     await writeFile(path, 'secret');
   await writeFile(join(project, '.git', 'config'), 'config');
-  const walls = profile({ copy, temp, project, data, home, network: false });
+  const walls = profile({
+    copy,
+    temp,
+    project,
+    git: join(project, '.git'),
+    data,
+    home,
+    network: false,
+  });
   const run = (script: string) =>
     new Promise<{ code: number; out: string }>((resolve) => {
       execFile(
