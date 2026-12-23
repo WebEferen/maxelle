@@ -283,7 +283,7 @@ export function WhereStep({ onDone }: { onDone: () => void }) {
   const { error, run } = useRun();
   // With the three choices a shorter phone has no room for a drawing.
   const tall = useWindowDimensions().height >= 800;
-  const owned = plan === 'premium';
+  const owned = plan !== 'basic';
   return (
     <Step
       art={tall ? <DotArt drawing="orb" /> : null}

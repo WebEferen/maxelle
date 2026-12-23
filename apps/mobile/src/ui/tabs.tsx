@@ -1,4 +1,5 @@
 import type { Tabs } from 'expo-router/tabs';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -14,6 +15,7 @@ import type { IconName } from '../../../../packages/design-system/icons';
 import { useKeyboardOpen } from './floating';
 import { useReducedMotion } from './frame';
 import { Icon } from './icon';
+import { planTint, usePlan } from './plan';
 import { Lens, Surface } from './surface';
 import { tabAt, tabShare, tabWidths } from './tab-layout';
 import { T } from './text';
@@ -35,6 +37,7 @@ const pad = 4;
 export function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const tint = planTint[usePlan()];
   const keyboard = useKeyboardOpen();
   // The wrap, the glass edge and the padding of the row, from both sides.
   const inner = useWindowDimensions().width - 2 * (14 + 1 + pad);
@@ -104,6 +107,16 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
       style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}
     >
       <Surface radius={32}>
+        {tint ? (
+          <LinearGradient
+            testID="plan-tint"
+            pointerEvents="none"
+            colors={[`rgba(${tint}, 0.16)`, `rgba(${tint}, 0.03)`, `rgba(${tint}, 0.1)`]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[StyleSheet.absoluteFill, { borderRadius: 32 }]}
+          />
+        ) : null}
         <GestureDetector gesture={pan}>
           <View style={styles.bar} accessibilityRole="tablist" collapsable={false}>
             <Animated.View pointerEvents="none" style={[styles.pill, { width: wide }, pill]}>

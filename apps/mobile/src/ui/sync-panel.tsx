@@ -97,7 +97,7 @@ export function SyncPanel() {
       <>
         <Row
           title="Use Maxelle on more than one device"
-          hint="Optional. Conversations, tasks, calendar, agents, automations and profile are encrypted on this phone before they leave."
+          hint="Optional. Conversations, tasks, calendar, agents, automations, profile and what Maxelle knows are encrypted before they leave a device."
         />
         <Button label="Sign in" onPress={() => void run(() => services.cloud.act('sign-in'))} />
         {problem}
