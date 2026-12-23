@@ -22,12 +22,12 @@
 
 ## Get Maxelle
 
-|                        | Where to get it                                             | What you need                      |
-| ---------------------- | ----------------------------------------------------------- | ---------------------------------- |
-| **Mac**                | [Download for Mac](https://maxelle.ai/download/mac)         | Apple silicon, macOS 13.5 or newer |
-| **Windows**            | [Download for Windows](https://maxelle.ai/download/windows) | 64-bit Windows                     |
-| **Linux**              | [Download for Linux](https://maxelle.ai/download/linux)     | 64-bit Debian or Ubuntu            |
-| **iPhone and Android** | Being designed, not available yet                           |                                    |
+|                        | Where to get it                                             | What you need                               |
+| ---------------------- | ----------------------------------------------------------- | ------------------------------------------- |
+| **Mac**                | [Download for Mac](https://maxelle.ai/download/mac)         | Apple silicon, macOS 13.5 or newer          |
+| **Windows**            | [Download for Windows](https://maxelle.ai/download/windows) | 64-bit Windows                              |
+| **Linux**              | [Download for Linux](https://maxelle.ai/download/linux)     | 64-bit Debian or Ubuntu                     |
+| **iPhone and Android** | Works from source, not in the stores yet                    | See [Run the phone app](#run-the-phone-app) |
 
 1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, open the package.
 2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI key, or use a free model on your own computer with [Ollama](https://ollama.com).
@@ -40,6 +40,8 @@ Everything else is optional. You can turn on learning, connections and control o
 **Before a flight.** Your seat, your bag, when check-in closes and what overlaps in your calendar, gathered in one place, each with its source.
 
 **When two things collide.** The vet and your landlord both want 17:00. Maxelle finds a free slot and shows you before and after. Nothing moves until you agree.
+
+**When a mail needs an answer.** Maxelle reads the thread and writes the reply. You see the whole mail, then send it, save it as a draft or drop it. Nothing leaves before your click.
 
 **When you always do the same thing.** You order groceries every Thursday. Maxelle notices and asks one question: want the list ready next time? Say no and it does not ask about it again.
 
@@ -66,6 +68,14 @@ Everything else is optional. You can turn on learning, connections and control o
     <td>It stops before it buys</td>
     <td>You choose what it may touch</td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/mail.png" alt="A prepared reply with its recipient, subject and full text, and the buttons Not now, Save as draft and Send"></td>
+    <td width="50%"><img src="docs/media/mind.png" alt="A sphere of pixels with rays for each thing Maxelle knows, one of them selected and explained at the side"></td>
+  </tr>
+  <tr>
+    <td>You read the mail before it goes</td>
+    <td>What it knows about you, and why</td>
+  </tr>
 </table>
 
 ### In the app
@@ -75,10 +85,29 @@ Everything else is optional. You can turn on learning, connections and control o
 - **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.
+- **What Maxelle knows.** A sphere you can turn, with a ray for every habit, note, person and time it learned. Open one to see where it came from, correct it or make Maxelle forget it.
+- **Your own model for each agent.** One default for everybody, and another one where you want it.
 - **Connections.** About 40 services, among them Notion, GitHub and Linear, plus Calendar, Mail, Notes, Reminders and Contacts on your Mac. Agents only read there. A mail or a calendar event they prepare is shown whole and happens only after you click. If Gmail or Google Calendar is already in your Mac's Mail and Calendar, Maxelle can read it there. Connecting Google directly still takes a few steps in Google's developer console.
+- **Webhooks.** GitHub can tell Maxelle about a new issue, and an agent takes it as a task. Signed in and syncing, each webhook gets its own address at maxelle.ai. Events are encrypted for your computer as they arrive and wait there for up to 3 days, so nothing has to be opened in your network.
 - **More than one computer.** Sign in and turn on syncing. It is encrypted with a code only you have.
 
-**Not built yet:** the phone app, automations and reminders while your computer is off, computer control on Linux, and rescheduling with other people.
+### On the phone
+
+<img src="docs/media/phone.png" alt="The phone app: the sphere of what Maxelle knows, a conversation with a formatted answer, and the plan of the day" width="860">
+
+Scan a code from your computer and your conversations, plan, automations and agents are there. Without a key on the phone, your computer answers. A file an agent made can be fetched from the computer and opened. The app sells nothing and shows no ads.
+
+**Not ready yet:** the phone app in the stores, automations while your computer is off, computer control on Linux, and rescheduling with other people.
+
+## Plans
+
+|              | Price       | What you get                                                                       |
+| ------------ | ----------- | ---------------------------------------------------------------------------------- |
+| **Basic**    | Free        | Everything on your own devices, and syncing between them. Your own model or key.   |
+| **Premium**  | $20 a month | 30 hours of a cloud computer: a browser that stays signed in. Models use your key. |
+| **Ultimate** | $39 a month | 60 hours of the cloud computer, with models included.                              |
+
+Premium and Ultimate are not on sale yet. On the cloud computer you watch the agent live, take over to sign in yourself, and give it back. What you type while you are in control does not reach the model.
 
 ## You hold the leash
 
@@ -136,7 +165,7 @@ npm run desktop
 
 ### Run the phone app
 
-The iPhone and Android app is in [`apps/mobile`](apps/mobile). Its database is encrypted with SQLCipher, so it needs a development build (Xcode or Android Studio), not Expo Go:
+The iPhone and Android app is in [`apps/mobile`](apps/mobile). Its database is encrypted with SQLCipher, so your data needs a development build (Xcode or Android Studio). Expo Go is fine for a look around:
 
 ```sh
 npm ci
@@ -168,6 +197,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 | [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
 | [`packages/providers`](packages/providers)                                                         | Model adapters                                                  |
 | [`packages/control`](packages/control)                                                             | Browser and computer control, and the rules for asking first    |
+| [`packages/cloud-computer`](packages/cloud-computer)                                               | The program that runs on the cloud computer                     |
 | [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service                             |
 | [`vendor`](vendor)                                                                                 | The routine engine as a versioned WebAssembly package           |
 

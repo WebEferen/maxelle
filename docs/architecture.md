@@ -18,7 +18,7 @@ The desktop workspace, integration database and OS key store have distinct owner
 
 The first production code path for proactive work uses a user-defined condition. It needs no model inference, token expenditure or ongoing access to personal location.
 
-1. The user installs a GitHub webhook, connects a reachable ingress, chooses its installed instance in Settings, and assigns an agent. The workspace records the activation instant and the events already present at that instant.
+1. The user installs a GitHub webhook, gives its address to GitHub, chooses its installed instance in Settings, and assigns an agent. The workspace records the activation instant and the events already present at that instant.
 2. The receiver verifies the signature over the raw body and normalizes a delivery to its source, delivery ID, event type, action, repository, timestamp and summary. The integrations database keeps a bounded inbox and replay receipts.
 3. On startup, focus and a roughly 30-second interval, an enabled desktop rule reads the inbox and confirms that the configured source is still installed. An opened issue from that source after activation qualifies. Other deliveries create no work. When the service is unreachable, the app leaves the workspace intact and checks again later.
 4. The reducer adds a local review task and its source receipt in the same revision-checked workspace save. The task goes to the selected agent. Reading a delivery again, even after the task is deleted and the workspace reopened, does not recreate the task.
@@ -67,17 +67,16 @@ The local workspace is usable offline. Model calls and remote MCP reads require 
 
 The main process launches and supervises the local service. Control requests and webhook deliveries use separate routes and authentication. External ingress should forward only its webhook route. Provider and connector failures are surfaced to the caller. [Integration operations and retention](../packages/integrations/README.md)
 
-## Proposed mobile and handoff design
+## Phone, syncing and the service
 
-The earlier product design describes a paired phone and live conferences. These are engineering targets beyond 0.1.1.
-
-| Capability                | Proposed implementation                                                                                                                                                                                                                                                                                                                          |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Mobile client             | Add an Expo/React Native app to the same monorepo. Share ID formats, state transitions and decoded event contracts. The mobile app owns its UI, audio session, notifications and sensor permission prompts.                                                                                                                                      |
-| Pairing and continuity    | Register each device to one user. After an explicit handoff, the new device obtains a short-lived session grant for the existing room, restores membership and confirmed messages, then acknowledges the last applied sequence. Switch microphone ownership only after that acknowledgment. A failed transfer leaves the prior device in charge. |
-| Synchronization and relay | Introduce a user-scoped service for device identity, per-room ordering, push and store-and-forward. Persist operation IDs on both ends for retries. Reconcile acknowledged operations before promoting provisional UI state. The desktop workspace revision is local and is insufficient for cross-device conflict resolution.                   |
-
-A next end-to-end milestone is a transfer between two real devices during a room session, including disconnection before acknowledgment, repeated delivery and permission denial. Local planner consistency and source attribution provide the baseline for that work.
+| Part             | How it works                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone app        | An Expo app that shares the reducers, decoders and sync engine with the desktop. It has its own interface, storage and notifications. A question it cannot answer with its own key goes to the computer through the synced workspace.                                                                                            |
+| Syncing          | Each record is encrypted on the device with a key made from the sync code, under a name the service cannot read. Devices merge record by record against the last state both sides agreed on. The service sees sizes, counts and times. A file asked for from another device travels as encrypted parts that expire.              |
+| Webhook mailbox  | The computer registers a public key and an address nobody can guess. The service encrypts each event on arrival with ECDH and AES-GCM, and deletes it once the computer confirms it or after three days. The connector checks the sender's signature on the computer. A direct ingress still works.                              |
+| Approved actions | A model can only write down a mail or an event. The app shows it whole, and the click calls the one writing tool of the connector. Reading tools and writing tools never share a list.                                                                                                                                           |
+| Cloud computer   | A sandbox per paid account runs Chromium behind a filter that allows a short list of DevTools methods and refuses private addresses. Short-lived tokens open one socket for the viewer and one for the agent. While the person is in control, the agent's commands are refused and what was typed is taken out of what it reads. |
+| Plans            | Stripe holds the subscription, and its signed webhook writes the plan to the account. Credits are a ledger with one entry for each payment.                                                                                                                                                                                      |
 
 ### Implementation references
 
