@@ -24,6 +24,7 @@ import type {
   IssueAutomation,
   IssueRule,
   Message,
+  OutsideReply,
   MessageAsk,
   MessageStep,
   Profile,
@@ -230,6 +231,13 @@ function ask(value: unknown): MessageAsk {
     ...(v.error === undefined ? {} : { error: string(v.error, 'message.ask', 300) }),
   };
 }
+export function parseOutside(value: unknown): OutsideReply {
+  const v = object(value, 'message.outside');
+  return {
+    from: id(v.from),
+    text: required(v.text, 'message.outside', 32000),
+  };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -240,6 +248,9 @@ function message(value: unknown): Message {
     agentId: v.role === 'user' ? '' : id(v.agentId),
     text: (v.files === undefined ? required : string)(v.text, 'message.text', 32000),
     createdAt: instant(v.createdAt),
+    ...(v.outside === undefined || v.role !== 'assistant'
+      ? {}
+      : { outside: parseOutside(v.outside) }),
     ...(v.steps === undefined ? {} : { steps: parseSteps(v.steps) }),
     ...(v.plan === undefined ? {} : { plan: plan(v.plan) }),
     ...(v.recall === undefined ? {} : { recall: recall(v.recall) }),

@@ -1,4 +1,4 @@
-import { parseFiles, parseSteps, parseWork } from './decode.js';
+import { parseFiles, parseOutside, parseSteps, parseWork } from './decode.js';
 import type {
   Workspace,
   Agent,
@@ -286,7 +286,18 @@ export function inviteAgents(state: Workspace, roomId: string, ids: string[]): W
 export function addMessage(
   state: Workspace,
   roomId: string,
-  { id, role, agentId = '', text: content, createdAt, steps, automated, files, work }: MessageInput,
+  {
+    id,
+    role,
+    agentId = '',
+    text: content,
+    createdAt,
+    steps,
+    automated,
+    files,
+    work,
+    outside,
+  }: MessageInput,
 ): Workspace {
   return {
     ...state,
@@ -304,6 +315,7 @@ export function addMessage(
         ...(automated && role === 'user' ? { automated } : {}),
         ...(files?.length ? { files: parseFiles(files) } : {}),
         ...(work && role === 'assistant' ? { work: parseWork(work) } : {}),
+        ...(outside && role === 'assistant' ? { outside: parseOutside(outside) } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

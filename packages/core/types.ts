@@ -58,12 +58,21 @@ export interface MessageAsk {
   by?: Device;
   error?: string;
 }
+/**
+ * The words of another assistant. They stay out of `text`, so no agent, tool, memory or offer
+ * of Maxelle ever reads them. Only the screen does.
+ */
+export interface OutsideReply {
+  from: string;
+  text: string;
+}
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
   agentId: string;
   text: string;
   createdAt: string;
+  outside?: OutsideReply;
   steps?: MessageStep[];
   plan?: MessagePlan;
   recall?: MessageRecall;
@@ -210,6 +219,7 @@ export interface MessageInput {
   steps?: MessageStep[];
   files?: MessageFile[];
   work?: MessageWork;
+  outside?: OutsideReply;
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {
