@@ -25,3 +25,10 @@ export function limitsView(limits: AccountLimits | undefined, now = new Date()):
   });
   return `<div class="plan-limits">${rows.join('')}</div>`;
 }
+
+/** One line for an account that is not in use now. Empty while it can still answer. */
+export function reachedLine(limits: AccountLimits | undefined, now = new Date()): string {
+  const full = limits?.windows.find(({ used }) => used >= 100);
+  if (!full) return '';
+  return `${nameOf(full.minutes)} reached${full.resetsAt ? ', resets ' + e(relativeTime(full.resetsAt, now)) : ''}`;
+}

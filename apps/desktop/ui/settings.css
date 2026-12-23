@@ -153,76 +153,82 @@
   min-width: 0;
 }
 .acct-cards {
-  display: grid;
-  gap: 8px;
   margin: 0;
-  padding: 0;
+  padding: 2px 18px;
+  border: 1px solid transparent;
+  border-color: #414141 #313131 #2b2b2b #353535;
+  border-radius: 18px;
+  background: linear-gradient(128deg, #ffffff09, #ffffff02 60%), #191919;
   list-style: none;
 }
 .acct-card {
-  border: 1px solid #383838;
-  border-radius: 16px;
-  background: #191919;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  border-bottom: 1px solid #2c2c2c;
 }
-.acct-card[data-selected] {
-  border-color: #cfcfcf;
-  background: #222;
+.acct-card:last-child {
+  border-bottom: 0;
 }
 .acct-head {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-  padding: 13px 15px 10px;
-  border-radius: 15px;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 13px 0;
+  border-radius: 10px;
   text-align: left;
 }
 .acct-head > span {
   display: grid;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .acct-head strong {
   font-size: 14px;
+  font-weight: 650;
 }
 .acct-head small {
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--jx-ink-muted);
 }
-.acct-head i {
+.acct-head > i {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border: 1px solid #8a8a8a;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #8a8a8a;
   border-radius: 50%;
+  transition: border-width 180ms ease;
 }
-.acct-card[data-selected] .acct-head i {
-  border: 5px solid #ededed;
+.acct-head:hover > i {
+  border-color: #ededed;
+}
+.acct-card[data-selected] .acct-head > i {
+  border: 5.5px solid #ededed;
 }
 .acct-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 0 15px 13px 43px;
+  display: grid;
+  order: 2;
+  flex: 1 0 100%;
+  gap: 14px;
+  min-width: 0;
+  padding: 2px 0 16px 32px;
 }
-.acct-state {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 180px;
+.acct-alert {
+  flex: 1 0 100%;
+  order: 1;
+  padding: 0 0 14px 32px;
   font-size: 12.5px;
-  color: var(--jx-ink-muted);
   overflow-wrap: anywhere;
 }
-.acct-ok {
-  color: var(--jx-ink);
-}
-.acct-ok svg {
-  width: 15px;
-  height: 15px;
+.acct-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .acct-wait i {
   flex: none;
@@ -315,8 +321,8 @@
   }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  .acct-card[data-selected] {
-    outline: 2px solid currentColor;
+  .acct-cards {
+    border-color: #8a8a8a;
   }
 }
 

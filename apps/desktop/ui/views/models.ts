@@ -1,5 +1,5 @@
 import { providerDescriptors } from '@maxelle/providers/catalog';
-import { escapeText as e, field, icon, input, select } from '@maxelle/design-system';
+import { escapeText as e, field, input, select } from '@maxelle/design-system';
 import {
   accountPhase,
   customModel,
@@ -10,7 +10,7 @@ import {
 } from '../accounts.js';
 import type { AccountLimits, AccountStatuses } from '../../bridge/platform.js';
 import { act } from './activity.js';
-import { limitsView } from './limits.js';
+import { limitsView, reachedLine } from './limits.js';
 
 export interface ChooserState {
   native: boolean;
@@ -37,6 +37,10 @@ const cards = [
   ],
   ['openai', 'Pay as you go with a key from your OpenAI account.'],
 ] as const;
+const payers = {
+  'codex-sdk': 'uses your plan',
+  'claude-sdk': 'billed to your API account',
+} as const;
 const signInLabels = {
   'codex-sdk': 'Sign in with ChatGPT',
   'claude-sdk': 'Sign in with Claude Console',
@@ -52,33 +56,44 @@ export const sharing: Record<string, string> = {
   ollama: 'Start Ollama on this computer and download the model first.',
 };
 
-function signIn(provider: 'codex-sdk' | 'claude-sdk', state: ChooserState, settings: boolean) {
-  if (!state.native) return '<p class="acct-state">Signing in needs the desktop app.</p>';
-  if (!state.statuses) return '<p class="acct-state">Checking sign-in…</p>';
+interface AccountRow {
+  /** Takes the place of the hint under the name. */
+  line?: string;
+  /** Stands under the hint. */
+  note?: string;
+  action?: string;
+  alert?: string;
+}
+function accountRow(
+  provider: 'codex-sdk' | 'claude-sdk',
+  state: ChooserState,
+  settings: boolean,
+): AccountRow {
+  if (!state.native) return { note: 'Signing in needs the desktop app.' };
+  if (!state.statuses) return { note: 'Checking sign-in…' };
   const status = state.statuses[provider];
   const login = (label: string) => act('account-login', label, { id: provider });
   switch (accountPhase(status)) {
     case 'signed-in':
-      return (
-        `<p class="acct-state acct-ok">${icon('check')}<span>Signed in${status.label ? ' · ' + e(status.label) : ''}</span></p>` +
-        (settings
+      return {
+        line: `Signed in${status.label ? ' · ' + e(status.label) : ''} · ${payers[provider]}`,
+        action: settings
           ? act('account-logout', 'Sign out', {
               id: provider,
               variant: 'ghost',
               aria: 'Sign out of ' + providerNames[provider],
             })
-          : '') +
-        (provider === 'codex-sdk' ? limitsView(state.limits) : '')
-      );
+          : '',
+      };
     case 'waiting':
-      return (
-        '<p class="acct-state acct-wait"><i aria-hidden="true"></i><span>Finish signing in in your browser</span></p>' +
-        act('account-cancel', 'Cancel', { id: provider, variant: 'ghost' })
-      );
+      return {
+        line: '<span class="acct-wait"><i aria-hidden="true"></i>Finish signing in in your browser</span>',
+        action: act('account-cancel', 'Cancel', { id: provider, variant: 'ghost' }),
+      };
     case 'failed':
-      return `<p class="acct-state" role="alert">${e(status.error)}</p>` + login('Try again');
+      return { alert: status.error, action: login('Try again') };
     default:
-      return login(signInLabels[provider]);
+      return { action: login(signInLabels[provider]) };
   }
 }
 
@@ -136,7 +151,7 @@ export function modelPicker(draft: ModelDraft, state: ChooserState): string {
   );
 }
 
-/** Account cards with the local model one step aside. Shared by setup and Settings. */
+/** Accounts with the local model one step aside. Shared by setup and Settings. */
 export function modelChooser(
   draft: ModelDraft,
   state: ChooserState,
@@ -152,31 +167,34 @@ export function modelChooser(
       '</div>'
     );
   const chosen = cards.some(([id]) => id === draft.provider) ? draft.provider : '';
+  const ready =
+    chosen &&
+    (!isAccountProvider(chosen) || !state.native || state.statuses?.[chosen].state === 'signed-in');
   const list = cards
     .map(([id, hint]) => {
       const on = id === chosen;
+      const row = isAccountProvider(id) ? accountRow(id, state, settings) : {};
+      const limits =
+        id === 'codex-sdk' && state.statuses?.[id].state === 'signed-in' ? state.limits : undefined;
+      const note = row.note || (on ? '' : reachedLine(limits));
+      const body = on ? limitsView(limits) + (ready ? modelPicker(draft, state) : '') : '';
       return (
         `<li class="acct-card"${on ? ' data-selected' : ''}>` +
-        `<button type="button" class="acct-head" data-action="model-choose" data-id="${id}" aria-pressed="${on}"><i aria-hidden="true"></i><span><strong>${providerNames[id]}</strong><small>${hint}</small></span></button>` +
-        (isAccountProvider(id)
-          ? `<div class="acct-body">${signIn(id, state, settings)}</div>`
-          : '') +
+        `<button type="button" class="acct-head" data-action="model-choose" data-id="${id}" aria-pressed="${on}"><i aria-hidden="true"></i><span><strong>${providerNames[id]}</strong><small>${row.line ?? hint}</small>${note ? `<small>${note}</small>` : ''}</span></button>` +
+        (row.alert ? `<p class="acct-alert" role="alert">${e(row.alert)}</p>` : '') +
+        (row.action ?? '') +
+        (body ? `<div class="acct-body">${body}</div>` : '') +
         '</li>'
       );
     })
     .join('');
-  const ready =
-    chosen &&
-    (!isAccountProvider(chosen) || !state.native || state.statuses?.[chosen].state === 'signed-in');
   return (
     '<div class="model-chooser" data-chooser data-key="chooser:accounts">' +
     `<ul class="acct-cards" aria-label="Where replies come from">${list}</ul>` +
     (chosen === 'openai' ? keyField : '') +
-    (ready
-      ? modelPicker(draft, state)
-      : chosen
-        ? `<input type="hidden" name="model" value="${e(draft.model || fallbackModel(chosen))}">`
-        : '') +
+    (chosen && !ready
+      ? `<input type="hidden" name="model" value="${e(draft.model || fallbackModel(chosen))}">`
+      : '') +
     (chosen ? `<p class="hint">${sharing[chosen]}</p>` : '') +
     act('model-local', 'Use a model on this computer instead', {
       variant: 'ghost',
