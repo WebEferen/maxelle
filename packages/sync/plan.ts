@@ -27,6 +27,17 @@ export const topUp = { usd: 10, modelsUsd: 6, lookupKey: 'maxelle_credits_10' } 
 /** Credits are counted in millionths of a dollar. */
 export const dollar = 1_000_000;
 
+/** Not decided yet: whether what is left of Ultimate's monthly credits stays after the period. */
+export const monthlyCreditsCarryOver: boolean = false;
+/** Not decided yet: how many months bought credits last. Null means they do not expire. */
+export const boughtCreditsMonths: number | null = null;
+
+/** Minutes of calls and meetings each month. */
+export const includedMinutes: Record<Plan, number> = { basic: 0, premium: 100, ultimate: 300 };
+export const minutesTopUp = { usd: 10, minutes: 200 } as const;
+/** Nothing uses minutes yet, so nobody is shown them. */
+export const callsOpen: boolean = false;
+
 /** The only pages a payment may open. */
 export const paymentHosts = ['checkout.stripe.com', 'billing.stripe.com'] as const;
 
@@ -38,17 +49,35 @@ export interface Billing {
   endsAt?: string;
   /** Millionths of a dollar. */
   credits: number;
+  /** Credits used this calendar month. */
+  spent?: number;
+  /** Models on our account can be used now. */
+  models?: boolean;
+  minutes?: Minutes;
+}
+export interface Minutes {
+  used: number;
+  included: number;
 }
 
 export function billingOf(value: unknown): Billing | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { open, subscribed, renewsAt, endsAt, credits } = value as Record<string, unknown>;
+  const { open, subscribed, renewsAt, endsAt, credits, spent, models, minutes } = value as Record<
+    string,
+    unknown
+  >;
+  const { used, included } = (minutes ?? {}) as Record<string, unknown>;
   return {
     open: open === true,
     subscribed: subscribed === true,
     ...(typeof renewsAt === 'string' ? { renewsAt } : {}),
     ...(typeof endsAt === 'string' ? { endsAt } : {}),
     credits: typeof credits === 'number' && credits > 0 ? credits : 0,
+    ...(typeof spent === 'number' && spent > 0 ? { spent } : {}),
+    ...(models === true ? { models: true } : {}),
+    ...(typeof used === 'number' && typeof included === 'number' && included > 0
+      ? { minutes: { used, included } }
+      : {}),
   };
 }
 
