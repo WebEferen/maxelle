@@ -268,6 +268,12 @@ try {
   ]) {
     await stageCompiledPackage(join(compiledPackages, name), join(stage, 'packages', name));
   }
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
+  if (clientId && clientSecret)
+    await writeFile(
+      join(stage, 'packages', 'integrations', 'google-app.json'),
+      JSON.stringify({ clientId, clientSecret }),
+    );
   if (!(await exists(join(stage, 'packages', 'runtime', 'server.js')))) {
     throw new Error('Missing compiled runtime entry. Run npm run compile before staging.');
   }

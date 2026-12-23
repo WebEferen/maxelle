@@ -1,11 +1,24 @@
+import { readFileSync } from 'node:fs';
 import type { Access, ConnectorGuide } from './contracts.js';
 import type { OwnApp } from './sign-in.js';
 
 /**
- * Maxelle's own app at Google, of the type Desktop app. Google does not treat the secret of such an
- * app as confidential. Until both are filled in, people register an app of their own.
+ * Maxelle's own app at Google, of the type Desktop app. The packaging script writes the file when it
+ * is given the credentials, so they are not in this repository. Without it people register their own.
  */
-export const googleApp: OwnApp = { clientId: '', clientSecret: '' };
+export function readGoogleApp(
+  file: string | URL = new URL('./google-app.json', import.meta.url),
+): OwnApp {
+  try {
+    const { clientId, clientSecret } = JSON.parse(readFileSync(file, 'utf8')) as Partial<OwnApp>;
+    if (typeof clientId === 'string' && typeof clientSecret === 'string')
+      return { clientId, clientSecret };
+  } catch {
+    // No file in this build.
+  }
+  return { clientId: '', clientSecret: '' };
+}
+export const googleApp: OwnApp = readGoogleApp();
 export const hasGoogleApp = (app: OwnApp = googleApp): boolean =>
   app.clientId !== '' && app.clientSecret !== '';
 

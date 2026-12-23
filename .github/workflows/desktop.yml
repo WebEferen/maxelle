@@ -101,6 +101,9 @@ jobs:
           enableCrossOsArchive: true
       # The tar of Windows itself hangs on .tar.bz2. Under bash the one from Git is found first.
       - name: Stage Node, dependency tree and vendor CLIs
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         shell: bash
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
