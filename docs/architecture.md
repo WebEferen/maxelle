@@ -91,6 +91,12 @@ The model has a short list of tools that resolve every path inside the copy. Com
 
 A task runs in rounds: the model changes files, the check command runs, its result goes back. Only a passing check, or the person, ends it. Projects, tasks and paths stay in the runtime's data folder and are not synced; a conversation keeps at most the one sentence of work an agent offered. The renderer cannot name a folder on macOS: the host opens the dialog.
 
+## Documents as knowledge
+
+A document is read outside its own conversation only when the person allows it: `access` on the document is `all` or a list of agents, and it stays on this computer. `packages/core/knowledge.ts` splits a long document by heading and then by size, and a spreadsheet by sheet and blocks of rows. A reply starts with a contents list of what the agent may read. It asks for parts with a `maxelle-read` block, the app adds their text to the same question and asks the model again, at most three times. A text block works with every provider, also those without tool calls. Access is checked each time text or a title is handed out.
+
+The text is marked as data, and the name of the app's blocks is altered in it, so a document cannot forge one. Once a request holds document text it gets no web search, only connected services the person named, and what the reply proposes waits for a click. The message keeps only document ids, part titles and cell ranges, which the source chips open. Meetings, browser and computer tasks, Code and other assistants get no documents.
+
 ## Phone, syncing and the service
 
 | Part             | How it works                                                                                                                                                                                                                                                                                                                     |
