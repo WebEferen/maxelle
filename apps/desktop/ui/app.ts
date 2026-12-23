@@ -81,13 +81,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import {
-  listedProvider,
-  providerNames,
-  readyModel,
-  takesKey,
-  type ChooserState,
-} from './views/models.js';
+import { listedProvider, readyModel, takesKey, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
