@@ -97,6 +97,14 @@ A document is read outside its own conversation only when the person allows it: 
 
 The text is marked as data, and the name of the app's blocks is altered in it, so a document cannot forge one. Once a request holds document text it gets no web search, only connected services the person named, and what the reply proposes waits for a click. The message keeps only document ids, part titles and cell ranges, which the source chips open. Meetings, browser and computer tasks, Code and other assistants get no documents.
 
+## Hidden personal data
+
+A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it, so a local model can be added to the list in `findPersonalData`. The rules do not find names, companies or streets, and the person marks those in the review.
+
+`apps/desktop/ui/anonymise-files.ts` edits the zipped XML of Word files and workbooks. It reads and replaces text through one walk, so what is reviewed is what gets replaced, also across runs. The copy keeps only known parts: no properties, author names, change history, custom XML, attachments or cached formula results. The finished file is searched again, and when a hidden value is still found there, no copy is made. Pictures stay and their words are not read.
+
+The table of replacements and real values is sealed by the vault of the local runtime under the id of the copy (`/v1/hidden/{id}`). It is not part of the workspace, is not synced, goes into no request to a model and is deleted with the copy. Showing the real data draws the text on the screen and writes nothing.
+
 ## Phone, syncing and the service
 
 | Part             | How it works                                                                                                                                                                                                                                                                                                                     |
