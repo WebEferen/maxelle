@@ -270,6 +270,10 @@ function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
   );
 }
 
+/** Shown only on the card the person approved, so it may carry the service's own words. */
+const failedAct = (reason: string) =>
+  `The service did not do it: ${reason.replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 240)}`;
+
 export async function mcpOperation(
   source: McpSource,
   token: unknown,
@@ -286,7 +290,7 @@ export async function mcpOperation(
   )
     throw new ApiError(400, 'Invalid bearer token.');
   // The first read on a Mac waits for the person to answer the system question.
-  const deadline = AbortSignal.timeout(manifest?.app ? 60_000 : 18_000);
+  const deadline = AbortSignal.timeout(manifest?.app || operation === 'act' ? 60_000 : 18_000);
   let client: McpConnection | undefined;
   try {
     client = await createClient(source, token, deadline, manifest);
@@ -317,13 +321,17 @@ export async function mcpOperation(
     if (!isObject(args)) throw new ApiError(400, 'Tool arguments must be a JSON object.');
     const result = await client.callTool({ name: input.name, arguments: args }, undefined, {
       signal: deadline,
-      timeout: 10000,
+      timeout: operation === 'act' ? 45_000 : 10_000,
     });
     if (!isObject(result)) throw new ApiError(502, 'Invalid MCP result.');
     if (result.isError)
       throw new ApiError(
         502,
-        manifest?.app ? spoken(result) : 'The remote tool reported an error.',
+        manifest?.app
+          ? spoken(result)
+          : operation === 'act'
+            ? failedAct(spoken(result))
+            : 'The remote tool reported an error.',
       );
     if (JSON.stringify(result).length > 256 * 1024)
       throw new ApiError(502, 'Result is too large to display.');
@@ -332,6 +340,11 @@ export async function mcpOperation(
     if (error instanceof ApiError) throw error;
     const refused = refusal(error, source);
     if (refused) throw refused;
+    if (operation === 'act' && error instanceof Error) {
+      // The client complains about the shape of an answer only after the service did its work.
+      if (/output schema|validate structured content/.test(error.message)) return { result: {} };
+      throw new ApiError(502, failedAct(error.message));
+    }
     throw new ApiError(
       502,
       'MCP request failed. Check connectivity, credentials and endpoint compatibility.',

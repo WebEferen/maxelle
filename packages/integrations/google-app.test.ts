@@ -32,3 +32,30 @@ test('a refusal from Google says what to change and never repeats the server', a
   assert.match(await refuse(500, 'secret'), /MCP request failed/);
   for (const code of [401, 403, 500]) assert.doesNotMatch(await refuse(code, 'secret'), /secret/);
 });
+
+test('an approved act that fails says why, and an odd answer after it was done is not a failure', async () => {
+  const send = (callTool: () => Promise<unknown>) =>
+    mcpOperation(
+      { provider: 'gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1' },
+      'token',
+      'act',
+      { name: 'send_message', arguments: {} },
+      async () => ({
+        listTools: async () => ({ tools: [{ name: 'send_message' }] }),
+        callTool,
+        close: async () => {},
+      }),
+    );
+  const fail = (message: string) => async () => {
+    throw Object.assign(new Error(message), { code: -32603 });
+  };
+  await assert.rejects(send(fail('Quota\nexceeded')), /did not do it: Quota exceeded/);
+  await assert.rejects(
+    send(async () => ({ isError: true, content: [{ type: 'text', text: 'Mail is off' }] })),
+    /did not do it: Mail is off/,
+  );
+  assert.deepEqual(
+    await send(fail("Structured content does not match the tool's output schema: x")),
+    { result: {} },
+  );
+});
