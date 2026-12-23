@@ -17,6 +17,8 @@ export interface WorkDocument {
   versions: DocumentVersion[];
   /** Who may read it outside its conversation: everyone or these agents. Missing means nobody. */
   access?: 'all' | string[];
+  /** Personal data is replaced in it. The table of real values never is part of the workspace. */
+  anonymised?: true;
 }
 
 export const documentLimits = { documents: 200, versions: 20, title: 120 } as const;
@@ -106,6 +108,9 @@ export const setDocumentAccess = (
     ...(access ? { access } : {}),
   }));
 
+export const markAnonymised = (state: Workspace, id: string): Workspace =>
+  change(state, id, (document) => ({ ...document, anonymised: true }));
+
 export const linkDocument = (state: Workspace, id: string, roomId: string): Workspace =>
   change(state, id, (document) => ({ ...document, roomId }));
 
@@ -157,7 +162,10 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
   const seen = new Set<string>();
   return value.flatMap((entry: unknown): WorkDocument[] => {
     if (typeof entry !== 'object' || entry === null) return [];
-    const { id, title, roomId, createdAt, versions, access } = entry as Record<string, unknown>;
+    const { id, title, roomId, createdAt, versions, access, anonymised } = entry as Record<
+      string,
+      unknown
+    >;
     if (!isId(id) || seen.has(id) || !text(title, documentLimits.title) || !isTime(createdAt))
       return [];
     const kept = (Array.isArray(versions) ? versions : []).flatMap(
@@ -184,6 +192,7 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
         createdAt,
         versions: kept,
         ...(readers ? { access: readers } : {}),
+        ...(anonymised === true ? { anonymised } : {}),
       },
     ];
   });

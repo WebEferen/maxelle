@@ -25,6 +25,12 @@ interface PaneContext {
   /** Says who may read it, or nothing when only its conversation does. */
   readers(id: string): string;
   outside(id: string): Promise<void>;
+  hide(id: string): Promise<void>;
+  /** The table of a hidden copy, when this computer can open it. */
+  table(id: string): Promise<{ table: unknown; durable: boolean }>;
+  /** The text of a hidden copy with the real values, to show and not to keep. */
+  real(id: string): Promise<string>;
+  saveReal(id: string): Promise<void>;
   /** The conversation of the document is on the screen. */
   beside(roomId: string): boolean;
   failed(error: unknown): void;
@@ -37,6 +43,8 @@ export class DocumentPane {
   #copy: OpenDocument | undefined;
   /** The one it shows or is about to show. */
   #id = '';
+  /** How often the copy had changed when its real data was shown. */
+  #shownReal: number | undefined;
   /** What an agent did last, until the person keeps it, takes it back or writes on. */
   #last: { before: string; changes: number } | undefined;
 
@@ -62,6 +70,9 @@ export class DocumentPane {
     this.#find('.doc-style').addEventListener('change', (event) => {
       const writer = this.#copy?.writer;
       if (writer?.kind === 'document') writer.setStyle((event.target as HTMLSelectElement).value);
+    });
+    this.#find('.doc-real-switch').addEventListener('change', (event) => {
+      this.#real((event.target as HTMLInputElement).checked).catch(this.#context.failed);
     });
     const title = this.#find<HTMLInputElement>('.doc-title');
     title.addEventListener('change', () => {
@@ -116,6 +127,7 @@ export class DocumentPane {
       this.#root.removeAttribute('data-loading');
       if (copy.writer.kind === 'sheet') copy.writer.shown();
       this.moved(id);
+      await this.#hiddenBar(id);
     } catch (error) {
       if (this.#id === id) await this.close();
       throw error;
@@ -133,6 +145,8 @@ export class DocumentPane {
     this.#copy = undefined;
     this.#id = '';
     this.#said('');
+    this.#plain();
+    this.#find('.doc-hidden').hidden = true;
     this.#root.hidden = true;
     this.rendered();
     if (copy) await this.#context.desk.release(copy);
@@ -144,6 +158,42 @@ export class DocumentPane {
     if (!id) return;
     await this.close();
     await this.open(id);
+  }
+
+  async #hiddenBar(id: string): Promise<void> {
+    if (!this.#context.find(id)?.anonymised) return;
+    const { table, durable } = await this.#context.table(id);
+    if (this.#id !== id) return;
+    const bar = this.#find('.doc-hidden');
+    bar.querySelector('[role="status"]')!.textContent = !table
+      ? 'The real data of this copy is not on this computer, so it cannot be shown.'
+      : durable
+        ? 'Personal data is hidden in this copy.'
+        : 'Personal data is hidden. This computer forgets the real values when Maxelle closes.';
+    for (const part of bar.querySelectorAll<HTMLElement>('.jx-toggle, button'))
+      part.hidden = !table;
+    bar.hidden = false;
+  }
+  /** Shows real values in place of the document. Nothing is written. */
+  async #real(on: boolean): Promise<void> {
+    const id = this.#id;
+    const copy = this.#copy;
+    if (!on || !copy) return this.#plain();
+    const html = await this.#context.real(id);
+    if (this.#id !== id || !this.#find<HTMLInputElement>('.doc-real-switch').checked) return;
+    this.#shownReal = copy.changes;
+    const view = this.#find('.doc-real');
+    view.innerHTML = html;
+    view.hidden = false;
+    this.#root.toggleAttribute('data-real', true);
+  }
+  #plain(): void {
+    this.#shownReal = undefined;
+    this.#find<HTMLInputElement>('.doc-real-switch').checked = false;
+    const view = this.#find('.doc-real');
+    view.hidden = true;
+    view.innerHTML = '';
+    this.#root.removeAttribute('data-real');
   }
 
   /** Only the screen changes. The file always keeps its own colours. */
@@ -170,6 +220,8 @@ export class DocumentPane {
     }
     if (action === 'versions') return this.#context.versions(this.#id);
     if (action === 'access') return this.#context.access(this.#id);
+    if (action === 'hide') return this.#context.hide(this.#id);
+    if (action === 'save-real') return this.#context.saveReal(this.#id);
     if (action === 'outside') {
       if (this.#copy) await this.#context.desk.save(this.#copy);
       return this.#context.outside(this.#id);
@@ -204,6 +256,8 @@ export class DocumentPane {
     const copy = this.#copy;
     if (!copy || id !== copy.id) return;
     if (this.#last && this.#last.changes !== copy.changes) this.#said('');
+    // Words written since are not in what is shown.
+    if (this.#shownReal !== undefined && this.#shownReal !== copy.changes) this.#plain();
     const state = this.#find('.doc-state');
     if (state.textContent !== saveText[copy.state]) state.textContent = saveText[copy.state];
     // A spreadsheet has its own bar.

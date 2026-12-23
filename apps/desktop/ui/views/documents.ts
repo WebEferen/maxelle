@@ -110,6 +110,7 @@ function documentCard(
       attrs: { id: 'doc-menu-' + id, 'aria-label': 'Options for ' + title },
       items: [
         { label: 'Access', action: 'document-access', id },
+        { label: 'Hide personal data', action: 'document-hide', id },
         { label: revealLabel, action: 'document-reveal', id },
         { label: 'Delete', action: 'document-delete', id },
       ],
@@ -168,7 +169,7 @@ export const paragraphStyles = [
 ] as const;
 
 export const documentPane = (): string =>
-  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="access" aria-haspopup="dialog">Access</button><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
+  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="access" aria-haspopup="dialog">Access</button><button type="button" class="jx-button jx-button--ghost" data-document="hide" aria-haspopup="dialog">Hide personal data</button><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
   `<div class="doc-tools" role="toolbar" aria-label="Formatting">${tool('history.undo', 'Undo', icon('undo'))}${tool('history.redo', 'Redo', icon('redo'))}<i></i>${select(
     {
       options: paragraphStyles.map(([value, label]) => ({ value, label })),
@@ -176,7 +177,9 @@ export const documentPane = (): string =>
       attrs: { 'aria-label': 'Paragraph style', class: 'doc-style' },
     },
   )}<i></i>${tool('text.bold', 'Bold', '<b>B</b>')}${tool('text.italic', 'Italic', '<em>I</em>')}${tool('text.underline', 'Underline', '<u>U</u>')}<i></i>${tool('list.bullet', 'Bulleted list', icon('bullets'))}${tool('list.numbered', 'Numbered list', icon('numbers'))}${tool('table.insert', 'Insert a table', icon('table'))}<button type="button" class="doc-print" data-document="print" aria-pressed="false" title="Show the document in its own colours, as it prints">Print view</button></div>` +
-  '<div class="doc-change" hidden><span role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="undo-agent">Undo</button><button type="button" class="jx-button" data-document="keep">Keep</button></div><div class="doc-pages" tabindex="0" role="region" aria-label="Pages"></div><p class="doc-wait" role="status">Opening…</p>';
+  '<div class="doc-change" hidden><span role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="undo-agent">Undo</button><button type="button" class="jx-button" data-document="keep">Keep</button></div><div class="doc-hidden" hidden><span role="status"></span>' +
+  toggle({ label: 'Show real data', attrs: { class: 'doc-real-switch' } }) +
+  '<button type="button" class="jx-button jx-button--ghost" data-document="save-real">Save with real data</button></div><div class="doc-pages" tabindex="0" role="region" aria-label="Pages"></div><div class="doc-real" tabindex="0" role="region" aria-label="Text with the real data" hidden></div><p class="doc-wait" role="status">Opening…</p>';
 
 export const saveText: Readonly<Record<OpenDocument['state'], string>> = {
   saved: 'Saved',

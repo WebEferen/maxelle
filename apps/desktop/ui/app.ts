@@ -184,6 +184,7 @@ import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { installControls } from '@maxelle/design-system';
+import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -529,9 +530,25 @@ const documentPane = native
       outside: async (id) =>
         void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'open')),
       beside: (roomId) => ui.page === 'room' && ui.roomId === roomId,
+      hide: (id) => documentAction('document-hide', id),
+      table: (id) => anonymiser.table(id),
+      real: (id) => anonymiser.realView(id),
+      saveReal: (id) => anonymiser.saveReal(id),
       failed: fail,
     })
   : undefined;
+const anonymiser = new Anonymiser({
+  current: () => store.current,
+  commit,
+  request: integrationRequest,
+  bytes: (id) => shelf.bytes(id),
+  keep: (name, data, text) => shelf.keep(name, data, text),
+  save: () => desk.saveAll(),
+  modal,
+  close,
+  notice,
+  open: openDocument,
+});
 /** Opens it with its conversation. A document whose conversation is gone gets a new one. */
 async function openDocument(id: string) {
   const { title, roomId: known } = documentById(id);
@@ -634,6 +651,11 @@ async function documentAction(action: string, id: string) {
   }
   if (action === 'document-access')
     return modal('Access', accessView(store.current, documentById(id)));
+  if (action === 'document-hide') {
+    if ([...edits.values()].some((session) => session.id === id))
+      throw new Error('An agent is writing in this document. Wait until it is done.');
+    return anonymiser.start(id);
+  }
   if (action === 'document-file') {
     const known = core.documentOfFile(store.current, id);
     if (known) return openDocument(known.id);
@@ -673,6 +695,7 @@ async function documentAction(action: string, id: string) {
     if ([...edits.values()].some((session) => session.id === id))
       throw new Error('An agent is writing in this document. Wait until it is done.');
     await desk.forget(id);
+    if (documentById(id).anonymised) await anonymiser.forget(id);
     await dropFiles(() => commit((s) => core.deleteDocument(s, id)));
     close();
     return render();
@@ -2563,6 +2586,7 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
+  if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
@@ -2972,6 +2996,8 @@ async function connectOutside(form: HTMLFormElement) {
 async function handleForm(form: HTMLFormElement) {
   if (form.id.startsWith('assist-')) return activitySubmit(form, activityContext());
   if (form.id === 'onboard-form') return onboardingSubmit(form, onboardingContext());
+  if (form.id === 'anonymise-add')
+    return anonymiser.add(String(new FormData(form).get('words') ?? ''));
   if (form.id === 'flow-panel') return;
   if (form.id === 'flow-describe') {
     const description = String(new FormData(form).get('description') ?? '');
@@ -3366,6 +3392,7 @@ document.addEventListener('keydown', (ev) => {
 });
 dialog.addEventListener('close', () => {
   shelf.closed();
+  anonymiser.closed();
   if (!dialog.open) {
     // The opener may have been rendered again while the dialog was up.
     // WebKit still holds the focus inside the closed dialog here, or on an item of a closed menu.
