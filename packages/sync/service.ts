@@ -5,92 +5,6 @@ export interface Sql {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
-export const schema = `
-create table if not exists accounts (
-  user_id text primary key,
-  proof text not null,
-  seq bigint not null default 0,
-  bytes bigint not null default 0,
-  created_at timestamptz not null default now()
-);
-create table if not exists records (
-  user_id text not null references accounts on delete cascade,
-  id text not null,
-  seq bigint not null,
-  sealed text,
-  primary key (user_id, id)
-);
-create index if not exists records_by_seq on records (user_id, seq);
-create table if not exists devices (
-  user_id text not null references accounts on delete cascade,
-  id text not null,
-  push jsonb not null,
-  created_at timestamptz not null default now(),
-  primary key (user_id, id)
-);
-create table if not exists alerts (
-  user_id text not null references accounts on delete cascade,
-  id text not null,
-  due timestamptz not null,
-  sealed text not null,
-  primary key (user_id, id)
-);
-create index if not exists alerts_by_due on alerts (due);
-create table if not exists parcels (
-  user_id text not null references accounts on delete cascade,
-  id text not null,
-  sealed text not null,
-  created_at timestamptz not null default now(),
-  primary key (user_id, id)
-);
-create index if not exists parcels_by_age on parcels (created_at);
-create table if not exists hook_boxes (
-  id text primary key,
-  user_id text not null references accounts on delete cascade,
-  device text not null,
-  open text not null
-);
-create index if not exists hook_boxes_by_user on hook_boxes (user_id);
-create table if not exists hook_mail (
-  id text primary key,
-  box text not null references hook_boxes on delete cascade,
-  sealed text not null,
-  created_at timestamptz not null default now()
-);
-create index if not exists hook_mail_by_box on hook_mail (box);
-create index if not exists hook_mail_by_age on hook_mail (created_at);
--- What was bought outlives the synced copy, so none of these cascade from accounts.
-create table if not exists customers (
-  user_id text primary key,
-  stripe_id text not null unique
-);
-create table if not exists billing_events (
-  id text primary key,
-  at timestamptz not null default now()
-);
-create table if not exists credits (
-  user_id text not null,
-  source text not null unique,
-  amount bigint not null,
-  kind text not null,
-  ref text,
-  at timestamptz not null default now()
-);
-create index if not exists credits_by_user on credits (user_id);
-create index if not exists credits_by_ref on credits (ref);
--- Not tied to accounts: a computer works without syncing, and its hours outlive an erased copy.
-create table if not exists computer_sessions (
-  id text primary key,
-  user_id text not null,
-  started_at timestamptz not null,
-  deadline timestamptz not null,
-  ended_at timestamptz,
-  url text
-);
-create unique index if not exists computer_sessions_live on computer_sessions (user_id) where ended_at is null;
-create index if not exists computer_sessions_by_user on computer_sessions (user_id, started_at);
-`;
-
 export class ServiceError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -153,11 +67,14 @@ export async function inTransaction<T>(sql: Sql, work: () => Promise<T>): Promis
 export async function withAccount(sql: Sql, user: string, proof: string, fresh: boolean) {
   if (fresh)
     await sql.query(
-      'insert into accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
+      'insert into maxelle.accounts (user_id, proof) values ($1, $2) on conflict (user_id) do nothing',
       [user, proof],
     );
   const row = (
-    await sql.query('select proof, seq, bytes from accounts where user_id = $1 for update', [user])
+    await sql.query(
+      'select proof, seq, bytes from maxelle.accounts where user_id = $1 for update',
+      [user],
+    )
   ).rows[0];
   // Only a device that has never synced may start a copy, or an old one would bring back erased data.
   if (!row) throw new ServiceError(410, 'The synced copy was deleted.');
@@ -180,7 +97,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
       const held = new Map(
         (
           await sql.query(
-            'select id, seq, coalesce(length(sealed), 0) as size from records where user_id = $1 and id = any($2::text[])',
+            'select id, seq, coalesce(length(sealed), 0) as size from maxelle.records where user_id = $1 and id = any($2::text[])',
             [user, push.map(({ id }) => id)],
           )
         ).rows.map((row) => [String(row.id), { seq: Number(row.seq), size: Number(row.size) }]),
@@ -195,7 +112,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
         throw new ServiceError(413, 'This account has no space left for more data.');
       const taken = push.filter(({ id }) => id in accepted);
       await sql.query(
-        `insert into records (user_id, id, seq, sealed)
+        `insert into maxelle.records (user_id, id, seq, sealed)
          select $1, * from unnest($2::text[], $3::bigint[], $4::text[])
          on conflict (user_id, id) do update set seq = excluded.seq, sealed = excluded.sealed`,
         [
@@ -205,7 +122,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
           taken.map(({ sealed }) => sealed),
         ],
       );
-      await sql.query('update accounts set seq = $2, bytes = $3 where user_id = $1', [
+      await sql.query('update maxelle.accounts set seq = $2, bytes = $3 where user_id = $1', [
         user,
         seq,
         bytes,
@@ -215,7 +132,7 @@ export function synchronizeAccount(sql: Sql, user: string, input: unknown): Prom
       `select id, seq, sealed from (
          select id, seq, sealed,
            sum(coalesce(length(sealed), 0)) over (order by seq) - coalesce(length(sealed), 0) as before
-         from (select * from records where user_id = $1 and seq > $2 order by seq limit $3) page
+         from (select * from maxelle.records where user_id = $1 and seq > $2 order by seq limit $3) page
        ) sized where before < $4 order by seq`,
       [user, cursor, pageRecords, pageBytes],
     );
@@ -249,9 +166,9 @@ export function planAlerts(sql: Sql, user: string, input: unknown): Promise<{ pl
   if (new Set(alerts.map(({ id }) => id)).size !== alerts.length) return refuse();
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
-    await sql.query('delete from alerts where user_id = $1', [user]);
+    await sql.query('delete from maxelle.alerts where user_id = $1', [user]);
     await sql.query(
-      `insert into alerts (user_id, id, due, sealed)
+      `insert into maxelle.alerts (user_id, id, due, sealed)
        select $1, * from unnest($2::text[], $3::timestamptz[], $4::text[])`,
       [
         user,
@@ -278,15 +195,15 @@ export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ sa
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
     // A phone belongs to whoever signed in on it last.
-    await sql.query("delete from devices where push->>'token' = $1", [body.token]);
+    await sql.query("delete from maxelle.devices where push->>'token' = $1", [body.token]);
     await sql.query(
-      `insert into devices (user_id, id, push) values ($1, $2, $3::jsonb)
+      `insert into maxelle.devices (user_id, id, push) values ($1, $2, $3::jsonb)
        on conflict (user_id, id) do update set push = excluded.push, created_at = now()`,
       [user, id, push],
     );
     await sql.query(
-      `delete from devices where user_id = $1 and id not in
-       (select id from devices where user_id = $1 order by created_at desc limit $2)`,
+      `delete from maxelle.devices where user_id = $1 and id not in
+       (select id from maxelle.devices where user_id = $1 order by created_at desc limit $2)`,
       [user, limits.devices],
     );
     return { saved: true };
@@ -313,8 +230,8 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
   for (let round = 0; round < 20; round++) {
     const count = await inTransaction(sql, async () => {
       const { rows } = await sql.query(
-        `delete from alerts where (user_id, id) in
-           (select user_id, id from alerts where due <= now() order by due limit $1 for update skip locked)
+        `delete from maxelle.alerts where (user_id, id) in
+           (select user_id, id from maxelle.alerts where due <= now() order by due limit $1 for update skip locked)
          returning user_id, id, sealed, due > now() - interval '6 hours' as fresh`,
         [pushBatch / limits.devices],
       );
@@ -322,7 +239,7 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
       if (!fresh.length) return rows.length;
       const devices = (
         await sql.query(
-          "select user_id, push->>'token' as token, push->'have' as have from devices where user_id = any($1::text[])",
+          "select user_id, push->>'token' as token, push->'have' as have from maxelle.devices where user_id = any($1::text[])",
           [fresh.map((row) => row.user_id)],
         )
       ).rows;
@@ -349,7 +266,9 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
       if (messages.length) {
         const gone = await send(messages);
         if (gone.length)
-          await sql.query("delete from devices where push->>'token' = any($1::text[])", [gone]);
+          await sql.query("delete from maxelle.devices where push->>'token' = any($1::text[])", [
+            gone,
+          ]);
       }
       sent += messages.length;
       return rows.length;
@@ -360,7 +279,7 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
 }
 
 export async function accountExists(sql: Sql, user: string): Promise<{ exists: boolean }> {
-  const { rows } = await sql.query('select 1 from accounts where user_id = $1', [user]);
+  const { rows } = await sql.query('select 1 from maxelle.accounts where user_id = $1', [user]);
   return { exists: rows.length > 0 };
 }
 
@@ -370,17 +289,17 @@ export function handParcel(sql: Sql, user: string, input: unknown): Promise<obje
   const proof = token(body.proof);
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
-    await sql.query("delete from parcels where created_at < now() - interval '1 hour'");
+    await sql.query("delete from maxelle.parcels where created_at < now() - interval '1 hour'");
     if (body.take !== undefined) {
       const { rows } = await sql.query(
-        'select sealed from parcels where user_id = $1 and id = $2',
+        'select sealed from maxelle.parcels where user_id = $1 and id = $2',
         [user, token(body.take)],
       );
       return { sealed: rows[0]?.sealed ?? null };
     }
     if (body.drop !== undefined) {
       if (!Array.isArray(body.drop) || body.drop.length > 20) return refuse();
-      await sql.query('delete from parcels where user_id = $1 and id = any($2::text[])', [
+      await sql.query('delete from maxelle.parcels where user_id = $1 and id = any($2::text[])', [
         user,
         body.drop.map((id) => token(id)),
       ]);
@@ -390,13 +309,13 @@ export function handParcel(sql: Sql, user: string, input: unknown): Promise<obje
     const name = token(id);
     const part = token(sealed, limits.part);
     const { rows } = await sql.query(
-      'select coalesce(sum(length(sealed)), 0) as size from parcels where user_id = $1 and id <> $2',
+      'select coalesce(sum(length(sealed)), 0) as size from maxelle.parcels where user_id = $1 and id <> $2',
       [user, name],
     );
     if (Number(rows[0]!.size) + part.length > limits.parcels)
       throw new ServiceError(413, 'Too many files are on their way. Try again in an hour.');
     await sql.query(
-      `insert into parcels (user_id, id, sealed) values ($1, $2, $3)
+      `insert into maxelle.parcels (user_id, id, sealed) values ($1, $2, $3)
        on conflict (user_id, id) do update set sealed = excluded.sealed, created_at = now()`,
       [user, name, part],
     );
@@ -405,6 +324,6 @@ export function handParcel(sql: Sql, user: string, input: unknown): Promise<obje
 }
 
 export async function removeAccount(sql: Sql, user: string): Promise<{ removed: true }> {
-  await sql.query('delete from accounts where user_id = $1', [user]);
+  await sql.query('delete from maxelle.accounts where user_id = $1', [user]);
   return { removed: true };
 }

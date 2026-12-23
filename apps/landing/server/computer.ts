@@ -31,6 +31,7 @@ export interface ComputerState {
 /** A session ends this long after the last sign of use, so a lost client costs little. */
 export const idleMs = 10 * 60_000;
 const leastSeconds = 60;
+const leastExtension = 30_000;
 const keptMs = 62 * 24 * 60 * 60_000;
 
 const mac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
@@ -53,11 +54,11 @@ const iso = (time: number) => new Date(time).toISOString();
 /** Closes what ran out, and reads what runs and how much of this month is used. */
 async function read(sql: Sql, user: string, now: number) {
   await sql.query(
-    'update computer_sessions set ended_at = deadline where user_id = $1 and ended_at is null and deadline <= $2',
+    'update maxelle.computer_sessions set ended_at = deadline where user_id = $1 and ended_at is null and deadline <= $2',
     [user, iso(now)],
   );
   const { rows } = await sql.query(
-    `select id, started_at, deadline, ended_at, url from computer_sessions
+    `select id, started_at, deadline, ended_at, url from maxelle.computer_sessions
      where user_id = $1 and coalesce(ended_at, deadline) > $2`,
     [user, iso(monthStart(now))],
   );
@@ -99,7 +100,7 @@ const locked = <T>(
 
 const end = (sql: Sql, id: string, at: number) =>
   sql.query(
-    'update computer_sessions set ended_at = least($2::timestamptz, deadline) where id = $1 and ended_at is null',
+    'update maxelle.computer_sessions set ended_at = least($2::timestamptz, deadline) where id = $1 and ended_at is null',
     [id, iso(at)],
   );
 
@@ -148,9 +149,10 @@ export async function computer(
         await end(sql, live.id, now());
         return { state: answer('off', used), stop: true };
       }
-      if (body.using !== true || !live.url || deadline <= live.deadline)
+      // The sandbox's time is added to, not set. Two callers at once would add it twice.
+      if (body.using !== true || !live.url || deadline - live.deadline < leastExtension)
         return { state: answer(live.url ? 'on' : 'starting', used) };
-      await sql.query('update computer_sessions set deadline = $2 where id = $1', [
+      await sql.query('update maxelle.computer_sessions set deadline = $2 where id = $1', [
         live.id,
         iso(deadline),
       ]);
@@ -174,10 +176,10 @@ export async function computer(
 
   const reserve = () =>
     locked(parts, user, async (sql) => {
-      await sql.query('delete from computer_sessions where user_id = $1 and ended_at < $2', [
-        user,
-        iso(now() - keptMs),
-      ]);
+      await sql.query(
+        'delete from maxelle.computer_sessions where user_id = $1 and ended_at < $2',
+        [user, iso(now() - keptMs)],
+      );
       const { live, used } = await read(sql, user, now());
       if (live) return { live, used, fresh: false };
       const left = included - used;
@@ -189,7 +191,7 @@ export async function computer(
         url: '',
       };
       await sql.query(
-        'insert into computer_sessions (id, user_id, started_at, deadline) values ($1, $2, $3, $4)',
+        'insert into maxelle.computer_sessions (id, user_id, started_at, deadline) values ($1, $2, $3, $4)',
         [session.id, user, iso(session.started), iso(session.deadline)],
       );
       return { live: session, used, fresh: true };
@@ -208,7 +210,9 @@ export async function computer(
   const session = reserved.live;
   const forget = () =>
     locked(parts, user, (sql) =>
-      sql.query('delete from computer_sessions where id = $1 and ended_at is null', [session.id]),
+      sql.query('delete from maxelle.computer_sessions where id = $1 and ended_at is null', [
+        session.id,
+      ]),
     );
   let url: string;
   try {
@@ -228,7 +232,7 @@ export async function computer(
     const { live, used, before } = await read(sql, user, now());
     if (live?.id !== session.id) return { kept: false, used };
     const deadline = until(live, before);
-    await sql.query('update computer_sessions set url = $2, deadline = $3 where id = $1', [
+    await sql.query('update maxelle.computer_sessions set url = $2, deadline = $3 where id = $1', [
       session.id,
       url,
       iso(deadline),

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { verifyToken } from '../../../packages/cloud-computer/token.ts';
 import type { Plan } from '../../../packages/sync/plan.ts';
-import { schema, type Sql } from '../../../packages/sync/service.ts';
+import { type Sql } from '../../../packages/sync/service.ts';
 import {
   computer,
   eraseComputer,
@@ -13,6 +13,7 @@ import {
   type ComputerParts,
   type ComputerState,
 } from './computer.ts';
+import { schema } from '../../../packages/sync/testing.ts';
 
 const key = 'k'.repeat(64);
 const minute = 60_000;
@@ -59,7 +60,7 @@ async function harness(plan: Plan | undefined = 'premium', start = Date.UTC(2026
   const ask = (step: string, more: object = {}, user = 'u1') =>
     computer(parts, user, { step, ...more }) as Promise<ComputerState & Record<string, unknown>>;
   const rows = async () =>
-    (await db.query<Record<string, unknown>>('select * from computer_sessions')).rows;
+    (await db.query<Record<string, unknown>>('select * from maxelle.computer_sessions')).rows;
   return { db, parts, clock, calls, fake, ask, rows };
 }
 const hours = (state: ComputerState) => state.secondsLeft / 3600;
@@ -118,7 +119,7 @@ test('two starts at once make one sandbox, and starting again changes nothing', 
   // The database itself also refuses a second running session.
   await assert.rejects(
     db.query(
-      "insert into computer_sessions (id, user_id, started_at, deadline) values ('x', 'u1', now(), now())",
+      "insert into maxelle.computer_sessions (id, user_id, started_at, deadline) values ('x', 'u1', now(), now())",
     ),
   );
 });
@@ -152,7 +153,7 @@ test('a stop that arrives while it starts wins', async () => {
 test('the session ends at the limit, and a new month starts over', async () => {
   const { ask, clock, calls, db } = await harness('premium', Date.UTC(2026, 0, 31, 20));
   await db.query(
-    "insert into computer_sessions (id, user_id, started_at, deadline, ended_at) values ('old', 'u1', $1, $2, $2)",
+    "insert into maxelle.computer_sessions (id, user_id, started_at, deadline, ended_at) values ('old', 'u1', $1, $2, $2)",
     ['2026-01-02T00:00:00Z', '2026-01-03T05:55:00Z'],
   );
   assert.equal((await ask('status')).secondsLeft, 5 * 60);
@@ -190,4 +191,12 @@ test('tokens are for the running session, and erasing keeps the used hours', asy
   assert.equal(calls.at(-1), 'remove ' + sandboxName(key, 'u1'));
   assert.equal((await ask('status')).secondsLeft, 30 * 3600 - 3 * 60);
   assert.equal((await ask('status', {}, 'u2')).secondsLeft, 30 * 3600);
+});
+
+test('two heartbeats at once add the time to the sandbox once', async () => {
+  const { ask, clock, calls } = await harness();
+  await ask('start');
+  clock.now += 8 * minute;
+  await Promise.all([ask('status', { using: true }), ask('status', { using: true })]);
+  assert.deepEqual(calls.slice(2), ['extend 10']);
 });

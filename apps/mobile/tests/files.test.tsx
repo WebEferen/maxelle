@@ -120,3 +120,14 @@ test('a document opens in a locked web view on iOS only', async () => {
   expect(allowed('https://example.com')).toBe(false);
   expect(allowed('file:///etc/hosts')).toBe(false);
 });
+
+test.each([
+  ['Deck.maxslides', 'Deck', 'Presentation'],
+  ['Board.maxcanvas', 'Board', 'Canvas'],
+  ['Page.html', 'Page', 'Web page'],
+])('%s is a card that opens on the computer', async (file, name, kind) => {
+  const { asks } = await show(withFile(file));
+  expect(screen.getByLabelText(`${name}. ${kind}. Opens on the computer`)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: new RegExp(`Get ${name}`) })).toBeNull();
+  expect(asks()).toEqual([]);
+});

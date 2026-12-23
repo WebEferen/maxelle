@@ -34,6 +34,14 @@ const descriptors = [
     webSearch: false,
   },
   {
+    id: 'maxelle',
+    label: 'Maxelle models',
+    defaultModel: 'gemini-3.8-flash',
+    kind: 'api',
+    auth: 'account',
+    webSearch: false,
+  },
+  {
     id: 'claude-sdk',
     label: 'Claude Agent SDK',
     defaultModel: 'sonnet',

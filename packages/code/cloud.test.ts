@@ -192,7 +192,7 @@ test('a reset computer gets the copy again, and no hours says so', { skip }, asy
   const send = { project, text: 'Go.', where: 'cloud', ...model };
   const { chat } = await act<{ chat: string }>(code, 'send', send);
   await settle(code, chat);
-  await rm(join(computer.disk, 'chats'), { recursive: true });
+  await rm(join(computer.disk, 'chats'), { recursive: true, maxRetries: 10 });
   computer.sockets[0].close();
   // The place of a chat stays, whatever the next message asks for.
   await act(code, 'send', { ...send, chat, where: 'here' });

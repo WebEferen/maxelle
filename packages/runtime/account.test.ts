@@ -6,7 +6,6 @@ import { cloud } from '../sync/cloud.js';
 import {
   accountExists,
   removeAccount,
-  schema,
   ServiceError,
   synchronizeAccount,
   type Sql,
@@ -15,13 +14,11 @@ import { hookLimits, leaveHook, tendHooks } from '../sync/hooks.js';
 import { ApiError } from '../integrations/errors.js';
 import { envelopeKeys } from '../sync/envelope.js';
 import { openKeys } from '../sync/seal.js';
+import { fakeAuth, schema } from '../sync/testing.js';
 import { createAccount, type AccountOptions } from './account.js';
 import type { Vault } from '../integrations/vault.js';
 
-const idToken = (sub: string) =>
-  `x.${Buffer.from(JSON.stringify({ sub, email: sub + '@example.com' })).toString('base64url')}.x`;
-
-/** Clerk and maxelle.ai as one stand-in. Refresh tokens work once, as they do there. */
+/** Supabase Auth and maxelle.ai as one stand-in. */
 async function world() {
   const db = new PGlite();
   await db.exec(schema);
@@ -30,11 +27,8 @@ async function world() {
       rows: (await db.query<Record<string, unknown>>(text, values)).rows,
     }),
   };
-  const live = new Set<string>();
-  const users = new Map<string, string>();
+  const auth = fakeAuth();
   const seen: string[] = [];
-  let count = 0;
-  let lifetime = 86_400;
   let plan: unknown;
   let billing: unknown;
   let page = 'https://checkout.stripe.com/c/1';
@@ -42,31 +36,11 @@ async function world() {
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
-    if (url.origin === cloud.issuer) {
-      const form = init?.body as URLSearchParams;
-      if (url.pathname.endsWith('/revoke')) return new Response('{}');
-      const user =
-        form.get('grant_type') === 'refresh_token'
-          ? live.delete(form.get('refresh_token')!)
-            ? users.get(form.get('refresh_token')!)
-            : undefined
-          : form.get('code_verifier')
-            ? form.get('code')!
-            : undefined;
-      if (!user) return Response.json({ error: 'invalid_grant' }, { status: 400 });
-      const refresh = 'refresh-' + ++count;
-      live.add(refresh);
-      users.set(refresh, user);
-      users.set('access-' + count, user);
-      return Response.json({
-        access_token: 'access-' + count,
-        refresh_token: refresh,
-        id_token: idToken(user),
-        expires_in: lifetime,
-      });
-    }
+    const answered = auth.handle(url.href, init);
+    if (answered) return answered;
     const token = new Headers(init?.headers).get('authorization')!.slice(7);
-    const user = users.get(token)!;
+    const user = auth.userOf(token);
+    if (!user) return Response.json({ error: 'Sign in again.' }, { status: 401 });
     try {
       if (url.pathname === '/api/hooks')
         return Response.json(await tendHooks(sql, user, JSON.parse(String(init?.body))));
@@ -81,6 +55,7 @@ async function world() {
           ? await removeAccount(sql, user)
           : {
               ...(await accountExists(sql, user)),
+              id: user,
               ...(plan ? { plan } : {}),
               ...(billing ? { billing } : {}),
             },
@@ -94,8 +69,7 @@ async function world() {
     request,
     sql,
     seen,
-    live,
-    expireSoon: () => (lifetime = 1),
+    auth,
     sell: (next: unknown) => (plan = next),
     bill: (next: unknown) => (billing = next),
     pageIs: (next: string) => (page = next),
@@ -103,10 +77,14 @@ async function world() {
   };
 }
 
+type World = Awaited<ReturnType<typeof world>>;
+
 function device(
+  { auth }: World,
   request: typeof fetch,
   durable = true,
   hooks: AccountOptions['hooks'] = { list: () => [], receive: async () => {} },
+  emailSignIn = true,
 ) {
   const secrets = new Map<string, string>();
   const vault: Vault = {
@@ -120,6 +98,7 @@ function device(
     durable,
     request,
     hooks,
+    emailSignIn,
     callback: () => 'http://127.0.0.1:47831/oauth/callback',
     openPage: (url) => (page = url),
   });
@@ -129,10 +108,8 @@ function device(
     secrets,
     workspace: createWorkspace(),
     async signIn(user: string) {
-      await account.act('sign-in', {});
-      return account.finish(
-        new URLSearchParams({ state: page!.searchParams.get('state')!, code: user }),
-      );
+      await account.act('sign-in', { provider: 'google' });
+      return account.finish(auth.consent(page!.href, user));
     },
     async sync(keep = true) {
       const answer = (await account.act('sync', {
@@ -147,8 +124,9 @@ function device(
 }
 
 test('the first device makes a code and the second one needs it', async () => {
-  const { request } = await world();
-  const laptop = device(request);
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, request);
   assert.equal(laptop.account.status().state, 'off');
   assert.equal(await laptop.signIn('ann'), true);
   const { device: named, ...shown } = laptop.account.status();
@@ -163,11 +141,11 @@ test('the first device makes a code and the second one needs it', async () => {
   laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
   await laptop.sync();
 
-  const other = device(request);
+  const other = device(here, request);
   await other.signIn('ann');
   assert.equal(other.account.status().state, 'code');
   await assert.rejects(other.account.act('code', { code: 'WRONG' }), { status: 400 });
-  const stranger = device(request);
+  const stranger = device(here, request);
   await stranger.signIn('bob');
   await assert.rejects(other.account.act('code', { code: await stranger.code() }), {
     status: 400,
@@ -178,13 +156,14 @@ test('the first device makes a code and the second one needs it', async () => {
 });
 
 test('API keys travel sealed, and only while the switch is on', async () => {
-  const { request } = await world();
+  const here = await world();
+  const { request } = here;
   const bodies: string[] = [];
   const watched: typeof fetch = (input, init) => {
     bodies.push(typeof init?.body === 'string' ? init.body : '');
     return request(input, init);
   };
-  const laptop = device(watched);
+  const laptop = device(here, watched);
   await laptop.signIn('ann');
   const exchange = async (from: typeof laptop, openai: string | null) => {
     const { ticket, apiKeys } = (await from.account.act('sync', {
@@ -198,7 +177,7 @@ test('API keys travel sealed, and only while the switch is on', async () => {
   assert.ok(!bodies.join().includes('sk-from-the-laptop'));
   assert.ok(![...laptop.secrets.values()].join().includes('sk-from-the-laptop'));
 
-  const other = device(watched);
+  const other = device(here, watched);
   await other.signIn('ann');
   await other.account.act('code', { code: await laptop.code() });
   await other.account.act('keys-off', {});
@@ -209,8 +188,9 @@ test('API keys travel sealed, and only while the switch is on', async () => {
 });
 
 test('the plan arrives with a sync, is not asked for every time, and leaves with the account', async () => {
-  const { request, seen, sell } = await world();
-  const laptop = device(request);
+  const here = await world();
+  const { request, seen, sell } = here;
+  const laptop = device(here, request);
   sell('premium');
   await laptop.signIn('ann');
   assert.equal(laptop.account.status().plan, 'basic');
@@ -225,8 +205,9 @@ test('the plan arrives with a sync, is not asked for every time, and leaves with
 });
 
 test('only a payment page of Stripe opens, and the plan is looked up right after it', async () => {
-  const { request, sell, bill, pageIs, bought } = await world();
-  const laptop = device(request);
+  const here = await world();
+  const { request, sell, bill, pageIs, bought } = here;
+  const laptop = device(here, request);
   bill({ open: true, subscribed: false, credits: 0 });
   await laptop.signIn('ann');
   await laptop.sync();
@@ -271,9 +252,10 @@ test('only a payment page of Stripe opens, and the plan is looked up right after
 });
 
 test('the window waits until the sign-in is complete', async () => {
-  const { request } = await world();
+  const here = await world();
+  const { request } = here;
   const during: string[] = [];
-  const laptop = device((input, init) => {
+  const laptop = device(here, (input, init) => {
     during.push(laptop.account.status().state);
     return request(input, init);
   });
@@ -283,11 +265,12 @@ test('the window waits until the sign-in is complete', async () => {
 });
 
 test('a merge that was never saved here does not delete anything elsewhere', async () => {
-  const { request } = await world();
-  const laptop = device(request);
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, request);
   await laptop.signIn('ann');
   await laptop.sync();
-  const other = device(request);
+  const other = device(here, request);
   await other.signIn('ann');
   await other.account.act('code', { code: await laptop.code() });
   await other.sync();
@@ -301,13 +284,14 @@ test('a merge that was never saved here does not delete anything elsewhere', asy
 });
 
 test('a session renews once for several callers and ends when it is refused', async () => {
-  const { request, seen, live, expireSoon } = await world();
-  expireSoon();
-  const laptop = device(request);
+  const here = await world();
+  const { request, auth } = here;
+  auth.lifetime = 1;
+  const laptop = device(here, request);
   await laptop.signIn('ann');
   await laptop.sync();
-  assert.ok(seen.filter((path) => path === '/oauth/token').length > 1);
-  live.clear();
+  assert.ok(auth.seen.includes('/token?grant_type=refresh_token'));
+  auth.endSessions();
   await assert.rejects(laptop.sync(), { status: 401 });
   assert.equal(laptop.account.status().state, 'off');
   const code = await laptop.code();
@@ -318,13 +302,180 @@ test('a session renews once for several callers and ends when it is refused', as
   assert.notEqual(await laptop.code(), code);
 });
 
+test('a lost answer to a renewal, or a failing service, keeps the person', async () => {
+  const here = await world();
+  const { request, auth } = here;
+  auth.lifetime = 1;
+  let lose = false;
+  let down = 0;
+  const laptop = device(here, async (input, init) => {
+    if (!String(input).includes('grant_type=refresh_token')) return request(input, init);
+    if (down) return Response.json({}, { status: down });
+    const answer = await request(input, init);
+    // The service rotated the token, and this computer never heard of it.
+    if (!lose) return answer;
+    lose = false;
+    throw new Error('The connection dropped.');
+  });
+  await laptop.signIn('ann');
+  lose = true;
+  await assert.rejects(laptop.sync(), { status: 503 });
+  await laptop.sync();
+  for (down of [500, 429, 401]) {
+    await assert.rejects(laptop.sync(), { status: 503 });
+    assert.equal(laptop.account.status().state, 'on');
+  }
+});
+
+test('a code from an email signs in, after a wrong one and not too often', async () => {
+  const here = await world();
+  const { request, auth } = here;
+  const laptop = device(here, request);
+  const act = (step: string, body: Record<string, string> = {}) => laptop.account.act(step, body);
+  await assert.rejects(act('email', { email: 'ann' }), { status: 400 });
+  await assert.rejects(act('otp', { code: '123456' }), /Ask for a new code/);
+  auth.mailBroken = true;
+  await assert.rejects(act('email', { email: 'ann@example.com' }), {
+    status: 503,
+    message: 'The email could not be sent. Try again in a few minutes.',
+  });
+  auth.mailBroken = false;
+  await act('email', { email: ' ann@example.com ' });
+  assert.equal(laptop.account.status().mail?.email, 'ann@example.com');
+  await assert.rejects(act('email', { email: 'ann@example.com' }), { status: 429 });
+  const sent = auth.codeFor('ann@example.com');
+  await assert.rejects(act('otp', { code: '12' }), /6 digits/);
+  await assert.rejects(act('otp', { code: '000000' }), {
+    status: 400,
+    message: 'That code is wrong or has expired.',
+  });
+  auth.limited = true;
+  await assert.rejects(act('otp', { code: sent }), {
+    status: 429,
+    message: 'Too many tries. Wait 42 seconds and try again.',
+  });
+  auth.limited = false;
+  await act('otp', { code: sent });
+  const { state, label, mail } = laptop.account.status();
+  assert.deepEqual([state, label, mail], ['on', 'ann@example.com', undefined]);
+
+  // Another address takes the place of the first, and can be given up.
+  const other = device(here, request);
+  await other.account.act('email', { email: 'bob@example.com' });
+  await other.account.act('email', { email: 'ben@example.com' });
+  assert.equal(other.account.status().mail?.email, 'ben@example.com');
+  await other.account.act('cancel', {});
+  assert.equal(other.account.status().mail, undefined);
+});
+
+test('while the email sign-in is off its steps are refused and nothing is asked', async () => {
+  const here = await world();
+  const laptop = device(here, here.request, true, undefined, false);
+  for (const [step, body] of [
+    ['email', { email: 'ann@example.com' }],
+    ['otp', { code: '123456' }],
+  ] as const)
+    await assert.rejects(laptop.account.act(step, body), { status: 404 });
+  assert.deepEqual(here.auth.seen, []);
+});
+
+test('the state of the browser return is bound to one attempt and works once', async () => {
+  const here = await world();
+  const { request, auth } = here;
+  const laptop = device(here, request);
+  await assert.rejects(laptop.account.act('sign-in', { provider: 'x' }), { status: 400 });
+  await laptop.account.act('sign-in', { provider: 'github' });
+  const page = new URL(laptop.opened()!);
+  assert.equal(page.origin + page.pathname, cloud.auth + '/authorize');
+  assert.equal(page.searchParams.get('provider'), 'github');
+  assert.equal(page.searchParams.get('code_challenge_method'), 's256');
+  assert.match(
+    page.searchParams.get('redirect_to')!,
+    /^http:\/\/127\.0\.0\.1:47831\/oauth\/callback\?state=[\w-]{32}$/,
+  );
+  const back = auth.consent(page.href, 'ann');
+  assert.equal(await laptop.account.finish(back), true);
+  assert.equal(await laptop.account.finish(back), false);
+
+  await laptop.account.act('leave', {});
+  await laptop.account.act('sign-in', { provider: 'google' });
+  const state = new URL(new URL(laptop.opened()!).searchParams.get('redirect_to')!).searchParams;
+  await assert.rejects(
+    laptop.account.finish(
+      new URLSearchParams({ state: state.get('state')!, error: 'access_denied' }),
+    ),
+    /cancelled/,
+  );
+  assert.equal(laptop.account.status().error, 'Signing in was cancelled.');
+});
+
+test('signing out ends the session of this device only', async () => {
+  const here = await world();
+  const { request, auth } = here;
+  const laptop = device(here, request);
+  const studio = device(here, request);
+  await laptop.signIn('ann');
+  await studio.signIn('ann');
+  assert.equal(auth.sessionsOf('ann'), 2);
+  await laptop.account.act('leave', {});
+  assert.equal(auth.sessionsOf('ann'), 1);
+  assert.ok(auth.seen.includes('/logout?scope=local'));
+});
+
+test('a session of the sign-in used before Supabase asks to sign in again', async () => {
+  const here = await world();
+  const asked: string[] = [];
+  const laptop = device(here, (input) => {
+    asked.push(String(input));
+    return Promise.resolve(Response.json({}));
+  });
+  laptop.secrets.set(
+    'account:session',
+    JSON.stringify({ user: 'user_1', label: 'a', access: 'x', refresh: 'r', expires: 9e15 }),
+  );
+  await assert.rejects(laptop.account.act('erase', {}), { status: 401 });
+  assert.equal(laptop.account.status().state, 'off');
+  assert.equal(laptop.account.status().error, 'Sign in again to keep syncing.');
+  assert.deepEqual(asked, []);
+});
+
+test('signing in again keeps the sync code of the same account', async () => {
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, (input, init) =>
+    String(input) === cloud.origin + '/api/account'
+      ? Promise.resolve(Response.json({ exists: true, id: 'user_1' }))
+      : request(input, init),
+  );
+  laptop.secrets.set('account:owner', '"user_1"');
+  laptop.secrets.set('account:code', '"kept"');
+  await laptop.signIn('ann');
+  assert.equal(await laptop.code(), 'kept');
+});
+
+test('deleting the account signs out and forgets the code', async () => {
+  const here = await world();
+  const { request } = here;
+  const asked: string[] = [];
+  const laptop = device(here, (input, init) => {
+    asked.push(`${init?.method} ${String(input)}`);
+    return request(input, init);
+  });
+  await laptop.signIn('ann');
+  await laptop.account.act('delete', {});
+  assert.ok(asked.includes(`DELETE ${cloud.origin}/api/account?everything=1`));
+  assert.equal(laptop.account.status().state, 'off');
+  assert.equal(await laptop.code(), '');
+});
+
 test('erasing the copy leaves every device with its own data', async () => {
-  const { request } = await world();
-  const laptop = device(request);
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, request);
   await laptop.signIn('ann');
   laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
   await laptop.sync();
-  const other = device(request);
+  const other = device(here, request);
   await other.signIn('ann');
   await other.account.act('code', { code: await laptop.code() });
   await other.sync();
@@ -337,22 +488,27 @@ test('erasing the copy leaves every device with its own data', async () => {
 });
 
 test('someone else’s sign-in and a missing credential store are refused', async () => {
-  const { request } = await world();
-  const laptop = device(request);
-  await laptop.account.act('sign-in', {});
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, request);
+  await laptop.account.act('sign-in', { provider: 'google' });
   assert.equal(
     await laptop.account.finish(new URLSearchParams({ state: 'x', code: 'eve' })),
     false,
   );
   assert.equal(laptop.account.status().state, 'signing-in');
-  await assert.rejects(device(request, false).account.act('sign-in', {}), { status: 503 });
+  await assert.rejects(
+    device(here, request, false).account.act('sign-in', { provider: 'google' }),
+    { status: 503 },
+  );
   await assert.rejects(laptop.account.act('constructor', {}), { status: 404 });
 });
 
 test('one computer takes an automation, and the other one sees who runs it', async () => {
-  const { request } = await world();
-  const laptop = device(request);
-  const studio = device(request);
+  const here = await world();
+  const { request } = here;
+  const laptop = device(here, request);
+  const studio = device(here, request);
   await laptop.signIn('ann');
   await laptop.sync();
   await studio.signIn('ann');
@@ -375,11 +531,12 @@ test('one computer takes an automation, and the other one sees who runs it', asy
 });
 
 test('an event left on the service reaches the right computer once, sealed on the way', async () => {
-  const { request, sql } = await world();
+  const here = await world();
+  const { request, sql } = here;
   const seen: { id: string; headers: Record<string, string>; text: string }[] = [];
   let list = [{ id: 'gh', mark: 'one' }];
   let broken = false;
-  const laptop = device(request, true, {
+  const laptop = device(here, request, true, {
     list: () => list,
     async receive(id, headers, raw) {
       if (broken) throw new Error('The disk is full.');
@@ -407,14 +564,14 @@ test('an event left on the service reaches the right computer once, sealed on th
     );
   await leave('{"title":"Zażółć"}');
   await leave('{"title":"forged"}', 'sha256=bad');
-  const { rows } = await sql.query('select sealed from hook_mail');
+  const { rows } = await sql.query('select sealed from maxelle.hook_mail');
   assert.equal(rows.length, 2);
   assert.doesNotMatch(String(rows[0]!.sealed), /title/);
 
   // What could not be saved here stays there.
   broken = true;
   await laptop.account.tendHooks();
-  assert.equal((await sql.query('select 1 from hook_mail')).rows.length, 2);
+  assert.equal((await sql.query('select 1 from maxelle.hook_mail')).rows.length, 2);
   broken = false;
   await laptop.account.tendHooks();
   await laptop.account.tendHooks();
@@ -425,17 +582,17 @@ test('an event left on the service reaches the right computer once, sealed on th
       text: '{"title":"Zażółć"}',
     },
   ]);
-  assert.equal((await sql.query('select 1 from hook_mail')).rows.length, 0);
+  assert.equal((await sql.query('select 1 from maxelle.hook_mail')).rows.length, 0);
 
   // Somebody else cannot take over the address, and a removed webhook loses it.
-  const other = device(request);
+  const other = device(here, request);
   await other.signIn('ben');
   await other.sync();
   const { code } = (await other.account.act('reveal', {})) as { code: string };
   const { proof } = await openKeys(code);
   const { open } = await envelopeKeys();
   await tendHooks(sql, 'ben', { proof, device: 'x', open, boxes: [box], got: [] });
-  const kept = await sql.query('select user_id, open from hook_boxes');
+  const kept = await sql.query('select user_id, open from maxelle.hook_boxes');
   assert.deepEqual(
     kept.rows.map((row) => [row.user_id, row.open === open]),
     [['ann', false]],
@@ -445,12 +602,13 @@ test('an event left on the service reaches the right computer once, sealed on th
   await assert.rejects(leave('{}'), /nothing at this address/);
   assert.notEqual(laptop.account.hookAddress('gh', 'two'), address);
   await laptop.account.act('erase', {});
-  assert.equal((await sql.query('select 1 from hook_boxes')).rows.length, 0);
+  assert.equal((await sql.query('select 1 from maxelle.hook_boxes')).rows.length, 0);
 });
 
 test('an address holds a limited number of small events', async () => {
-  const { request, sql } = await world();
-  const laptop = device(request, true, {
+  const here = await world();
+  const { request, sql } = here;
+  const laptop = device(here, request, true, {
     list: () => [{ id: 'gh', mark: 'one' }],
     receive: async () => {},
   });
@@ -459,7 +617,7 @@ test('an address holds a limited number of small events', async () => {
   const box = laptop.account.hookAddress('gh', 'one')!.split('/').at(-1)!;
   await assert.rejects(leaveHook(sql, box, [], new Uint8Array(hookLimits.body + 1)), /too large/);
   await sql.query(
-    "insert into hook_mail (id, box, sealed) select 'm' || n, $1, 'x' from generate_series(1, $2::int) n",
+    "insert into maxelle.hook_mail (id, box, sealed) select 'm' || n, $1, 'x' from generate_series(1, $2::int) n",
     [box, hookLimits.waiting],
   );
   await assert.rejects(leaveHook(sql, box, [], new Uint8Array(2)), /Too many/);

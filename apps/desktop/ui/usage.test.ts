@@ -48,3 +48,18 @@ test('the days live in Settings and no longer on Activity', () => {
   );
   assert.doesNotMatch(activity, /Your days with Maxelle/);
 });
+
+test('the month’s use of credits, with a word at four fifths and at the end', () => {
+  const show = (credits: number, spent: number) =>
+    monthSection({ ...month, plan: 'ultimate', billing: { ...billing, credits, spent } });
+  assert.match(show(5_000_000, 1_000_000), /\$1\.00 used on Maxelle models this month\./);
+  assert.doesNotMatch(show(5_000_000, 1_000_000), /used up/);
+  assert.match(show(1_000_000, 4_000_000), /Almost used up\./);
+  assert.match(show(5000, 7_000_000), /All used up\. Your own key or plan still works\./);
+});
+
+test('the computer warns at four fifths and at the end', () => {
+  assert.doesNotMatch(monthSection({ ...month, computerSeconds: 7 * 3600 }), /used up/);
+  assert.match(monthSection({ ...month, computerSeconds: 6 * 3600 }), /Almost used up\./);
+  assert.match(monthSection({ ...month, computerSeconds: 0 }), /All used up\./);
+});

@@ -175,7 +175,7 @@ describe('signed in on a second device', () => {
     const { platform, secrets, fetch } = fakePlatform();
     const session = { user: 'u', label: '', access: 'a', refresh: 'r', expires: Date.now() + 9e6 };
     secrets.set('account.session', JSON.stringify(session));
-    return { services: createServices({ ...platform, clientId: 'phone' }), fetch };
+    return { services: createServices({ ...platform, syncAvailable: true }), fetch };
   };
 
   test('scans the sync code once and ignores other QR codes', async () => {

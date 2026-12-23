@@ -1,4 +1,4 @@
-import { createWorkspace, parseWorkspace, type Workspace } from '@maxelle/core';
+import { createWorkspace, parseWorkspace, wireWorkspace, type Workspace } from '@maxelle/core';
 
 export interface Storage {
   read(key: string): Promise<string | null>;
@@ -62,7 +62,7 @@ export class PhoneStore {
       if (this.view.status !== 'ready') throw new Error('Your data is not open yet.');
       const next = change(this.view.workspace);
       if (next === this.view.workspace) return next;
-      await this.storage.write({ [key]: JSON.stringify(next) });
+      await this.storage.write({ [key]: JSON.stringify(wireWorkspace(next)) });
       this.publish({ ...this.view, workspace: next });
       return next;
     });

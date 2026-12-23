@@ -1,4 +1,4 @@
-import type { MessageFile } from '@maxelle/core';
+import { fileKind, type MessageFile } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -11,8 +11,40 @@ import { Icon } from './icon';
 import { T } from './text';
 import { colors } from './theme';
 
+/** Kinds the phone cannot show. */
+const onComputer: Record<string, string> = {
+  maxslides: 'Presentation',
+  maxcanvas: 'Canvas',
+  html: 'Web page',
+};
+
 /** A file of a message: opens when it is on this phone, and is fetched when it is not. */
 export function FileRow({ file }: { file: MessageFile }) {
+  const kind = onComputer[fileKind(file.name) ?? ''];
+  return kind ? <ComputerFile file={file} kind={kind} /> : <PhoneFile file={file} />;
+}
+
+function ComputerFile({ file, kind }: { file: MessageFile; kind: string }) {
+  const name = file.name.replace(/\.[^.]+$/, '');
+  const about = `${kind}. Opens on the computer`;
+  return (
+    <View style={styles.all}>
+      <View style={styles.card}>
+        <View accessible accessibilityLabel={`${name}. ${about}`} style={styles.press}>
+          <Icon name="note" size={20} />
+          <View style={{ flexShrink: 1 }}>
+            <T kind="item" numberOfLines={1} ellipsizeMode="middle">
+              {name}
+            </T>
+            <T kind="small">{about}</T>
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function PhoneFile({ file }: { file: MessageFile }) {
   const { files, fetcher } = useServices();
   const fetching = useFetching()[file.id];
   const cloud = useCloud();

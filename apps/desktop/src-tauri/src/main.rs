@@ -8,6 +8,7 @@ mod links;
 mod meeting;
 mod notifications;
 mod permissions;
+mod preview;
 mod provider;
 mod runtime;
 mod speech;
@@ -74,7 +75,11 @@ fn main() {
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder
+        .register_uri_scheme_protocol(preview::SCHEME, |_, _| preview::respond())
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                preview::close_network(&window);
+            }
             notifications::setup(app.handle());
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;

@@ -27,7 +27,7 @@ const title = (name: string) => screen.getByRole('header', { name });
 /** A phone on which signing in is possible. */
 function withSync() {
   const phone = fakePlatform();
-  return { ...phone, services: createServices({ ...phone.platform, clientId: 'phone' }) };
+  return { ...phone, services: createServices({ ...phone.platform, syncAvailable: true }) };
 }
 
 /** Stands in for the account service: signing in ends in the given state. */
@@ -129,11 +129,47 @@ describe('a new phone', () => {
     const phone = withSync();
     await open(phone.services);
     await press('Get started');
-    await press('Sign in');
+    await press('Continue with Google');
     expect(screen.getByText(/Signing in was cancelled/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Try signing in again' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
     await press('Use only this phone');
     expect(title('What is your name?')).toBeTruthy();
+  });
+
+  test('shows no trace of email while that sign-in is off', async () => {
+    await open(withSync().services);
+    await press('Get started');
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    expect(screen.queryByText(/email/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue with GitHub' })).toBeTruthy();
+  });
+
+  test('takes a code from an email that sends itself at six digits', async () => {
+    const phone = fakePlatform();
+    const services = createServices({ ...phone.platform, syncAvailable: true, emailSignIn: true });
+    let view = { state: 'off', label: '', error: '', syncing: false, last: '' };
+    const listeners = new Set<() => void>();
+    const change = (next: object) => {
+      view = { ...view, ...next };
+      for (const listener of listeners) listener();
+    };
+    jest.spyOn(services.cloud, 'snapshot').mockImplementation(() => view as never);
+    jest.spyOn(services.cloud, 'subscribe').mockImplementation((listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    });
+    jest.spyOn(services.cloud, 'email').mockImplementation(async (email) => {
+      change({ mail: { email, resendAt: 0 } });
+    });
+    const otp = jest.spyOn(services.cloud, 'otp').mockImplementation(async () => {});
+    await open(services);
+    await press('Get started');
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'sam@example.com');
+    await press('Continue with email');
+    await fireEvent.changeText(screen.getByLabelText('Code'), '12 34');
+    expect(otp).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Code'), '123 456');
+    expect(otp).toHaveBeenCalledWith('123456');
   });
 
   test('asks only for what the account did not bring', async () => {
@@ -145,7 +181,7 @@ describe('a new phone', () => {
     );
     await open(phone.services);
     await press('Get started');
-    await press('Sign in');
+    await press('Continue with Google');
     expect(title('How Maxelle thinks')).toBeTruthy();
     expect(screen.getByText('Step 2 of 4')).toBeTruthy();
   });

@@ -62,7 +62,7 @@ test('with sync on it says the copy is still to come', async () => {
   const session = { user: 'u', label: '', access: 'a', refresh: 'r', expires: Date.now() + 9e6 };
   secrets.set('account.session', JSON.stringify(session));
   secrets.set('account.code', JSON.stringify('K7QZ2-M4XNP-0R8TV-3HJWC-9ADFG-5BESY-6KQ'));
-  const services = createServices({ ...platform, clientId: 'phone' });
+  const services = createServices({ ...platform, syncAvailable: true });
   await open(services, '/mind');
   expect(services.cloud.snapshot().state).toBe('on');
   expect(screen.getByText('It comes from your computer after its next sync.')).toBeTruthy();

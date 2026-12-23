@@ -161,7 +161,7 @@ interface Process {
   output: ReturnType<typeof tail>;
 }
 
-const providers = ['openai', 'gemini', 'ollama', 'claude-sdk', 'codex-sdk'];
+const providers = ['openai', 'gemini', 'ollama', 'claude-sdk', 'codex-sdk', 'maxelle'];
 const tooManySteps = 'The task took too many steps.';
 const maxSteps = 200;
 const maxMessages = 400;
@@ -1209,7 +1209,8 @@ export function createCode({
       gone.push(chat.id);
       void forget().catch(() => {});
     }
-    await rm(taskDir(chat.id), { recursive: true, force: true });
+    // Windows holds a folder for a moment after the programs in it have ended.
+    await rm(taskDir(chat.id), { recursive: true, force: true, maxRetries: 10 });
     await dropTemp(chat.id);
     for (const map of [copies, queues, changed, talks]) map.delete(chat.id);
     chats = chats.filter((entry) => entry !== chat);
@@ -1429,7 +1430,7 @@ export function createCode({
       try {
         return await outline(path, scratch);
       } finally {
-        await rm(scratch, { recursive: true, force: true });
+        await rm(scratch, { recursive: true, force: true, maxRetries: 10 });
       }
     },
     'allow-cloud'(body) {

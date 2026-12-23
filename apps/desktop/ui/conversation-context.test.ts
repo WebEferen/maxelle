@@ -57,7 +57,7 @@ test('an open document goes with the last question, and its older versions stay 
   state = core.addMessage(state, 'r', { role: 'user', text: 'Look', files: [file(1), file(2)] });
   state = core.addMessage(state, 'r', { role: 'assistant', agentId: 'mira', text: 'Done.' });
   const sent = conversationContext(state, state.rooms[0], agentOf(state), {
-    document: { title: 'Lease', text: 'PAPER', files: [file(1).id] },
+    document: { text: 'PAPER', files: [file(1).id], instruction: core.editInstruction('Lease') },
   });
   assert.ok(sent[0].content.includes('maxelle-edit replace'));
   assert.equal(sent[1].content, 'Look\n\nPAPER');

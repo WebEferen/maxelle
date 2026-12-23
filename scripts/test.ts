@@ -52,8 +52,11 @@ for (const directory of [
   await discover(join(root, directory), join(root, '.build', directory));
 }
 assert.ok(tests.length, 'No TypeScript tests found.');
-const result = spawnSync(process.execPath, ['--test', '--test-timeout=120000', ...tests.sort()], {
-  stdio: 'inherit',
-});
+// The time limit fails a test, but only the forced exit ends a file that still holds something open.
+const result = spawnSync(
+  process.execPath,
+  ['--test', '--test-timeout=120000', '--test-force-exit', ...tests.sort()],
+  { stdio: 'inherit' },
+);
 if (result.error) throw result.error;
 process.exitCode = result.status ?? 1;

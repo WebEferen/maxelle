@@ -257,6 +257,15 @@ export class FileShelf {
   async keep(name: string, data: Uint8Array, text: string): Promise<MessageFile> {
     return this.#save(name, await base64(new Blob([data as BlobPart])), { ...nothing, text });
   }
+  /** Keeps what Export made, which may be of a kind nothing else makes. */
+  async keepExport(name: string, data: Uint8Array): Promise<string> {
+    const saved = await this.#host.request('POST', '/v1/files', {
+      name,
+      data: await base64(new Blob([data as BlobPart])),
+      export: true,
+    });
+    return (saved as MessageFile).id;
+  }
   async bytes(id: string): Promise<Uint8Array> {
     const { data } = (await this.#host.request('GET', route(id))) as { data: string };
     return fromBase64(data);

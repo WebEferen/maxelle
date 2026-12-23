@@ -59,6 +59,16 @@ export * from './personal-data.js';
 export * from './meetings.js';
 import { meetingLink } from './meetings.js';
 export * from './document-edits.js';
+export * from './scene.js';
+export * from './scene-runs.js';
+export * from './scene-groups.js';
+export * from './scene-image.js';
+export * from './scene-data.js';
+export * from './scene-text.js';
+export * from './scene-layouts.js';
+export * from './scene-svg.js';
+export * from './scene-edits.js';
+export * from './written-scene.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
@@ -589,3 +599,4 @@ export function markReminderDelivered(state: Workspace, id: string): Workspace {
 }
 export * from './sheet-refs.js';
 export * from './sheet-edits.js';
+export * from './scene.js';

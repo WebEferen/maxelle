@@ -105,6 +105,16 @@ A chat runs its commands on this computer or in the person's cloud computer, cho
 
 In the cloud computer a socket `code` of the same program, opened with the agent's token, passes requests to `desktop/code-agent.mjs`. It runs as a user of its own, `maxelle-code`, with its own `/tmp`. A command without a yes for the network runs in a network namespace with only its own loopback. With one it reaches the internet, while firewall rules keep it from the computer itself, so from the browser and its proxy, and from private addresses. Where the namespace cannot be made, the program offers no `code` socket. Hours count as for the rest of the cloud computer: work under way keeps the session, a program left running does not. A removed chat has its files removed there the next time the computer is connected. A page served inside the cloud computer is not previewed, because its browser does not open loopback addresses.
 
+## Kinds of documents
+
+`apps/desktop/ui/kinds.ts` holds what the app knows about each kind: Word, spreadsheet, presentation, canvas, web page and Markdown text. A kind says which files it opens, how to make a new one, which editor to load, how to draw its card, which words search and agents read, how an agent is told to change it, and `document-export.ts` what it exports to. Editors load only when one is opened.
+
+Presentations and canvases are JSON scenes (`packages/core/scene*.ts`, `apps/desktop/ui/scene/`). An agent writes a new one as a `maxelle-file` block holding a list of operations, and changes an open one with `maxelle-scene` blocks. What an operation could not do is written into the reply. Pictures are files of the same store, listed in `images` of the document, read only through that list, and removed with the document. The newest export is listed in `exports` and replaces the one before. SVG and ZIP can only be made by Export and, like HTML, are only ever shown in their folder.
+
+A web page is hostile content. Its preview is a sandboxed frame under a policy that loads nothing. Scripts run only when the person turns them on, on a Mac, from the `maxelle-preview` scheme, after WebRTC and preconnect are switched off in the window. `scripts/preview-proof/run.ts` checks this in the WebKit of a Mac.
+
+Earlier versions of the app refuse a whole workspace that names a kind of file they do not know. Saved and synced data therefore names `.html`, `.maxslides` and `.maxcanvas` files with `.maxelle.txt` at the end (`wireName` in `packages/core/files.ts`), and reading takes it off. An earlier version shows such a file as text and keeps it. The phone shows a card that says it opens on the computer.
+
 ## Documents as knowledge
 
 A document is read outside its own conversation only when the person allows it: `access` on the document is `all` or a list of agents, and it stays on this computer. `packages/core/knowledge.ts` splits a long document by heading and then by size, and a spreadsheet by sheet and blocks of rows. A reply starts with a contents list of what the agent may read. It asks for parts with a `maxelle-read` block, the app adds their text to the same question and asks the model again, at most three times. A text block works with every provider, also those without tool calls. Access is checked each time text or a title is handed out.
@@ -131,6 +141,22 @@ The table of replacements and real values is sealed by the vault of the local ru
 | Approved actions | A model can only write down a mail or an event. The app shows it whole, and the click calls the one writing tool of the connector. Reading tools and writing tools never share a list.                                                                                                                                           |
 | Cloud computer   | A sandbox per paid account runs Chromium behind a filter that allows a short list of DevTools methods and refuses private addresses. Short-lived tokens open one socket for the viewer and one for the agent. While the person is in control, the agent's commands are refused and what was typed is taken out of what it reads. |
 | Plans            | Stripe holds the subscription, and its signed webhook writes the plan to the account. Credits are a ledger with one entry for each payment.                                                                                                                                                                                      |
+
+## Accounts and the server database
+
+Signing in is optional. Supabase Auth runs it: Google and GitHub in the system browser with PKCE, returning to the runtime's loopback address or to `maxelle://`, and a 6 digit code by email that stays hidden until `emailSignIn` in `packages/sync/cloud.ts` is true. Both apps speak its REST API with `fetch` (`packages/sync/auth.ts`). Tokens stay in the runtime's vault or the phone's key store. A refresh token works once, and sending the one before again returns the live session, so a lost answer costs nothing.
+
+The API accepts an ES256 access token of a signed-in person, from the project's own address or `auth.maxelle.ai`. Tables use our own account id. `identities` maps a provider and its subject to it, so the sign-in can be replaced again. Two sign-ins are never joined by an email address. The plan is a column only the Stripe webhook and `scripts/set-plan.ts` write.
+
+The schema is in `supabase/migrations`. Everything is in the private schema `maxelle`, with rights revoked from `anon` and `authenticated`, row level security without policies and the Data API off. Functions connect through the transaction pooler with a verified certificate (`DATABASE_CA`). Password sign-in cannot be switched off, so a hook refuses to issue a token for one, and the API refuses such a token too. Settings of the hosted project are in `supabase/config.jsonc`.
+
+## Counting what the paid plans use
+
+`maxelle.credits` is the record of money in millionths of a dollar, `maxelle.minutes` the same for calls, and `maxelle.usage` holds one row for each paid request. `apps/landing/server/ledger.ts` first reserves the most a request can cost, under an advisory lock per person and one for the ceilings, then settles what was used, never more. A reservation that nobody settles lapses: nothing is charged and it still counts against the daily ceilings. Ultimate's monthly credits end with their period and are spent first; bought ones stay.
+
+`/api/models` serves Maxelle models with our Gemini key (`GEMINI_API_KEY`, without it the route says it is not available). It accepts only the fields and models it knows, two requests at once and 30 a minute per person, and daily ceilings from `MODELS_DAILY_USD` and `MODELS_DAILY_USD_ALL`. Prices are in `server/prices.ts`. Contents are neither stored nor logged, and Google's error texts do not reach the app. In the app the provider is `maxelle`, shown only while the account answer says it is on; no other provider ever answers in its place.
+
+Nothing uses minutes yet: `callsOpen` in `packages/sync/plan.ts` keeps them off the screen. `node scripts/usage-report.ts 2026-12` prints a month in totals.
 
 ### Implementation references
 
