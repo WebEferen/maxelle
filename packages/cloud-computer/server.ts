@@ -1,6 +1,8 @@
+import type { ChildProcess } from 'node:child_process';
 import { chmod, readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -83,6 +85,12 @@ interface Agent {
   waiting: JsonObject[];
   shots: Set<number>;
 }
+/** What holds the copies of Code chats, as a user of its own. */
+export interface CodeHost {
+  network: boolean;
+  /** Its agent, with the network or without one. */
+  agent(network: boolean): ChildProcess;
+}
 export interface ComputerOptions {
   /** The key of this session. */
   secret: string;
@@ -91,9 +99,11 @@ export interface ComputerOptions {
   browser(url?: string): Promise<string>;
   /** Where files go that the person downloads. Agents download nothing. */
   downloads: string;
+  /** Absent where code cannot be held apart from the rest of the computer. */
+  code?: CodeHost;
 }
 
-export function createComputer({ secret, screen, browser, downloads }: ComputerOptions): {
+export function createComputer({ secret, screen, browser, downloads, code }: ComputerOptions): {
   server: Server;
   openBrowser(url: string): Promise<void>;
   close(): void;
@@ -447,6 +457,48 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
     });
   }
 
+  /** Copies and commands of Code. They end with the connection. */
+  function hold(socket: Peer, host: CodeHost): void {
+    const open = new Map<boolean, ChildProcess>();
+    const agent = (network: boolean): ChildProcess => {
+      let child = open.get(network);
+      if (!child) {
+        child = host.agent(network);
+        open.set(network, child);
+        child.stdin?.on('error', () => {});
+        child.once('error', () => socket.close());
+        child.once('exit', () => socket.close());
+        createInterface({ input: child.stdout! }).on('line', (line) => socket.send(line));
+      }
+      return child;
+    };
+    const { network } = host;
+    socket.send(JSON.stringify({ hello: { version: 1, network } }));
+    socket.on('message', (data) => {
+      let request: unknown;
+      try {
+        request = JSON.parse(String(data));
+      } catch {
+        request = undefined;
+      }
+      if (!isObject(request) || typeof request.id !== 'number') return socket.close();
+      const line = JSON.stringify(request) + '\n';
+      if (request.op === 'kill') {
+        for (const child of open.values()) child.stdin?.write(line);
+        return;
+      }
+      const online = request.op === 'run' && request.network === true;
+      if (online && !network)
+        return socket.send(
+          JSON.stringify({ id: request.id, error: 'Commands get no network on this computer.' }),
+        );
+      agent(online).stdin?.write(line);
+    });
+    socket.on('close', () => {
+      for (const child of open.values()) child.stdin?.end();
+    });
+  }
+
   const server = createServer((request, response) => {
     response.writeHead(request.url === '/health' ? 200 : 404).end();
   });
@@ -463,13 +515,15 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       .map((part) => part.trim());
     const role: Role | undefined = name === subprotocol ? verifyToken(secret, token) : undefined;
     const apps = role === 'agent' && request.url === '/desktop';
-    if (!role || (request.url !== '/' + role && !apps)) {
+    const files = role === 'agent' && request.url === '/code' && code;
+    if (!role || (request.url !== '/' + role && !apps && !files)) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return;
     }
     sockets.handleUpgrade(request, socket, head, (peer) => {
       peer.on('error', () => peer.terminate());
-      (apps ? operate : role === 'agent' ? relay : watch)(peer);
+      if (files) hold(peer, files);
+      else (apps ? operate : role === 'agent' ? relay : watch)(peer);
     });
   });
   return {

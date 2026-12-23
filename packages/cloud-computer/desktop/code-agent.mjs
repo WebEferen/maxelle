@@ -1,0 +1,206 @@
+// Holds the copies of Code chats and runs their commands. It runs as a user of its own, so what
+// it reads, writes and starts can reach nothing of the browser or of the program around it.
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { delimiter, dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const root = process.argv[2];
+const chunk = 120_000;
+const largest = 5 * 1024 * 1024;
+const mostFiles = 20_000;
+const mostRunning = 8;
+const running = new Map();
+
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
+
+function chatFolder(chat) {
+  if (!/^[0-9a-f-]{8,64}$/.test(String(chat))) throw new Error('No such chat.');
+  return join(root, 'chats', chat);
+}
+
+/** A plain path inside the chat, with no link on the way that could lead elsewhere. */
+async function inside(chat, path, make = false) {
+  const parts = String(path).split('/');
+  if (
+    String(path).length > 1024 ||
+    parts.some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git') ||
+    /[\0\\]/.test(path)
+  )
+    throw new Error('This path cannot be used.');
+  let folder = chatFolder(chat);
+  if (make) await mkdir(folder, { recursive: true });
+  for (const part of parts.slice(0, -1)) {
+    folder = join(folder, part);
+    let found = await lstat(folder).catch(() => null);
+    if (!found && make) {
+      await mkdir(folder);
+      found = await lstat(folder);
+    }
+    if (found && !found.isDirectory()) throw new Error('This path cannot be used.');
+  }
+  return join(folder, parts.at(-1));
+}
+
+async function walk(folder, prefix, found) {
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (found.files.length + found.links.length >= mostFiles) {
+      found.more = true;
+      return;
+    }
+    const path = prefix + entry.name;
+    if (entry.name === 'node_modules' || entry.name.toLowerCase() === '.git') continue;
+    if (entry.isDirectory()) await walk(join(folder, entry.name), path + '/', found);
+    else if (entry.isSymbolicLink()) found.links.push(path);
+    else if (entry.isFile()) {
+      const full = join(folder, entry.name);
+      const about = await lstat(full).catch(() => null);
+      if (!about) continue;
+      const data = about.size <= largest ? await read(full, 0, about.size) : null;
+      found.files.push([
+        path,
+        data ? createHash('sha256').update(data).digest('hex') : '',
+        about.size,
+        (about.mode & 0o100) !== 0,
+      ]);
+    }
+  }
+}
+
+async function read(full, offset, length) {
+  const file = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (!file) return null;
+  try {
+    const data = Buffer.alloc(length);
+    const { bytesRead } = await file.read(data, 0, length, offset);
+    return data.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
+function environment(chat, ci) {
+  const home = join(root, 'homes', chat);
+  return {
+    PATH: [dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin'].join(delimiter),
+    HOME: home,
+    TMPDIR: join(home, 'tmp'),
+    LANG: 'C.UTF-8',
+    ...(ci ? { CI: '1' } : {}),
+  };
+}
+
+async function start(id, { chat, argv, ci }) {
+  if (!Array.isArray(argv) || !argv.length || argv.some((part) => typeof part !== 'string'))
+    throw new Error('No command.');
+  if (running.size >= mostRunning) throw new Error('Too many commands are running.');
+  const env = environment(chat, ci === true);
+  await mkdir(env.TMPDIR, { recursive: true });
+  await mkdir(chatFolder(chat), { recursive: true });
+  const child = spawn(argv[0], argv.slice(1), {
+    cwd: chatFolder(chat),
+    env,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  running.set(id, child);
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding('utf8');
+    stream.on('data', (text) => {
+      for (let at = 0; at < text.length; at += 32_000) send({ id, out: text.slice(at, at + 32_000) });
+    });
+  }
+  const done = (code) => {
+    if (!running.delete(id)) return;
+    send({ id, ok: { code } });
+  };
+  child.on('error', () => {
+    send({ id, out: `The program “${argv[0]}” was not found on the cloud computer.\n` });
+    done(127);
+  });
+  child.on('exit', (code) => {
+    // What it left running in its group goes with it.
+    stop(child);
+    setTimeout(() => done(code ?? 143), 200);
+  });
+}
+
+function stop(child) {
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
+const steps = {
+  async list({ chat }) {
+    const folder = chatFolder(chat);
+    const found = { exists: !!(await lstat(folder).catch(() => null)), files: [], links: [] };
+    await walk(folder, '', found);
+    return found;
+  },
+  async put({ chat, path, data, first, exec }) {
+    const full = await inside(chat, path, true);
+    const found = await lstat(full).catch(() => null);
+    if (found && (first || !found.isFile())) await rm(full, { recursive: true, force: true });
+    const file = await open(
+      full,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW,
+    );
+    try {
+      await file.write(Buffer.from(String(data), 'base64'));
+      if ((await file.stat()).size > largest) throw new Error('The file is too large.');
+      await file.chmod(exec ? 0o755 : 0o644);
+    } finally {
+      await file.close();
+    }
+  },
+  async delete({ chat, path }) {
+    await rm(await inside(chat, path), { force: true });
+  },
+  async get({ chat, path, offset }) {
+    const full = await inside(chat, path);
+    const data = await read(full, Number(offset) || 0, chunk);
+    if (!data) throw new Error('The file cannot be read.');
+    return { data: data.toString('base64') };
+  },
+  async remove({ chat }) {
+    for (const folder of [chatFolder(chat), join(root, 'homes', chat)])
+      await rm(folder, { recursive: true, force: true });
+  },
+};
+
+/** One at a time, so the pieces of a file arrive in order. */
+let turn = Promise.resolve();
+const lines = createInterface({ input: process.stdin });
+lines.on('line', (line) => {
+  let request;
+  try {
+    request = JSON.parse(line);
+  } catch {
+    return;
+  }
+  const { id, op } = request;
+  if (op === 'kill') {
+    const child = running.get(request.run);
+    if (child) stop(child);
+    return send({ id, ok: null });
+  }
+  turn = turn.then(async () => {
+    try {
+      if (op === 'run') return await start(id, request);
+      if (!Object.hasOwn(steps, op)) throw new Error('This is not allowed here.');
+      send({ id, ok: (await steps[op](request)) ?? null });
+    } catch (error) {
+      send({ id, error: error instanceof Error ? error.message : 'It failed.' });
+    }
+  });
+});
+// The program around it closed the line, so everything started here ends.
+lines.on('close', () => {
+  for (const child of running.values()) stop(child);
+  process.exit(0);
+});

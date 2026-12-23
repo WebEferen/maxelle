@@ -5,8 +5,16 @@ export const subprotocol = 'maxelle.computer.1';
 export const programPort = 3000;
 export type Role = 'agent' | 'viewer';
 
-/** An agent reaches the browser at `agent` and the other apps at `desktop`. */
-export const socketAddress = (base: string, role: Role | 'desktop') =>
+/**
+ * The first line of the socket for Code. Commands have no network unless one is asked for, and
+ * `network` says whether they can get it, still with nothing on the computer itself.
+ */
+export interface CodeHello {
+  hello: { version: 1; network: boolean };
+}
+
+/** An agent reaches the browser at `agent`, the other apps at `desktop` and Code at `code`. */
+export const socketAddress = (base: string, role: Role | 'desktop' | 'code') =>
   base.replace(/^http/, 'ws').replace(/\/$/, '') + '/' + role;
 
 /** Pointer positions are fractions of the page, so the viewer's size does not matter. */
