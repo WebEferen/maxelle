@@ -2,6 +2,7 @@ import type { WorkDocument } from './documents.js';
 import type { MessageSource } from './knowledge.js';
 import type { Meeting, MessageMeeting } from './meetings.js';
 import type { MessageCode } from './code-offer.js';
+import type { ChatMention, ChatRef, MessagePost, MessageRead } from './chat-mentions.js';
 import type { Proactive } from './proactive.js';
 import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
@@ -91,6 +92,13 @@ export interface Message {
   work?: MessageWork;
   /** Parts of documents the reply was given. */
   sources?: MessageSource[];
+  /** Chats and groups the person named with "#". */
+  mentions?: ChatMention[];
+  /** Other chats the reply was given. */
+  read?: MessageRead;
+  post?: MessagePost;
+  /** Sent here from another chat. */
+  from?: ChatRef;
   /** Written by a schedule, not by the person. */
   automated?: boolean;
   ask?: MessageAsk;
@@ -174,6 +182,8 @@ export interface Automation {
   title: string;
   agentId: string;
   instruction: string;
+  /** Chats the person named in the instruction. */
+  mentions?: ChatMention[];
   /** 0 is Sunday, as in Date. */
   days: number[];
   time: string;
@@ -235,6 +245,9 @@ export interface MessageInput {
   work?: MessageWork;
   outside?: OutsideReply;
   sources?: MessageSource[];
+  mentions?: ChatMention[];
+  read?: MessageRead | undefined;
+  from?: ChatRef;
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {

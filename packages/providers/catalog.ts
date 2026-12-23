@@ -26,6 +26,14 @@ const descriptors = [
     webSearch: true,
   },
   {
+    id: 'gemini',
+    label: 'Gemini API',
+    defaultModel: 'gemini-3.8-flash',
+    kind: 'api',
+    auth: 'keyring',
+    webSearch: false,
+  },
+  {
     id: 'claude-sdk',
     label: 'Claude Agent SDK',
     defaultModel: 'sonnet',
@@ -59,8 +67,13 @@ export const otherAssistants = [
     model: 'hermes-agent',
     address: 'http://127.0.0.1:8642',
     secret: 'API server key',
-    setup:
-      'Set API_SERVER_ENABLED=true and API_SERVER_KEY in ~/.hermes/.env, then run hermes gateway.',
+    steps: [
+      {
+        text: 'Add these lines to ~/.hermes/.env, with a long secret of your choice after the second.',
+        lines: ['API_SERVER_ENABLED=true', 'API_SERVER_KEY='],
+      },
+      { text: 'Start the gateway.', lines: ['hermes gateway'] },
+    ],
   },
   {
     id: 'openclaw',
@@ -69,7 +82,13 @@ export const otherAssistants = [
     model: 'openclaw/default',
     address: 'http://127.0.0.1:18789',
     secret: 'Gateway token or password',
-    setup: 'Set gateway.http.endpoints.chatCompletions.enabled to true and restart the Gateway.',
+    steps: [
+      {
+        text: 'Set this to true in the Gateway configuration.',
+        lines: ['gateway.http.endpoints.chatCompletions.enabled'],
+      },
+      { text: 'Restart the Gateway.', lines: [] },
+    ],
   },
 ] as const;
 export type OtherAssistant = (typeof otherAssistants)[number];

@@ -761,7 +761,7 @@ export async function integrationAction(
         input.type = 'text';
         input.focus();
         input.select();
-        ctx.notice('Select and copy the signing secret.');
+        ctx.notice('Select and copy the signing secret.', undefined, 'info');
       }
     } else {
       input.type = input.type === 'password' ? 'text' : 'password';

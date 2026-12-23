@@ -1,0 +1,73 @@
+# Contributing
+
+Fixes, ideas and questions are welcome. Open an [issue](https://github.com/WebEferen/maxelle/issues) for a problem or a larger idea, so we can agree on it before you write much code. For something small, send a pull request right away. Never put keys, passwords or private conversations in either.
+
+What you send in is published under the [MIT License](LICENSE), like the rest of the code.
+
+## Start
+
+You need Node.js 24 or newer.
+
+```sh
+npm ci
+npm run preview
+```
+
+Open <http://127.0.0.1:4173>. The browser preview keeps its data in IndexedDB. Models, dictation, notifications and live integrations need the desktop app.
+
+## Build the desktop app
+
+Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
+
+```sh
+cargo install tauri-cli --version "^2" --locked
+npm ci
+npm run runtime:prepare
+npm run desktop
+```
+
+`npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
+
+[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
+
+## Run the phone app
+
+The iPhone and Android app is in [`apps/mobile`](apps/mobile). Its database is encrypted with SQLCipher, so your data needs a development build (Xcode or Android Studio). Expo Go is fine for a look around:
+
+```sh
+npm ci
+npm run ios -w @maxelle/mobile       # or: npm run android -w @maxelle/mobile
+npm run web -w @maxelle/mobile       # a preview in the browser: not encrypted, no reminders
+```
+
+`npm test` covers its logic and renders its screens. Signing in uses the addresses and the public key in [`packages/sync/cloud.ts`](packages/sync/cloud.ts).
+
+## Before you send a change
+
+```sh
+npm run check          # types, lint, formatting
+npm test
+npm run build:web
+npm run build:landing
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after runtime:prepare
+```
+
+## Where things are
+
+| Path                                                                                               | What lives there                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
+| [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
+| [`apps/mobile`](apps/mobile)                                                                       | The Expo app for iPhone and Android                             |
+| [`packages/sync`](packages/sync)                                                                   | Encrypted syncing: merging, sealing and the service             |
+| [`packages/core`](packages/core)                                                                   | Workspace data and pure state changes                           |
+| [`packages/design-system`](packages/design-system)                                                 | Glass surfaces, controls and icons                              |
+| [`packages/providers`](packages/providers)                                                         | Model adapters                                                  |
+| [`packages/control`](packages/control)                                                             | Browser and computer control, and the rules for asking first    |
+| [`packages/cloud-computer`](packages/cloud-computer)                                               | The program that runs on the cloud computer                     |
+| [`packages/integrations`](packages/integrations/README.md), [`packages/runtime`](packages/runtime) | MCP, webhooks and the local service                             |
+| [`vendor`](vendor)                                                                                 | The routine engine as a versioned WebAssembly package           |
+
+Every build, including one from a fork, uses the engine package in `vendor`. Its source is private and there is no substitute for it, so the app does not build without that file.
+
+[Architecture](docs/architecture.md) explains storage, trust boundaries and how the app decides to act.

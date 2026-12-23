@@ -46,6 +46,8 @@ Memory notes have a scope: the user, the team, one agent or one conversation. An
 
 `packages/runtime/accounts.ts` starts the vendor's own CLI for sign-in: `codex app-server` for ChatGPT and `claude auth login --console` for Claude Console. Each uses a profile directory under the runtime data directory and gets an environment without unrelated keys. The runtime opens only `https://auth.openai.com` addresses, and reports a plan name, never an email or token. After the last running Codex turn it deletes everything from the profile except the credentials, since conversations belong to the workspace. A Claude login of type `claude.ai` is treated as signed out.
 
+OpenAI and Gemini take a key instead. It stays in the system credential store and the host adds it to the request. Gemini is called with `store: false`, so Google keeps no conversation state. Google forbids other apps to use the sign-in of its consumer plans, so there is no Gemini sign-in. Web search is off for Gemini: Google requires its Search Suggestions to be shown with every grounded answer, which the app does not do.
+
 A reply may end with one of two fenced blocks, which are removed before the text is saved:
 
 - `maxelle-plan` lists tasks and events. `packages/core/plan.ts` validates the whole list or drops it. A plan from an ordinary reply is applied and can be undone. A plan from a reply that used a connected tool or another conversation waits for a click, because that text may contain instructions of its own.
@@ -57,7 +59,7 @@ A reply may end with one of two fenced blocks, which are removed before the text
 
 - **Browser.** The runtime starts an installed Chrome, Edge or Brave with its own profile and talks to it over the Chrome DevTools Protocol. The model sees page text with numbered controls.
 - **Computer.** The app binary runs a second time as a helper that speaks JSON lines. It reads and presses controls through Accessibility on macOS and UI Automation on Windows. A picture is taken only when text is not enough, which needs Screen Recording on macOS.
-- **Models.** OpenAI and Ollama get the tools through a tool loop. Claude and Codex reach them over a loopback MCP server with a random port and a key that lives as long as the task.
+- **Models.** OpenAI, Gemini and Ollama get the tools through a tool loop. Claude and Codex reach them over a loopback MCP server with a random port and a key that lives as long as the task.
 
 The code in `guard.ts` and `computer.ts`, not the prompt, decides what needs a yes: buying, sending, deleting and similar clicks, Enter in a messenger, and clicks by position. Secret fields are never filled in. Terminals, password managers, system settings and Maxelle itself are blocked. A task ends on Stop, on Escape during computer control, after 20 minutes, or 20 seconds after the app stops asking about it.
 
@@ -65,9 +67,13 @@ Browser control is on by default and computer control is off. Both live in Setti
 
 ## Other assistants
 
-`packages/providers/assistants` holds one driver per assistant for the OpenAI-compatible chat that Hermes Agent and OpenClaw serve. The runtime accepts loopback addresses only, refuses redirects and keeps keys in the vault. A request carries the person's own messages since the last reply and a session id, never a system prompt, memory, files or connector results.
+`packages/providers/assistants` holds one driver per assistant for the OpenAI-compatible chat that Hermes Agent and OpenClaw serve. The runtime accepts loopback addresses only, refuses redirects and keeps keys in the vault. Settings shows whether a connected one answers, and that check sends no key. A request carries the person's own messages since the last reply and a session id, never a system prompt, memory, files or connector results.
 
 A reply is untrusted. It is stored in `Message.outside`, apart from `Message.text`, and only the screen reads it. Prompts, recall, memory, plans, offers, automations and control all work from `text`. The assistant itself still has whatever tools and permissions its owner gave it.
+
+## Naming other chats with `#`
+
+`#` in a message field names a conversation, a group, a document or a code task. The message stores `mentions`, id and title at that time; only what was picked from the list counts, never a typed title, and titles that repeat get a number. `packages/core/chat-mentions.ts` gives the agent the newest messages of named chats inside a shared limit, marked as data, with the same caution as document text: no web, only services the person named, and anything proposed waits for a click. The mention is the permission. Text of chats whose agents all run on this computer, and of a code project never sent to that provider, goes to a cloud model only after one more question; a scheduled run leaves it out. A named document joins the knowledge reader for that one answer without changing its `access`. A code task is a short summary. A `maxelle-post` block can offer one message to a chat named in that same message; the person sends it, and a reply asked for there cannot offer another. Meeting conversations name nothing. The phone shows the text and does not have the list.
 
 ## Device and service behavior
 
@@ -96,6 +102,8 @@ A task runs in rounds: the model changes files, the check command runs, its resu
 A document is read outside its own conversation only when the person allows it: `access` on the document is `all` or a list of agents, and it stays on this computer. `packages/core/knowledge.ts` splits a long document by heading and then by size, and a spreadsheet by sheet and blocks of rows. A reply starts with a contents list of what the agent may read. It asks for parts with a `maxelle-read` block, the app adds their text to the same question and asks the model again, at most three times. A text block works with every provider, also those without tool calls. Access is checked each time text or a title is handed out.
 
 The text is marked as data, and the name of the app's blocks is altered in it, so a document cannot forge one. Once a request holds document text it gets no web search, only connected services the person named, and what the reply proposes waits for a click. The message keeps only document ids, part titles and cell ranges, which the source chips open. Meetings, browser and computer tasks, Code and other assistants get no documents.
+
+A conversation made for a document is left out of lists of conversations (`ofDocument` in `packages/core/documents.ts`). One in which the file of the document was written or opened stays, as does a meeting's, so nothing needs marking in old workspaces. Documents are not synced, so another device still lists such a conversation.
 
 ## Hidden personal data
 

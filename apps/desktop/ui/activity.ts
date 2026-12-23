@@ -1,10 +1,12 @@
 import * as core from '@maxelle/core';
 import type { HelpKind, RoutineTiming } from '@maxelle/emotion';
 import { learnedOf } from './proactive.js';
+import { markDock } from './navigation.js';
 import type { Brief, Workspace } from '@maxelle/core';
 import type { Assistant } from './assistant.js';
 import type { DialogContext, Page } from './types.js';
 import { forYouItems, itemHeadline, newsKeys, type MovedMeeting } from './activity-model.js';
+import { sectionAt } from './section-spy.js';
 import { settingAction, settingSubmit } from './settings-actions.js';
 import { activityPage, briefDialog } from './views/activity.js';
 import { levelRows, mindPage, mindSlice, type MindFilter, type MindOptions } from './views/mind.js';
@@ -146,7 +148,11 @@ async function approveClash(ctx: ActivityContext, id: string) {
     await ctx.commit((state) => core.approveOverlap(state, shown, new Date()));
   } catch (error) {
     ctx.render();
-    ctx.notice(error instanceof Error ? error.message : 'This meeting could not be moved.');
+    ctx.notice(
+      error instanceof Error ? error.message : 'This meeting could not be moved.',
+      undefined,
+      'error',
+    );
     return;
   }
   if (eventId)
@@ -430,16 +436,44 @@ export async function activitySubmit(form: HTMLFormElement, ctx: ActivityContext
 }
 
 let openSection = '';
+let settling = 0;
+let settledAt = 0;
 function markSection() {
   for (const link of globalThis.document.querySelectorAll<HTMLElement>('.set-nav button'))
     if (link.dataset.id === openSection) link.setAttribute('aria-current', 'true');
     else link.removeAttribute('aria-current');
+}
+/** The section that was asked for stays marked until the page has come to rest there. */
+function settle() {
+  clearTimeout(settling);
+  settling = window.setTimeout(() => {
+    settling = 0;
+    settledAt = window.scrollY;
+  }, 200);
+}
+export function settingsScrolled() {
+  if (settling) return settle();
+  const sections = [...document.querySelectorAll<HTMLElement>('.set-section[id^="set-"]')];
+  // A redraw puts the page back where it was and also counts as scrolling.
+  if (!sections.length || Math.abs(window.scrollY - settledAt) < 2) return;
+  settledAt = -9;
+  const { scrollHeight } = document.documentElement;
+  const at = sectionAt(
+    sections.map((section) => section.getBoundingClientRect().top),
+    window.innerHeight,
+    scrollHeight - window.innerHeight - window.scrollY,
+  );
+  const id = sections[at]!.id.slice(4);
+  if (id === openSection) return;
+  openSection = id;
+  markSection();
 }
 export function showSection(id: string) {
   const section = find('#set-' + id);
   if (!section) return;
   openSection = id;
   markSection();
+  settle();
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   section.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   section.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
@@ -480,10 +514,8 @@ export function activityRendered(ctx: ActivityContext, page: Page) {
     }
   }
   if (foreground && (page === 'activity' || page === 'home')) recordShown(ctx);
-  const link = document.querySelector('.dock-link[data-id="activity"]');
   const unseen = keys.some((key) => !seen.has(key));
-  link?.toggleAttribute('data-unread', unseen);
-  link?.setAttribute('aria-label', unseen ? 'Activity, something new' : 'Activity');
+  markDock('activity', unseen, unseen ? 'Activity, something new' : 'Activity');
   const fresh = items.filter((item) => keys.includes(item.key) && !announced.has(item.key));
   for (const item of fresh) announced.add(item.key);
   const region = document.getElementById('announce');

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { highlightMentions, matchingAgents, mentionQuery } from './mention-text.js';
+import {
+  chatQuery,
+  highlightChats,
+  highlightMentions,
+  matchingAgents,
+  mentionQuery,
+} from './mention-text.js';
 
 test('only known agents are highlighted, never inside addresses or tags', () => {
   const marked = highlightMentions(
@@ -22,4 +28,22 @@ test('the query is the @ word at the caret and filters by the start of the name'
   const agents = [{ name: 'Mira' }, { name: 'Maxelle' }];
   assert.deepEqual(matchingAgents(agents, 'ma'), [{ name: 'Maxelle' }]);
   assert.equal(matchingAgents(agents, '').length, 2);
+});
+
+test('the chat being typed after "#" can be several words', () => {
+  assert.deepEqual(chatQuery('ask #Trip to', 12), { start: 4, query: 'Trip to' });
+  assert.deepEqual(chatQuery('#', 1), { start: 0, query: '' });
+  for (const value of ['# heading', 'issue#4', '##', '#one @Mi'])
+    assert.equal(chatQuery(value, value.length), null);
+});
+
+test('chips replace only the named titles outside tags and escapes', () => {
+  const chips = [
+    { title: "Ann's", html: '<b>A</b>' },
+    { title: '39', html: '<b>B</b>' },
+  ];
+  assert.equal(
+    highlightChats('see #Ann&#39;s and <a href="#39">x</a> it&#39;s', chips),
+    'see <b>A</b> and <a href="#39">x</a> it&#39;s',
+  );
 });

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addDocument,
+  addMessage,
+  createRoom,
+  listedRooms,
   createWorkspace,
   deleteDocument,
   documentLimits,
@@ -140,4 +143,35 @@ test('going back keeps the newest version, also within one sitting', () => {
     [file(1).id, file(2).id, file(1).id],
   );
   assert.equal(documentOfRoom(state, 'other'), undefined);
+});
+
+test('only a conversation made for a document stays out of the lists', () => {
+  const file = (id: string) => ({ id, name: 'Trip.docx', size: 1 });
+  let state = createWorkspace();
+  for (const id of ['own', 'written', 'plain'])
+    state = createRoom(state, { id, title: id, agentIds: ['maxelle'] });
+  state = addMessage(state, 'written', {
+    role: 'assistant',
+    agentId: 'maxelle',
+    text: 'Here.',
+    files: [file('00000000-0000-4000-8000-000000000001')],
+  });
+  state = addDocument(state, {
+    id: 'd1',
+    title: 'A',
+    roomId: 'written',
+    file: file('00000000-0000-4000-8000-000000000001'),
+  });
+  state = addDocument(state, {
+    id: 'd2',
+    title: 'B',
+    roomId: 'own',
+    file: file('00000000-0000-4000-8000-000000000002'),
+  });
+  assert.deepEqual(
+    listedRooms(state).map((room) => room.id),
+    ['written', 'plain'],
+  );
+  // With the document gone the conversation comes back, so nothing is out of reach.
+  assert.equal(listedRooms(deleteDocument(state, 'd2')).length, 3);
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mediaFiles, renderChangelog, renderLanding, renderPage, siteFiles } from './render.js';
+import { threadBox, threadPoints } from './thread.js';
 import { createConnectorRegistry } from '../../packages/integrations/catalog.js';
 import { pages } from './pages.js';
 import { readReleases } from './releases.js';
@@ -54,7 +55,7 @@ const published = {
 test('only files that exist publicly get a download link', () => {
   const slot = '<!-- slot:download --><!-- slot:footer -->';
   const before = renderLanding(slot, new Set(), []);
-  assert.doesNotMatch(before, /\/download\/|\/changelog|github\.com/);
+  assert.doesNotMatch(before, /\/download\/|\/changelog|releases/);
   const [release] = readReleases([{ ...published, draft: true }, published]);
   const after = renderLanding(slot, new Set(), [], release);
   assert.match(after, /href="\/download\/mac">Download<\/a><small>120 MB/);
@@ -97,4 +98,24 @@ test('the policy and the terms wait until it is known who runs Maxelle', () => {
     assert.match(html, /<a href="mailto:hi@example\.com">hi@example\.com<\/a>/);
     assert.doesNotMatch(html, /A & B/);
   }
+});
+
+test('the line is in the page before any script and only ever moves forward', () => {
+  assert.match(renderLanding('<!-- slot:thread -->', new Set(), []), /<path d="M40\.0 /);
+  const points = threadPoints();
+  for (let at = 1; at < points.length; at++)
+    assert.ok(points[at]!.centre >= points[at - 1]!.centre, `point ${at}`);
+  for (const { x, y } of points)
+    assert.ok(x > 0 && x < threadBox.width && y > 0 && y < threadBox.height, `${x} ${y}`);
+});
+
+test('every link to the code opens in a new tab and keeps the page out of its reach', () => {
+  const html = renderLanding(
+    '<!-- slot:source-button --><!-- slot:source --><!-- slot:footer -->',
+    new Set(),
+    [],
+  );
+  const links = html.match(/<a href="https:\/\/github\.com[^>]*>/g)!;
+  assert.equal(links.length, 7);
+  for (const link of links) assert.match(link, /target="_blank" rel="noopener"/);
 });

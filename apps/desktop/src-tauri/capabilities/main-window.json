@@ -43,6 +43,7 @@
     "allow-meeting-lines",
     "allow-meeting-forget",
     "allow-runtime-request",
+    "allow-code-add-folder",
     "core:event:allow-listen"
   ]
 }

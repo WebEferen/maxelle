@@ -64,7 +64,10 @@
         <a href="#privacy">Privacy</a>
         <a href="#questions">Questions</a>
       </nav>
-      <a class="jx-button jx-button--primary pill" href="#download">Get Maxelle</a>
+      <div class="bar-end">
+        <!-- slot:source-button -->
+        <a class="jx-button jx-button--primary pill" href="#download">Get Maxelle</a>
+      </div>
     </header>
 
     <main id="main">
@@ -196,86 +199,85 @@
         <p class="caption">An illustration of the interface, with made-up data.</p>
       </section>
 
-      <section class="learns wrap" id="learns" aria-labelledby="learns-title">
-        <header class="learns-head">
-          <h2 id="learns-title">Every week, you explain a little less.</h2>
-          <p>
-            Most assistants meet you for the first time every morning. Maxelle learns with you: your
-            rhythm, your preferences and the moments when you would rather be left alone. That is
-            what turns a chat window into an assistant.
-          </p>
-        </header>
-        <ul class="bento">
-          <li class="tile tile-less">
-            <h3>The same request, week by week</h3>
-            <ol class="asks">
-              <li>
-                <small>Week 1</small>
-                <q
-                  >Find my booking, check the seat and the bag, look at what overlaps in my calendar
-                  and tell me when to leave.</q
-                >
-              </li>
-              <li><small>Week 3</small><q>The usual before a flight, please.</q></li>
-              <li><small>Week 6</small><strong>Already there.</strong></li>
-            </ol>
-          </li>
-          <li class="tile tile-listens">
-            <h3>At first, it listens</h3>
-            <p>Ask in your own words. Everything lands where it belongs.</p>
-            <div class="said">
-              <q>Dentist on Friday at nine, and I still owe Ola the photos.</q>
-              <p><small>Calendar</small>Dentist, Friday 9:00</p>
-              <p><small>Tasks</small>Send Ola the photos</p>
+      <section class="learns" id="learns" aria-labelledby="learns-title">
+        <div class="thread" id="thread">
+          <div class="thread-pin">
+            <header class="learns-head wrap">
+              <h2 id="learns-title">Every week, you explain a little less.</h2>
+              <p>
+                Most assistants meet you for the first time every morning. Maxelle learns with you:
+                your rhythm, your preferences and the moments when you would rather be left alone.
+              </p>
+            </header>
+            <div
+              class="thread-view"
+              tabindex="0"
+              role="group"
+              aria-label="The same request over six weeks"
+            >
+              <div class="thread-track">
+                <!-- slot:thread -->
+                <ol class="told">
+                  <li>
+                    <small>Week 1</small>
+                    <q
+                      >Find my booking, check the seat and the bag, look at what overlaps in my
+                      calendar, write down what I still have to pack and tell me when to leave.</q
+                    >
+                    <p>
+                      At first it listens. Dates go to your calendar, things to do to your tasks.
+                    </p>
+                  </li>
+                  <li>
+                    <small>Week 2</small>
+                    <q>Find my booking, check my calendar and tell me when to leave.</q>
+                    <p>What you said once, it keeps. You can read, change or delete every note.</p>
+                  </li>
+                  <li>
+                    <small>Week 3</small>
+                    <q>The usual before a flight, please.</q>
+                    <p>Three trips, the same preparation. It asks once whether you want it done.</p>
+                  </li>
+                  <li>
+                    <small>Week 5</small>
+                    <q>Friday?</q>
+                    <p>Each yes, no and not now shapes what it offers next, and when.</p>
+                  </li>
+                  <li>
+                    <small>Week 6</small>
+                    <strong>Already there.</strong>
+                    <p>
+                      The booking, the list and the time to leave were waiting before you asked.
+                    </p>
+                  </li>
+                </ol>
+              </div>
             </div>
-          </li>
-          <li class="tile tile-pattern">
-            <h3>Then it sees the pattern</h3>
-            <div class="times" aria-hidden="true"><i>1</i><i>2</i><i>3</i></div>
-            <p>
-              The same preparation before every trip, three trips in a row. It asks once whether you
-              want it done.
-            </p>
-          </li>
-          <li class="tile tile-ready">
-            <h3>Then it is simply ready</h3>
-            <dl class="hours">
-              <div>
-                <dt>16:15</dt>
-                <dd>Leave for the dentist</dd>
-              </div>
-              <div>
-                <dt>17:00</dt>
-                <dd>Dentist</dd>
-              </div>
-            </dl>
-            <p>Each yes, no and not now shapes what it offers next, and when.</p>
-          </li>
-          <li class="tile tile-sources">
-            <h3>You choose what it learns from</h3>
-            <ul class="sources-list">
-              <li data-on>Calendar <span>On</span></li>
-              <li data-on>Tasks <span>On</span></li>
-              <li>Conversations <span>Off</span></li>
-            </ul>
-            <p>The part that learns your routines runs on your computer.</p>
-          </li>
-          <li class="tile tile-open">
+          </div>
+        </div>
+        <div class="wrap">
+          <div class="known">
+            <div>
+              <h3>You choose what it learns from</h3>
+              <ul class="sources-list">
+                <li data-on>Calendar <span>On</span></li>
+                <li data-on>Tasks <span>On</span></li>
+                <li>Conversations <span>Off</span></li>
+              </ul>
+              <p>The part that learns your routines runs on your computer.</p>
+            </div>
             <div>
               <h3>Nothing it learns is hidden</h3>
-              <p>
-                Every note is there to read, change or delete, for one agent or for all of them.
-              </p>
+              <ul class="notes">
+                <li><small>For every agent</small>Short answers first, details on request</li>
+                <li><small>Routine</small>Orders groceries on Thursdays</li>
+                <li><small>For Mira</small>Prefers trains to flights</li>
+                <li><small>You said no</small>No suggestions after 18:00</li>
+              </ul>
             </div>
-            <ul class="notes">
-              <li><small>For every agent</small>Short answers first, details on request</li>
-              <li><small>Routine</small>Orders groceries on Thursdays</li>
-              <li><small>For Mira</small>Prefers trains to flights</li>
-              <li><small>You said no</small>No suggestions after 18:00</li>
-            </ul>
-          </li>
-        </ul>
-        <p class="caption">An illustration of the interface, with made-up data.</p>
+          </div>
+          <p class="caption">An illustration of the interface, with made-up data.</p>
+        </div>
       </section>
 
       <section class="integrations wrap" id="integrations" aria-labelledby="integrations-title">
@@ -295,6 +297,36 @@
             <p>A conversation opens a service when your question calls for it, not all at once.</p>
           </li>
         </ul>
+      </section>
+
+      <section class="models wrap" id="models" aria-labelledby="models-title">
+        <h2 id="models-title">Bring the model you already use.</h2>
+        <ul class="providers">
+          <li>
+            <h3>ChatGPT</h3>
+            <p>Sign in. It uses your ChatGPT plan.</p>
+          </li>
+          <li>
+            <h3>Claude</h3>
+            <p>Sign in with Claude Console. Billed to your Anthropic API account.</p>
+          </li>
+          <li>
+            <h3>OpenAI</h3>
+            <p>Your own API key, pay as you go.</p>
+          </li>
+          <li>
+            <h3>Google Gemini</h3>
+            <p>Your own API key from Google AI Studio.</p>
+          </li>
+          <li>
+            <h3>Ollama</h3>
+            <p>Models on your own computer. Free, and nothing leaves it.</p>
+          </li>
+        </ul>
+        <p>
+          Each agent can have its own model. If you run Hermes Agent or OpenClaw, Maxelle can talk
+          to them too.
+        </p>
       </section>
 
       <section class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
@@ -338,6 +370,8 @@
           </div>
         </div>
       </section>
+
+      <!-- slot:source -->
 
       <section class="questions wrap" id="questions" aria-labelledby="questions-title">
         <h2 id="questions-title">Fair questions</h2>

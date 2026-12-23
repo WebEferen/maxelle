@@ -180,15 +180,20 @@ export async function saveWorkspace(
   });
 }
 
-export async function providerStatus(): Promise<{ hasKey: boolean }> {
-  if (!native) return { hasKey: false };
+/** The providers that answer with a key the person pasted. */
+export type KeyProvider = 'openai' | 'gemini';
+
+export async function providerStatus(): Promise<{ hasKey: boolean; hasGeminiKey: boolean }> {
+  if (!native) return { hasKey: false, hasGeminiKey: false };
   const value = await call('provider_status');
   if (!record(value) || typeof value.hasKey !== 'boolean') return unexpected('provider_status');
-  return { hasKey: value.hasKey };
+  return { hasKey: value.hasKey, hasGeminiKey: value.hasGeminiKey === true };
 }
 
-export const setApiKey = (key: string): Promise<void> => callVoid('set_api_key', { key });
-export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
+export const setApiKey = (key: string, provider: KeyProvider): Promise<void> =>
+  callVoid('set_api_key', { key, provider });
+export const forgetApiKey = (provider: KeyProvider): Promise<void> =>
+  callVoid('forget_api_key', { provider });
 
 export async function assist(
   {
@@ -446,6 +451,8 @@ export interface AssistantStatus {
   id: string;
   address: string;
   connected: boolean;
+  /** Absent for one that is not connected. */
+  reachable?: boolean;
 }
 export async function assistantStatuses(): Promise<AssistantStatus[]> {
   const value = await integrationRequest('GET', '/v1/assistants');
@@ -456,6 +463,7 @@ export async function assistantStatuses(): Promise<AssistantStatus[]> {
           id: String(entry.id),
           address: String(entry.address ?? ''),
           connected: entry.connected === true,
+          ...(typeof entry.reachable === 'boolean' ? { reachable: entry.reachable } : {}),
         }
       : unexpected('assistants'),
   );

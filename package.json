@@ -2,6 +2,7 @@
   "name": "maxelle-workspace",
   "version": "0.1.1",
   "private": true,
+  "license": "MIT",
   "description": "Your own team of AI assistants for Mac, Windows and Linux.",
   "homepage": "https://maxelle.ai",
   "repository": {

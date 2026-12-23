@@ -1,3 +1,4 @@
+import type { Notice } from './notices.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as core from '@maxelle/core';
@@ -21,7 +22,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
     agentId: 'mira',
     text: 'Private reply text',
   });
-  const toasts: [string, string | undefined][] = [];
+  const toasts: Notice[] = [];
   const sent: NotificationContent[] = [];
   const opened: string[] = [];
   const badges: number[] = [];
@@ -50,7 +51,8 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
     },
     modal: () => {},
     close: () => {},
-    notice: (message, id) => toasts.push([message, id]),
+    notice: () => {},
+    replied: (reply) => void toasts.push(reply),
     notify: async (content) => sent.push(content),
     badge: async (count) => badges.push(count),
     informs: () => state.settings.notifications,
@@ -62,11 +64,18 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
   return { ctx, run, toasts, sent, opened, badges, unread: () => core.unreadCount(state.rooms[0]) };
 }
 
-test('a reply outside the current view raises a toast and a notification without its text', () => {
+test('a reply outside the current view shows its first words in the app and keeps them out of the notification', () => {
   focused = true;
   const { run, toasts, sent, unread } = setup('calendar');
   run();
-  assert.deepEqual(toasts, [['Mira replied in Lisbon', 'r1']]);
+  assert.deepEqual(toasts, [
+    {
+      kind: 'reply',
+      text: 'Private reply text',
+      openId: 'r1',
+      from: { agentId: 'mira', name: 'Mira', title: 'Lisbon' },
+    },
+  ]);
   assert.deepEqual(sent, [{ reminderId: 'room:r1:a1', title: 'Mira', body: 'Lisbon' }]);
   assert.equal(unread(), 1);
 });

@@ -1,4 +1,4 @@
-import { nextRun, agentWork, type Agent, type Workspace } from '@maxelle/core';
+import { nextRun, agentWork, type Agent, type Workspace, ofDocument } from '@maxelle/core';
 import { action as btn, escapeText as e, icon, type IconName } from '@maxelle/design-system';
 import { modelLine } from '../model-line.js';
 import { capitalize, relativeTime } from '../relative-time.js';
@@ -99,7 +99,8 @@ function plate(work: ReturnType<typeof workOf>, now: Date): string {
 function agentPanel(s: Workspace, agent: Agent, live: Live, now: Date): string {
   const work = workOf(s, agent, live);
   const list = plate(work, now);
-  const rooms = work.rooms.slice(0, most).map((room) => {
+  const talks = work.rooms.filter((room) => !ofDocument(s, room.id));
+  const rooms = talks.slice(0, most).map((room) => {
     const writing = room === work.room;
     const last = room.messages.at(-1)?.createdAt ?? room.createdAt;
     return `<li><button type="button" class="crew-room" data-action="room" data-id="${e(room.id)}"${writing ? ' data-live' : ''}><strong>${e(room.title)}</strong><span>${writing ? 'Writing now' : e(capitalize(relativeTime(last, now)))}</span></button></li>`;
@@ -114,7 +115,7 @@ function agentPanel(s: Workspace, agent: Agent, live: Live, now: Date): string {
     }<div class="crew-add">${btn('assign-task', 'Give a task', { id: agent.id, className: 'crew-plus', pictogram: 'plus' })}${btn('assign-routine', 'Add a routine', { id: agent.id, className: 'crew-plus', pictogram: 'plus' })}</div></section>
     <section aria-labelledby="crew-rooms"><h3 id="crew-rooms">Conversations</h3>${
       rooms.length
-        ? `<ul>${rooms.join('')}</ul>${work.rooms.length > most ? btn('go', `All ${work.rooms.length} conversations`, { id: 'chats', className: 'crew-plus' }) : ''}`
+        ? `<ul>${rooms.join('')}</ul>${talks.length > most ? btn('go', `All ${talks.length} conversations`, { id: 'chats', className: 'crew-plus' }) : ''}`
         : `<p class="crew-none">You have not talked yet.</p>`
     }</section></div></article>`;
 }

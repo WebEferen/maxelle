@@ -1,6 +1,15 @@
+import type * as Genai from '@google/genai';
+import type { GoogleGenAI, Interactions } from '@google/genai';
 import type OpenAI from 'openai';
 import type { Message, Ollama } from 'ollama';
-import { reasons } from './models.js';
+import {
+  geminiApi,
+  geminiClient,
+  geminiFailure,
+  geminiUnfinished,
+  reasons,
+  thinksMinimally,
+} from './models.js';
 import {
   picturesIn,
   thinkingAloud,
@@ -201,6 +210,161 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
       const output = await client.chat.completions.create(request, { signal });
       const message = output.choices[0]?.message;
       return message?.content || message?.refusal || '';
+    },
+  };
+}
+
+type GeminiLoader = () => Promise<typeof Genai>;
+
+const geminiSteps = (messages: readonly ModelMessage[]): Interactions.Step[] =>
+  messages.map(({ role, content, images }) =>
+    role === 'assistant'
+      ? { type: 'model_output', content: [{ type: 'text', text: content }] }
+      : {
+          type: 'user_input',
+          content: [
+            { type: 'text', text: content },
+            ...(images ?? []).map(({ data }) => ({
+              type: 'image' as const,
+              mime_type: 'image/jpeg' as const,
+              data,
+            })),
+          ],
+        },
+  );
+const textsOf = (parts: Interactions.ModelOutputStep['content']): string =>
+  (parts ?? []).map((part) => (part.type === 'text' ? part.text : '')).join('');
+const saidIn = (steps: readonly Interactions.Step[]): string =>
+  steps.map((step) => (step.type === 'model_output' ? textsOf(step.content) : '')).join('');
+
+export function geminiAdapter(
+  load: GeminiLoader = () => import('@google/genai'),
+  baseUrl = geminiApi,
+): ModelAdapter {
+  return {
+    id: 'gemini',
+    async generate({ model, messages, effort }, { apiKey, signal, tools, onText, onThought }) {
+      const key = apiKey ?? process.env.GEMINI_API_KEY;
+      if (!key) throw new Error('Add a Gemini API key in Settings.');
+      const client: GoogleGenAI = geminiClient(await load(), key, baseUrl);
+      const system = messages.flatMap((m) => (m.role === 'system' ? [m.content] : []));
+      const thread = geminiSteps(messages.filter((m) => m.role !== 'system'));
+      const request = {
+        model,
+        // Without this Google keeps every conversation on its side.
+        store: false,
+        ...(system.length ? { system_instruction: system.join('\n\n') } : {}),
+        generation_config: {
+          max_output_tokens: 16_384,
+          ...(effort
+            ? {
+                thinking_level: effort === 'minimal' && !thinksMinimally(model) ? 'low' : effort,
+              }
+            : {}),
+          ...(onThought ? { thinking_summaries: 'auto' as const } : {}),
+        },
+      };
+      const options = { retries: { strategy: 'none' as const }, fetch_options: { signal } };
+      const failed = (error: unknown) => {
+        signal.throwIfAborted();
+        return geminiFailure(error);
+      };
+      const thoughts = thinkingAloud(onThought);
+      const once = async (functions?: Interactions.Function[]) => {
+        let reply;
+        try {
+          reply = await client.interactions.create(
+            { ...request, input: thread, ...(functions ? { tools: functions } : {}) },
+            options,
+          );
+        } catch (error) {
+          throw failed(error);
+        }
+        const steps = reply.steps ?? [];
+        for (const step of steps)
+          if (step.type === 'thought') thoughts.add(textsOf(step.summary));
+          else if (step.type === 'model_output' && step.error) throw geminiFailure(step.error);
+        if (reply.status === 'failed') throw new Error(geminiUnfinished);
+        return steps;
+      };
+      if (tools) {
+        const functions = tools.list.map(({ name, description, inputSchema }) => ({
+          type: 'function' as const,
+          name,
+          description,
+          parameters: inputSchema,
+        }));
+        for (let round = 0; round < maxToolRounds; round++) {
+          const steps = await once(functions);
+          const calls = steps.filter((step) => step.type === 'function_call');
+          if (!calls.length) return saidIn(steps);
+          thoughts.add(saidIn(steps));
+          // Thought signatures sit in these steps, and Google refuses a history without them.
+          thread.push(...steps);
+          for (const call of calls) {
+            const result = await tools.call(call.name, call.arguments);
+            thread.push({
+              type: 'function_result',
+              call_id: call.id,
+              name: call.name,
+              ...(result.failed ? { is_error: true } : {}),
+              result: [
+                { type: 'text', text: result.text },
+                ...(result.image
+                  ? [{ type: 'image' as const, mime_type: 'image/jpeg', data: result.image }]
+                  : []),
+              ],
+            });
+          }
+          dropOldViews(
+            thread
+              .filter((step) => step.type === 'function_result')
+              .map((step) => ({
+                role: 'tool',
+                get content() {
+                  return step.result;
+                },
+                set content(value) {
+                  step.result = value as string;
+                },
+              })),
+          );
+        }
+        throw new Error('The task took too many steps.');
+      }
+      if (!onText && !onThought) return saidIn(await once());
+      let text = '';
+      let finished = false;
+      const grow = (more: string) => {
+        if (!more) return;
+        text += more;
+        onText?.(text);
+      };
+      try {
+        const events = await client.interactions.create(
+          { ...request, input: thread, stream: true },
+          options,
+        );
+        for await (const event of events) {
+          if (event.event_type === 'step.start') {
+            if (event.step.type === 'model_output') grow(textsOf(event.step.content));
+            else if (event.step.type === 'thought') {
+              thoughts.part();
+              thoughts.grow(textsOf(event.step.summary));
+            }
+          } else if (event.event_type === 'step.delta') {
+            if (event.delta.type === 'text') grow(event.delta.text);
+            else if (event.delta.type === 'thought_summary' && event.delta.content?.type === 'text')
+              thoughts.grow(event.delta.content.text);
+          } else if (event.event_type === 'error') throw event.error;
+          else if (event.event_type === 'interaction.completed')
+            finished = ['completed', 'incomplete'].includes(event.interaction.status);
+        }
+      } catch (error) {
+        throw failed(error);
+      }
+      if (!finished) throw new Error(geminiUnfinished);
+      return text;
     },
   };
 }

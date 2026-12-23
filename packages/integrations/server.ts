@@ -103,7 +103,7 @@ export interface ServerOptions {
 }
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
 interface AssistantEndpoints {
-  list(): object[];
+  list(): Promise<object[]>;
   connect(id: string, input: JsonObject): Promise<void>;
   disconnect(id: string): void;
   reply(
@@ -450,7 +450,7 @@ export async function startServer({
           }
         }
         if (path === '/v1/assistants' && req.method === 'GET' && assistants)
-          return send(res, 200, { assistants: assistants.list() });
+          return send(res, 200, { assistants: await assistants.list() });
         const other = /^\/v1\/assistants\/([a-z]+)(\/reply)?$/.exec(path);
         if (other?.[1] && assistants) {
           const [, id, replying] = other;

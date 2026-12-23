@@ -3,7 +3,12 @@ import { join } from 'node:path';
 import { ApiError } from '../integrations/errors.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import type { Vault } from '../integrations/vault.js';
-import { askAssistant, checkAssistant, localAddress } from '../providers/assistants/chat.js';
+import {
+  askAssistant,
+  assistantAnswers,
+  checkAssistant,
+  localAddress,
+} from '../providers/assistants/chat.js';
 import { AssistantError, type AssistantDriver } from '../providers/assistants/contract.js';
 import { assistantDrivers } from '../providers/assistants/index.js';
 
@@ -12,6 +17,7 @@ export interface AssistantStatus {
   /** Empty until the person connects it. */
   address: string;
   connected: boolean;
+  reachable?: boolean;
 }
 
 const maxBytes = 160_000;
@@ -51,12 +57,20 @@ export function createAssistants(
     }
   }
   return {
-    list(): AssistantStatus[] {
+    list(): Promise<AssistantStatus[]> {
       const known = addresses();
-      return assistantDrivers.map(({ id }) => {
-        const address = known[id] ?? '';
-        return { id, address, connected: keyOf(id, address) !== undefined };
-      });
+      return Promise.all(
+        assistantDrivers.map(async ({ id }) => {
+          const address = known[id] ?? '';
+          const connected = keyOf(id, address) !== undefined;
+          return {
+            id,
+            address,
+            connected,
+            ...(connected ? { reachable: await assistantAnswers(address) } : {}),
+          };
+        }),
+      );
     },
     connect(id: string, input: JsonObject): Promise<void> {
       const driver = driverOf(id);

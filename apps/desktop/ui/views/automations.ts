@@ -177,10 +177,12 @@ export function automationForm(
       options: s.agents,
       value: item?.agentId ?? idea?.agentId ?? s.agents[0].id,
     }) +
+    '<div class="hash-field"><div class="mention-list" role="listbox" aria-label="Suggestions" id="automation-mentions" hidden></div>' +
     field(
       'What should they do?',
-      `<textarea name="instruction" rows="4" maxlength="4000" required placeholder="Help me plan today.">${e(start?.instruction ?? '')}</textarea>`,
+      `<textarea name="instruction" rows="4" maxlength="4000" required aria-autocomplete="list" aria-controls="automation-mentions" placeholder="Help me plan today.">${e(start?.instruction ?? '')}</textarea>`,
     ) +
+    '</div>' +
     selectField('Anything from the web?', {
       name: 'web',
       options: [

@@ -9,6 +9,7 @@ fn main() {
         "set_api_key",
         "forget_api_key",
         "runtime_request",
+        "code_add_folder",
         "voice_start",
         "voice_stop",
         "voice_discard",

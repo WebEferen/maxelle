@@ -2,6 +2,15 @@ import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
 import { codeCard } from './code.js';
 import { connectCard } from './connect-card.js';
+import {
+  chatTitles,
+  fromLine,
+  mentionChips,
+  postCard,
+  readChips,
+  shareCard,
+  type ChatTitles,
+} from './chat-cards.js';
 import { planCard } from './plan-card.js';
 import { meetingCard } from './meeting.js';
 import { memoryCard } from './memory-card.js';
@@ -12,6 +21,7 @@ import { fileCards } from './file-card.js';
 import { micButton } from './mic.js';
 import {
   messageTitle,
+  oneLine,
   unreadCount,
   type Agent,
   type Message,
@@ -19,6 +29,8 @@ import {
   type Room,
   type RoomGroup,
   type Workspace,
+  listedRooms,
+  ofDocument,
 } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
@@ -94,8 +106,6 @@ function unreadBadge(count: number) {
 
 const latest = (room: Room) => room.messages.at(-1)?.createdAt || room.createdAt;
 
-const flat = (text: string) => text.replace(/\s+/gu, ' ').trim();
-
 /** The second line never repeats a title that was taken from the only message. */
 export function roomSummary(s: Workspace, room: Room): string {
   const names = peopleFor(s, room)
@@ -103,8 +113,8 @@ export function roomSummary(s: Workspace, room: Room): string {
     .join(', ');
   const last = room.messages.at(-1);
   if (!last) return names;
-  const text = flat(messageTitle(last));
-  const title = flat(room.title);
+  const text = oneLine(messageTitle(last));
+  const title = oneLine(room.title);
   if (text === title || (room.messages.length === 1 && text.startsWith(title))) return names;
   const author = last.role === 'user' ? 'You' : findAgent(s, last.agentId)?.name;
   return (author ? author + ': ' : '') + text.slice(0, 240);
@@ -214,6 +224,7 @@ export function roomList(
   search = '',
   limit = part,
 ) {
+  s = { ...s, rooms: listedRooms(s) };
   const searchable = s.rooms.length > searchAfter;
   const query = searchable ? search.trim().toLocaleLowerCase() : '';
   const rooms = s.rooms
@@ -323,9 +334,11 @@ function stepStrip(steps: readonly MessageStep[] | undefined) {
   return '<div class="turn-steps">' + items + '</div>';
 }
 
-/** Which parts of documents the reply was given. A click opens the document there. */
-function sourceChips(s: Workspace, { id, sources }: Message) {
-  if (!sources?.length) return '';
+/** Which parts of documents and which chats the reply was given. A click opens them. */
+function sourceChips(s: Workspace, message: Message, titles: ChatTitles) {
+  const { id, sources = [] } = message;
+  const read = readChips(message, titles);
+  if (!sources.length && !read) return '';
   const chips = sources
     .map(({ documentId, part, range }, index) => {
       const title = s.documents?.find((entry) => entry.id === documentId)?.title;
@@ -342,7 +355,7 @@ function sourceChips(s: Workspace, { id, sources }: Message) {
       });
     })
     .join('');
-  return '<div class="msg-sources" role="group" aria-label="Sources">' + chips + '</div>';
+  return '<div class="msg-sources" role="group" aria-label="Sources">' + chips + read + '</div>';
 }
 
 const groupGap = 5 * 60_000;
@@ -389,7 +402,7 @@ export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
 export function thread(
   s: Workspace,
   room: Room,
-  { connects, look, questions, since, codeOn }: UIState,
+  { connects, look, questions, since, codeOn, codeTasks }: UIState,
 ) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
@@ -397,6 +410,7 @@ export function thread(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
   const names = s.agents.map((a) => a.name);
+  const titles = chatTitles(s, codeTasks?.());
   let previous: Message | undefined;
   const earlier = from
     ? '<div class="earlier">' +
@@ -437,14 +451,15 @@ export function thread(
             clock(m.createdAt) +
             '</div>'
           : '<span class="sr-only">' + e(name) + '</span>') +
+        fromLine(m, titles) +
         (m.text
           ? '<div class="msg-body">' +
             (assistant
               ? renderMarkdown(m.outside?.text ?? m.text, m.id, names)
-              : renderPlain(m.text, names)) +
+              : renderPlain(m.text, names, mentionChips(m, titles))) +
             '</div>'
           : '') +
-        sourceChips(s, m) +
+        sourceChips(s, m, titles) +
         fileCards(m.files, look) +
         planCard(s, m) +
         automationCard(s, m) +
@@ -453,6 +468,7 @@ export function thread(
         codeCard(s, m, !!codeOn?.()) +
         actCard(m, questions.get(m.id)) +
         recallCard(s, m) +
+        postCard(s, m, titles) +
         controlCard(s, m) +
         memoryCard(s, m) +
         workStrip(m.work, m.id) +
@@ -521,6 +537,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const error = ui.errors.get(room.id);
   const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
+  const toShare = busy ? undefined : ui.toShare?.(room.id);
   const intro =
     '<div class="room-silence">' +
     faceStack(agents) +
@@ -529,7 +546,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     ' or save a note to revisit later.</p></div>';
   return (
     '<section class="page studio-page conversation-room"><header class="chat-head">' +
-    iconButton('go', 'chats', 'Back to conversations', 'left') +
+    (ofDocument(s, room.id)
+      ? iconButton('go', 'documents', 'Back to documents', 'left')
+      : iconButton('go', 'chats', 'Back to conversations', 'left')) +
     '<h1 title="' +
     e(room.title) +
     '">' +
@@ -560,6 +579,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '')
         : '') +
     (error && !busy ? replyError(error) : '') +
+    (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
     icon('arrow') +
     '</button></div>' +

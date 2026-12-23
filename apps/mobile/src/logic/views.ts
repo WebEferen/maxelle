@@ -3,9 +3,11 @@ import {
   agentWork,
   reminders,
   messageTitle,
+  oneLine,
   unreadCount,
   type Room,
   type Workspace,
+  listedRooms,
 } from '@maxelle/core';
 
 const two = (value: number) => String(value).padStart(2, '0');
@@ -53,7 +55,7 @@ const lastAt = (room: Room) => room.messages.at(-1)?.createdAt ?? room.createdAt
 export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
   const wanted = search.trim().toLocaleLowerCase();
   const name = (id: string) => workspace.agents.find((agent) => agent.id === id)?.name ?? '';
-  return workspace.rooms
+  return listedRooms(workspace)
     .filter(
       (room) =>
         !wanted ||
@@ -69,9 +71,7 @@ export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
         id: room.id,
         title: room.title,
         agentId: room.agentIds[0] ?? '',
-        preview: last
-          ? `${author}: ${messageTitle(last).replace(/\s+/g, ' ')}`
-          : 'Nothing said yet',
+        preview: last ? `${author}: ${oneLine(messageTitle(last))}` : 'Nothing said yet',
         at: lastAt(room),
         unread: unreadCount(room) > 0,
       };

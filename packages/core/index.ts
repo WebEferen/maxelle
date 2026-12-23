@@ -1,4 +1,5 @@
 import { parseFiles, parseOutside, parseSteps, parseWork } from './decode.js';
+import { decodeMentions, decodeRead } from './chat-mentions.js';
 import { decodeSources } from './knowledge.js';
 import type {
   Workspace,
@@ -37,6 +38,8 @@ export * from './diff.js';
 export * from './work.js';
 export * from './audit.js';
 export * from './mentions.js';
+export * from './one-line.js';
+export * from './chat-mentions.js';
 export * from './recall.js';
 export * from './control.js';
 export * from './threads.js';
@@ -306,6 +309,9 @@ export function addMessage(
     work,
     outside,
     sources,
+    mentions,
+    read,
+    from,
   }: MessageInput,
 ): Workspace {
   return {
@@ -326,6 +332,9 @@ export function addMessage(
         ...(work && role === 'assistant' ? { work: parseWork(work) } : {}),
         ...(outside && role === 'assistant' ? { outside: parseOutside(outside) } : {}),
         ...(sources?.length && role === 'assistant' ? { sources: decodeSources(sources) } : {}),
+        ...(mentions?.length && role === 'user' ? { mentions: decodeMentions(mentions) } : {}),
+        ...(read?.chats.length && role === 'assistant' ? { read: decodeRead(read)! } : {}),
+        ...(from && role === 'assistant' ? { from } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

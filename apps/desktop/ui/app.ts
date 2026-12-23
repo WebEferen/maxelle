@@ -12,6 +12,7 @@ import {
   providerStatus,
   setApiKey,
   forgetApiKey,
+  type KeyProvider,
   assist,
   replyDraft,
   focusState,
@@ -82,7 +83,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, readyModel, type ChooserState } from './views/models.js';
+import { listedProvider, readyModel, takesKey, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -99,7 +100,9 @@ import { createHomeArt } from './home-art.js';
 import { openingSplash } from './splash.js';
 import { createMindArt } from './mind-art.js';
 import { applyMindRequest } from './mind-requests.js';
-import { createMentions } from './mentions.js';
+import { createMentions, type Choice } from './mentions.js';
+import { createMentionField } from './mention-field.js';
+import { replierFor } from './views/chat-cards.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
 import { CloudPane } from './cloud-pane.js';
@@ -114,6 +117,7 @@ import type { HelpKind, Level } from '@maxelle/emotion';
 import {
   activityAction,
   activityRendered,
+  settingsScrolled,
   mindShown,
   mindView,
   activitySubmit,
@@ -128,13 +132,14 @@ import { CloudSync } from './cloud-sync.js';
 import { codeLength } from '../../../packages/sync/auth.js';
 import { accountSection, codeDialog, deleteDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
+import { monthSection } from './views/usage.js';
+import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
 import { otherAssistant, searchesWeb } from '@maxelle/providers/catalog';
 import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
-import { assistantsSection } from './views/assistants.js';
-import { movable } from './movable.js';
+import { assistantDialog, assistantsSection } from './views/assistants.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
 import { codeSettings } from './views/code.js';
@@ -152,8 +157,9 @@ import {
   type OnboardingContext,
 } from './onboarding.js';
 import { settingChange } from './settings-actions.js';
+import { createNotices, type NoticeKind } from './notices.js';
 import { createPainter } from './stable-render.js';
-import { escapeText as e, action as btn, dateKey } from './view-helpers.js';
+import { escapeText as e, action as btn, dateKey, prettyDate } from './view-helpers.js';
 import * as views from './views.js';
 import {
   collapsedGroups,
@@ -171,6 +177,7 @@ import type { Page, UIState, IntegrationContext, VoiceContext } from './types.js
 import { isNavigationPage } from './types.js';
 import {
   desktopShell,
+  menuRoom,
   readCalendarView,
   readSidebarPreference,
   writeCalendarView,
@@ -186,7 +193,7 @@ import { previewReply, replyProblem } from './reply-error.js';
 import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
-import { installControls } from '@maxelle/design-system';
+import { icon, installControls } from '@maxelle/design-system';
 import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -200,6 +207,25 @@ const dialogBody = requiredElement<HTMLElement>('#dialog-content');
 const toast = requiredElement<HTMLElement>('#toast');
 const paint = createPainter(app);
 const ui: UIState = {
+  codeTasks: () => codeTab?.named(() => render()) ?? [],
+  toShare: (roomId) => {
+    const messageId = consents.get(roomId)?.messageId;
+    const turn = store.current.rooms
+      .find((room) => room.id === roomId)
+      ?.messages.find((message) => message.id === messageId);
+    const agentIds = consents.get(roomId)?.agentIds ?? [];
+    const tasks = codeTab?.named(() => render()) ?? [];
+    const labels = new Map(
+      core.chatChoices(store.current, tasks).map((entry) => [entry.id, entry.title]),
+    );
+    const titles =
+      turn &&
+      [
+        ...(agentIds.some(leavesHere) ? heldChats(roomId, turn) : []),
+        ...heldTasks(turn, agentIds),
+      ].map(({ id }) => labels.get(id)!);
+    return titles?.length ? { messageId: turn!.id, titles } : undefined;
+  },
   native,
   page: 'home',
   roomId: '',
@@ -216,6 +242,7 @@ const ui: UIState = {
   errors: new Map<string, string>(),
   questions: new Map<string, ServiceQuestion>(),
   hasKey: false,
+  hasGeminiKey: false,
   source: null,
 };
 const store = new WorkspaceStore();
@@ -312,7 +339,8 @@ const meetingLanguage = () => store.current.settings.dictation || navigator.lang
 async function askInMeeting(roomId: string, text: string) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   if (!room) return;
-  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  if (ui.busy.has(roomId))
+    return notice('A reply is still being written. Try again soon.', undefined, 'info');
   await commit((s) => core.addMessage(s, roomId, { role: 'user', text }));
   render(true);
   await requestReplies(roomId, [(ui.roomId === roomId && ui.speaker) || room.agentIds[0]]);
@@ -390,7 +418,17 @@ const openItems = new LoopReader({
     plainReply({ provider, model, ...(effort ? { effort } : {}), messages }),
 });
 let expanded = readSidebarPreference();
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let moreOpen = false;
+function openMore(open: boolean): void {
+  if (moreOpen === open) return;
+  moreOpen = open;
+  // Toggled in place: a redraw would put the tray there at once, without the slide.
+  const more = app.querySelector('.dock-more');
+  more?.toggleAttribute('data-open', open);
+  more?.querySelector('[aria-controls]')?.setAttribute('aria-expanded', String(open));
+  more?.querySelector('.dock-tray')?.toggleAttribute('inert', !open);
+  webPane?.rendered();
+}
 let checkingReminders = false;
 let homeDraft = '';
 const motion = createMotion();
@@ -398,7 +436,65 @@ const announce = (text: string) => {
   requiredElement<HTMLElement>('#announce').textContent = text;
 };
 const slash = createSlash((): void => mentions.refresh(), hasCloudComputer);
+/** Chats picked from the "#" list, by where they were being written. */
+const picks = new Map<string, core.ChatMention[]>();
+const pickBox = ({ form }: HTMLTextAreaElement) =>
+  form?.id === 'automation-form' ? 'automation' : boxOf(form?.id);
+const badges = createMentionField((field) => {
+  const box = pickBox(field);
+  const names = /^(?:text|instruction)$/.test(field.name) && picks.get(box);
+  return names && !core.meetingOfRoom(store.current, box) ? names.map(({ title }) => title) : [];
+});
+function chatSuggestions(field: HTMLTextAreaElement, query: string): Choice[] {
+  const form = field.form?.id;
+  const box = pickBox(field);
+  const here = form === 'chat-compose' ? ui.roomId : '';
+  if (here && core.meetingOfRoom(store.current, here)) return [];
+  // A picked title followed by more words is the message going on.
+  if (picks.get(box)?.some(({ title }) => query.startsWith(title + ' '))) return [];
+  const tasks = codeTab?.named(() => mentions.refresh()) ?? [];
+  const found = core
+    .matchingChats(core.chatChoices(store.current, tasks), query)
+    .filter(
+      ({ kind, id }) =>
+        !(kind === 'chat' && (id === here || core.ofDocument(store.current, id))) &&
+        !(kind === 'document' && here && core.documentOfRoom(store.current, here)?.id === id),
+    )
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return chatSections.flatMap(([kind, section, art]) =>
+    found
+      .filter((choice) => choice.kind === kind)
+      .slice(0, 15)
+      .map(({ id, title, size, at }) => ({
+        section,
+        title,
+        detail:
+          kind === 'group'
+            ? size === 1
+              ? '1 chat'
+              : size + ' chats'
+            : prettyDate(dateKey(new Date(at)), { month: 'short', day: 'numeric' }),
+        art: icon(art),
+        insert: `#${title} `,
+        picked: () =>
+          picks.set(box, [
+            ...(picks.get(box) ?? []).filter((entry) => entry.title !== title),
+            { kind, id, title },
+          ]),
+      })),
+  );
+}
+const chatSections = [
+  ['chat', 'Conversations', 'chats'],
+  ['group', 'Groups', 'team'],
+  ['document', 'Documents', 'documents'],
+  ['code', 'Code', 'code'],
+] as const;
+/** A meeting conversation names no chats. */
+const namedChats = (box: string, text: string) =>
+  core.meetingOfRoom(store.current, box) ? [] : core.mentionsIn(text, picks.get(box) ?? []);
 const mentions = createMentions({
+  chats: chatSuggestions,
   agents: () => store.current.agents,
   commands: slash,
   announce,
@@ -414,11 +510,19 @@ const modelPanel = createModelPanel({
     ui.page === 'room'
       ? { room: currentRoom(), agentId: ui.speaker }
       : { room: undefined, agentId: ui.selected },
-  hasKey: () => ui.hasKey,
+  hasKey: (provider) => (provider === 'gemini' ? ui.hasGeminiKey === true : ui.hasKey),
   modal,
   async save(agentId, choice) {
     await commit((s) => core.setAgentModel(s, agentId, choice));
     render();
+  },
+  async saveDefault({ provider, model }) {
+    await commit((s) => core.setSettings(s, { provider, model }));
+    settingsModel = undefined;
+    // The dialog asked the accounts itself, so the page may know less than it.
+    void accounts.refresh();
+    render();
+    notice('Default model saved.');
   },
   async saveDefaultEffort(effort) {
     await commit((s) => core.setSettings(s, { effort }));
@@ -441,7 +545,7 @@ const updates = new Updates({
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
   },
-  announce: (text) => notice(text),
+  announce: (text) => notice(text, undefined, 'info'),
 });
 const cloud = new CloudSync({
   status: cloudStatus,
@@ -452,7 +556,7 @@ const cloud = new CloudSync({
   otp: cloudOtp,
   sync: async (workspace) => {
     const answer = await cloudSync(workspace);
-    if (answer.keysChanged) ui.hasKey = (await providerStatus()).hasKey;
+    if (answer.keysChanged) Object.assign(ui, await providerStatus());
     return answer;
   },
   keep: cloudKeep,
@@ -575,6 +679,12 @@ async function openDocument(id: string) {
   if (ui.page !== 'room' || ui.roomId !== roomId) openRoom(roomId);
   await documentPane?.open(id);
 }
+/** Where a reply or a notification leads: a document's conversation opens beside its document. */
+function openChat(roomId: string) {
+  const paper = native && core.ofDocument(store.current, roomId);
+  if (paper) void openDocument(core.documentOfRoom(store.current, roomId)!.id).catch(fail);
+  else openRoom(roomId);
+}
 async function addDocument(title: string, data: Uint8Array, text: string, ending = 'docx') {
   const id = core.newId();
   const file = await shelf.keep(fileNameOf(title, ending), data, text);
@@ -651,7 +761,7 @@ async function accessChanged(id: string) {
   render(true);
 }
 async function documentAction(action: string, id: string) {
-  if (!native) return notice('Open the desktop app to write documents.');
+  if (!native) return notice('Open the desktop app to write documents.', undefined, 'info');
   if (action === 'document-open') return openDocument(id);
   if (action === 'document-source') {
     const [messageId = '', index] = id.split('|');
@@ -694,17 +804,37 @@ async function documentAction(action: string, id: string) {
   }
   if (action === 'document-reveal')
     return void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'reveal'));
-  if (action === 'document-delete')
+  if (action === 'document-delete') {
+    const { title, roomId } = documentById(id);
+    const after = core.deleteDocument(store.current, id);
+    const room = after.rooms.find((entry) => entry.id === roomId);
+    const returns = core.ofDocument(store.current, roomId) && !core.ofDocument(after, roomId);
+    const fate = !returns
+      ? ' The conversation stays.'
+      : room?.messages.length
+        ? ' Its conversation moves to Conversations.'
+        : '';
     return modal(
       'Delete this document?',
-      `<p>“${e(documentById(id).title)}” and its versions go away for good. The conversation stays.</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
+      `<p>“${e(title)}” and its versions go away for good.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
     );
+  }
   if (action === 'document-delete-yes') {
     if ([...edits.values()].some((session) => session.id === id))
       throw new Error('An agent is writing in this document. Wait until it is done.');
     await desk.forget(id);
     if (documentById(id).anonymised) await anonymiser.forget(id);
-    await dropFiles(() => commit((s) => core.deleteDocument(s, id)));
+    const { roomId } = documentById(id);
+    // An empty conversation nobody ever saw goes with its document.
+    const unused =
+      core.ofDocument(store.current, roomId) &&
+      !store.current.rooms.find((room) => room.id === roomId)?.messages.length;
+    await dropFiles(() =>
+      commit((s) => {
+        const next = core.deleteDocument(s, id);
+        return unused && !core.documentOfRoom(next, roomId) ? core.deleteRoom(next, roomId) : next;
+      }),
+    );
     close();
     return render();
   }
@@ -728,7 +858,7 @@ const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id)
 ui.tray = trayOf;
 function attachTo(formId: string, files: readonly File[]) {
   if (!files.length) return;
-  if (!native) return notice('Open the desktop app to attach files.');
+  if (!native) return notice('Open the desktop app to attach files.', undefined, 'info');
   shelf.add(boxOf(formId), files);
   app.querySelector<HTMLTextAreaElement>(`#${CSS.escape(formId)} textarea`)?.focus();
 }
@@ -788,7 +918,7 @@ async function makeFiles(
     const messages = store.current.rooms.find((room) => room.id === roomId)?.messages ?? [];
     for (const file of files)
       made.push(await shelf.create(file, core.earlierFile(messages, file.name)));
-    if (cut) notice('The document was cut short. Ask for a shorter one.');
+    if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
   } catch (error) {
     fail(error);
   }
@@ -856,10 +986,17 @@ const nativeErrors: Record<string, string> = {
     'Notifications are unavailable. Check your system notification settings.',
   invalid_reminder: 'This reminder could not be delivered.',
 };
+// What the window and the host say to each other when they come from different builds.
+const versionMismatch =
+  /not allowed by ACL|^Command \S+ not found|^invalid args .+ for command|^The desktop host returned invalid data|^Unsupported integration route/;
 function messageText(error: unknown) {
   const raw = String(
     error instanceof Error ? error.message : error || 'This action could not be completed.',
   );
+  if (versionMismatch.test(raw)) {
+    console.warn(raw);
+    return 'This does not work in this version. Restart Maxelle or update it.';
+  }
   return nativeErrors[raw] || raw;
 }
 document.addEventListener('click', (event) => {
@@ -871,18 +1008,9 @@ document.addEventListener('click', (event) => {
   // Not every system can draw web pages inside the app.
   webPane.open(href).catch(() => openLink(href).catch(fail));
 });
-movable(toast);
-function notice(text: string, openRoomId?: string) {
-  toast.textContent = text;
-  if (openRoomId)
-    toast.insertAdjacentHTML(
-      'beforeend',
-      btn('thread-open', 'Open', { id: openRoomId, className: 'toast-open' }),
-    );
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toast.replaceChildren();
-  }, 5500);
+const showNotice = createNotices(toast);
+function notice(text: string, openRoomId?: string, kind: NoticeKind = 'done') {
+  showNotice({ kind, text, openId: openRoomId });
 }
 
 async function commit(reducer: (workspace: Workspace) => Workspace): Promise<void> {
@@ -913,7 +1041,8 @@ async function askForDraft(roomId: string, text: string) {
   const agentId = room?.agentIds[0];
   if (!room || !agentId) throw new Error('This conversation no longer exists.');
   openRoom(roomId);
-  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  if (ui.busy.has(roomId))
+    return notice('A reply is still being written. Try again soon.', undefined, 'info');
   await commit((s) => core.addMessage(s, roomId, { role: 'user', text: text.slice(0, 12000) }));
   render();
   await requestReplies(roomId, [agentId]);
@@ -973,12 +1102,33 @@ function activityContext(): ActivityContext {
     requestNotifications,
   };
 }
-async function saveKey(key: string) {
+async function saveKey(key: string, provider: KeyProvider) {
   if (!native) throw new Error('API keys can only be saved in the desktop app.');
-  await setApiKey(key);
-  ui.hasKey = true;
+  await setApiKey(key, provider);
+  if (provider === 'gemini') ui.hasGeminiKey = true;
+  else ui.hasKey = true;
   cloud.soon();
-  accounts.forget('openai');
+  accounts.forget(provider);
+}
+let localAsked = false;
+let computerSeconds = -1;
+let computerAsked = 0;
+function loadComputerHours() {
+  if (!hasCloudComputer()) {
+    computerSeconds = -1;
+    computerAsked = 0;
+    return;
+  }
+  // The runtime asks the service at most twice a minute.
+  if (Date.now() - computerAsked < 30_000) return;
+  computerAsked = Date.now();
+  cloudComputer('status')
+    .then(({ secondsLeft }) => {
+      if (secondsLeft === computerSeconds) return;
+      computerSeconds = secondsLeft;
+      render(true);
+    })
+    .catch(() => {});
 }
 const chooserState = (): ChooserState => ({
   native,
@@ -986,6 +1136,8 @@ const chooserState = (): ChooserState => ({
   limits: accounts.limits,
   models: accounts.models,
   hasKey: ui.hasKey,
+  hasGeminiKey: ui.hasGeminiKey,
+  localAsked,
 });
 function settingsDraft(): ModelDraft {
   const { provider, model } = store.current.settings;
@@ -1014,17 +1166,55 @@ function showModels() {
   if (!chooser) {
     settingsModel = undefined;
     modelTouched = false;
+    localAsked = false;
   }
   accounts.show({
     chooser,
     provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
     visible: document.visibilityState === 'visible',
   });
+  // Whether a model on this computer is connected is only known from its list.
+  if (chooser && native && !onboardingDraft() && !accounts.models.has('ollama'))
+    void accounts.load('ollama');
+}
+/** A newly connected provider becomes the default only while there is none that can answer. */
+function takesDefault(provider: string): boolean {
+  const saved = store.current.settings;
+  if (!onboardingDraft() && defaultReady(saved, chooserState())) return false;
+  const draft = modelDraft();
+  if (draft.provider !== provider) chooseProvider(draft, provider, saved);
+  modelTouched = true;
+  return true;
+}
+/** The button that was pressed is gone, so stay with the same provider. */
+function focusProvider(id: string) {
+  (
+    app.querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`) ??
+    app.querySelector<HTMLElement>(`[data-provider="${id}"] button`) ??
+    app.querySelector<HTMLElement>('[data-action="provider-add"], [data-action="panel-default"]')
+  )?.focus({ preventScroll: true });
+}
+async function providerAction(action: string, id: string) {
+  if (action === 'provider-add') return modal('Add provider', addList(chooserState()));
+  if (action === 'provider-page') return takesKey(id) ? openLink(keyPages[id]) : undefined;
+  if (action === 'provider-key')
+    return takesKey(id)
+      ? modal(`Add your ${id === 'gemini' ? 'Gemini' : 'OpenAI'} API key`, keyForm(id))
+      : undefined;
+  if (action !== 'provider-local') return;
+  localAsked = true;
+  close();
+  if (takesDefault(id)) modelDraft().model = '';
+  const loading = accounts.load(id);
+  focusProvider(id);
+  await loading;
+  // The row had nothing to focus while it was looking.
+  if (!document.activeElement?.closest('[data-provider]')) focusProvider(id);
 }
 async function modelAction(action: string, id: string) {
   const draft = modelDraft();
   const saved = store.current.settings;
-  if (/^(?:model-(?:choose|local|cloud)|account-login)$/.test(action)) modelTouched = true;
+  if (/^model-(?:choose|local|cloud)$/.test(action)) modelTouched = true;
   switch (action) {
     case 'model-choose':
       if (draft.provider !== id) chooseProvider(draft, id, saved);
@@ -1042,9 +1232,10 @@ async function modelAction(action: string, id: string) {
       await accounts.load(id);
       return;
     case 'model-save-key': {
-      const field = app.querySelector<HTMLInputElement>('input[name="key"]');
+      const field = app.querySelector<HTMLInputElement>('.ob-key input');
       if (!field?.value.trim()) throw new Error('Enter a key first.');
-      await saveKey(field.value.trim());
+      if (!takesKey(draft.provider)) return;
+      await saveKey(field.value.trim(), draft.provider);
       field.value = '';
       notice('API key saved.');
       break;
@@ -1054,14 +1245,16 @@ async function modelAction(action: string, id: string) {
     case 'account-logout': {
       if (id !== 'codex-sdk' && id !== 'claude-sdk') return;
       if (action === 'account-login') {
-        if (draft.provider !== id) chooseProvider(draft, id, saved);
-        await accounts.login(id);
-      } else if (action === 'account-cancel') await accounts.cancel(id);
-      else await accounts.logout(id);
-      // The button that was pressed is gone, so stay on the same card.
-      app
-        .querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`)
-        ?.focus({ preventScroll: true });
+        close();
+        takesDefault(id);
+        const signingIn = accounts.login(id);
+        focusProvider(id);
+        await signingIn;
+      } else if (action === 'account-cancel') {
+        await accounts.cancel(id);
+        if (!onboardingDraft()) settingsModel = undefined;
+      } else await accounts.logout(id);
+      focusProvider(id);
       return;
     }
   }
@@ -1084,10 +1277,11 @@ function threadContext(): ThreadContext {
     notice,
     notify: inform,
     badge: unreadBadge,
+    replied: showNotice,
     informs,
     render,
     go,
-    openRoom,
+    openRoom: openChat,
   };
 }
 async function billingAction(action: string, id: string): Promise<void> {
@@ -1095,14 +1289,14 @@ async function billingAction(action: string, id: string): Promise<void> {
     await cloud.pay('checkout', id === 'ultimate' ? 'ultimate' : 'premium');
   else await cloud.pay(action === 'billing-credits' ? 'credits' : 'portal');
   close();
-  notice('Finish in your browser.');
+  notice('Finish in your browser.', undefined, 'info');
 }
 function modal(title: string, body: string) {
   if (!dialog.open) {
     // A menu item is hidden once its menu closes, so return to the menu's button.
     const menuButton = document.activeElement
-      ?.closest('[data-jx-menu]')
-      ?.querySelector('[data-jx-trigger]');
+      ?.closest('[data-jx-menu], .dock-more')
+      ?.querySelector('[data-jx-trigger], [data-action="menu-more"]');
     dialogOpener = focusSelector(menuButton ?? document.activeElement);
   }
   dialogBody.innerHTML =
@@ -1114,6 +1308,8 @@ function modal(title: string, body: string) {
     body +
     '<p class="form-error" id="dialog-error" role="alert" hidden></p>';
   if (!dialog.open) dialog.showModal();
+  const named = dialogBody.querySelector<HTMLTextAreaElement>('.hash-field textarea');
+  if (named) badges.draw(named);
   (
     dialogBody.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select') ??
     dialogBody.querySelector<HTMLElement>(':not(.dialog-head) button:not(:disabled)') ??
@@ -1130,7 +1326,7 @@ function fail(err: unknown) {
     const box = requiredElement<HTMLElement>('#dialog-error');
     box.textContent = message;
     box.hidden = false;
-  } else notice(message);
+  } else notice(message, undefined, 'error');
 }
 // Replacing a button between press and release would lose the click.
 let pressed = false;
@@ -1193,9 +1389,9 @@ function render(background = false) {
   else if (ui.page === 'mind') body = mindView(store.current, assistant);
   else if (ui.page === 'settings') {
     assistants.load();
+    loadComputerHours();
     body = views.settingsView(
       store.current,
-      settingsDraft(),
       chooserState(),
       permissions.state,
       new Date(),
@@ -1212,6 +1408,14 @@ function render(background = false) {
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
       codeTab?.settings() ?? codeSettings('basic', false, false),
+      monthSection({
+        plan: cloud.view.plan,
+        signedIn: cloud.view.state === 'on',
+        billing: cloud.view.billing,
+        minutes: cloud.view.minutes,
+        computerSeconds,
+        limits: accounts.limits,
+      }),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -1227,12 +1431,15 @@ function render(background = false) {
   const readAt = reading?.scrollTop;
   paint(
     desktopShell(
-      ui.page,
+      // A document's conversation belongs to Documents.
+      ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
       expanded,
       body,
       updateButton(updates.state),
       cloud.view.plan,
-      codeTab?.shown,
+      codeTab?.shown ? 'on' : native && cloud.view.plan === 'basic' ? 'offer' : '',
+      (menuPlaces = placesNow()),
+      moreOpen,
     ),
     background,
   );
@@ -1364,6 +1571,7 @@ function fitComposer(form: HTMLFormElement) {
   if (thread) follow.read(thread);
   field.style.height = 'auto';
   field.style.height = field.scrollHeight + 'px';
+  badges.draw(field);
   if (thread) follow.settle(thread);
   send.disabled =
     form.hasAttribute('data-busy') || (!field.value.trim() && !form.querySelector('.tray-file'));
@@ -1394,7 +1602,7 @@ async function saveToMemory(messageId: string) {
   const roomId = ui.roomId;
   const id = 'message-' + messageId;
   if (core.assistantOf(store.current).memory.some((note) => note.id === id)) {
-    notice('Already in memory.');
+    notice('Already in memory.', undefined, 'info');
     return;
   }
   const long = text.length > 600;
@@ -1473,10 +1681,17 @@ async function startRoom(text = '', respond = false, selected = ui.selected) {
       title: core.messageTitle({ text, files }).replace(/\s+/g, ' ').slice(0, 80),
       agentIds: members,
     });
-    if (text || files.length) next = core.addMessage(next, id, { role: 'user', text, files });
+    if (text || files.length)
+      next = core.addMessage(next, id, {
+        role: 'user',
+        text,
+        files,
+        mentions: namedChats(homeBox, text),
+      });
     return next;
   });
   homeDraft = '';
+  picks.delete(homeBox);
   shelf.sent(homeBox);
   openRoom(id);
   if (respond) await requestReplies(id, mentions.length ? mentions : [ui.speaker]);
@@ -1526,7 +1741,7 @@ async function leaveFocus(action: string, id: string) {
   if (action === 'news') {
     const [kind, roomId] = id.split(':');
     const reminder = core.reminders(store.current).find((item) => item.id === id);
-    if (kind === 'room') return openRoom(roomId);
+    if (kind === 'room') return openChat(roomId);
     return go(reminder ? (reminder.kind === 'task' ? 'tasks' : 'calendar') : 'activity');
   }
   if (action === 'conversation' && focusMode.roomId) return openRoom(focusMode.roomId);
@@ -1540,11 +1755,46 @@ const lastRequests = new Map<
   string,
   { agentId: string; recallId: string; control?: ControlTask }
 >();
+/** Whether what a message names may go to a provider that has not had it, by message. */
+const mayShare = new Map<string, boolean>();
+const consents = new Map<string, { messageId: string; agentIds: readonly string[] }>();
+const leavesHere = (agentId: string) =>
+  !core.modelStaysHere(store.current, agentId) &&
+  !otherAssistant(core.modelFor(store.current, agentId).provider);
+/** Named code tasks whose project never went to the provider of one of these agents. */
+function heldTasks(turn: core.Message, agentIds: readonly string[]) {
+  const providers = agentIds
+    .filter(leavesHere)
+    .map((id) => core.modelFor(store.current, id).provider);
+  return (codeTab?.named(() => render()) ?? []).filter(
+    (task) =>
+      turn.mentions?.some(({ kind, id }) => kind === 'code' && id === task.id) &&
+      providers.some((provider) => !task.providers.includes(provider)),
+  );
+}
+/** Chats the named message would send away from this computer. */
+const heldChats = (roomId: string, turn: core.Message) =>
+  core
+    .chatsToRead(store.current, roomId, turn.mentions ?? [])
+    .filter((room) => core.onlyHere(store.current, room));
+function asksToShare(roomId: string, agentIds: readonly string[]): boolean {
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  const turn = room && core.personTurn(room);
+  if (!turn || mayShare.has(turn.id) || !agentIds.some(leavesHere)) return false;
+  if (!heldChats(roomId, turn).length && !heldTasks(turn, agentIds).length) return false;
+  consents.set(roomId, { messageId: turn.id, agentIds });
+  if (ui.roomId === roomId && ui.page === 'room') render();
+  return true;
+}
 /** Mentioned agents answer one after another, so each sees what the previous one said. */
 async function requestReplies(roomId: string, agentIds: readonly string[]) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   const direct = core.directControl(room?.messages.at(-1)?.text ?? '');
   if (direct) return runControl(roomId, agentIds[0] ?? 'maxelle', direct);
+  // Which providers a named task may go to is known only with the list.
+  if (room?.messages.at(-1)?.mentions?.some(({ kind }) => kind === 'code'))
+    await codeTab?.load().catch(fail);
+  if (asksToShare(roomId, agentIds)) return;
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
     if (ui.errors.has(roomId)) return;
@@ -1595,6 +1845,42 @@ async function requestReply(
             lines: await meetings.lines(meeting.id),
           }
         : undefined;
+    const turn = prompt ? undefined : core.personTurn(room);
+    const arrived = !prompt && core.arrivedHere(room);
+    const held =
+      turn && !mayShare.get(turn.id) && leavesHere(agentId) ? heldChats(roomId, turn) : [];
+    const given = core
+      .chatsToRead(store.current, roomId, turn?.mentions ?? [])
+      .filter((entry) => !held.some((kept) => kept.id === entry.id));
+    const told = new Map<string, readonly core.MeetingLine[]>();
+    for (const entry of given) {
+      const past = core.meetingOfRoom(store.current, entry.id);
+      if (past && meetings) told.set(entry.id, await meetings.lines(past.id).catch(() => []));
+    }
+    const code = turn?.mentions?.filter(({ kind }) => kind === 'code') ?? [];
+    if (code.length) await codeTab?.load().catch(fail);
+    const kept = turn && !mayShare.get(turn.id) ? heldTasks(turn, [agentId]) : [];
+    const reports: core.TaskReport[] = [];
+    // A task that is not on the list is not read, since its consent cannot be told.
+    const listed = codeTab?.named(() => {}) ?? [];
+    for (const { id } of code)
+      if (
+        !kept.some((task) => task.id === id) &&
+        listed.some((task) => task.id === id) &&
+        codeTab
+      ) {
+        const report = await codeTab.report(id).catch(() => undefined);
+        if (report) reports.push(report);
+      }
+    const reading = core.chatContext(store.current, given, {
+      heard: told,
+      withheld: held.length + kept.length,
+      tasks: reports,
+    });
+    const targets =
+      from === 'phone' ? [] : core.postTargets(store.current, roomId, turn?.mentions ?? []);
+    // Text from another chat is in the request, so it gets the caution of a document.
+    const carried = arrived || !!reading?.read.chats.length;
     // A failure here must not block the reply.
     const connected = meeting ? [] : await connectedTools().catch(() => []);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
@@ -1623,6 +1909,7 @@ async function requestReply(
           question,
           marker: core.newId().slice(0, 8),
           load: readParts,
+          named: turn?.mentions?.flatMap(({ kind, id }) => (kind === 'document' ? [id] : [])) ?? [],
         });
     const shared = reader && (await reader.prepare()) ? reader : undefined;
     // Read once: the numbers in it must stay the same while the agent asks for more.
@@ -1631,10 +1918,12 @@ async function requestReply(
       provider,
       model,
       ...(effort ? { effort } : {}),
-      ...(!allowed && !meeting && searchesWeb(provider) ? { search: true } : {}),
+      ...(!allowed && !meeting && !carried && searchesWeb(provider) ? { search: true } : {}),
+      ...(!allowed && !meeting && carried ? { guarded: arrived ? '' : question } : {}),
       messages: conversationContext(store.current, prompt ? only(room, prompt) : room, agent, {
         ...(heard ? { meeting: heard } : {}),
-        offers: from === 'here',
+        offers: from === 'here' && !arrived,
+        chats: { data: reading?.data, targets },
         excerpts,
         unattended,
         services: flowServices.list,
@@ -1688,9 +1977,12 @@ async function requestReply(
       if (skipped)
         notice(
           `${skipped} ${skipped === 1 ? 'change did' : 'changes did'} not fit, because the document is different there now.`,
+          undefined,
+          'info',
         );
     }
-    const written = await makeFiles(roomId, editing ? editing.rest(reply.text) : reply.text);
+    const posted = core.extractPost(editing ? editing.rest(reply.text) : reply.text, targets);
+    const written = await makeFiles(roomId, posted.text);
     if (changed) written.files.push(changed);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
@@ -1723,7 +2015,7 @@ async function requestReply(
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
           (coded.code ? 'I can take this on in Code.' : '') ||
-          (offer ? 'This is ready for you to check.' : '') ||
+          (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
             : changed
@@ -1733,13 +2025,14 @@ async function requestReply(
                 : 'I could not do that.'),
         steps,
         sources,
+        read: reading?.read,
         files: written.files,
         ...(work ? { work } : {}),
       });
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
         // The same caution as for plans: outside data must not teach an agent by itself.
-        if (!steps.length && !sources.length && !allowed && !unattended && !editing)
+        if (!steps.length && !sources.length && !allowed && !unattended && !editing && !carried)
           next = core.acceptMemory(next, roomId, id);
       }
       if (recall.query && !allowed && !meeting)
@@ -1751,6 +2044,7 @@ async function requestReply(
           core.findConversations(next, roomId, recall.query),
         );
       if (offered.control) next = core.askControl(next, roomId, id, offered.control);
+      if (posted.post) next = core.setPost(next, roomId, id, { ...posted.post, state: 'asked' });
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
       // scheduled run, so those additions wait for a click.
       const waits =
@@ -1759,7 +2053,8 @@ async function requestReply(
         allowed !== undefined ||
         unattended ||
         !!editing ||
-        !!meeting;
+        !!meeting ||
+        carried;
       if (noted.meeting && from === 'here' && !meeting)
         next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
       if (coded.code && from === 'here' && !meeting)
@@ -1788,10 +2083,12 @@ async function requestReply(
     }
     if (!unattended) openItems.soon(roomId);
     // After reading a document, looking for the service waits for a click too.
-    if (linked.connect && from === 'here' && !meeting && !sources.length)
+    if (linked.connect && from === 'here' && !meeting && !sources.length && !carried)
       connects.start(roomId, id, linked.connect);
-    if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
-    if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
+    if (prepared.invalid)
+      notice('The mail or event was not complete. Ask for it once more.', undefined, 'error');
+    if (invalid || repeated.invalid)
+      notice('Nothing was added. Say the day and time once more.', undefined, 'error');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
   } finally {
@@ -1990,7 +2287,10 @@ async function askAgent(
   await requestReply(roomId, agentId, '', 'schedule', prompt);
   const last = store.current.rooms.find((entry) => entry.id === roomId)?.messages.at(-1);
   const asked =
-    last?.control?.state === 'asked' && last.control.target === 'browser' && !last.sources?.length;
+    last?.control?.state === 'asked' &&
+    last.control.target === 'browser' &&
+    !last.sources?.length &&
+    !last.read;
   if (web && controlTargets().includes('browser'))
     if (asked) await runControl(roomId, agentId, task, last.id);
     else if (ui.errors.has(roomId)) await runControl(roomId, agentId, task);
@@ -2033,6 +2333,7 @@ async function runAutomation(id: string, scheduled: boolean, stay = false) {
             ? `${item.title} waits for your approval.`
             : `${item.title} is ready.`,
         roomId,
+        failed ? 'error' : waits ? 'info' : 'done',
       );
   } finally {
     runningAutomations.delete(id);
@@ -2107,7 +2408,7 @@ async function runBlocks(item: core.Automation, flow: core.Block[], roomId: stri
       addTask: (title) =>
         commit((s) => core.addTask(s, { id: core.newId(), title, agentId: item.agentId })),
       async notify(body) {
-        notice(body, roomId);
+        notice(body, roomId, 'info');
         if (native)
           await inform({
             reminderId: `room:${roomId}:${core.newId()}`,
@@ -2266,6 +2567,8 @@ async function sendFiles() {
 }
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
+  if (action === 'automation-edit' || action === 'automation-new')
+    picks.set('automation', [...(item?.mentions ?? [])]);
   if (action === 'automation-edit' && item?.flow)
     return openFlow(() => flowEditor.openAutomation(id));
   if (action === 'habit-automate') {
@@ -2427,6 +2730,45 @@ async function recallAction(action: string, id: string) {
   await commit((s) => core.answerRecall(s, roomId, id, 'declined'));
   render();
 }
+/** The chips of named chats, the card that writes in another one and the question before sharing. */
+async function chatAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'hash-open') {
+    const [kind = '', target = ''] = id.split(':');
+    if (kind === 'chat') return openRoom(target);
+    if (kind === 'document') return openDocument(target);
+    if (kind === 'code') return codeTab?.shown ? codeTab.open(target) : void go('settings');
+    collapsedGroups.delete(target);
+    await go('chats');
+    const head = app.querySelector<HTMLElement>(
+      `[data-action="thread-toggle-group"][data-id="${CSS.escape(target)}"]`,
+    );
+    head?.scrollIntoView({ block: 'nearest' });
+    head?.focus();
+    return;
+  }
+  if (action === 'hash-share' || action === 'hash-keep') {
+    const asked = consents.get(roomId);
+    if (asked?.messageId !== id) return;
+    consents.delete(roomId);
+    mayShare.set(id, action === 'hash-share');
+    render();
+    return requestReplies(roomId, asked.agentIds);
+  }
+  const post = messageById(id)?.post;
+  if (!post) return;
+  if (action === 'hash-skip') {
+    await commit((s) => core.setPost(s, roomId, id, { ...post, state: 'declined' }));
+    return render();
+  }
+  await commit((s) => core.sendPost(s, roomId, id, core.newId()));
+  render();
+  if (action !== 'hash-ask') return notice('Sent.');
+  const next = replierFor(store.current, post.roomId, messageById(id)!.agentId);
+  if (!next) return;
+  openRoom(post.roomId);
+  await requestReply(post.roomId, next);
+}
 async function memoryAction(action: string, id: string) {
   const { roomId } = ui;
   if (action === 'memory-accept') await commit((s) => core.acceptMemory(s, roomId, id));
@@ -2461,14 +2803,19 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
   }
   const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
   if (ui.busy.has(roomId)) {
-    notice('Please wait for the current response.');
+    notice('Please wait for the current response.', undefined, 'info');
     return;
   }
   const files = await shelf.ready(roomId);
   const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
   const mentions = asNote ? [] : core.mentionedAgents(store.current, text);
   await commit((s) => {
-    let next = core.addMessage(s, roomId, { role: 'user', text, files });
+    let next = core.addMessage(s, roomId, {
+      role: 'user',
+      text,
+      files,
+      mentions: namedChats(roomId, text),
+    });
     if (mentions.length) next = core.inviteAgents(next, roomId, mentions);
     if (invite && !asNote)
       next = core.inviteAgents(
@@ -2479,6 +2826,8 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return next;
   });
   ui.drafts.delete(roomId);
+  picks.delete(roomId);
+  consents.delete(roomId);
   shelf.sent(roomId);
   ui.errors.delete(roomId);
   render();
@@ -2558,7 +2907,7 @@ function sourceTask(id: string) {
   if (found) recordEditor('task', found.id);
   else
     recordEditor('task', '', {
-      title: core.messageTitle(message).replace(/\s+/g, ' ').slice(0, 240),
+      title: core.oneLine(core.messageTitle(message)).slice(0, 240),
       source: { roomId: room.id, messageId: id },
       agentId: message.agentId || ui.speaker,
     });
@@ -2610,6 +2959,7 @@ async function handleAction(
   }
   if (action.startsWith('connect-')) return connects.action(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
+  if (action.startsWith('hash-')) return chatAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('code-offer')) return codeOffer(action, id);
   if (action.startsWith('code-')) return codeTab?.action(action, id);
@@ -2630,6 +2980,10 @@ async function handleAction(
   if (action.startsWith('panel-')) return modelPanel.action(action, id);
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
+  if (action.startsWith('provider-')) {
+    button.focus({ preventScroll: true });
+    return providerAction(action, id);
+  }
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
     case 'update-check':
@@ -2692,13 +3046,20 @@ async function handleAction(
       break;
     case 'call-start':
       if (meetings?.recording)
-        return notice('Stop the meeting recording first, or the call ends up in it.');
+        return notice(
+          'Stop the meeting recording first, or the call ends up in it.',
+          undefined,
+          'info',
+        );
       // A dictation in progress gives up the microphone.
       voiceEscape();
       calls.start(ui.roomId, ui.speaker);
       break;
     case 'reload':
       window.location.reload();
+      break;
+    case 'menu-more':
+      openMore(!moreOpen);
       break;
     case 'toggle-sidebar': {
       expanded = !expanded;
@@ -2714,13 +3075,12 @@ async function handleAction(
     }
     case 'go':
       if (isNavigationPage(id)) {
-        const link = button.closest('.dock-link') ?? undefined;
+        const link = button.closest('.dock-link, .dock-tray button') ?? undefined;
+        moreOpen = false;
         await go(id, link?.getBoundingClientRect());
         // A pointer user keeps no focus ring or tooltip on the dock.
         app
-          .querySelector<HTMLElement>(
-            keyboard ? '.dock-link[aria-current="page"]' : '#main-content',
-          )
+          .querySelector<HTMLElement>(keyboard ? '.dock-link[aria-current]' : '#main-content')
           ?.focus({ preventScroll: true });
       }
       break;
@@ -2809,13 +3169,14 @@ async function handleAction(
       break;
     }
     case 'web-open':
-      if (!webPane) return notice('Open the desktop app to use the browser.');
+      if (!webPane) return notice('Open the desktop app to use the browser.', undefined, 'info');
       await webPane.open();
       break;
     case 'composer-cloud': {
       if (cloud.view.plan === 'basic')
         return modal('Maxelle Premium', premiumDialog(native ? cloud.view : undefined));
-      if (!hasCloudComputer()) return notice('Sign in under Settings, Account and sync.');
+      if (!hasCloudComputer())
+        return notice('Sign in under Settings, Account and sync.', undefined, 'info');
       const draft = id === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
       setDraft(id, `Use the cloud computer: ${draft}`);
       break;
@@ -2854,7 +3215,7 @@ async function handleAction(
       const title = draftOf(form).replace(/\s+/g, ' ').slice(0, 240);
       if (title) recordEditor('task', '', { title });
       else {
-        notice('Write something first.');
+        notice('Write something first.', undefined, 'info');
         form?.querySelector('textarea')?.focus();
       }
       break;
@@ -2879,12 +3240,23 @@ async function handleAction(
       if (draft) await stopAssistantReply(draft);
       return;
     }
+    case 'outside-open': {
+      // WebKit does not focus a clicked button, and the dialog returns to what had the focus.
+      button.focus({ preventScroll: true });
+      const entry = assistants.view?.find(({ assistant }) => assistant.id === id);
+      if (entry) modal(entry.assistant.name, assistantDialog(entry));
+      break;
+    }
     case 'outside-remove':
       await assistants.disconnect(id);
+      render();
+      close();
       notice('Disconnected.');
       break;
     case 'copy-code':
       await copyText(button.parentElement?.querySelector('code')?.textContent ?? '');
+      // The toast lies under an open dialog, so the button says it.
+      if (dialog.open) button.textContent = 'Copied';
       break;
     case 'save-memory':
       await saveToMemory(id);
@@ -2986,11 +3358,15 @@ async function handleAction(
       break;
     }
     case 'forget-key':
-      await forgetApiKey();
-      ui.hasKey = false;
+      if (!takesKey(id)) return;
+      await forgetApiKey(id);
+      if (id === 'gemini') ui.hasGeminiKey = false;
+      else ui.hasKey = false;
+      accounts.forget(id);
       cloud.soon();
       render();
       notice('API key removed.');
+      focusProvider(id);
       break;
     case 'close':
       close();
@@ -3005,6 +3381,7 @@ async function connectOutside(form: HTMLFormElement) {
   const key = form.querySelector<HTMLInputElement>('input[name="key"]');
   await assistants.connect(assistant.id, String(data.get('address')), String(data.get('key')));
   if (key) key.value = '';
+  close();
   if (!store.current.agents.some((agent) => agent.model?.provider === assistant.id))
     await commit((s) =>
       core.addAgent(s, {
@@ -3033,12 +3410,14 @@ async function handleForm(form: HTMLFormElement) {
     const data = new FormData(form);
     const text = (name: string) => String(data.get(name) ?? '');
     const id = form.dataset.id || core.newId();
+    const mentions = core.mentionsIn(text('instruction'), picks.get('automation') ?? []);
     await commit((s) =>
       core.saveAutomation(s, {
         id,
         title: text('title'),
         agentId: text('agentId'),
         instruction: text('instruction'),
+        mentions,
         time: text('time'),
         days: data.getAll('days').map(Number),
         web: text('web') !== '',
@@ -3164,15 +3543,17 @@ async function handleForm(form: HTMLFormElement) {
       notice('Task added.');
       break;
     }
-    case 'provider-form':
-      await keepModel();
-      break;
-    case 'key-form':
-      await saveKey(get('key'));
+    case 'key-form': {
+      const provider = get('provider') === 'gemini' ? 'gemini' : 'openai';
+      await saveKey(get('key'), provider);
       form.reset();
+      takesDefault(provider);
       render();
+      close();
       notice('API key saved.');
+      focusProvider(provider);
       break;
+    }
   }
 }
 function voiceContext(): VoiceContext {
@@ -3189,8 +3570,23 @@ function voiceContext(): VoiceContext {
     },
   };
 }
+// Only focus that leaves the tray closes it: a redraw also focuses things, from nowhere.
+document.addEventListener('focusout', (ev) => {
+  const next = ev.relatedTarget;
+  if (!(ev.target instanceof Element) || !(next instanceof Element)) return;
+  if (ev.target.closest('.dock-more') && !next.closest('.dock-more')) openMore(false);
+});
+let menuPlaces = 0;
+const placesNow = () => menuRoom(innerWidth, innerHeight, !!updateButton(updates.state));
+window.addEventListener('scroll', settingsScrolled, { passive: true });
+window.addEventListener('resize', () => {
+  if (placesNow() === menuPlaces) return;
+  moreOpen = false;
+  render();
+});
 document.addEventListener('click', (ev) => {
   if (!(ev.target instanceof Element)) return;
+  if (!ev.target.closest('[data-action="menu-more"]')) openMore(false);
   const button = ev.target.closest<HTMLButtonElement>('button[data-action]');
   if (!button || button.disabled) return;
   if (button.dataset.pending) return;
@@ -3233,8 +3629,14 @@ document.addEventListener('input', (ev) => {
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
   if (input.id === 'integration-search') return filterIntegrations(app, input.value);
   if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
+  if (input.closest('#model-panel') && input instanceof HTMLInputElement)
+    return modelPanel.typed(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);
+  if (input.form?.id === 'automation-form' && input instanceof HTMLTextAreaElement) {
+    badges.draw(input);
+    return mentions.update(input);
+  }
   if (input.name !== 'text') return;
   if (input.form?.id === 'home-compose') homeDraft = input.value;
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
@@ -3396,10 +3798,15 @@ const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
   End: [0, Infinity],
 };
 document.addEventListener('keydown', (ev) => {
-  if (mentions.keydown(ev)) return;
+  if (mentions.keydown(ev) || modelPanel.keydown(ev)) return;
   if (!dialog.open && flowEditor.keydown(ev)) return;
   if (ev.key === 'Escape' && voiceEscape()) {
     ev.preventDefault();
+    return;
+  }
+  if (ev.key === 'Escape' && moreOpen && !dialog.open) {
+    openMore(false);
+    app.querySelector<HTMLElement>('.dock-more > .dock-link')?.focus();
     return;
   }
   const slot = ev.target;
@@ -3469,6 +3876,7 @@ async function init() {
   await store.load();
   installControls(document);
   mentions.install(document);
+  badges.install(document);
   installThreadDrag({
     expand: (groupId) => {
       collapsedGroups.delete(groupId);
@@ -3480,9 +3888,9 @@ async function init() {
   });
   if (native) {
     try {
-      ui.hasKey = (await providerStatus()).hasKey;
+      Object.assign(ui, await providerStatus());
     } catch (err) {
-      notice(messageText(err));
+      notice(messageText(err), undefined, 'error');
     }
   }
   render();

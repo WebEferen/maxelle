@@ -264,7 +264,17 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
   return (
     <View style={{ gap: 10 }}>
       {named ? <Speaker agentId={message.agentId} /> : null}
+      {message.from ? <T kind="small">{'From #' + message.from.title}</T> : null}
       <Markdown text={message.text} />
+      {message.post ? (
+        <T kind="small">
+          {message.post.state === 'sent'
+            ? 'Sent to #' + message.post.title
+            : message.post.state === 'asked'
+              ? 'A message for #' + message.post.title + ' waits on your computer.'
+              : 'Not sent.'}
+        </T>
+      ) : null}
       {message.files?.map((file) => (
         <FileRow key={file.id} file={file} />
       ))}

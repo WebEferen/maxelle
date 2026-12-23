@@ -42,11 +42,16 @@ export interface UIState {
   errors: Map<string, string>;
   /** What a service itself asks before it does an approved act, by message. */
   questions: Map<string, ServiceQuestion>;
+  /** Code tasks "#" can name. */
+  codeTasks?(): readonly { id: string; title: string; updatedAt: string }[];
+  /** Chats kept on this computer that a reply here is waiting to be allowed to send. */
+  toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;
   control?: { of(roomId: string): LiveControl | undefined };
   connects?: { of(messageId: string): ConnectProgress | undefined };
   look?(fileId: string): Look | undefined;
   tray?(roomId: string): string;
   hasKey: boolean;
+  hasGeminiKey?: boolean;
   /** The Code tab is on. */
   codeOn?: () => boolean;
   /** There is a cloud computer to open. */
@@ -57,7 +62,7 @@ export interface DialogContext {
   native: boolean;
   modal(title: string, body: string): void;
   close(): void;
-  notice(message: string): void;
+  notice(message: string, openId?: undefined, kind?: 'info' | 'error'): void;
   render(): void;
 }
 export interface IntegrationContext extends DialogContext {

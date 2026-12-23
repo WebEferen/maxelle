@@ -4,12 +4,12 @@ const wordEnd = /^(?:$|[^\p{L}\p{N}_])/u;
 const wordBefore = /[\p{L}\p{N}_.]$/u;
 
 /** Where each "@Name" sits in the text. The longest matching name wins. */
-export function mentionSpans(text: string, names: readonly string[]) {
+export function mentionSpans(text: string, names: readonly string[], mark = '@') {
   const known = names
     .map((name, index) => ({ index, name: name.toLowerCase() }))
     .sort((a, b) => b.name.length - a.name.length);
   const spans: { start: number; end: number; index: number }[] = [];
-  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+  for (let at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, at + 1)) {
     // An address such as mail@maxelle.app is not a mention.
     if (wordBefore.test(text.slice(0, at))) continue;
     const rest = text.slice(at + 1).toLowerCase();

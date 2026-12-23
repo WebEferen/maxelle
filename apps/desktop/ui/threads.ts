@@ -1,3 +1,5 @@
+import { markDock } from './navigation.js';
+import type { Notice } from './notices.js';
 import * as core from '@maxelle/core';
 import type { Message, Room, Workspace } from '@maxelle/core';
 import type { NotificationContent } from '../bridge/platform.js';
@@ -16,7 +18,8 @@ export interface ThreadContext {
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   modal(title: string, body: string): void;
   close(): void;
-  notice(message: string, openRoomId?: string): void;
+  notice(message: string): void;
+  replied(reply: Notice): void;
   /** The person wants to hear about things that happen out of sight. */
   informs(): boolean;
   notify(content: NotificationContent): Promise<unknown>;
@@ -44,11 +47,11 @@ function syncBadge(ctx: ThreadContext) {
 }
 
 function syncUnreadDot(state: Workspace) {
-  const link = document.querySelector('.dock-link[data-id="chats"]');
-  if (!link) return;
-  const unread = state.rooms.some((room) => !room.muted && core.unreadCount(room) > 0);
-  link.toggleAttribute('data-unread', unread);
-  link.setAttribute('aria-label', unread ? 'Conversations, unread replies' : 'Conversations');
+  const unread = state.rooms.filter((room) => !room.muted && core.unreadCount(room) > 0);
+  const papers = unread.filter((room) => core.ofDocument(state, room.id)).length;
+  const talks = unread.length - papers;
+  markDock('chats', !!talks, talks ? 'Conversations, unread replies' : 'Conversations');
+  markDock('documents', !!papers, papers ? 'Documents, unread replies' : 'Documents');
 }
 
 function markVisibleRoomRead(ctx: ThreadContext) {
@@ -71,7 +74,10 @@ function newReplies(before: Workspace, after: Workspace): { room: Room; message:
     if (previous?.messages === room.messages) return [];
     const known = new Set(previous?.messages.map((message) => message.id));
     return room.messages
-      .filter((message) => message.role === 'assistant' && !known.has(message.id))
+      .filter(
+        // What the person sent here from another chat is not news to them.
+        (message) => message.role === 'assistant' && !message.from && !known.has(message.id),
+      )
       .map((message) => ({ room, message }));
   });
 }
@@ -80,7 +86,12 @@ function announce(ctx: ThreadContext, room: Room, message: Message) {
   const state = ctx.getState();
   const agent = state.agents.find((item) => item.id === message.agentId)?.name ?? 'Agent';
   const title = room.title.slice(0, 120);
-  ctx.notice(`${agent} replied in ${title}`, room.id);
+  ctx.replied({
+    kind: 'reply',
+    text: core.oneLine(message.text).slice(0, 160) || 'Replied',
+    openId: room.id,
+    from: { agentId: message.agentId, name: agent, title },
+  });
   if (!ctx.informs()) return;
   ctx
     .notify({ reminderId: `room:${room.id}:${message.id}`, title: agent, body: title })
@@ -91,7 +102,7 @@ function announce(ctx: ThreadContext, room: Room, message: Message) {
 export function threadsCommitted(ctx: ThreadContext, before: Workspace, after: Workspace) {
   const unseen = newReplies(before, after).filter(({ room }) => !inView(ctx, room.id));
   for (const { room, message } of unseen) if (!room.muted) announce(ctx, room, message);
-  if (unseen.length && ctx.ui.page === 'chats') ctx.render();
+  if (unseen.length && (ctx.ui.page === 'chats' || ctx.ui.page === 'documents')) ctx.render();
   syncUnreadDot(after);
   syncBadge(ctx);
   markVisibleRoomRead(ctx);
