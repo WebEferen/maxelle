@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as core from './index.js';
+
+const now = new Date('2026-12-23T10:00:00.000Z');
+const later = (hours: number) => new Date(now.getTime() + hours * 3_600_000);
+const mac = { id: 'mac', name: 'MacBook' };
+const mini = { id: 'mini', name: 'Mac mini' };
+
+function room() {
+  const agent = core.createWorkspace().agents[0]!.id;
+  let state = core.createRoom(core.createWorkspace(), {
+    id: 'r',
+    title: 'Trip',
+    agentIds: [agent],
+  });
+  state = core.addMessage(state, 'r', { id: 'm', role: 'user', text: 'Plan it.' });
+  return { state, agent };
+}
+const ask = (state: core.Workspace) => state.rooms[0]!.messages[0]!.ask;
+
+test('a question waits, one computer takes it, and the answer clears it', () => {
+  const { state, agent } = room();
+  const asked = core.askComputer(state, 'r', [agent, 'stranger'], now);
+  assert.deepEqual(ask(asked), { state: 'waiting', agentIds: [agent], at: now.toISOString() });
+  assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(asked))), asked);
+  const mine = core.claimAsks(asked, mac, now);
+  assert.equal(core.asksWait(mine, now), false);
+  assert.deepEqual(core.claimedAsks(mine, 'mac'), [
+    { roomId: 'r', messageId: 'm', agentIds: [agent] },
+  ]);
+  assert.deepEqual(core.claimedAsks(mine, 'mini'), []);
+  assert.equal(core.claimAsks(mine, mini, now), mine);
+  assert.equal(ask(core.endAsk(mine, 'm')), undefined);
+  assert.equal(ask(core.endAsk(mine, 'm', 'No key.'))?.error, 'No key.');
+});
+
+test('an old question stays unanswered and interrupted work is not repeated', () => {
+  const { state, agent } = room();
+  const asked = core.askComputer(state, 'r', [agent], now);
+  assert.equal(core.asksWait(asked, later(13)), false);
+  assert.equal(core.claimAsks(asked, mac, later(13)), asked);
+  const mine = core.claimAsks(asked, mac, now);
+  assert.equal(core.interruptAsks(mine, 'mini'), mine);
+  const stopped = core.interruptAsks(mine, 'mac');
+  assert.equal(ask(stopped)?.state, 'failed');
+  assert.deepEqual(core.claimedAsks(stopped, 'mac'), []);
+});
+
+test('only the last words of the person can be a question', () => {
+  const { state, agent } = room();
+  const answered = core.addMessage(state, 'r', {
+    role: 'assistant',
+    agentId: agent,
+    text: 'Done.',
+  });
+  assert.equal(core.askComputer(answered, 'r', [agent], now).rooms[0]!.messages[0]!.ask, undefined);
+});

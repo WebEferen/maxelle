@@ -1,0 +1,101 @@
+import type { Device, Message, MessageAsk, Workspace } from './types.js';
+
+/** After this long the question is stale, and an answer out of nowhere would only surprise. */
+const fresh = 12 * 60 * 60_000;
+
+const asked = (message: Message) => message.role === 'user' && !!message.ask;
+
+function edit(
+  state: Workspace,
+  change: (message: Message, roomId: string) => Message | undefined,
+): Workspace {
+  let touched = false;
+  const rooms = state.rooms.map((room) => {
+    if (!room.messages.some(asked)) return room;
+    let here = false;
+    const messages = room.messages.map((message) => {
+      const next = asked(message) ? change(message, room.id) : undefined;
+      if (!next) return message;
+      here = touched = true;
+      return next;
+    });
+    return here ? { ...room, messages } : room;
+  });
+  return touched ? { ...state, rooms } : state;
+}
+
+const without = ({ ask: _, ...message }: Message): Message => message;
+
+/** Leaves the last thing the person said for a computer to answer. */
+export function askComputer(
+  state: Workspace,
+  roomId: string,
+  agentIds: readonly string[],
+  now = new Date(),
+): Workspace {
+  return {
+    ...state,
+    rooms: state.rooms.map((room) => {
+      const last = room.messages.at(-1);
+      if (room.id !== roomId || last?.role !== 'user') return room;
+      const ask: MessageAsk = {
+        state: 'waiting',
+        agentIds: agentIds.filter((id) => room.agentIds.includes(id)),
+        at: now.toISOString(),
+      };
+      if (!ask.agentIds.length) return room;
+      return { ...room, messages: [...room.messages.slice(0, -1), { ...last, ask }] };
+    }),
+  };
+}
+
+/** Takes what waits. Another computer may do the same, so it counts only after a sync. */
+export function claimAsks(state: Workspace, device: Device, now = new Date()): Workspace {
+  return edit(state, (message) => {
+    const ask = message.ask!;
+    if (ask.state !== 'waiting' || now.getTime() - Date.parse(ask.at) > fresh) return undefined;
+    return { ...message, ask: { ...ask, state: 'working', by: device, at: now.toISOString() } };
+  });
+}
+
+export interface Asked {
+  roomId: string;
+  messageId: string;
+  agentIds: string[];
+}
+export function claimedAsks(state: Workspace, device: string): Asked[] {
+  return state.rooms.flatMap((room) =>
+    room.messages.flatMap(({ id, ask }) =>
+      ask?.state === 'working' && ask.by?.id === device
+        ? [{ roomId: room.id, messageId: id, agentIds: ask.agentIds }]
+        : [],
+    ),
+  );
+}
+export const asksWait = (state: Workspace, now = new Date()): boolean =>
+  state.rooms.some((room) =>
+    room.messages.some(
+      ({ ask }) => ask?.state === 'waiting' && now.getTime() - Date.parse(ask.at) <= fresh,
+    ),
+  );
+
+/** The answer is there, or `error` says why it is not. */
+export function endAsk(state: Workspace, messageId: string, error = ''): Workspace {
+  return edit(state, (message) => {
+    if (message.id !== messageId) return undefined;
+    if (!error) return without(message);
+    return { ...message, ask: { ...message.ask!, state: 'failed', error: error.slice(0, 300) } };
+  });
+}
+
+/** Work that was running when Maxelle closed. It may be half done, so it is never repeated. */
+export function interruptAsks(state: Workspace, device: string): Workspace {
+  return edit(state, (message) =>
+    message.ask!.state === 'working' && message.ask!.by?.id === device
+      ? {
+          ...message,
+          ask: { ...message.ask!, state: 'failed', error: 'Maxelle was closed on the computer.' },
+        }
+      : undefined,
+  );
+}

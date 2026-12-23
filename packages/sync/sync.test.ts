@@ -9,6 +9,10 @@ import {
   addAgent,
   addEvent,
   addTask,
+  askComputer,
+  claimAsks,
+  claimedAsks,
+  endAsk,
   enableAutomation,
   removeAutomation,
   saveAutomation,
@@ -402,6 +406,33 @@ test('automations travel, combine edits and are deleted everywhere', async () =>
   await phone.sync();
   await computer.sync();
   assert.deepEqual(computer.workspace.automations, []);
+});
+
+test('two computers want the same question from the phone and only one answers it', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const start = createWorkspace();
+  const agentIds = [start.agents[0]!.id];
+  let asked = createRoom(start, { id: 'r', title: 'Trip', agentIds });
+  asked = addMessage(asked, 'r', { id: 'm', role: 'user', text: 'Plan it.' });
+  const phone = new Device(sql, keys, askComputer(asked, 'r', agentIds));
+  const laptop = new Device(sql, keys);
+  const mini = new Device(sql, keys);
+  for (const device of [phone, laptop, mini]) await device.sync();
+  laptop.workspace = claimAsks(laptop.workspace, { id: 'laptop', name: 'Laptop' });
+  mini.workspace = claimAsks(mini.workspace, { id: 'mini', name: 'Mini' });
+  await laptop.sync();
+  await mini.sync();
+  assert.equal(claimedAsks(laptop.workspace, 'laptop').length, 1);
+  assert.equal(claimedAsks(mini.workspace, 'mini').length, 0);
+  laptop.workspace = endAsk(
+    addMessage(laptop.workspace, 'r', { role: 'assistant', agentId: agentIds[0]!, text: 'Done.' }),
+    'm',
+  );
+  for (const device of [laptop, phone, mini]) await device.sync();
+  assert.equal(phone.workspace.rooms[0]!.messages.length, 2);
+  assert.equal(phone.workspace.rooms[0]!.messages[0]!.ask, undefined);
+  assert.deepEqual(people(phone.workspace).rooms, people(mini.workspace).rooms);
 });
 
 test('a device that skipped a kind of record reads it after an update', async () => {

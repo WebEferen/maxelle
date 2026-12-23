@@ -291,6 +291,8 @@ const cloud = new CloudSync({
     if (replaced) scheduleAssistant();
     return replaced;
   },
+  lively: () => Date.now() - answeredAt < 10 * 60_000,
+  synced: () => void answerAsks().catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
@@ -1042,7 +1044,13 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
     if (ui.errors.has(roomId)) return;
   }
 }
-async function requestReply(roomId: string, agentId: string, recallId = '', unattended = false) {
+async function requestReply(
+  roomId: string,
+  agentId: string,
+  recallId = '',
+  from: 'here' | 'schedule' | 'phone' = 'here',
+) {
+  const unattended = from === 'schedule';
   if (ui.busy.has(roomId)) return;
   const room = store.current.rooms.find((r) => r.id === roomId);
   const agent = agentById(agentId);
@@ -1136,12 +1144,13 @@ async function requestReply(roomId: string, agentId: string, recallId = '', unat
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits) next = core.acceptAutomation(next, roomId, id);
       }
-      if (linked.connect && !unattended) next = core.setConnect(next, roomId, id, linked.connect);
+      if (linked.connect && from === 'here')
+        next = core.setConnect(next, roomId, id, linked.connect);
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
-    if (linked.connect && !unattended) connects.start(roomId, id, linked.connect);
+    if (linked.connect && from === 'here') connects.start(roomId, id, linked.connect);
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
@@ -1260,7 +1269,7 @@ async function runAutomation(id: string, scheduled: boolean) {
     )
       await runControl(roomId, item.agentId, task);
     else {
-      await requestReply(roomId, item.agentId, '', true);
+      await requestReply(roomId, item.agentId, '', 'schedule');
       const last = store.current.rooms.find((entry) => entry.id === roomId)?.messages.at(-1);
       const asked = last?.control?.state === 'asked' && last.control.target === 'browser';
       if (item.web && core.controlTargets(store.current).includes('browser'))
@@ -1293,6 +1302,43 @@ async function checkAutomations() {
     console.warn('Automations:', messageText(err));
   } finally {
     checkingAutomations = false;
+  }
+}
+const answering = new Set<string>();
+let answeredAt = 0;
+/** Questions from the phone. Only words come back: control of this computer waits for a click here. */
+async function answerAsks() {
+  const device = cloud.view.device;
+  if (!native || !device || store.conflicted) return;
+  if (core.asksWait(store.current)) {
+    await store.update(
+      (now) => core.claimAsks(now, device),
+      () => {},
+    );
+    // Answered after this sync, when no other computer turned out to be first.
+    return cloud.run(false);
+  }
+  for (const { roomId, messageId, agentIds } of core.claimedAsks(store.current, device.id)) {
+    if (answering.has(messageId) || ui.busy.has(roomId)) continue;
+    answering.add(messageId);
+    answeredAt = Date.now();
+    let error: string | undefined;
+    try {
+      for (const agentId of agentIds) {
+        await requestReply(roomId, agentId, '', 'phone');
+        error = ui.errors.get(roomId);
+        if (error) break;
+      }
+    } catch (err) {
+      error = messageText(err);
+    }
+    await store.update(
+      (now) => core.endAsk(now, messageId, error),
+      () => {},
+    );
+    answering.delete(messageId);
+    answeredAt = Date.now();
+    await cloud.run(false);
   }
 }
 async function automationAction(action: string, id: string) {
@@ -2260,7 +2306,14 @@ async function init() {
   await installThreads(threadContext(), onNotificationOpened);
   if (native) {
     updates.start();
-    void cloud.start();
+    void cloud.start().then(() => {
+      const { device } = cloud.view;
+      if (device)
+        return store.update(
+          (now) => core.interruptAsks(now, device.id),
+          () => {},
+        );
+    });
     window.addEventListener('focus', () => cloud.returned());
   }
   await onFocus({

@@ -25,6 +25,8 @@ function setup(patch: Partial<CloudHost> = {}) {
       },
       changed: () => {},
       visible: () => true,
+      lively: () => false,
+      synced: () => {},
       ...patch,
     },
     later,
@@ -67,4 +69,23 @@ test('nothing is sent while signed out', async () => {
   sync.view = { ...sync.view, state: 'off' };
   await sync.run(true);
   assert.equal(box.syncs, 0);
+});
+
+test('only a finished exchange is announced, and another one may start from there', async () => {
+  let works = false;
+  let announced = 0;
+  const { sync, box } = setup({
+    sync: () => (works ? Promise.resolve({ ticket: 't' }) : Promise.reject(new Error('offline'))),
+    synced: () => {
+      if (++announced === 1) void sync.run(false);
+    },
+  });
+  await sync.run(false);
+  assert.equal(announced, 0);
+  works = true;
+  await sync.run(false);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(announced, 2);
+  assert.equal(box.kept.length, 2);
+  await sync.act('leave');
 });
