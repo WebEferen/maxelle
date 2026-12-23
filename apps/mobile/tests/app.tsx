@@ -15,6 +15,7 @@ import AutomationForm from '../src/app/automation';
 import Automations from '../src/app/automations';
 import Chat from '../src/app/chat/[id]';
 import Clash from '../src/app/clash';
+import Mind from '../src/app/mind';
 import Settings from '../src/app/settings';
 import Welcome from '../src/app/welcome';
 
@@ -46,6 +47,7 @@ export async function open(services: Services, path = '/') {
       automation: AutomationForm,
       automations: Automations,
       clash: Clash,
+      mind: Mind,
       settings: Settings,
       welcome: Welcome,
     },

@@ -140,6 +140,7 @@ describe('accessibility', () => {
     '/team',
     '/settings',
     '/clash',
+    '/mind',
     '/add',
     '/welcome',
   ])('%s: everything to press has a name and is tall enough', async (path) => {

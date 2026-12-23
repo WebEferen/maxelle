@@ -16,6 +16,7 @@ export function Screen({
   footer,
   tabbed = false,
   dense = false,
+  onScroll,
   children,
 }: {
   title?: string;
@@ -26,6 +27,8 @@ export function Screen({
   tabbed?: boolean;
   /** Less air, for a screen that should fit without scrolling. */
   dense?: boolean;
+  /** How far the body is scrolled, in points. */
+  onScroll?: (y: number) => void;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
@@ -78,6 +81,8 @@ export function Screen({
           ]}
           scrollIndicatorInsets={{ bottom: under + (footer ? footerHeight : 0) }}
           keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={100}
+          onScroll={onScroll && (({ nativeEvent }) => onScroll(nativeEvent.contentOffset.y))}
         >
           {children}
         </ScrollView>
