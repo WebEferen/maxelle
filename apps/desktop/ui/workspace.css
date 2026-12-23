@@ -116,16 +116,17 @@ textarea {
 }
 /* The plan shows as a breath of its colour on the glass. */
 .workspace-dock[data-plan='premium'] {
-  --plan: 255 178 138;
+  --plan: 104 166 255;
 }
 .workspace-dock[data-plan='ultimate'] {
-  --plan: 178 176 255;
+  --plan: 168 122 255;
 }
 .workspace-dock:is([data-plan='premium'], [data-plan='ultimate'])::before {
   background:
     radial-gradient(ellipse 120% 30% at 20% 0%, rgb(var(--plan) / 0.2), transparent 78%),
-    radial-gradient(ellipse 120% 26% at 80% 100%, rgb(var(--plan) / 0.11), transparent 78%);
-  box-shadow: inset 0 0 0 1px rgb(var(--plan) / 0.13);
+    radial-gradient(ellipse 120% 26% at 80% 100%, rgb(var(--plan) / 0.18), transparent 78%),
+    linear-gradient(rgb(var(--plan) / 0.07), rgb(var(--plan) / 0.07));
+  box-shadow: inset 0 0 0 1px rgb(var(--plan) / 0.2);
 }
 .dock-brand,
 .dock-link {
