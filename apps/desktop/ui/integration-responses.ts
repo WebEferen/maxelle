@@ -47,7 +47,8 @@ function installedIntegration(value: unknown): value is InstalledIntegration {
     typeof value.provider === 'string' &&
     typeof value.url === 'string' &&
     typeof value.hasToken === 'boolean' &&
-    (value.webhookPath === null || typeof value.webhookPath === 'string')
+    (value.webhookPath === null || typeof value.webhookPath === 'string') &&
+    (value.webhookUrl === undefined || typeof value.webhookUrl === 'string')
   );
 }
 

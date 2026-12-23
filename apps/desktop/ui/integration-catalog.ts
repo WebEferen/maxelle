@@ -135,17 +135,22 @@ export function connectorMark(entry: ConnectorCatalogEntry | undefined): string 
     : icon('webhook');
 }
 
-export function webhookSteps(kind: InstalledIntegration['kind'], route: string): string[] {
+export function webhookSteps({ kind, webhookUrl, webhookPath }: InstalledIntegration): string[] {
+  const reach = webhookUrl
+    ? []
+    : [
+        `Sign in to Maxelle in Settings and this webhook gets a public address. Or point one of your own at the route ${webhookPath ?? ''} on this computer.`,
+      ];
   return kind === 'github-webhook'
     ? [
-        'Point a public HTTPS address at the route ' + route + ' on this computer.',
+        ...reach,
         'In your repository open Settings, Webhooks, Add webhook.',
-        'Set Payload URL to that public address and Content type to application/json.',
+        `Paste ${webhookUrl ? 'the address below' : 'that address'} into Payload URL and set Content type to application/json.`,
         'Paste the signing secret below into Secret, then pick the events, for example Issues.',
       ]
     : [
-        'Point a public HTTPS address at the route ' + route + ' on this computer.',
-        'Configure the sender to deliver to that address.',
+        ...reach,
+        `Configure the sender to deliver to ${webhookUrl ? 'the address below' : 'that address'}.`,
         'Sign deliveries with the secret below, in the format the sender and Maxelle share.',
       ];
 }

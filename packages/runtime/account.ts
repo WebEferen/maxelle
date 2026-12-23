@@ -17,6 +17,8 @@ import {
 } from '../sync/engine.js';
 import { planOf, type Plan } from '../sync/plan.js';
 import { sendParcel } from '../sync/parcel.js';
+import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
+import { hookLimits, type HookDelivery, type HookMail } from '../sync/hooks.js';
 import { createCode, openKeys } from '../sync/seal.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -83,6 +85,7 @@ export function createAccount({
   durable,
   callback,
   files,
+  hooks,
   openPage = openInBrowser,
   request = fetch,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & { status(): AccountState } {
@@ -262,6 +265,58 @@ export function createAccount({
     write('alerts', mark);
   }
 
+  /** Hard to guess, and nobody can tell from it whose computer it is. */
+  function boxOf(secret: JsonWebKey, id: string, mark: string): string {
+    return createHash('sha256')
+      .update(['maxelle/hook', secret.d, id, mark].join('\n'))
+      .digest('base64url');
+  }
+
+  let boxed = '';
+  /** Takes what other services left, and says which addresses this computer has. */
+  async function tendHooks(): Promise<void> {
+    const code = read<string>('code');
+    const here = device();
+    const wanted = hooks.list().slice(0, hookLimits.boxes);
+    // Nothing to ask for, and the service already knows.
+    if (!code || !here || (!wanted.length && !read('hooks'))) return;
+    const { proof } = await openKeys(code);
+    let mine = read<EnvelopeKeys>('hooks');
+    if (!mine) write('hooks', (mine = await envelopeKeys()));
+    const { secret, open } = mine;
+    const boxes = new Map(wanted.map(({ id, mark }) => [boxOf(secret, id, mark), id]));
+    let got: string[] = [];
+    // Each round confirms the one before, so a crash in between brings the same events again.
+    for (let round = 0; round < 5; round++) {
+      const { mail } = (await call('POST', '/api/hooks', {
+        proof,
+        device: here.id,
+        open,
+        boxes: [...boxes.keys()],
+        got,
+      })) as { mail: HookMail[] };
+      boxed = [...boxes.keys()].join();
+      if (!mail.length) break;
+      got = [];
+      for (const { id, box, sealed } of mail) {
+        const hook = boxes.get(box);
+        const delivery = await openEnvelope(secret, box, sealed).catch(() => undefined);
+        try {
+          if (hook && delivery) {
+            const { headers, body } = delivery as HookDelivery;
+            await hooks.receive(hook, headers, Buffer.from(body, 'base64url'));
+          }
+        } catch (reason) {
+          // A wrong signature stays wrong. Anything else is tried again.
+          if (!(reason instanceof ApiError)) continue;
+        }
+        got.push(id);
+      }
+      if (!got.length) break;
+    }
+    if (!wanted.length) drop('hooks');
+  }
+
   const steps: Record<string, (body: JsonObject) => unknown> = {
     'sign-in'() {
       if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
@@ -372,6 +427,7 @@ export function createAccount({
         pending = undefined;
         // The data is safe already. Reminders for the phone go again with the next change.
         await planAlerts(workspace).catch(() => {});
+        await tendHooks().catch(() => {});
       }
       return { ok: true };
     },
@@ -398,7 +454,8 @@ export function createAccount({
       error = '';
       forgetCopy();
       planChecked = 0;
-      drop('session', 'owner', 'plan');
+      boxed = '';
+      drop('session', 'owner', 'plan', 'hooks');
       if (saved)
         await request(cloud.issuer + '/oauth/token/revoke', {
           method: 'POST',
@@ -415,6 +472,13 @@ export function createAccount({
 
   return {
     status,
+    tendHooks: () => tendHooks().catch(() => {}),
+    hookAddress(id, mark) {
+      const mine = read('code') ? read<EnvelopeKeys>('hooks') : undefined;
+      const box = mine && boxOf(mine.secret, id, mark);
+      // Before the service knows the address, a delivery there would be lost.
+      return box && boxed.includes(box) ? `${cloud.origin}/hooks/${box}` : undefined;
+    },
     async act(step: string, body: JsonObject): Promise<unknown> {
       if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
       return steps[step]!(body);

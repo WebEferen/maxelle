@@ -149,6 +149,8 @@ export interface IntegrationRecord {
 export interface InstalledIntegration extends Omit<IntegrationRecord, 'nonce'> {
   hasToken: boolean;
   webhookPath: string | null;
+  /** Where other services reach this webhook, when the person is signed in to Maxelle. */
+  webhookUrl?: string;
 }
 export interface InstallResult {
   integration: InstalledIntegration;

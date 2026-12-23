@@ -1,10 +1,17 @@
-import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
   isObject,
   type JsonObject,
   type ConnectorDefinition,
   type ConnectorGateway,
+  type InstalledIntegration,
 } from './contracts.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -41,6 +48,13 @@ export interface AccountParts {
   durable: boolean;
   callback: () => string;
   files?: FileStore | undefined;
+  hooks: HookParts;
+}
+/** Webhooks that arrive through maxelle.ai while no address of this computer is public. */
+export interface HookParts {
+  /** Changes when a webhook is removed and added again, so its old address stops working. */
+  list(): { id: string; mark: string }[];
+  receive(id: string, headers: Record<string, string>, raw: Buffer): Promise<void>;
 }
 /** The person's own Maxelle account. */
 export interface PersonalAccount {
@@ -48,6 +62,10 @@ export interface PersonalAccount {
   act(step: string, body: JsonObject): Promise<unknown>;
   /** False when the sign-in belongs to a connection and not to this account. */
   finish(query: URLSearchParams): Promise<boolean>;
+  /** Tells maxelle.ai about new and removed webhooks, and takes what waits there. */
+  tendHooks(): Promise<void>;
+  /** The public address of a webhook, once this computer is signed in. */
+  hookAddress(id: string, mark: string): string | undefined;
 }
 export interface ServerOptions {
   control?: ControlEndpoints;
@@ -194,7 +212,54 @@ export async function startServer({
     durable: vaultKey?.length === 32,
     callback,
     files,
+    hooks: {
+      list: () =>
+        store
+          .list()
+          .filter(({ kind }) => kind !== 'mcp')
+          .map(({ id }) => ({ id, mark: store.get(id).nonce })),
+      async receive(id, headers, raw) {
+        await deliver(id, headers, raw);
+      },
+    },
   });
+  const present = (record: InstalledIntegration): InstalledIntegration => {
+    if (record.kind === 'mcp') return record;
+    const webhookUrl = personal?.hookAddress(record.id, store.get(record.id).nonce);
+    return webhookUrl ? { ...record, webhookUrl } : record;
+  };
+  /** One way in for every delivery. The connector checks the signature before anything is kept. */
+  async function deliver(id: string, headers: IncomingHttpHeaders, raw: Buffer): Promise<boolean> {
+    const source = store.get(id);
+    const driver = registry.get(source.provider);
+    if (!driver || driver.kind === 'mcp' || source.kind === 'mcp')
+      throw new ApiError(404, 'Webhook does not exist.');
+    const delivery: unknown = await driver.verifyAndNormalize({
+      raw,
+      headers,
+      signingSecret: store.signingSecret(source),
+    });
+    if (!isObject(delivery) || !isObject(delivery.details))
+      throw new ApiError(400, 'Invalid normalized event.');
+    const { deliveryId, details } = delivery;
+    if (
+      typeof deliveryId !== 'string' ||
+      !deliveryId ||
+      deliveryId.length > 100 ||
+      typeof details?.summary !== 'string' ||
+      typeof details.type !== 'string' ||
+      (details.action !== undefined && typeof details.action !== 'string') ||
+      (details.repository !== undefined && typeof details.repository !== 'string') ||
+      JSON.stringify(details).length > 4096
+    )
+      throw new ApiError(400, 'Invalid normalized event.');
+    return store.receive(source, deliveryId, raw, {
+      type: details.type,
+      summary: details.summary,
+      action: details.action ?? '',
+      repository: details.repository ?? '',
+    });
+  }
   const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, { text: string; thought: string }>();
@@ -220,36 +285,10 @@ export async function startServer({
         }
         const ingress = /^\/hooks\/([a-z0-9][a-z0-9_-]{0,62})$/.exec(path);
         if (ingress?.[1] && req.method === 'POST') {
-          const source = store.get(ingress[1]);
-          const driver = registry.get(source.provider);
-          if (!driver || driver.kind === 'mcp' || source.kind === 'mcp')
-            throw new ApiError(404, 'Webhook does not exist.');
+          // An unknown address answers before the body is read.
+          store.get(ingress[1]);
           const raw = await readBody(req, 1024 * 1024);
-          const delivery: unknown = await driver.verifyAndNormalize({
-            raw,
-            headers: req.headers,
-            signingSecret: store.signingSecret(source),
-          });
-          if (!isObject(delivery) || !isObject(delivery.details))
-            throw new ApiError(400, 'Invalid normalized event.');
-          const { deliveryId, details } = delivery;
-          if (
-            typeof deliveryId !== 'string' ||
-            !deliveryId ||
-            deliveryId.length > 100 ||
-            typeof details?.summary !== 'string' ||
-            typeof details.type !== 'string' ||
-            (details.action !== undefined && typeof details.action !== 'string') ||
-            (details.repository !== undefined && typeof details.repository !== 'string') ||
-            JSON.stringify(details).length > 4096
-          )
-            throw new ApiError(400, 'Invalid normalized event.');
-          const accepted = store.receive(source, deliveryId, raw, {
-            type: details.type,
-            summary: details.summary,
-            action: details.action ?? '',
-            repository: details.repository ?? '',
-          });
+          const accepted = await deliver(ingress[1], req.headers, raw);
           return send(res, accepted ? 202 : 200, { accepted });
         }
         if (
@@ -260,11 +299,17 @@ export async function startServer({
         if (!eq(req.headers.authorization ?? '', `Bearer ${store.controlToken}`))
           throw new ApiError(401, 'Local authorization required.');
         if (path === '/v1/integrations' && req.method === 'GET')
-          return send(res, 200, { integrations: store.list(), catalog: registry.catalog });
+          return send(res, 200, {
+            integrations: store.list().map(present),
+            catalog: registry.catalog,
+          });
         if (path === '/v1/inbox' && req.method === 'GET')
           return send(res, 200, { events: store.inbox() });
-        if (path === '/v1/integrations' && req.method === 'POST')
-          return send(res, 200, store.install(asObject(await readBody(req, 65536))));
+        if (path === '/v1/integrations' && req.method === 'POST') {
+          const made = store.install(asObject(await readBody(req, 65536)));
+          if (made.integration.kind !== 'mcp') await personal?.tendHooks();
+          return send(res, 200, { ...made, integration: present(made.integration) });
+        }
         if (path === '/v1/models/reply' && req.method === 'POST') {
           if (typeof modelReply !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
@@ -375,7 +420,9 @@ export async function startServer({
         if (!route?.[1]) throw new ApiError(404, 'Unknown local endpoint.');
         const [, id, operation] = route;
         if (req.method === 'DELETE' && !operation) {
+          const { kind } = store.get(id);
           store.remove(id);
+          if (kind !== 'mcp') void personal?.tendHooks();
           return send(res, 200, { removed: true });
         }
         if (
@@ -397,7 +444,7 @@ export async function startServer({
             ok: !!last,
             detail: last
               ? `Signed delivery received at ${last.receivedAt}.`
-              : 'Waiting for a signed delivery. Configure your HTTPS ingress and send a test event.',
+              : 'Waiting for a signed delivery. Add the address at the sender and send a test event.',
           });
         }
         const manifest = mcpManifest(registry, source.provider);
