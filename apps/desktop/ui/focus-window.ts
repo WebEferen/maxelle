@@ -119,13 +119,18 @@ async function peek(): Promise<void> {
   draw();
 }
 
+function headLabel(count: number): string {
+  const name = open ? 'Close the bar' : count ? `Maxelle, ${count} new` : 'Maxelle';
+  return state.recording ? name + ', recording a meeting' : name;
+}
+
 async function setOpen(next: boolean, focus = true): Promise<void> {
   if (next === open) return;
   open = next;
   clearTimeout(closing);
   helper.removeAttribute('data-closing');
   head.setAttribute('aria-expanded', String(open));
-  head.setAttribute('aria-label', open ? 'Close the bar' : 'Maxelle');
+  head.setAttribute('aria-label', headLabel(0));
   bar.inert = !open;
   clearTimeout(peekTimer);
   peeking = false;
@@ -192,7 +197,8 @@ function draw(): void {
   const count = open ? 0 : state.news.length;
   badge.hidden = !count;
   badge.textContent = count > 9 ? '9+' : String(count);
-  if (!open) head.setAttribute('aria-label', count ? `Maxelle, ${count} new` : 'Maxelle');
+  head.setAttribute('aria-label', headLabel(count));
+  helper.toggleAttribute('data-recording', !!state.recording);
   news.hidden = !listed.length;
   news.innerHTML = listed
     .map(

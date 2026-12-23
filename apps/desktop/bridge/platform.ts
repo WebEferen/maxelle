@@ -1,10 +1,12 @@
 import {
   decodeItems,
+  decodeLines,
   efforts,
   parseSteps,
   parseWorkspace,
   type Device,
   type Effort,
+  type MeetingLine,
   type MessageStep,
   type WorkItem,
   type Workspace,
@@ -585,6 +587,8 @@ export interface FocusState {
   computer: boolean;
   language: string;
   hasKey: boolean;
+  /** A meeting is being recorded. */
+  recording?: boolean;
   /** What happened out of sight since the person last looked. `own` is the reply shown here. */
   news: { id: string; title: string; body: string; own: boolean }[];
 }
@@ -748,6 +752,63 @@ export async function webViewPicture(width: number): Promise<string> {
   return typeof value === 'string' ? value : '';
 }
 export const webViewForget = (): Promise<void> => callVoid('web_view_forget');
+
+export interface MeetingStatus {
+  id: string;
+  phase: 'recording' | 'paused' | 'finishing' | 'done';
+  seconds: number;
+  /** The number of the newest line. */
+  last: number;
+  /** Seconds of speech that still wait to be written down. */
+  behind: number;
+  /** Seconds since anybody was heard. */
+  quiet: number;
+  you: MeetingHeard;
+  others: MeetingHeard;
+  trouble: boolean;
+}
+export type MeetingHeard = 'ok' | 'silent' | 'missing';
+function meetingStatus(value: unknown): MeetingStatus {
+  if (!record(value) || typeof value.id !== 'string') return unexpected('meeting status');
+  const phase = (['recording', 'paused', 'finishing', 'done'] as const).find(
+    (entry) => entry === value.phase,
+  );
+  const number = (name: string) => {
+    const found = value[name];
+    return integer(found, 0) ? found : unexpected('meeting status');
+  };
+  const heard = (name: string): MeetingHeard =>
+    value[name] === 'ok' || value[name] === 'silent' ? value[name] : 'missing';
+  if (!phase) return unexpected('meeting status');
+  return {
+    id: value.id,
+    phase,
+    seconds: number('seconds'),
+    last: number('last'),
+    behind: number('behind'),
+    quiet: number('quiet'),
+    you: heard('you'),
+    others: heard('others'),
+    trouble: value.trouble === true,
+  };
+}
+export const meetingStart = async (id: string, language: string): Promise<MeetingStatus> =>
+  meetingStatus(await call('meeting_start', { id, language }));
+export const meetingPause = async (id: string): Promise<MeetingStatus> =>
+  meetingStatus(await call('meeting_pause', { id }));
+export const meetingResume = async (id: string): Promise<MeetingStatus> =>
+  meetingStatus(await call('meeting_resume', { id }));
+export const meetingStop = async (id: string): Promise<MeetingStatus> =>
+  meetingStatus(await call('meeting_stop', { id }));
+/** Without an id, the meeting that is being recorded or written down, if any. */
+export async function meetingState(id?: string): Promise<MeetingStatus | null> {
+  const value = await call('meeting_state', { id: id ?? null });
+  return value === null || value === undefined ? null : meetingStatus(value);
+}
+export async function meetingLines(id: string, after: number): Promise<MeetingLine[]> {
+  return decodeLines(await call('meeting_lines', { id, after }));
+}
+export const meetingForget = (id: string): Promise<void> => callVoid('meeting_forget', { id });
 
 /** A file pasted into the bar of Focus mode, base64. */
 export interface FocusFile {

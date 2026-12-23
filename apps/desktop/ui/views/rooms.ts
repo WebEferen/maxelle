@@ -2,6 +2,7 @@ import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
 import { connectCard } from './connect-card.js';
 import { planCard } from './plan-card.js';
+import { meetingCard } from './meeting.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
 import { controlCard, liveControl, workStrip } from './control-card.js';
@@ -420,6 +421,7 @@ export function thread(s: Workspace, room: Room, { connects, look, questions, si
         planCard(s, m) +
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
+        meetingCard(m) +
         actCard(m, questions.get(m.id)) +
         recallCard(s, m) +
         controlCard(s, m) +

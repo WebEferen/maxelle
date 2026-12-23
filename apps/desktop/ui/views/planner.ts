@@ -11,6 +11,7 @@ import {
   input,
   field,
 } from '@maxelle/design-system';
+import { eventLink } from '../meeting-actions.js';
 import { dateKey, localDate, shiftDay, prettyDate, instantInput } from '../view-helpers.js';
 import { emptyDay, emptyTasks } from './empty.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
@@ -159,7 +160,11 @@ function dayView(s: Workspace, day: string) {
           : 'Task deadline';
       const duration =
         event && 'end' in record ? `<span class="plan-end">${e(record.end)}</span>` : '';
-      return `<li data-motion="${kind}:${e(id)}:${day}"><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button></li>`;
+      const take =
+        event && 'start' in record && eventLink(record)
+          ? btn('meeting-event', 'Take notes', { id, className: 'studio-text meet-take' })
+          : '';
+      return `<li data-motion="${kind}:${e(id)}:${day}"><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button>${take}</li>`;
     })
     .join('');
   const nav = (delta: number, label: string, art: 'left' | 'right') =>
@@ -322,6 +327,18 @@ export function editorDialog(
     field(task ? 'Time' : 'From', timeBox(task ? 'time' : 'start', task ? r.time : r.start)) +
     (task ? '' : field('To', timeBox('end', r.end))) +
     '</div>' +
+    (task
+      ? ''
+      : field(
+          'Meeting link',
+          input({
+            type: 'url',
+            name: 'link',
+            value: r.link || '',
+            attrs: { autocomplete: 'off', maxlength: 1024, placeholder: 'Meet, Zoom or Teams' },
+          }),
+        )) +
+    (!task && record?.id ? button('meeting-event', 'Take notes', record.id, 'text-button') : '') +
     (!task && !record
       ? selectField('Repeat', {
           name: 'repeat',

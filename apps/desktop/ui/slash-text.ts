@@ -24,6 +24,11 @@ const actions: (Omit<Choice, 'art'> & { words: string })[] = [
   { title: 'Memory', detail: 'What your agents remember', command: 'open-memory' },
   { title: 'Save as note', detail: 'Keep the draft without a reply', command: 'keep-note' },
   { title: 'Create task', detail: 'Turn the draft into a task', command: 'composer-task' },
+  {
+    title: 'Take notes of a meeting',
+    detail: 'Write down a call on this computer',
+    command: 'meeting-new',
+  },
 ].map((item) => ({ ...item, words: item.title }));
 
 /** Control first, then integrations, then their tools, then what the "+" menu offers. */

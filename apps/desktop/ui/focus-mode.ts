@@ -34,6 +34,7 @@ export interface FocusHost {
   draft(roomId: string): string;
   computer(): boolean;
   hasKey(): boolean;
+  recording?(): boolean;
   /** Starts or continues the conversation and returns when the reply is there. */
   say(roomId: string, text: string, files: readonly FocusFile[]): Promise<string>;
   push(state: FocusState): Promise<void>;
@@ -123,6 +124,7 @@ export class FocusMode {
       computer: host.computer(),
       language: settings.dictation ?? '',
       hasKey: host.hasKey(),
+      ...(host.recording?.() ? { recording: true } : {}),
       news: this.#news,
     };
   }

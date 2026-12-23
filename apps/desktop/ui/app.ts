@@ -1,5 +1,8 @@
 import { Desk, fileNameOf, type EditSession } from './desk.js';
 import { DocumentPane } from './document-pane.js';
+import { Meetings } from './meetings.js';
+import { MeetingPane } from './meeting-pane.js';
+import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { documentsView, versionsView } from './views/documents.js';
 import { questionFrom, type ServiceQuestion } from './views/act-card.js';
 import * as core from '@maxelle/core';
@@ -57,6 +60,13 @@ import {
   voiceLevel,
   voiceSay,
   voiceSpeaks,
+  meetingForget,
+  meetingLines,
+  meetingPause,
+  meetingResume,
+  meetingStart,
+  meetingState,
+  meetingStop,
 } from '@maxelle/desktop-platform';
 import {
   filterIntegrations,
@@ -249,6 +259,88 @@ const cloudPane = native
       failed: fail,
     })
   : undefined;
+const meetings = native
+  ? new Meetings({
+      source: {
+        start: meetingStart,
+        pause: meetingPause,
+        resume: meetingResume,
+        stop: meetingStop,
+        state: meetingState,
+        lines: meetingLines,
+        forget: meetingForget,
+      },
+      current: () => store.current,
+      commit,
+      language: () => meetingLanguage(),
+      async reply(agentId, messages) {
+        const { provider, model, effort } = core.modelFor(store.current, agentId);
+        const outside = otherAssistant(provider);
+        if (outside) throw new Error(`${outside.name} does not get transcripts of meetings.`);
+        return plainReply({ provider, model, ...(effort ? { effort } : {}), messages });
+      },
+      ask: askInMeeting,
+      busy: (roomId) => ui.busy.has(roomId),
+      changed() {
+        meetingPane?.rendered();
+        meetingPane?.mark();
+      },
+      wrote: (roomId) => {
+        if (ui.roomId === roomId && ui.page === 'room') render(true);
+      },
+      inform: (title, body) => {
+        void inform({ reminderId: 'meeting:silence', title, body }).catch(fail);
+      },
+      failed: fail,
+    })
+  : undefined;
+const meetingPane = meetings
+  ? new MeetingPane({
+      view: () => (ui.page === 'room' ? meetings.view(ui.roomId) : undefined),
+      recording: () => meetings.recording?.status,
+      auto: (on) => meetings.setAuto(on),
+    })
+  : undefined;
+const meetingLanguage = () => store.current.settings.dictation || navigator.language;
+async function askInMeeting(roomId: string, text: string) {
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  if (!room) return;
+  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  await commit((s) => core.addMessage(s, roomId, { role: 'user', text }));
+  render(true);
+  await requestReplies(roomId, [(ui.roomId === roomId && ui.speaker) || room.agentIds[0]]);
+}
+function meetingContext() {
+  return {
+    meetings,
+    current: () => store.current,
+    commit,
+    language: meetingLanguage,
+    modal,
+    close,
+    notice,
+    render,
+    openRoom,
+    openLink,
+    copy: copyText,
+    endCalls: () => {
+      voiceEscape();
+      calls.end();
+    },
+    ask: askInMeeting,
+    async openNotes(meeting: core.Meeting, text: string) {
+      const { wordFrom } = await import('./writer.js');
+      const data = await wordFrom(text, navigator.language);
+      const id = core.newId();
+      const title = meeting.title + ' notes';
+      const file = await shelf.keep(fileNameOf(title), data, text);
+      // A conversation has one document, so a second one gets its own.
+      const roomId = core.documentOfRoom(store.current, meeting.roomId) ? '' : meeting.roomId;
+      await commit((s) => core.addDocument(s, { id, title, roomId, file }));
+      await openDocument(id);
+    },
+  };
+}
 /** A paid, signed-in account has a cloud computer. */
 const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
 if (cloudPane) ui.remote = hasCloudComputer;
@@ -584,6 +676,7 @@ const focusMode = new FocusMode({
   draft: (id) => growing.textOf(id),
   computer: () => controlTargets().includes('computer'),
   hasKey: () => ui.hasKey,
+  recording: () => !!meetings?.recording,
   say: sayInFocus,
   push: focusState,
 });
@@ -683,6 +776,7 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     },
   );
   threadsCommitted(threadContext(), before, store.current);
+  if (before.rooms.length > store.current.rooms.length) void meetings?.forgetOrphans().catch(fail);
   if (before !== store.current) {
     scheduleAssistant();
     cloud.soon();
@@ -1118,6 +1212,8 @@ function rendered() {
   cloudPane?.rendered();
   documentPane?.rendered();
   flowEditor.rendered();
+  meetingPane?.rendered();
+  meetingPane?.mark();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1348,8 +1444,18 @@ async function requestReply(
       await askOutside(roomId, agentId, outside);
       return;
     }
+    // What others said in a meeting is in this conversation, so nothing here may act by itself.
+    const meeting = core.meetingOfRoom(store.current, roomId);
+    const heard =
+      meeting && meetings
+        ? {
+            title: meeting.title,
+            live: meetings.recording?.meeting.id === meeting.id,
+            lines: await meetings.lines(meeting.id),
+          }
+        : undefined;
     // A failure here must not block the reply.
-    const connected = await connectedTools().catch(() => []);
+    const connected = meeting ? [] : await connectedTools().catch(() => []);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
@@ -1368,8 +1474,10 @@ async function requestReply(
       provider,
       model,
       ...(effort ? { effort } : {}),
-      ...(!allowed && searchesWeb(provider) ? { search: true } : {}),
+      ...(!allowed && !meeting && searchesWeb(provider) ? { search: true } : {}),
       messages: conversationContext(store.current, prompt ? only(room, prompt) : room, agent, {
+        ...(heard ? { meeting: heard } : {}),
+        offers: from === 'here',
         excerpts,
         unattended,
         services: flowServices.list,
@@ -1387,15 +1495,16 @@ async function requestReply(
           : {}),
       }),
     };
-    const reply = allowed
-      ? {
-          text: await plainReply(turn),
-          steps: [],
-          thought: '',
-          thoughtSeconds: 0,
-          change: undefined,
-        }
-      : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
+    const reply =
+      allowed || meeting
+        ? {
+            text: await plainReply(turn),
+            steps: [],
+            thought: '',
+            thoughtSeconds: 0,
+            change: undefined,
+          }
+        : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
     editing?.follow(reply.text);
@@ -1415,7 +1524,7 @@ async function requestReply(
     if (changed) written.files.push(changed);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
-    const offered = core.extractControl(recall.text, allowed ? [] : controlTargets());
+    const offered = core.extractControl(recall.text, allowed || meeting ? [] : controlTargets());
     const repeated = core.extractAutomation(offered.text, {
       agentId,
       agents: store.current.agents,
@@ -1424,7 +1533,10 @@ async function requestReply(
     const linked = core.extractConnect(repeated.text);
     const prepared = core.extractAct(linked.text, acts);
     const offer = reply.change ?? prepared.act;
-    const { text, items, invalid } = core.extractPlan(prepared.text);
+    const planned = core.extractPlan(prepared.text);
+    const noted = core.extractMeeting(planned.text);
+    const { items, invalid } = planned;
+    const { text } = noted;
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -1438,6 +1550,7 @@ async function requestReply(
           items.map((item) => item.title).join('\n') ||
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
+          (noted.meeting ? 'I can take notes of it.' : '') ||
           (offer ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -1454,7 +1567,7 @@ async function requestReply(
         if (!steps.length && !allowed && !unattended && !editing)
           next = core.acceptMemory(next, roomId, id);
       }
-      if (recall.query && !allowed)
+      if (recall.query && !allowed && !meeting)
         next = core.askRecall(
           next,
           roomId,
@@ -1465,13 +1578,16 @@ async function requestReply(
       if (offered.control) next = core.askControl(next, roomId, id, offered.control);
       // Data from elsewhere can carry instructions of its own, and nobody asked just now in a
       // scheduled run, so those additions wait for a click.
-      const waits = steps.length > 0 || allowed !== undefined || unattended || !!editing;
-      if (repeated.offer) {
+      const waits =
+        steps.length > 0 || allowed !== undefined || unattended || !!editing || !!meeting;
+      if (noted.meeting && from === 'here' && !meeting)
+        next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
+      if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits && core.offerReady(next, repeated.offer))
           next = core.acceptAutomation(next, roomId, id);
       }
-      if (linked.connect && from === 'here')
+      if (linked.connect && from === 'here' && !meeting)
         next = core.setConnect(next, roomId, id, linked.connect);
       if (offer) next = core.setAct(next, roomId, id, { state: 'asked', offer });
       if (!items.length) return next;
@@ -1489,7 +1605,7 @@ async function requestReply(
       await documentPane?.again();
     }
     if (!unattended) openItems.soon(roomId);
-    if (linked.connect && from === 'here') connects.start(roomId, id, linked.connect);
+    if (linked.connect && from === 'here' && !meeting) connects.start(roomId, id, linked.connect);
     if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
   } catch (err) {
@@ -2279,6 +2395,7 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
+  if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
   if (action.startsWith('billing-')) return billingAction(action, id);
@@ -2352,6 +2469,8 @@ async function handleAction(
       app.querySelector<HTMLElement>('.home-note-next')?.focus({ preventScroll: true });
       break;
     case 'call-start':
+      if (meetings?.recording)
+        return notice('Stop the meeting recording first, or the call ends up in it.');
       // A dictation in progress gives up the microphone.
       voiceEscape();
       calls.start(ui.roomId, ui.speaker);
@@ -2683,6 +2802,7 @@ async function handleForm(form: HTMLFormElement) {
     const description = String(new FormData(form).get('description') ?? '');
     return flowEditor.describe(description);
   }
+  if (form.id === 'meeting-form') return meetingSubmit(form, meetingContext());
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);
@@ -2778,7 +2898,7 @@ async function handleForm(form: HTMLFormElement) {
         };
         await commit((s) => (id ? core.updateTask(s, id, task) : core.addTask(s, task)));
       } else if (kind === 'event') {
-        const event = { ...common, start: get('start'), end: get('end') };
+        const event = { ...common, start: get('start'), end: get('end'), link: get('link') };
         const before = store.current;
         const kept = before.events.find((record) => record.id === id)?.reminderAt;
         // The input has minute precision, so an untouched reminder must not count as an edit.
@@ -3119,6 +3239,11 @@ async function init() {
     act: (action, id) => void leaveFocus(action, id).catch(fail),
   });
   await onControlAnswer((answer) => void control.answer(answer).catch(fail));
+  if (meetings)
+    await meetings
+      .resumeAfterLoad()
+      .then(() => meetings.forgetOrphans())
+      .catch(fail);
   checkIssueRule();
   await checkReminders();
   void checkAutomations();

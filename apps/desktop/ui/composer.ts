@@ -60,6 +60,7 @@ export function composer(config: ComposerConfig): string {
         action: 'composer-integration',
         id,
       },
+      { label: 'Take notes of a meeting', icon: icon('mic'), action: 'meeting-new', id },
       { label: 'Save as note', icon: icon('note'), action: 'keep-note', id },
       { label: 'Create task from draft', icon: icon('tasks'), action: 'composer-task', id },
     ],

@@ -8,6 +8,8 @@ import {
   editInstruction,
   fileInstruction,
   learningOn,
+  meetingInstruction,
+  meetingMessage,
   memoryInstruction,
   modelFor,
   modelStaysHere,
@@ -18,6 +20,7 @@ import {
   type ActTarget,
   type Agent,
   type FlowService,
+  type MeetingLine,
   type MemoryNote,
   type Room,
   type Workspace,
@@ -139,6 +142,8 @@ export function conversationContext(
     cloud = false,
     document,
     services,
+    meeting,
+    offers = false,
   }: {
     now?: Date;
     excerpts?: string;
@@ -152,6 +157,10 @@ export function conversationContext(
     services?: readonly FlowService[] | undefined;
     /** The document of this conversation. Its older versions stay out of the history. */
     document?: { title: string; text: string; files: readonly string[] };
+    /** The meeting of this conversation. What others said in it must not be able to act. */
+    meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
+    /** The app can record a meeting when the person asks. */
+    offers?: boolean;
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -166,15 +175,20 @@ export function conversationContext(
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
-    ...(excerpts || task ? [] : [recallInstruction]),
-    ...(excerpts || task || unattended
+    ...(excerpts || task || meeting ? [] : [recallInstruction]),
+    ...(excerpts || task || unattended || meeting
       ? []
       : [automationInstructionFor(services), connectInstruction]),
+    ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
+      ? [meetingInstruction]
+      : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(document ? [editInstruction(document.title)] : []),
-    ...(searches && !task && !excerpts ? [searchInstruction] : []),
-    ...(excerpts || task || !acts.length ? [] : [actInstruction(acts)]),
-    ...(excerpts || task || !targets.length ? [] : [controlInstruction(targets, searches)]),
+    ...(searches && !task && !excerpts && !meeting ? [searchInstruction] : []),
+    ...(excerpts || task || meeting || !acts.length ? [] : [actInstruction(acts)]),
+    ...(excerpts || task || meeting || !targets.length
+      ? []
+      : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
     'User-provided profile: ' + JSON.stringify(workspace.profile),
     ...(notes.length
@@ -192,6 +206,16 @@ export function conversationContext(
   const history = recentMessages(workspace, room, new Set(document?.files));
   const asked = history.findLast(({ role }) => role === 'user');
   if (document && asked) asked.content += '\n\n' + document.text;
+  if (meeting) {
+    const data = meetingMessage(
+      meeting.title,
+      meeting.lines,
+      meeting.live,
+      meeting.live ? 14_000 : 30_000,
+    );
+    if (asked) asked.content += '\n\n' + data;
+    else history.push({ role: 'user', content: data });
+  }
   if (excerpts) history.push({ role: 'user', content: excerpts });
   if (task) history.push({ role: 'user', content: 'Carry this out now: ' + task });
   return [{ role: 'system', content: instruction }, ...history];
