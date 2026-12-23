@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
 import type { Picked } from '../../logic/attachments';
 import { dayLabel } from '../../logic/views';
+import { ActCard } from '../../ui/act-card';
 import { Attached } from '../../ui/attached';
 import { ChatMenu, type ChatPage } from '../../ui/chat-menu';
 import { Composer } from '../../ui/composer';
@@ -267,6 +268,7 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
       {message.files?.map((file) => (
         <FileRow key={file.id} file={file} />
       ))}
+      {message.act ? <ActCard act={message.act} /> : null}
       {plan && plan.state !== 'proposed' ? (
         <Card>
           <T kind="label" accessibilityRole="header">

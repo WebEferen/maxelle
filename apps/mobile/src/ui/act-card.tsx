@@ -1,0 +1,86 @@
+import type { EventOffer, MessageAct } from '@maxelle/core';
+import { StyleSheet, View } from 'react-native';
+import { Card, Line } from './controls';
+import { Icon } from './icon';
+import { T } from './text';
+
+const time = (at: Date) => at.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' });
+function when({ start, end }: EventOffer): string {
+  const [from, to] = [new Date(start), new Date(end)];
+  const day = from.toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' });
+  const last =
+    from.toDateString() === to.toDateString()
+      ? time(to)
+      : to.toLocaleDateString('en', { day: 'numeric', month: 'long' }) + ', ' + time(to);
+  return `${day}, ${time(from)} to ${last}`;
+}
+
+function outcome({ state, verb, error, offer }: MessageAct): string {
+  if (state === 'asked') return 'Waits for your answer on your computer.';
+  if (state === 'working') return 'Started on your computer.';
+  if (state === 'declined') return 'You decided not to use this.';
+  if (state === 'failed')
+    return `${error ?? 'It did not work.'} Check in ${offer.serviceName}, then try again on your computer.`;
+  if (verb === 'event') return 'Added to your calendar.';
+  return verb === 'mail-send' ? 'Sent.' : 'Saved as a draft.';
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  if (!value) return null;
+  return (
+    <View accessible accessibilityLabel={`${label}: ${value}`} style={styles.detail}>
+      <T kind="small" style={styles.name}>
+        {label}
+      </T>
+      <T style={{ flex: 1 }}>{value}</T>
+    </View>
+  );
+}
+
+/** A mail or an event an agent prepared, to read. The answer is given on the computer. */
+export function ActCard({ act }: { act: MessageAct }) {
+  const { offer } = act;
+  const title = offer.kind === 'mail' ? (offer.replyTo ? 'Answer' : 'Mail') : offer.title;
+  return (
+    <Card>
+      <View style={styles.head}>
+        <Icon name={offer.kind === 'mail' ? 'mail' : 'calendar'} size={19} />
+        <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
+          {title}
+        </T>
+        <T kind="small">{offer.serviceName}</T>
+      </View>
+      {offer.kind === 'mail' ? (
+        <>
+          <Detail label="To" value={offer.to.join(', ') || 'Nobody yet'} />
+          <Detail label="Cc" value={offer.cc.join(', ')} />
+          <Detail label="Subject" value={offer.subject || 'No subject'} />
+          <T selectable style={styles.text}>
+            {offer.body}
+          </T>
+        </>
+      ) : (
+        <>
+          <Detail label="When" value={when(offer)} />
+          <Detail label="Where" value={offer.place} />
+          <Detail label="Guests" value={offer.guests.join(', ')} />
+          <Detail label="Notes" value={offer.about} />
+        </>
+      )}
+      <View style={styles.foot}>
+        <Line />
+      </View>
+      <T kind="note" accessibilityLiveRegion="polite">
+        {outcome(act)}
+      </T>
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  detail: { flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingVertical: 2 },
+  name: { width: 56 },
+  text: { marginTop: 8 },
+  foot: { marginTop: 12, marginBottom: 10 },
+});
