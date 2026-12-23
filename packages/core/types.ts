@@ -6,6 +6,7 @@ import type { MindAsk } from './mind-share.js';
 import type { MessageAct } from './act-offer.js';
 import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
+import type { Block } from './flow.js';
 import type { MessagePlan } from './plan.js';
 import type { MessageControl } from './control.js';
 import type { MessageFile } from './files.js';
@@ -177,6 +178,8 @@ export interface Automation {
   since: string;
   /** Synced to every device, done by this one. Nothing means the first computer that sees it. */
   runsOn?: Device;
+  /** Built from blocks. No days then means it runs only when the person runs it. */
+  flow?: Block[];
 }
 export interface Reminder {
   id: string;

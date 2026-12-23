@@ -10,6 +10,7 @@ import { decodeFileAsks } from './file-asks.js';
 import { decodeDocuments } from './documents.js';
 import { decodeMindAsks, decodeMinds } from './mind-share.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
+import { decodeFlow } from './flow.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
 import { decodeProactive } from './decode-proactive.js';
@@ -405,6 +406,7 @@ function scheduled(value: unknown, agents: Set<string>): Automation {
     lastRun: optionalString(v.lastRun, civilDay),
     since: instant(v.since),
     ...(v.runsOn === undefined ? {} : { runsOn: device(v.runsOn) }),
+    ...(v.flow === undefined ? {} : { flow: decodeFlow(v.flow) ?? invalid('automations.flow') }),
   };
 }
 function device(value: unknown): Device {

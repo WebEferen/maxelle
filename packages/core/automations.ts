@@ -1,13 +1,18 @@
+import { allBlocks, decodeFlow, flowProblems, flowSummary, type Block } from './flow.js';
 import { addMessage, createRoom, inviteAgents } from './index.js';
 import type { Automation, Device, Workspace } from './types.js';
 
 export const automationLimit = 40;
 export type AutomationInput = Pick<
   Automation,
-  'id' | 'title' | 'agentId' | 'instruction' | 'days' | 'time' | 'web' | 'browser'
+  'id' | 'title' | 'agentId' | 'instruction' | 'days' | 'time' | 'web' | 'browser' | 'flow'
 >;
 
 const automationsOf = (state: Workspace) => state.automations ?? [];
+const agentIdsOf = (state: Workspace) => new Set(state.agents.map((agent) => agent.id));
+/** Blocks that miss something whatever the connected services are. */
+const unfinished = (state: Workspace, flow: readonly Block[]) =>
+  flowProblems(flow, { agents: agentIdsOf(state) }).size > 0;
 const dayKey = (date: Date) =>
   [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, '0'))
@@ -26,11 +31,12 @@ export function saveAutomation(
   const instruction = input.instruction.trim().slice(0, 4000);
   const days = [...new Set(input.days)].filter((day) => day >= 0 && day <= 6).sort();
   if (!title || !instruction) throw new Error('Give it a name and say what to do.');
-  if (!days.length) throw new Error('Pick at least one day.');
-  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('Pick a time.');
-  if (!state.agents.some((agent) => agent.id === input.agentId)) throw new Error('Pick an agent.');
   const list = automationsOf(state);
   const previous = list.find((item) => item.id === input.id);
+  const flow = input.flow ?? previous?.flow;
+  if (!days.length && !flow) throw new Error('Pick at least one day.');
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('Pick a time.');
+  if (!state.agents.some((agent) => agent.id === input.agentId)) throw new Error('Pick an agent.');
   if (!previous && list.length >= automationLimit)
     throw new Error('There are too many automations. Delete one first.');
   const next: Automation = {
@@ -42,15 +48,100 @@ export function saveAutomation(
     agentId: input.agentId,
     ...(input.web || input.browser ? { web: true } : {}),
     ...(input.browser ? { browser: true } : {}),
-    enabled: previous?.enabled ?? true,
+    enabled: (previous?.enabled ?? true) && !(flow && unfinished(state, flow)),
     roomId: previous?.roomId ?? '',
     lastRun: previous?.lastRun ?? '',
     since: now.toISOString(),
     ...(previous?.runsOn ? { runsOn: previous.runsOn } : {}),
+    ...(flow ? { flow } : {}),
   };
   return {
     ...state,
     automations: previous ? list.map((item) => (item === previous ? next : item)) : [...list, next],
+  };
+}
+
+export interface FlowPatch {
+  title?: string;
+  days?: number[];
+  time?: string;
+  flow?: Block[];
+}
+
+/** An automation with no blocks yet. It stays off until it is finished. */
+export function newFlowAutomation(state: Workspace, id: string, now = new Date()): Workspace {
+  const list = automationsOf(state);
+  if (list.length >= automationLimit)
+    throw new Error('There are too many automations. Delete one first.');
+  const next: Automation = {
+    id,
+    title: 'New automation',
+    agentId: state.agents[0].id,
+    instruction: 'New automation',
+    days: [1, 2, 3, 4, 5],
+    time: '08:00',
+    enabled: false,
+    roomId: '',
+    lastRun: '',
+    since: now.toISOString(),
+    flow: [],
+  };
+  return { ...state, automations: [...list, next] };
+}
+
+/**
+ * Saves a change made in the block editor, also one that turns a plain automation into blocks.
+ * One that is left unfinished is switched off.
+ */
+export function saveFlow(
+  state: Workspace,
+  id: string,
+  patch: FlowPatch,
+  now = new Date(),
+): Workspace {
+  const previous = automationsOf(state).find((item) => item.id === id);
+  if (!previous) throw new Error('This automation no longer exists.');
+  const given =
+    patch.flow ??
+    previous.flow ??
+    ([
+      {
+        id: 'first',
+        type: 'agent',
+        agentId: previous.agentId,
+        instruction: previous.instruction,
+        web: previous.browser ? 'browser' : previous.web ? 'search' : '',
+      },
+    ] satisfies Block[]);
+  const flow = decodeFlow(given);
+  if (!flow) throw new Error('That is too much for one automation. Shorten it or remove a block.');
+  const days = [...new Set(patch.days ?? previous.days)]
+    .filter((day) => day >= 0 && day <= 6)
+    .sort();
+  const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(patch.time ?? '') ? patch.time! : previous.time;
+  const title = patch.title?.trim().slice(0, 80) || previous.title;
+  const agents = agentIdsOf(state);
+  const first = allBlocks(flow).find(
+    (block) => block.type === 'agent' && agents.has(block.agentId),
+  );
+  const kept = { ...previous };
+  delete kept.web;
+  delete kept.browser;
+  const rescheduled = time !== previous.time || days.join() !== previous.days.join();
+  const next: Automation = {
+    ...kept,
+    title,
+    days,
+    time,
+    flow,
+    agentId: first?.type === 'agent' ? first.agentId : previous.agentId,
+    instruction: flowSummary(flow, { agents: state.agents }) || title,
+    enabled: previous.enabled && !unfinished(state, flow),
+    since: rescheduled ? now.toISOString() : previous.since,
+  };
+  return {
+    ...state,
+    automations: automationsOf(state).map((item) => (item === previous ? next : item)),
   };
 }
 
@@ -64,6 +155,9 @@ export function enableAutomation(
   enabled: boolean,
   now = new Date(),
 ): Workspace {
+  const flow = automationsOf(state).find((item) => item.id === id)?.flow;
+  if (enabled && flow && unfinished(state, flow))
+    throw new Error('Finish the marked blocks first.');
   return {
     ...state,
     automations: automationsOf(state).map((item) =>
@@ -138,11 +232,20 @@ export function startAutomation(
   if (!item) throw new Error('This automation no longer exists.');
   const known = state.rooms.find((room) => room.id === item.roomId);
   const target = known?.id ?? roomId;
+  const agents = agentIdsOf(state);
+  const wanted = [
+    ...new Set([
+      item.agentId,
+      ...allBlocks(item.flow ?? []).flatMap((block) =>
+        block.type === 'agent' && agents.has(block.agentId) ? [block.agentId] : [],
+      ),
+    ]),
+  ];
   let next = known
-    ? known.agentIds.includes(item.agentId)
+    ? wanted.every((agentId) => known.agentIds.includes(agentId))
       ? state
-      : inviteAgents(state, target, [item.agentId])
-    : createRoom(state, { id: target, title: item.title, agentIds: [item.agentId] });
+      : inviteAgents(state, target, wanted)
+    : createRoom(state, { id: target, title: item.title, agentIds: wanted });
   next = addMessage(next, target, {
     role: 'user',
     text: item.instruction,
