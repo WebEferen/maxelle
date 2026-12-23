@@ -199,6 +199,33 @@
   width: 14px;
   height: 14px;
 }
+.row-glyph {
+  display: flex;
+  color: var(--jx-ink-muted);
+}
+.row-glyph svg {
+  width: 18px;
+  height: 18px;
+}
+.outside-steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.outside-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.outside-line code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .model-chooser {
   display: grid;
   gap: 12px;

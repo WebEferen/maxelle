@@ -131,7 +131,7 @@ import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
 import { otherAssistant, searchesWeb } from '@maxelle/providers/catalog';
 import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
-import { assistantsSection } from './views/assistants.js';
+import { assistantDialog, assistantsSection } from './views/assistants.js';
 import { movable } from './movable.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
@@ -2904,12 +2904,23 @@ async function handleAction(
       if (draft) await stopAssistantReply(draft);
       return;
     }
+    case 'outside-open': {
+      // WebKit does not focus a clicked button, and the dialog returns to what had the focus.
+      button.focus({ preventScroll: true });
+      const entry = assistants.view?.find(({ assistant }) => assistant.id === id);
+      if (entry) modal(entry.assistant.name, assistantDialog(entry));
+      break;
+    }
     case 'outside-remove':
       await assistants.disconnect(id);
+      render();
+      close();
       notice('Disconnected.');
       break;
     case 'copy-code':
       await copyText(button.parentElement?.querySelector('code')?.textContent ?? '');
+      // The toast lies under an open dialog, so the button says it.
+      if (dialog.open) button.textContent = 'Copied';
       break;
     case 'save-memory':
       await saveToMemory(id);
@@ -3016,6 +3027,7 @@ async function handleAction(
       cloud.soon();
       render();
       notice('API key removed.');
+      focusProvider('openai');
       break;
     case 'close':
       close();
@@ -3027,10 +3039,10 @@ async function connectOutside(form: HTMLFormElement) {
   const assistant = otherAssistant(form.id.slice('outside-'.length));
   if (!assistant) return;
   const data = new FormData(form);
-      focusProvider('openai');
   const key = form.querySelector<HTMLInputElement>('input[name="key"]');
   await assistants.connect(assistant.id, String(data.get('address')), String(data.get('key')));
   if (key) key.value = '';
+  close();
   if (!store.current.agents.some((agent) => agent.model?.provider === assistant.id))
     await commit((s) =>
       core.addAgent(s, {
@@ -3190,8 +3202,11 @@ async function handleForm(form: HTMLFormElement) {
     case 'key-form':
       await saveKey(get('key'));
       form.reset();
+      takesDefault('openai');
       render();
+      close();
       notice('API key saved.');
+      focusProvider('openai');
       break;
   }
 }
@@ -3202,11 +3217,8 @@ function voiceContext(): VoiceContext {
     hasKey: ui.hasKey,
     modal,
     close,
-      takesDefault('openai');
     notice,
-      close();
     render,
-      focusProvider('openai');
     announce: (message) => {
       requiredElement<HTMLElement>('#announce').textContent = message;
     },
@@ -3238,6 +3250,8 @@ document.addEventListener('input', (ev) => {
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
   if (input.id === 'integration-search') return filterIntegrations(app, input.value);
   if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
+  if (input.closest('#model-panel') && input instanceof HTMLInputElement)
+    return modelPanel.typed(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);
   if (input.name !== 'text') return;
@@ -3250,8 +3264,6 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('compositionend', (ev) => {
   if (
-  if (input.closest('#model-panel') && input instanceof HTMLInputElement)
-    return modelPanel.typed(input);
     ev.target instanceof HTMLInputElement &&
     (ev.target.id === 'room-search' || ev.target.id === 'document-search')
   )

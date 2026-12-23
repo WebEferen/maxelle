@@ -65,7 +65,7 @@ Browser control is on by default and computer control is off. Both live in Setti
 
 ## Other assistants
 
-`packages/providers/assistants` holds one driver per assistant for the OpenAI-compatible chat that Hermes Agent and OpenClaw serve. The runtime accepts loopback addresses only, refuses redirects and keeps keys in the vault. A request carries the person's own messages since the last reply and a session id, never a system prompt, memory, files or connector results.
+`packages/providers/assistants` holds one driver per assistant for the OpenAI-compatible chat that Hermes Agent and OpenClaw serve. The runtime accepts loopback addresses only, refuses redirects and keeps keys in the vault. Settings shows whether a connected one answers, and that check sends no key. A request carries the person's own messages since the last reply and a session id, never a system prompt, memory, files or connector results.
 
 A reply is untrusted. It is stored in `Message.outside`, apart from `Message.text`, and only the screen reads it. Prompts, recall, memory, plans, offers, automations and control all work from `text`. The assistant itself still has whatever tools and permissions its owner gave it.
 
