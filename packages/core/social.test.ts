@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeOffer, extractAct } from './act-offer.js';
+import { agentTemplate } from './agent-templates.js';
+import { addAgent, createWorkspace } from './index.js';
 import { ownWords, xOfferOf } from './social.js';
 import type { Message, Room } from './types.js';
 
@@ -57,4 +59,10 @@ test('only a conversation of own words may publish by itself', () => {
     { from: { id: 'o', title: 'Other' } as unknown as Message['from'] },
   ];
   for (const extra of outside) assert.ok(!ownWords(room(message(), message(extra))));
+});
+
+test('the Growth template fits an agent as it is', () => {
+  const template = agentTemplate('growth')!;
+  const state = addAgent(createWorkspace(), { ...template, id: 'growth' });
+  assert.equal(state.agents.at(-1)?.instructions, template.instructions);
 });

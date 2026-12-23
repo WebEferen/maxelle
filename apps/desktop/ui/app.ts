@@ -3152,6 +3152,13 @@ async function handleAction(
       modal('Create an agent', views.agentForm(modelPanel.field('')));
       await modelPanel.fill();
       break;
+    case 'agent-template':
+      modal(
+        'Create an agent',
+        views.agentForm(modelPanel.field(''), undefined, core.agentTemplate(id)),
+      );
+      await modelPanel.fill();
+      break;
     case 'edit-agent': {
       const agent = agentById(id);
       if (!agent) break;
