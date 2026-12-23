@@ -32,6 +32,7 @@ import {
 } from '../activity-model.js';
 import { capitalize, relativeTime } from '../relative-time.js';
 import { dateKey, prettyDate, shiftDay } from '../view-helpers.js';
+import { emptyActivity } from './empty.js';
 import { logOf } from './log.js';
 
 export interface ActivityViewOptions {
@@ -378,14 +379,12 @@ export function homeNote(
 
 function emptyState(state: Workspace): string {
   const on = assistantOf(state).routines.enabled;
-  return (
-    `<div class="for-calm" data-key="empty:${on ? 'clear' : 'off'}"><h3>Nothing needs you right now</h3>` +
-    (on
-      ? '<p>Briefs, questions and reminders show up here when they are useful.</p>'
-      : '<p>Learning is off, so Maxelle prepares nothing ahead. Reminders still show up here.</p>' +
-        act('assist-sources', 'Choose sources', { variant: 'primary' })) +
-    '</div>'
-  );
+  return on
+    ? emptyActivity('Briefs, questions and reminders show up here when they are useful.', '')
+    : emptyActivity(
+        'Learning is off, so Maxelle prepares nothing ahead. Reminders still show up here.',
+        act('assist-sources', 'Choose sources', { variant: 'primary' }),
+      );
 }
 
 /** The log stores the new date as data, so only that trailing date is reworded. */

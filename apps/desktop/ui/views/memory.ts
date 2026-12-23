@@ -1,6 +1,7 @@
 import { assistantOf, type MemoryNote, type MemoryScope, type Workspace } from '@maxelle/core';
 import { escapeText as e, field, selectField, titleBlock } from '@maxelle/design-system';
 import { act, plural } from './activity.js';
+import { emptyMemory } from './empty.js';
 
 export const memoryFilters = ['all', 'user', 'agent', 'group', 'room'] as const;
 export type MemoryFilter = (typeof memoryFilters)[number];
@@ -113,7 +114,9 @@ export function memoryPage(state: Workspace, filter: MemoryFilter = 'all'): stri
     ) +
     (shown.length
       ? ''
-      : `<div class="for-calm"><h3>${memory.length ? 'No notes here' : 'Nothing remembered yet'}</h3><p>Add something you want your team to keep in mind.</p></div>`) +
+      : memory.length
+        ? '<div class="for-calm"><h3>No notes here</h3><p>Add something you want your team to keep in mind.</p></div>'
+        : emptyMemory) +
     '</section>'
   );
 }

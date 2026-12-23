@@ -8,6 +8,7 @@ import {
 import { escapeText as e, icon, titleBlock, type IconName } from '@maxelle/design-system';
 import { dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 import { act, plural } from './activity.js';
+import { emptyLog } from './empty.js';
 
 export const logFilters = ['all', ...auditKinds] as const;
 export type LogFilter = (typeof logFilters)[number];
@@ -116,9 +117,7 @@ export function logView(
       )
       .join('') +
     (wanted.length > limit ? act('assist-log-more', 'Show earlier') : '') +
-    (wanted.length
-      ? ''
-      : '<div class="for-calm"><h3>Nothing here yet</h3><p>When an agent makes a file, uses a tool or changes something, it shows up here.</p></div>') +
+    (wanted.length ? '' : emptyLog) +
     '</section>'
   );
 }

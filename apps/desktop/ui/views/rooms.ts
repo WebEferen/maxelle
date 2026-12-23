@@ -5,6 +5,7 @@ import { planCard } from './plan-card.js';
 import { memoryCard } from './memory-card.js';
 import { recallCard } from './recall-card.js';
 import { controlCard, liveControl, workStrip } from './control-card.js';
+import { emptyConversations } from './empty.js';
 import { fileCards } from './file-card.js';
 import { micButton } from './mic.js';
 import {
@@ -266,14 +267,9 @@ export function roomList(
       : '');
   const first = query
     ? empty('No conversations match.')
-    : '<article class="studio-empty conversation-empty"><div class="empty-art" aria-hidden="true"><img src="' +
-      agentArt('maxelle') +
-      '" alt=""><img src="' +
-      agentArt('mira') +
-      '" alt=""></div>' +
-      '<h2>Nothing here yet</h2><p>Say what you are working on and pick who should help.</p>' +
-      btn('go', 'Start a conversation', { id: 'home', className: 'studio-secondary' }) +
-      '</article>';
+    : emptyConversations(
+        btn('go', 'Start a conversation', { id: 'home', className: 'studio-secondary' }),
+      );
   return (
     '<section class="page studio-page log-page">' +
     studioHead(

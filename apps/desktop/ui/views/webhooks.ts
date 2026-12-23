@@ -3,6 +3,7 @@ import { issueRule } from '@maxelle/core/rules';
 import { action, escapeText as e, icon } from '@maxelle/design-system';
 import type { InboxEvent, InstalledIntegration } from '@maxelle/integrations/contracts';
 import type { Part, PartStatus } from '../integration-catalog.js';
+import { emptyWebhooks } from './empty.js';
 import { face, findAgent } from './shared.js';
 
 export interface WebhookPart {
@@ -95,7 +96,7 @@ export function webhooksView(
     '<section class="integration-section"><div class="integration-section-head"><h2>Active webhooks</h2></div>' +
     (active.length
       ? `<ul class="hook-list">${active.map((hook) => webhookRow(state, hook, items)).join('')}</ul>`
-      : '<p class="integration-empty">No webhooks yet. Add one to let other services tell your agents what changed.</p>') +
+      : emptyWebhooks) +
     (offered.length
       ? `<div class="integration-detail-actions hook-add">${offered.map(({ part }) => action('integration-hook', 'Add ' + part.entry!.name, { id: part.entry!.id, className: 'soft' })).join('')}</div>`
       : '') +

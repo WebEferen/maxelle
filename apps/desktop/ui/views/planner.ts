@@ -12,6 +12,7 @@ import {
   field,
 } from '@maxelle/design-system';
 import { dateKey, localDate, shiftDay, prettyDate, instantInput } from '../view-helpers.js';
+import { emptyDay, emptyTasks } from './empty.js';
 import { button, submit, findAgent, face, studioHead } from './shared.js';
 
 export function tasksView(s: Workspace, showDone: boolean, draft = '') {
@@ -82,11 +83,6 @@ export function tasksView(s: Workspace, showDone: boolean, draft = '') {
     })
     .join('');
   const clear = !s.tasks.some((t) => !t.done);
-  const none =
-    '<div class="studio-empty task-empty"><span class="task-empty-icon" aria-hidden="true">' +
-    icon('tasks') +
-    '</span><h2>Your list is clear.</h2>' +
-    '<p>Type a task above and press Enter, or turn a message from your team into a next step.</p></div>';
   return (
     '<section class="page studio-page work-page">' +
     studioHead(
@@ -99,7 +95,7 @@ export function tasksView(s: Workspace, showDone: boolean, draft = '') {
     '<input id="quick-task" name="title" maxlength="240" autocomplete="off" enterkeyhint="done" placeholder="Add a task and press Enter" value="' +
     e(draft) +
     '"></form><div class="work-list">' +
-    (clear ? none : '') +
+    (clear ? emptyTasks : '') +
     content +
     '</div></section>'
   );
@@ -173,7 +169,9 @@ function dayView(s: Workspace, day: string) {
       pictogram: art,
       className: 'plan-step',
     });
-  const noItems = `<div class="studio-empty plan-empty"><div class="plan-empty-mark" aria-hidden="true">${icon('calendar')}</div><h3>No plans for this day</h3><div class="plan-empty-actions">${btn('new-event', 'Add an event', { className: 'plan-empty-link', pictogram: 'plus' })}${btn('new-task', 'Add a deadline', { className: 'plan-empty-link' })}</div></div>`;
+  const noItems = emptyDay(
+    `<div class="plan-empty-actions">${btn('new-event', 'Add an event', { className: 'plan-empty-link', pictogram: 'plus' })}${btn('new-task', 'Add a deadline', { className: 'plan-empty-link' })}</div>`,
+  );
   return `<div class="plan-layout"><div class="plan-agenda"><div class="plan-day-heading"><div class="plan-date-block"><span class="plan-number" aria-hidden="true">${date.getDate()}</span><div><h2 aria-label="${e(prettyDate(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}">${e(prettyDate(day, { weekday: 'long' }))}</h2><p>${e(prettyDate(day, { month: 'long', year: 'numeric' }))}</p></div></div><div class="plan-pager">${nav(-1, 'Previous day', 'left')}${btn('date', 'Today', { id: today, className: 'plan-today' })}${nav(1, 'Next day', 'right')}</div></div>${entries ? `<ol class="plan-entries">${entries}</ol>` : noItems}</div>${monthSheet(s, day, today)}</div>`;
 }
 
