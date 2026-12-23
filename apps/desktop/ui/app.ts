@@ -775,7 +775,7 @@ async function documentAction(action: string, id: string) {
   if (action === 'document-import') {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.docx,.xlsx,.csv,.md,.txt,.maxslides,.maxcanvas';
+    input.accept = '.docx,.xlsx,.csv,.md,.txt,.html,.maxslides,.maxcanvas';
     input.addEventListener('change', () => {
       const [source] = input.files ?? [];
       if (source) importDocument(source).catch(fail);

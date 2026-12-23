@@ -283,6 +283,28 @@ body[data-print-view] .paper {
   font-size: 12.5px;
   line-height: 1.4;
 }
+.web-card {
+  position: relative;
+  background: #fff;
+}
+.web-card iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 400%;
+  border: 0;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+  color-scheme: light;
+  pointer-events: none;
+}
+.doc-kind[data-kind='web'] {
+  background: #2457a8;
+}
+.doc-kind[data-kind='text'] {
+  background: #4d4d4d;
+}
 .scene-card {
   display: grid;
   align-content: center;

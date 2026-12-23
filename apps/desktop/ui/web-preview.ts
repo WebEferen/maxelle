@@ -19,6 +19,10 @@ export class WebPreview {
   constructor(unavailable: () => void) {
     this.#unavailable = unavailable;
     this.place.className = 'tx-preview';
+    // A preview wider than the pane scrolls by keyboard too.
+    this.place.tabIndex = 0;
+    this.place.setAttribute('role', 'region');
+    this.place.setAttribute('aria-label', 'Preview');
   }
 
   static get canRunScripts(): boolean {

@@ -149,7 +149,7 @@ export const listedRooms = (state: Workspace): Room[] =>
   state.documents?.length ? state.rooms.filter((room) => !ofDocument(state, room.id)) : state.rooms;
 
 /** What an agent can write that opens in an editor. Tables stay files until somebody opens them. */
-const written: readonly (string | undefined)[] = ['docx', 'md'];
+const written: readonly (string | undefined)[] = ['docx', 'md', 'html'];
 
 /** Such files an agent wrote in a conversation become documents, or versions of the ones there. */
 export function keepWritten(

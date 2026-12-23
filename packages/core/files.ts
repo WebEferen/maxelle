@@ -1,6 +1,9 @@
 import type { Message, Workspace } from './types.js';
 
-/** Formats with a preview. Only these ever open in another app, and none of them runs code. */
+/**
+ * Formats with a preview. Only these ever open in another app, and none of them runs code there:
+ * an HTML file is only shown in its folder.
+ */
 export const fileTypes = {
   pdf: 'application/pdf',
   png: 'image/png',
@@ -10,6 +13,7 @@ export const fileTypes = {
   gif: 'image/gif',
   heic: 'image/heic',
   txt: 'text/plain',
+  html: 'text/html',
   md: 'text/markdown',
   csv: 'text/csv',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -67,19 +71,19 @@ export function fileName(value: string): string {
   return (reserved.test(stem) ? stem + '-' : stem) + ending;
 }
 
-const writable = ['docx', 'pdf', 'md', 'txt', 'csv'];
+const writable = ['docx', 'pdf', 'md', 'html', 'txt', 'csv'];
 const mark = '(~{4,}|`{3,})maxelle-file';
 const block = new RegExp(`${mark}[ \\t]*([^\\n]*)\\n([\\s\\S]*?)(?:\\n\\1[ \\t]*(?=\\n|$)|$)`, 'g');
 const closed = new RegExp(`\\n(?:~{4,}|\`{3,})[ \\t]*$`);
 
 export const fileInstruction = [
-  'You can create files in this app: Word documents, PDF, Markdown, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
+  'You can create files in this app: Word documents, PDF, Markdown, web pages, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
   '~~~~maxelle-file Trip plan.pdf',
   '# Trip plan',
   '',
   'The whole content of the file.',
   '~~~~',
-  'The first line holds the file name with its ending: .docx, .pdf, .md, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+  'The first line holds the file name with its ending: .docx, .pdf, .md, .html, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .html for a web page, one file with its styles, scripts and pictures inside, because its preview loads nothing from the internet. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
 ].join('\n');
 
 export interface FileInProgress {
@@ -138,7 +142,7 @@ export function decodeFile(value: unknown): MessageFile | undefined {
   return { id, name, size, change: { from, added, removed } };
 }
 
-const comparable = ['md', 'txt', 'csv'];
+const comparable = ['md', 'html', 'txt', 'csv'];
 /** The newest file with this name, when its text can be compared with what an agent writes. */
 export function earlierFile(messages: readonly Message[], name: string): MessageFile | undefined {
   const wanted = name.toLowerCase();

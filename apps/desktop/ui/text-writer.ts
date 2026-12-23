@@ -136,6 +136,9 @@ export class TextWriter {
   mark(ids: ReadonlySet<string>): void {
     if (!ids.size && !this.#marked.size) return;
     this.#marked = ids;
+    // The marks are in the source, so it comes into sight.
+    if (ids.size && this.#view === 'preview')
+      this.#view = innerWidth >= splitFrom ? 'split' : 'source';
     this.#draw();
   }
   session(shown: readonly Line[]) {

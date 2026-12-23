@@ -17,6 +17,7 @@ import { csvRows, paper } from './previews.js';
 const formats: Readonly<Record<string, string>> = {
   jpeg: 'JPG',
   md: 'Markdown',
+  html: 'Web page',
   txt: 'Text',
   docx: 'Word',
   xlsx: 'Excel',
@@ -106,7 +107,9 @@ export const fileCards = (
     : '';
 
 /** Its page grows in the card while it is written. */
-const grows = (name: string) => ['docx', 'md'].includes(fileKind(name) ?? '');
+const grows = (name: string) => ['docx', 'md', 'html'].includes(fileKind(name) ?? '');
+const soFar = (name: string, content: string) =>
+  (cardKind(name)?.read(content) ?? content).slice(-2400);
 
 /** Holds the place of a file while an agent still writes it. */
 export const ghostCards = (files: readonly FileInProgress[]): string =>
@@ -114,7 +117,7 @@ export const ghostCards = (files: readonly FileInProgress[]): string =>
     ? `<ul class="file-list">${files
         .map(
           ({ name, words, done, content }) =>
-            `<li class="file-card is-ghost${grows(name) ? ' word-card' : ''}">${grows(name) ? paper(content.slice(-2400)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
+            `<li class="file-card is-ghost${grows(name) ? ' word-card' : ''}">${grows(name) ? paper(soFar(name, content)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
         )
         .join('')}</ul>`
     : '';

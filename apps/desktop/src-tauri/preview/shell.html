@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8" />
+<script>
+  addEventListener('message', function written(event) {
+    if (event.source !== parent || typeof event.data !== 'string') return;
+    removeEventListener('message', written);
+    document.open();
+    document.write(event.data);
+    document.close();
+  });
+  parent.postMessage('maxelle-preview-ready', '*');
+</script>

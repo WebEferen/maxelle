@@ -17,10 +17,11 @@ import { scenePicture } from './scene/index.js';
 import type { SceneWriter } from './scene-writer.js';
 import type { SheetWriter } from './sheet.js';
 import type { TextWriter } from './text-writer.js';
-import { miniSheet, paper } from './views/previews.js';
+import { miniSheet, paper, webCard } from './views/previews.js';
+import { webText } from './web-frame.js';
 import type { Writer } from './writer.js';
 
-export type KindId = 'document' | 'sheet' | 'slides' | 'canvas' | 'text';
+export type KindId = 'document' | 'sheet' | 'slides' | 'canvas' | 'web' | 'text';
 export type AnyWriter = Writer | SheetWriter | SceneWriter | TextWriter;
 
 export interface WriterContext {
@@ -82,6 +83,28 @@ async function sheetText(data: Uint8Array, name: string, failed: (error: unknown
   }
 }
 
+const starter = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New page</title>
+    <style>
+      body {
+        max-width: 40rem;
+        margin: 4rem auto;
+        padding: 0 1.5rem;
+        font: 1rem/1.6 system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>New page</h1>
+    <p>Write here, or ask an agent to.</p>
+  </body>
+</html>
+`;
+
 /** A file that is its own text: Markdown or HTML. */
 function textFile(
   web: boolean,
@@ -99,7 +122,7 @@ function textFile(
     styles: './text.css',
     hides: false,
     async blank() {
-      return made('', about.saveAs(''));
+      return made(web ? starter : '', about.saveAs(''));
     },
     async open(context) {
       const { TextWriter } = await import('./text-writer.js');
@@ -221,6 +244,21 @@ export const kinds: readonly Kind[] = [
     about: 'A free board for layouts and sketches',
     icon: 'image',
   }),
+  {
+    ...textFile(true, {
+      id: 'web',
+      name: 'Web page',
+      about: 'HTML with a live preview',
+      icon: 'browser',
+      endings: ['html'],
+      cards: ['html'],
+      saveAs: () => 'html',
+      outside: 'Show in folder',
+    }),
+    preview: webCard,
+    read: webText,
+    instruction: (title) => lineInstruction(title, 'HTML'),
+  },
   {
     ...textFile(false, {
       id: 'text',

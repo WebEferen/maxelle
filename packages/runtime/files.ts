@@ -94,8 +94,10 @@ export function createFiles(root: string, start: Run = run, platform = process.p
         text: (await note(id, 'text.txt')).toString('utf8'),
       };
     },
-    async show(id, how) {
-      const { path } = await find(id);
+    async show(id, asked) {
+      const { name, path } = await find(id);
+      // Opened outside the app, a page would run its scripts in the browser.
+      const how = fileKind(name) === 'html' ? 'reveal' : asked;
       if (platform === 'darwin') start('/usr/bin/open', how === 'reveal' ? ['-R', path] : [path]);
       else if (platform === 'win32')
         // The comma form needs its own quotes. Names never contain one.

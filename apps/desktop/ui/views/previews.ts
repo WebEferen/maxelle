@@ -1,6 +1,7 @@
 /** Small true pictures of documents, only to look at. */
 import { renderMarkdown } from '../markdown.js';
 import { escapeText as e } from '../view-helpers.js';
+import { staticPage } from '../web-frame.js';
 
 /** A page of a document, only to look at. Long ones show their start. */
 export const paper = (text: string): string =>
@@ -46,3 +47,7 @@ export function miniSheet(text: string): string {
   );
   return `<div class="paper mini-sheet" inert aria-hidden="true"><div>${cells.flat().join('')}</div></div>`;
 }
+
+/** The page itself in small, without its scripts. */
+export const webCard = (html: string): string =>
+  `<div class="paper web-card" inert aria-hidden="true"><iframe sandbox="" tabindex="-1" loading="lazy" title="Preview" srcdoc="${e(staticPage(html.slice(0, 100_000)))}"></iframe></div>`;
