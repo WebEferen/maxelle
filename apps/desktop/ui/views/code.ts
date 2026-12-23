@@ -4,10 +4,13 @@ import type {
   CodeAsk,
   CodeChat,
   CodeChatState,
+  CodeCloudOutline,
   CodeFolder,
   CodeGoal,
   CodeMessage,
+  CodePlace,
   CodeProject,
+  CodeState,
   CodeTodo,
   CodeTodoState,
 } from '../../../../packages/code/types.js';
@@ -46,7 +49,7 @@ const badge = (state: string, name: string) =>
 
 export function codeSettings(plan: Plan, on: boolean, native: boolean): string {
   const about =
-    'An agent works on a folder of yours, in a copy. You watch, and nothing changes until you accept.';
+    'An agent works on a folder of yours, in a copy, on this computer or in your cloud computer. Nothing changes until you accept.';
   if (!native) return `<p class="set-lead">${about} It needs the desktop app.</p>`;
   return (
     `<p class="set-lead">${about}</p>` +
@@ -156,7 +159,10 @@ export function mainHead(
     ...(chat ? [{ label: 'Remove this chat', action: 'code-delete', id: chat.id }] : []),
     { label: 'Remove project', action: 'code-remove', id: project.id },
   ];
-  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><div class="code-title"><h1 class="code-head-project">${e(project.name)}</h1><h2 title="${e(title)}">${e(title)}</h2></div>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${
+  const where = chat
+    ? `<span class="code-where" title="${chat.where === 'cloud' ? 'Runs in your cloud computer' : 'Runs on this computer'}">${icon(chat.where === 'cloud' ? 'cloud' : 'computer')}<span>${placeNames[chat.where]}</span></span>`
+    : '';
+  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><div class="code-title"><h1 class="code-head-project">${e(project.name)}</h1><h2 title="${e(title)}">${e(title)}</h2></div>${where}${chat ? badge(chat.state, stateNames[chat.state]) : ''}${
     chat
       ? `<button type="button" class="jx-button jx-button--ghost code-side-toggle" data-action="code-pane" data-id="" aria-pressed="${side}" aria-label="Changes and preview" title="Changes and preview">${icon('sidebar')}<span>Changes and preview</span></button>`
       : ''
@@ -312,6 +318,19 @@ function goalPanel(goal: GoalDraft, checks: readonly string[]): string {
   </div>`;
 }
 
+export const placeNames: Record<CodePlace, string> = { here: 'This computer', cloud: 'Cloud' };
+
+/** What is true about the cloud computer for this chat right now. */
+export function cloudNote(cloud: NonNullable<CodeState['cloud']>): string {
+  const model = 'The model answers through this computer, so the chat stops when Maxelle closes.';
+  if (cloud.state === 'starting') return `The cloud computer is starting. ${model}`;
+  if (cloud.secondsLeft === 0)
+    return 'You used all the hours of the cloud computer for this month.';
+  if (cloud.state === 'off')
+    return `The cloud computer is off and starts with the first command. ${model}`;
+  return `Commands run in your cloud computer. ${model}`;
+}
+
 export function composerArea(config: {
   state: Workspace;
   agent: string;
@@ -322,8 +341,22 @@ export function composerArea(config: {
   model: string;
   goal: GoalDraft;
   checks: readonly string[];
+  /** Absent where there is no cloud computer. `choose` while the chat has no message yet. */
+  place?: { where: CodePlace; choose: boolean; cloud: NonNullable<CodeState['cloud']> };
 }): string {
   const { state, agent, goal } = config;
+  const { place } = config;
+  const where = place?.choose
+    ? select({
+        name: 'codeWhere',
+        options: [
+          { value: 'here', label: 'On this computer' },
+          { value: 'cloud', label: 'In the cloud' },
+        ],
+        value: place.where,
+        attrs: { 'aria-label': 'Where it runs', title: 'Where it runs' },
+      })
+    : '';
   const who = `<span class="composer-who">${face(
     state.agents.find((entry) => entry.id === agent),
     true,
@@ -332,7 +365,7 @@ export function composerArea(config: {
     options: state.agents.map((entry) => ({ value: entry.id, label: entry.name })),
     value: agent,
     attrs: { 'aria-label': 'Agent', title: 'Agent' },
-  })}</span><button type="button" class="jx-button jx-button--ghost code-until" data-action="code-goal" data-id="" aria-pressed="${goal.on}">${icon('reload')}<span>Work until done</span></button>`;
+  })}</span>${where}<button type="button" class="jx-button jx-button--ghost code-until" data-action="code-goal" data-id="" aria-pressed="${goal.on}">${icon('reload')}<span>Work until done</span></button>`;
   return (
     goalPanel(goal, config.checks) +
     composer({
@@ -363,7 +396,10 @@ export function composerArea(config: {
           id: 'code-compose',
         },
       ],
-    })
+    }) +
+    (place?.where === 'cloud'
+      ? `<p class="code-cloud-note" role="status">${cloudNote(place.cloud)}</p>`
+      : '')
   );
 }
 
@@ -430,7 +466,7 @@ export function overview(
   return `<div class="code-overview">${folderLine(project, folder, now)}
     <section aria-labelledby="code-run-h"><h3 id="code-run-h">Run</h3>${
       scripts.length
-        ? `<div class="code-scripts">${scripts.map((script) => btn('code-run', script, { id: script, pictogram: 'play' })).join('')}</div><p class="code-none">It runs in a copy, and asks first.</p>`
+        ? `<div class="code-scripts">${scripts.map((script) => btn('code-run', script, { id: script, pictogram: 'play' })).join('')}</div><p class="code-none">${project.cloud && project.where === 'cloud' ? 'It runs in your cloud computer, and asks first.' : 'It runs in a copy, and asks first.'}</p>`
         : `<p class="code-none">${folder ? 'No scripts found in this project.' : 'Looking for scripts…'}</p>`
     }</section>
     <section aria-labelledby="code-todo-h"><h3 id="code-todo-h">Tasks</h3>${
@@ -471,6 +507,22 @@ export const consentBody = (project: string, provider: string): string =>
   `<p>To work on it, the agent sends parts of the files in <strong>${e(project)}</strong>, and what commands print, to <strong>${e(provider)}</strong>. Files that look like secrets are not read.</p>` +
   `<p class="set-hint">You are asked once for this project and this provider. A model on this computer sends nothing away.</p>` +
   `<div class="form-actions">${btn('close', 'Not now', { variant: 'ghost' })}${btn('code-allow', 'Allow', { variant: 'primary' })}</div>`;
+
+const size = (bytes: number) =>
+  bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+export function cloudBody(project: string, about: CodeCloudOutline): string {
+  const named = (list: readonly string[]) =>
+    list.length ? ` (${list.map((path) => `<code>${e(path)}</code>`).join(', ')})` : '';
+  return (
+    `<p>A chat in the cloud needs a copy of <strong>${e(project)}</strong> on your cloud computer: ${about.files} ${about.files === 1 ? 'file' : 'files'}, ${size(about.bytes)}.</p>` +
+    `<p class="set-hint">Left out: files your ignore rules name, installed packages, the git history and its remotes, files with secrets and keys${named(about.secrets)}${about.large.length ? `, and files over 5 MB${named(about.large)}` : ''}${about.links ? ', and links' : ''}.</p>` +
+    `<p class="set-hint">Changes come back here for you to review. You are asked once for this project.</p>` +
+    `<div class="form-actions">${btn('close', 'Not now', { variant: 'ghost' })}${btn('code-allow-cloud', 'Copy and continue', { variant: 'primary' })}</div>`
+  );
+}
 
 export const confirmBody = (text: string, action: string, id: string, label: string): string =>
   `<p>${e(text)}</p><div class="form-actions">${btn('close', 'Keep it', { variant: 'ghost' })}${btn(action, label, { id, variant: 'primary' })}</div>`;

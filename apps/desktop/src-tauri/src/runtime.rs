@@ -786,6 +786,8 @@ mod tests {
             "project",
             "project-settings",
             "allow-provider",
+            "cloud-outline",
+            "allow-cloud",
             "forget-rules",
             "send",
             "chat",
