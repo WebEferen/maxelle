@@ -55,6 +55,8 @@ async function settle(code: Code, id: string, answer = 'once'): Promise<CodeChat
   }
 }
 
+const PRINT =
+  "process.stdout.write(require('fs').readFileSync('node_modules/left/index.js','utf8'))";
 const model = { provider: 'ollama', model: 'fake', agent: 'niko', agentName: 'Niko' };
 const project = {
   'package.json': '{ "name": "sum", "type": "module", "scripts": { "test": "node --test" } }\n',
@@ -181,7 +183,7 @@ test('rounds and time are limited, and stopping works at once', async (t) => {
   const other = await open(t, hang);
   const held = await start(other.code, await repository(t, project));
   await assert.rejects(
-    act(other.code, 'send', { project: held.id, text: 'x', ...model }),
+    act(other.code, 'send', { project: held.id, chat: held.chat, text: 'x', ...model }),
     /working/,
   );
   await act(other.code, 'stop', { chat: held.chat });
@@ -541,4 +543,96 @@ test('rounds are compared by how much still fails', () => {
   assert.equal(failures('2 failed, 5 passed', 1), 2);
   assert.equal(failures('boom', 1), 1);
   assert.equal(failures('', 0), 0);
+});
+
+test('three chats work at once and a fourth waits its turn', async (t) => {
+  const root = await repository(t, project);
+  const waiting: (() => void)[] = [];
+  const fake = scripted(() => new Promise<void>((done) => waiting.push(done)));
+  const { code } = await open(t, fake.reply);
+  const { id, chat } = await start(code, root);
+  const more = async (text: string) =>
+    (await act<{ chat: string }>(code, 'send', { project: id, text, ...model })).chat;
+  const chats = [chat, await more('Two'), await more('Three'), await more('Four')];
+  const fifth = await more('Five');
+  const stateOf = async (chat: string) => (await view(code, chat)).state;
+  const reach = async (count: number) => {
+    const end = Date.now() + 20_000;
+    while (waiting.length < count) {
+      assert.ok(Date.now() < end, 'No model was asked.');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  await reach(3);
+  assert.equal(await stateOf(chats[3]), 'queued');
+  assert.match((await view(code, chats[3])).reason, /3 chats are working/);
+  await assert.rejects(
+    act(code, 'send', { project: id, chat: chats[3], text: 'Again', ...model }),
+    /still working/,
+  );
+  // One that waits can be stopped, and it never starts.
+  await act(code, 'stop', { chat: fifth });
+  assert.equal(await stateOf(fifth), 'stopped');
+  waiting[0]();
+  await reach(4);
+  assert.equal(await stateOf(chats[3]), 'running');
+  for (const done of waiting.slice(1)) done();
+  for (const chat of chats) assert.equal((await settle(code, chat)).state, 'idle');
+  assert.equal(fake.prompts.length, 4);
+});
+
+test('a script of the project runs in a copy, once asked for, and only what it declares', async (t) => {
+  const root = await repository(t, {
+    ...project,
+    'package.json':
+      '{ "name": "sum", "type": "module", "scripts": { "start": "node serve.js" } }\n',
+    'serve.js': "console.log('http://localhost:4321/');\nsetInterval(() => {}, 1000);\n",
+  });
+  const fake = scripted(async () => assert.fail('No model runs a script.'));
+  const { code } = await open(t, fake.reply);
+  const { project: id } = await act<{ project: string }>(code, 'add', { path: root });
+  const folderOf = await act<{ scripts: string[]; commit?: { subject: string } }>(code, 'project', {
+    project: id,
+  });
+  assert.deepEqual(folderOf.scripts, ['npm start']);
+  assert.equal(folderOf.commit?.subject, 'start');
+  await assert.rejects(act(code, 'run', { project: id, script: 'rm -rf /' }), /no such script/);
+  const { chat } = await act<{ chat: string }>(code, 'run', { project: id, script: 'npm start' });
+  const ran = await settle(code, chat);
+  assert.equal(ran.script, 'npm start');
+  assert.match(last(ran).text, /It runs|It ended/);
+  assert.equal(ran.processes.length, 1);
+  assert.deepEqual(fake.prompts, []);
+  const tree = await act<{ files: string[] }>(code, 'tree', { chat });
+  assert.ok(tree.files.includes('serve.js'));
+  // Again in the same chat, with one process.
+  const again = await act<{ chat: string }>(code, 'run', { project: id, script: 'npm start' });
+  assert.equal(again.chat, chat);
+  const second = await settle(code, chat);
+  assert.equal(second.processes.filter(({ state }) => state === 'running').length <= 1, true);
+});
+
+test('installed packages follow the lock file while nothing waits', async (t) => {
+  const root = await repository(t, {
+    ...project,
+    '.gitignore': 'node_modules\n',
+    'package-lock.json': '{ "v": 1 }\n',
+  });
+  await write(root, { 'node_modules/left/index.js': 'one\n' });
+  const seen: string[] = [];
+  const fake = scripted(async (call) => {
+    seen.push(await call('run_command', { argv: ['node', '-e', PRINT] }));
+  });
+  const { code } = await open(t, fake.reply);
+  const { id, chat } = await start(code, root);
+  await settle(code, chat);
+  await write(root, {
+    'package-lock.json': '{ "v": 2 }\n',
+    'node_modules/left/index.js': 'two\n',
+  });
+  await act(code, 'send', { project: id, chat, text: 'Again', ...model });
+  const after = await settle(code, chat);
+  assert.match(seen[0], /one/);
+  assert.match(seen[1], /two/);
+  assert.ok(last(after).steps?.includes('Refreshed the installed packages'));
 });

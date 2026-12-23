@@ -47,6 +47,8 @@ interface Manifest {
   dir: string;
   base: Record<string, Entry>;
   accepted: Record<string, { before: Entry | null; after: Entry | null }>;
+  /** What the installed packages were when they were cloned. */
+  packages?: string;
 }
 
 const hashOf = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
@@ -147,6 +149,28 @@ async function packageFolders(root: string, folder = '', depth = 0): Promise<str
       found.push(...(await packageFolders(root, path, depth + 1)));
   }
   return found;
+}
+
+const installed = [
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+  'node_modules/.package-lock.json',
+  'node_modules/.modules.yaml',
+  'node_modules/.yarn-integrity',
+];
+
+/** Changes when the lock files or what is installed from them change. */
+async function packageStamp(root: string, folders: readonly string[]): Promise<string> {
+  const found: string[] = [];
+  for (const folder of new Set(['', ...folders.map((path) => path.slice(0, -12))]))
+    for (const name of installed) {
+      const data = await readFile(join(root, folder, name)).catch(() => null);
+      if (data) found.push(`${folder}/${name}:${hashOf(data)}`);
+    }
+  return hashOf(found.join('\n'));
 }
 
 export async function createCopy(
@@ -273,6 +297,7 @@ async function fill(
     );
   if (!packages.length && existsSync(join(root, 'package.json')))
     notes.push('Packages are not installed in this project, so the copy has none either.');
+  manifest.packages = await packageStamp(root, packages);
   const copy = new Copy(taskDir, manifest);
   await copy.save();
   return { copy, notes };
@@ -299,8 +324,27 @@ export class Copy {
     return this.#manifest.git;
   }
 
+  /** Clones the installed packages again when the person installed something else since. */
+  async #repackage(): Promise<boolean> {
+    const { project, dir, packages } = this.#manifest;
+    const folders = await packageFolders(project);
+    const stamp = await packageStamp(project, folders);
+    if (stamp === packages) return false;
+    this.#manifest.packages = stamp;
+    // A copy from before the stamp was kept is only stamped.
+    if (packages === undefined) return false;
+    for (const folder of new Set([...folders, ...(await packageFolders(dir))])) {
+      const full = join(dir, folder);
+      await realWithin(dir, dirname(full));
+      await rm(full, { recursive: true, force: true });
+    }
+    for (const folder of folders)
+      await cloneFolder(join(project, folder), join(dir, folder)).catch(() => {});
+    return true;
+  }
+
   /** Takes in what the person changed since. Only for a copy with nothing waiting in it. */
-  async refresh(): Promise<number> {
+  async refresh(repackage = true): Promise<{ files: number; packages: boolean }> {
     const { project, repo, dir, base, accepted } = this.#manifest;
     const present = new Set<string>();
     let changed = 0;
@@ -332,8 +376,9 @@ export class Copy {
       await git(['update-ref', '--no-deref', 'HEAD', head], { cwd: dir });
       await git(['read-tree', 'HEAD'], { cwd: dir });
     }
+    const packages = repackage && (await this.#repackage());
     await this.save();
-    return changed;
+    return { files: changed, packages };
   }
 
   async save(): Promise<void> {

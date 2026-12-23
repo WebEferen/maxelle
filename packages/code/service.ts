@@ -88,6 +88,8 @@ interface Chat {
   reason: string;
   goal?: CodeGoal;
   task?: string;
+  /** The script of the project it was started for. */
+  script?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -143,6 +145,7 @@ interface Run {
   message?: CodeMessage;
   done: Promise<void>;
 }
+type Work = (chat: Chat, run: Run) => Promise<void>;
 interface Process {
   info: CodeProcess;
   argv: string[];
@@ -155,6 +158,9 @@ const providers = ['openai', 'gemini', 'ollama', 'claude-sdk', 'codex-sdk'];
 const tooManySteps = 'The task took too many steps.';
 const maxSteps = 200;
 const maxMessages = 400;
+/** Chats that work at the same time, in the whole app. */
+const maxWorking = 3;
+const waitsTurn = `${maxWorking} chats are working. This one starts when one of them finishes.`;
 const stallAfter = 3;
 /** Minutes one ordinary reply may take. */
 const replyMinutes = 30;
@@ -206,6 +212,27 @@ export async function checkScripts(project: string): Promise<string[]> {
   if (has('go.mod')) found.push('go test ./...');
   if (has('pytest.ini') || has('conftest.py')) found.push('pytest');
   return found.slice(0, 12);
+}
+
+/** What the overview offers to run: the checks, and what starts the project. */
+export async function runScripts(project: string): Promise<string[]> {
+  const found: string[] = [];
+  try {
+    const { scripts } = JSON.parse(await readFile(join(project, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, unknown>;
+    };
+    const runner = existsSync(join(project, 'pnpm-lock.yaml'))
+      ? 'pnpm'
+      : existsSync(join(project, 'yarn.lock'))
+        ? 'yarn'
+        : 'npm';
+    for (const name of Object.keys(scripts ?? {}))
+      if (/^(?:dev|start|serve|preview)(?::[\w-]+)?$/.test(name))
+        found.push(name === 'start' ? `${runner} start` : `${runner} run ${name}`);
+  } catch {
+    /* No scripts here. */
+  }
+  return [...found.slice(0, 4), ...(await checkScripts(project))].slice(0, 12);
 }
 
 const field = (body: JsonObject, name: string, max: number, required = true): string => {
@@ -356,17 +383,21 @@ export function createCode({
     [projects, chats, todos] = [[], [], []];
   }
   for (const chat of chats)
-    if (chat.state === 'running' || chat.state === 'waiting')
+    if (['running', 'waiting', 'queued'].includes(chat.state))
       Object.assign(chat, {
         state: 'interrupted',
         reason: 'Maxelle closed while this was running. It can go on from its copy.',
       });
 
   const runs = new Map<string, Run>();
+  /** Chats that wait for a place, first come first. */
+  const line: { chat: Chat; work: Work }[] = [];
+  const queued = (id: string) => line.some((entry) => entry.chat.id === id);
   const temps = new Map<string, Promise<string>>();
   const processes = new Map<string, Process>();
   const copies = new Map<string, Promise<Copy>>();
   const queues = new Map<string, Promise<unknown>>();
+  const folders = new Map<string, Promise<unknown>>();
   const changed = new Map<string, { at: number; list: CodeChange[] }>();
   let closed = false;
 
@@ -529,8 +560,8 @@ export function createCode({
       text: always
         ? `${verdict.always.join(' ')} It runs only if you say yes, this time.`
         : sandbox
-          ? 'May it run this command? It can write only in the copy and has no network.'
-          : 'May it run this command? On this system it runs without a sandbox, with your rights.',
+          ? 'It can write only in the copy and has no network.'
+          : 'On this system it runs without a sandbox, with your rights.',
       command: showCommand(argv),
       ...(remember ? { remember } : {}),
     });
@@ -607,6 +638,11 @@ export function createCode({
   };
 
   function halt(chat: Chat, state: CodeChatState, reason: string): void {
+    const at = line.findIndex((entry) => entry.chat === chat);
+    if (at >= 0) {
+      line.splice(at, 1);
+      touch(chat, { state, reason });
+    }
     const run = runs.get(chat.id);
     if (!run || run.abort.signal.aborted) return;
     clearTimeout(run.timer);
@@ -620,6 +656,37 @@ export function createCode({
     }
     touch(chat, { state, reason });
   }
+
+  async function began(chat: Chat, run: Run, name: string, argv: string[], network: boolean) {
+    if (running((info) => info.project === chat.project).length >= 5)
+      throw new Refused('Five processes are running. Stop one first.');
+    const online = await permit(chat, run, argv, network);
+    const spec = await spawnOf(chat, argv, online);
+    run.abort.signal.throwIfAborted();
+    const entry = launch(chat, name, argv, online, spec);
+    step(chat, `Started ${name}`);
+    // Long enough to see whether it came up.
+    await Promise.race([entry.child.exited, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    return entry;
+  }
+
+  /** A script of the project, run in a copy like any other command, with no model. */
+  const scriptWork =
+    (script: string): Work =>
+    async (chat, run) => {
+      const message = say(chat, { role: 'assistant', text: '' });
+      run.message = message;
+      await ready(chat, message);
+      run.abort.signal.throwIfAborted();
+      const argv = splitCommand(script);
+      const { info } = await began(chat, run, script, argv, false);
+      message.text =
+        info.state === 'running'
+          ? 'It runs. Its output is under Processes.'
+          : `It ended with code ${info.code}. Its output is under Processes.`;
+      saveTalk(chat.id);
+      await settle(chat, run);
+    };
 
   function bench(chat: Chat, run: Run, copy: Copy): Workbench {
     const own = (id: string): Process => {
@@ -646,15 +713,7 @@ export function createCode({
         return `${timedOut ? 'Stopped at the time limit.' : `Exit code ${code}.`}\n${output}`;
       },
       async start(name, argv, network) {
-        if (running((info) => info.project === chat.project).length >= 5)
-          throw new Refused('Five processes are running. Stop one first.');
-        const online = await permit(chat, run, argv, network);
-        const spec = await spawnOf(chat, argv, online);
-        run.abort.signal.throwIfAborted();
-        const { info, child, output } = launch(chat, name, argv, online, spec);
-        step(chat, `Started ${name}`);
-        // Long enough to see whether it came up.
-        await Promise.race([child.exited, new Promise((resolve) => setTimeout(resolve, 1500))]);
+        const { info, output } = await began(chat, run, name, argv, network);
         return `Process ${info.id}, ${info.state === 'running' ? 'running' : `ended with code ${info.code}`}.\n${output.text(3000)}`;
       },
       output(id) {
@@ -690,8 +749,13 @@ export function createCode({
       }
     }
     return alone(chat.id, async (copy) => {
-      if ((await copy.changes()).every(({ state }) => state === 'accepted'))
-        if (await copy.refresh()) step(chat, 'Brought the copy up to date with your files');
+      if ((await copy.changes()).every(({ state }) => state === 'accepted')) {
+        // Not under a running program, which reads them.
+        const idle = !running((info) => info.chat === chat.id).length;
+        const { files, packages } = await copy.refresh(idle);
+        if (files) step(chat, 'Brought the copy up to date with your files');
+        if (packages) step(chat, 'Refreshed the installed packages');
+      }
       return copy;
     });
   }
@@ -899,7 +963,13 @@ export function createCode({
     }
   }
 
-  function begin(chat: Chat, model: Model): void {
+  /** Starts the work, or puts it in line while enough chats work. */
+  function begin(chat: Chat, work: Work): void {
+    if (runs.size >= maxWorking) {
+      line.push({ chat, work });
+      touch(chat, { state: 'queued', reason: waitsTurn });
+      return;
+    }
     const run: Run = {
       abort: new AbortController(),
       left: (chat.goal?.minutes ?? replyMinutes) * minute,
@@ -911,7 +981,7 @@ export function createCode({
     runs.set(chat.id, run);
     touch(chat, { state: 'running', reason: '' });
     clock(chat, run);
-    run.done = (chat.goal ? rounds : turn)(chat, run, model)
+    run.done = work(chat, run)
       .catch((error: unknown) => {
         if (run.abort.signal.aborted) return;
         const { message } = run;
@@ -931,8 +1001,15 @@ export function createCode({
       .finally(() => {
         clearTimeout(run.timer);
         if (runs.get(chat.id) === run) runs.delete(chat.id);
+        const next = !closed && line.shift();
+        if (next) begin(next.chat, next.work);
       });
   }
+
+  const answering =
+    (model: Model): Work =>
+    (chat, run) =>
+      (chat.goal ? rounds : turn)(chat, run, model);
 
   function modelOf(project: Project, body: JsonObject): Model {
     const provider = field(body, 'provider', 63);
@@ -948,11 +1025,6 @@ export function createCode({
       ...(effort ? { effort } : {}),
       ...(apiKey ? { apiKey } : {}),
     };
-  }
-
-  function free(project: string, except = ''): void {
-    if (chats.some((chat) => chat.project === project && chat.id !== except && runs.has(chat.id)))
-      throw new ApiError(409, 'Another chat of this project is working. Stop it first.');
   }
 
   async function addProject(value: string): Promise<Project> {
@@ -1017,9 +1089,13 @@ export function createCode({
     const state = chats.find((chat) => chat.id === todo.chat)?.state;
     if (todo.done) return 'done';
     if (!state) return 'todo';
-    if (state === 'running') return 'working';
+    if (state === 'running' || state === 'queued') return 'working';
     return state === 'review' || state === 'done' ? 'review' : 'waiting';
   };
+
+  const home = homedir();
+  const shortPath = (path: string) =>
+    path === home || path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
 
   function state(): CodeState {
     return {
@@ -1028,6 +1104,7 @@ export function createCode({
         id: project.id,
         name: project.name,
         path: project.path,
+        shortPath: shortPath(project.path),
         branch: branchOf(project.path),
         providers: project.providers,
         rules: project.rules.map((rule) => showCommand(rule.argv) + (rule.exact ? '' : ' …')),
@@ -1083,6 +1160,7 @@ export function createCode({
       updatedAt: chat.updatedAt,
       project: chat.project,
       where: chat.where,
+      ...(chat.script ? { script: chat.script } : {}),
       agent: chat.agent,
       reason: chat.reason,
       ...(chat.goal ? { goal: chat.goal } : {}),
@@ -1142,10 +1220,55 @@ export function createCode({
         (output) => output.split('\n').filter(Boolean).length,
         () => undefined,
       );
+      const commit = await git(['log', '-1', '--format=%cI%x00%s'], { cwd: path }).then(
+        (output) => {
+          const [at, subject] = output.trim().split('\0');
+          return subject === undefined ? undefined : { at, subject: subject.slice(0, 200) };
+        },
+        () => undefined,
+      );
       return {
-        scripts: await checkScripts(path),
+        scripts: await runScripts(path),
         ...(uncommitted === undefined ? {} : { uncommitted }),
+        ...(commit ? { commit } : {}),
       };
+    },
+    /** Runs a script of the project in a chat of its own, without a model. */
+    async run(body) {
+      const project = projectOf(field(body, 'project', 64));
+      const script = field(body, 'script', 600);
+      // Only what the project declares, never a command the screen made up.
+      if (!(await runScripts(project.path)).includes(script))
+        throw new ApiError(400, 'This project has no such script.');
+      const title = `Run ${script}`;
+      let chat = chats.find((entry) => entry.project === project.id && entry.script === script);
+      if (chat && (runs.has(chat.id) || queued(chat.id))) return { chat: chat.id };
+      // Started again, not started twice.
+      const id = chat?.id;
+      await stopProcesses((info) => info.chat === id && info.name === script);
+      if (!chat) {
+        if (newest(project.id).length >= 100)
+          throw new ApiError(400, 'Remove an old chat of this project first.');
+        const now = new Date().toISOString();
+        chat = {
+          id: randomUUID(),
+          project: project.id,
+          title,
+          script,
+          where: 'here',
+          agent: '',
+          agentName: '',
+          instructions: '',
+          state: 'idle',
+          reason: '',
+          createdAt: now,
+          updatedAt: now,
+        };
+        chats.push(chat);
+      }
+      say(chat, { role: 'user', text: title });
+      begin(chat, scriptWork(script));
+      return { chat: chat.id };
     },
     'project-settings'(body) {
       const project = projectOf(field(body, 'project', 64));
@@ -1180,8 +1303,8 @@ export function createCode({
       const model = modelOf(project, body);
       const settings = settingsOf(body);
       const todo = body.task === undefined ? undefined : todoOf(field(body, 'task', 64));
-      if (old && runs.has(old.id)) throw new ApiError(409, 'This chat is still working.');
-      free(project.id);
+      if (old && (runs.has(old.id) || queued(old.id)))
+        throw new ApiError(409, 'This chat is still working.');
       if (!old && newest(project.id).length >= 100)
         throw new ApiError(400, 'Remove an old chat of this project first.');
       const now = new Date().toISOString();
@@ -1199,6 +1322,7 @@ export function createCode({
         updatedAt: now,
       };
       if (!old) chats.push(chat);
+      delete chat.script;
       const { goal, ...agent } = settings;
       Object.assign(chat, agent);
       if (goal) chat.goal = goal;
@@ -1209,7 +1333,7 @@ export function createCode({
         chat.task = todo.id;
       }
       say(chat, { role: 'user', text, ...(files.length ? { files } : {}) });
-      begin(chat, model);
+      begin(chat, answering(model));
       return { chat: chat.id };
     },
     chat: (body) => view(chatOf(field(body, 'chat', 64))),
@@ -1234,8 +1358,8 @@ export function createCode({
       const chat = chatOf(field(body, 'chat', 64));
       const project = projectOf(chat.project);
       const model = modelOf(project, body);
-      if (runs.has(chat.id)) throw new ApiError(409, 'This chat is still working.');
-      free(project.id);
+      if (runs.has(chat.id) || queued(chat.id))
+        throw new ApiError(409, 'This chat is still working.');
       if (body.agentName !== undefined) {
         chat.agent = field(body, 'agent', 80);
         chat.agentName = field(body, 'agentName', 80);
@@ -1243,7 +1367,7 @@ export function createCode({
       }
       if (chat.goal && chat.goal.round >= chat.goal.maxRounds)
         chat.goal.maxRounds += chat.goal.rounds;
-      begin(chat, model);
+      begin(chat, answering(model));
       return {};
     },
     async 'remove-chat'(body) {
@@ -1281,6 +1405,12 @@ export function createCode({
     diff(body) {
       const chat = chatOf(field(body, 'chat', 64));
       return alone(chat.id, (copy) => copy.diff(field(body, 'path', 1024)));
+    },
+    async tree(body) {
+      const chat = chatOf(field(body, 'chat', 64));
+      if (!existsSync(join(taskDir(chat.id), 'manifest.json'))) return { files: [] };
+      const files = await alone(chat.id, (copy) => copy.files());
+      return { files: files.slice(0, 5000), more: files.length > 5000 };
     },
     file(body) {
       const chat = chatOf(field(body, 'chat', 64));
@@ -1329,6 +1459,16 @@ export function createCode({
     },
   };
 
+  /** Chats of one project write to the same folder, so they take turns. */
+  const inTurn = <T>(project: string, chat: string, work: (copy: Copy) => Promise<T>) => {
+    const next = (folders.get(project) ?? Promise.resolve()).then(() => alone(chat, work));
+    folders.set(
+      project,
+      next.catch(() => {}),
+    );
+    return next;
+  };
+
   /** Applies to the named file, or to every change that waits. */
   function written(
     body: JsonObject,
@@ -1338,7 +1478,7 @@ export function createCode({
     const path = field(body, 'path', 1024, false);
     // What the person read has to be what they accept.
     if (runs.has(chat.id)) throw new ApiError(409, 'Stop the chat first, or wait for it.');
-    return alone(chat.id, async (copy) => {
+    return inTurn(chat.project, chat.id, async (copy) => {
       const paths = path ? [path] : waiting(await copy.changes());
       try {
         return await work(copy, paths);

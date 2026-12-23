@@ -1,6 +1,8 @@
 /** What the screen sees of projects, chats and tasks. Nothing here is part of the synced workspace. */
 export type CodeChatState =
   | 'idle'
+  /** Waits for one of the chats that work to finish. */
+  | 'queued'
   | 'running'
   | 'waiting'
   | 'paused'
@@ -29,6 +31,8 @@ export interface CodeProject {
   id: string;
   name: string;
   path: string;
+  /** The path with the home folder as `~`. */
+  shortPath: string;
   branch: string;
   /** Model providers the person agreed to send parts of this project to. */
   providers: string[];
@@ -56,6 +60,13 @@ export interface CodeProcess {
   /** A local address it printed. */
   url?: string;
   output: string;
+}
+/** What the overview of a project shows about its folder. */
+export interface CodeFolder {
+  scripts: string[];
+  /** Absent where the folder is not a git repository. */
+  uncommitted?: number;
+  commit?: { subject: string; at: string };
 }
 export interface CodeState {
   /** Commands run inside a sandbox on this system. */
@@ -119,6 +130,8 @@ export interface CodeChat extends CodeChatSummary {
   project: string;
   /** Where its copy and its commands are. */
   where: 'here';
+  /** Set for a chat that only runs a script of the project. */
+  script?: string;
   /** Id of the agent it was last sent to. */
   agent: string;
   /** Why it is not running. */

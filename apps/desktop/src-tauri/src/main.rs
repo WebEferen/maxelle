@@ -131,6 +131,7 @@ fn main() {
             web_view::web_view_do,
             web_view::web_view_picture,
             web_view::web_view_forget,
+            web_view::web_preview,
             meeting::meeting_start,
             meeting::meeting_pause,
             meeting::meeting_resume,

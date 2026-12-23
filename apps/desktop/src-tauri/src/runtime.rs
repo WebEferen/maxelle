@@ -794,6 +794,8 @@ mod tests {
             "stop",
             "continue",
             "remove-chat",
+            "run",
+            "tree",
             "task-add",
             "task-edit",
             "task-remove",
@@ -814,7 +816,7 @@ mod tests {
         }
         for path in [
             "/v1/code",
-            "/v1/code/run",
+            "/v1/code/exec",
             "/v1/code/state/x",
             "/v1/code/../account",
         ] {

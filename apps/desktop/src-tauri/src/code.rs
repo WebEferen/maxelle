@@ -6,6 +6,7 @@ use tauri::AppHandle;
 pub fn fields(step: &str) -> Option<&'static [&'static str]> {
     Some(match step {
         "state" | "close" => &[],
+        "run" => &["project", "script"],
         // On macOS a folder comes only from the system dialog, through `code_add_folder`.
         "add" if !cfg!(target_os = "macos") => &["path"],
         "remove" | "scripts" | "forget-rules" | "project" => &["project"],
@@ -37,7 +38,7 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
             "agentName",
             "instructions",
         ],
-        "chat" | "draft" | "stop" | "remove-chat" => &["chat"],
+        "chat" | "draft" | "stop" | "remove-chat" | "tree" => &["chat"],
         "answer" => &["chat", "ask", "answer"],
         "diff" | "file" | "accept" | "undo" | "discard" => &["chat", "path"],
         "task-add" => &["project", "title", "details"],
@@ -114,11 +115,7 @@ mod tests {
         assert!(ok("state", serde_json::json!({})).is_ok());
         assert!(ok("diff", serde_json::json!({"chat":"c","path":"a"})).is_ok());
         assert_eq!(
-            validate(
-                "send",
-                &serde_json::json!({"provider":"ollama","text":"x"})
-            )
-            .unwrap(),
+            validate("send", &serde_json::json!({"provider":"ollama","text":"x"})).unwrap(),
             Some("ollama")
         );
         for step in ["send", "continue"] {
@@ -130,7 +127,8 @@ mod tests {
             assert!(ok(step, serde_json::json!({})).is_err());
         }
         assert!(ok("state", serde_json::json!({"path":"/"})).is_err());
-        assert!(ok("run", serde_json::json!({})).is_err());
+        assert!(ok("exec", serde_json::json!({})).is_err());
+        assert!(ok("run", serde_json::json!({"command":"rm"})).is_err());
         assert_eq!(fields("add").is_some(), !cfg!(target_os = "macos"));
     }
 }
