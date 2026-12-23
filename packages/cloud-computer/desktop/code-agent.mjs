@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -142,12 +142,14 @@ const steps = {
     await walk(folder, '', found);
     return found;
   },
-  async put({ chat, path, data, first, exec }) {
+  // Written beside and moved into place with its last piece, so a file is old or new, never half.
+  async put({ chat, path, data, first, last, exec }) {
     const full = await inside(chat, path, true);
-    const found = await lstat(full).catch(() => null);
-    if (found && (first || !found.isFile())) await rm(full, { recursive: true, force: true });
+    const part = join(root, 'parts', createHash('sha256').update(chat + '/' + path).digest('hex'));
+    await mkdir(dirname(part), { recursive: true });
+    if (first) await rm(part, { force: true });
     const file = await open(
-      full,
+      part,
       constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW,
     );
     try {
@@ -157,6 +159,10 @@ const steps = {
     } finally {
       await file.close();
     }
+    if (!last) return;
+    const found = await lstat(full).catch(() => null);
+    if (found?.isDirectory()) await rm(full, { recursive: true, force: true, maxRetries: 10 });
+    await rename(part, full);
   },
   async delete({ chat, path }) {
     await rm(await inside(chat, path), { force: true });
@@ -169,7 +175,7 @@ const steps = {
   },
   async remove({ chat }) {
     for (const folder of [chatFolder(chat), join(root, 'homes', chat)])
-      await rm(folder, { recursive: true, force: true });
+      await rm(folder, { recursive: true, force: true, maxRetries: 10 });
   },
 };
 

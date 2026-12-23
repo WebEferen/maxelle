@@ -10,7 +10,8 @@ import { socketAddress, subprotocol } from '../cloud-computer/protocol.js';
 import { createComputer } from '../cloud-computer/server.js';
 import { signToken } from '../cloud-computer/token.js';
 import { ApiError } from '../integrations/errors.js';
-import { outline, type CodeCloud } from './cloud.js';
+import { openLink, outline, pull, push, type CloudLink, type CodeCloud } from './cloud.js';
+import { createCopy } from './copy.js';
 import { folder, repository, write } from './fixtures.js';
 import { createCode, type CodeReply } from './service.js';
 import type { CodeChat, CodeCloudOutline, CodeState } from './types.js';
@@ -344,3 +345,95 @@ test(
     assert.equal(after.state, 'exited');
   },
 );
+
+/** A copy and a link to the computer, without the service around them. */
+async function linked(t: TestContext, content: Record<string, string>) {
+  const root = await repository(t, content);
+  const computer = await cloudComputer(t);
+  const task = await folder(t);
+  const { copy } = await createCopy(root, task, 'copy', false);
+  t.after(() => copy.remove().catch(() => {}));
+  const link = await openLink(await computer.cloud.socket());
+  t.after(() => link.close());
+  const chat = 'aaaaaaaa-0000';
+  const there = join(computer.disk, 'chats', chat);
+  const read = (from: string, path: string) =>
+    readFile(join(from, path), 'utf8').catch(() => undefined);
+  /** A link on which one path never arrives. */
+  const breaking = (path: string): CloudLink => ({
+    ...link,
+    async put(id, name, data, exec) {
+      if (name === path) throw new Error('The line broke.');
+      await link.put(id, name, data, exec);
+    },
+  });
+  return {
+    copy,
+    link,
+    there,
+    breaking,
+    push: (to = link) => push(to, copy, task, chat),
+    pull: () => pull(link, copy, task, chat),
+    here: (path: string) => read(copy.dir, path),
+    cloud: (path: string) => read(there, path),
+  };
+}
+
+test('a push that breaks never turns into a change made there', { skip }, async (t) => {
+  const at = await linked(t, { 'a.txt': 'a1\n', 'b.txt': 'b1\n', 'c.txt': 'c1\n' });
+  await at.push();
+  await write(at.copy.dir, { 'a.txt': 'a2\n', 'b.txt': 'b2\n', 'new.txt': 'n2\n' });
+  await rm(join(at.copy.dir, 'c.txt'));
+  await assert.rejects(at.push(at.breaking('b.txt')), /line broke/);
+  assert.equal(await at.cloud('a.txt'), 'a2\n');
+  await write(at.copy.dir, { 'a.txt': 'a3\n', 'new.txt': 'n3\n' });
+  assert.deepEqual(await at.pull(), { left: [], differ: [] });
+  assert.deepEqual(
+    [await at.here('a.txt'), await at.here('b.txt'), await at.here('new.txt')],
+    ['a3\n', 'b2\n', 'n3\n'],
+  );
+  await at.push();
+  assert.deepEqual(
+    [await at.cloud('a.txt'), await at.cloud('b.txt'), await at.cloud('c.txt')],
+    ['a3\n', 'b2\n', undefined],
+  );
+  // A file that was deleted here and brought back is not deleted again by a broken push.
+  await rm(join(at.copy.dir, 'a.txt'));
+  await write(at.copy.dir, { 'b.txt': 'b3\n' });
+  await assert.rejects(at.push(at.breaking('b.txt')));
+  await write(at.copy.dir, { 'a.txt': 'a3\n' });
+  await at.pull();
+  assert.equal(await at.here('a.txt'), 'a3\n');
+});
+
+test('a first push that breaks, also after a reset, deletes nothing here', { skip }, async (t) => {
+  const at = await linked(t, { 'a.txt': 'a\n', 'b.txt': 'b\n' });
+  await assert.rejects(at.push(at.breaking('b.txt')));
+  await at.pull();
+  assert.equal(await at.here('b.txt'), 'b\n');
+  await at.push();
+  await rm(at.there, { recursive: true, maxRetries: 10 });
+  await assert.rejects(at.push(at.breaking('b.txt')));
+  await at.pull();
+  assert.deepEqual([await at.here('a.txt'), await at.here('b.txt')], ['a\n', 'b\n']);
+});
+
+test('a file that changed on both sides stays as it is here, and is named', { skip }, async (t) => {
+  const at = await linked(t, { 'both.txt': '1\n', 'gone.txt': '1\n', 'kept.txt': '1\n' });
+  await at.push();
+  await write(at.copy.dir, { 'both.txt': 'here\n', 'gone.txt': 'here\n' });
+  await rm(join(at.copy.dir, 'kept.txt'));
+  await write(at.there, { 'both.txt': 'there\n', 'kept.txt': 'there\n' });
+  await rm(join(at.there, 'gone.txt'));
+  const { differ } = await at.pull();
+  assert.deepEqual(differ.sort(), ['both.txt', 'gone.txt', 'kept.txt']);
+  assert.deepEqual(
+    [await at.here('both.txt'), await at.here('gone.txt'), await at.here('kept.txt')],
+    ['here\n', 'here\n', undefined],
+  );
+  await at.push();
+  assert.deepEqual(
+    [await at.cloud('both.txt'), await at.cloud('gone.txt'), await at.cloud('kept.txt')],
+    ['here\n', 'here\n', undefined],
+  );
+});

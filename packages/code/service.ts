@@ -550,7 +550,9 @@ export function createCode({
   }
 
   const note = (chat: Chat, text: string) => {
-    const message = runs.get(chat.id)?.message;
+    // A program that ends between turns still has something to tell.
+    const message =
+      runs.get(chat.id)?.message ?? talkOf(chat.id).findLast((entry) => entry.role === 'assistant');
     if (!message || message.notes?.includes(text)) return;
     message.notes = [...(message.notes ?? []), text];
     saveTalk(chat.id);
@@ -561,11 +563,21 @@ export function createCode({
       note(chat, `Not copied between this computer and the cloud: ${left.slice(0, 6).join(', ')}.`);
   };
 
+  const fetch = async (chat: Chat, from: CloudLink, copy: Copy) => {
+    const { left, differ } = await pull(from, copy, taskDir(chat.id), chat.id);
+    leftThere(chat, left);
+    if (differ.length)
+      note(
+        chat,
+        `Changed here and in the cloud, so the one on this computer was kept: ${differ.slice(0, 6).join(', ')}${differ.length > 6 ? ` and ${differ.length - 6} more` : ''}.`,
+      );
+  };
+
   /** Brings back what commands changed there, then sends what changed here. */
   const sync = (chat: Chat, to: CloudLink): Promise<void> =>
     alone(chat.id, async (copy) => {
       const dir = taskDir(chat.id);
-      leftThere(chat, (await pull(to, copy, dir, chat.id)).left);
+      await fetch(chat, to, copy);
       const { first, reset, count, left } = await push(to, copy, dir, chat.id);
       changed.delete(chat.id);
       if (reset) step(chat, 'The cloud computer was reset, so the copy was sent again');
@@ -595,9 +607,7 @@ export function createCode({
         exited: child.exited.then(async (code) => {
           if (closed) return code;
           try {
-            await alone(chat.id, async (copy) =>
-              leftThere(chat, (await pull(to, copy, taskDir(chat.id), chat.id)).left),
-            );
+            await alone(chat.id, (copy) => fetch(chat, to, copy));
           } catch (error) {
             output(
               `${error instanceof Refused ? error.message : 'The changes could not be brought back.'}\n`,

@@ -1,7 +1,7 @@
 // Code in the cloud computer. The copy on this computer stays the one that is read, reviewed and
 // accepted. The cloud computer gets what a command needs and gives back what the command changed.
 import { createHash } from 'node:crypto';
-import { chmod, lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { isRepository, skipped, sourceFiles, type Copy } from './copy.js';
@@ -146,6 +146,7 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
           path,
           data: data.subarray(at, at + chunk).toString('base64'),
           first: at === 0,
+          last: at + chunk >= data.length,
           exec,
         });
         at += chunk;
@@ -184,22 +185,34 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
   };
 }
 
-/** What the copy of a chat and its place in the cloud computer last agreed on. */
+/**
+ * What the copy of a chat and its place in the cloud computer last agreed on, and what was on its
+ * way there since. A push that broke leaves the second, so that what arrived is not mistaken for a
+ * change made there.
+ */
 export interface Agreed {
   files: Record<string, string>;
+  sent: Record<string, string[]>;
   /** Too large to travel, so neither side touches the other's. */
   left: string[];
 }
 
+/** Stands for "no file at this path", among hashes. */
+const none = 'none';
+
 export async function readAgreed(taskDir: string): Promise<Agreed> {
   try {
-    return JSON.parse(await readFile(join(taskDir, 'cloud.json'), 'utf8')) as Agreed;
+    const stored = JSON.parse(await readFile(join(taskDir, 'cloud.json'), 'utf8')) as Agreed;
+    return { files: stored.files, sent: stored.sent ?? {}, left: stored.left };
   } catch {
-    return { files: {}, left: [] };
+    return { files: {}, sent: {}, left: [] };
   }
 }
-const keep = (taskDir: string, agreed: Agreed) =>
-  writeFile(join(taskDir, 'cloud.json'), JSON.stringify(agreed), { mode: 0o600 });
+async function keep(taskDir: string, agreed: Agreed): Promise<void> {
+  const file = join(taskDir, 'cloud.json');
+  await writeFile(file + '.new', JSON.stringify(agreed), { mode: 0o600 });
+  await rename(file + '.new', file);
+}
 
 /** Sends what differs. Says when the computer had lost what was there before. */
 export async function push(
@@ -210,11 +223,14 @@ export async function push(
 ): Promise<{ first: boolean; reset: boolean; count: number; left: string[] }> {
   const agreed = await readAgreed(taskDir);
   const remote = await link.list(chat);
-  const reset = !remote.exists && Object.keys(agreed.files).length > 0;
+  const first = !Object.keys(agreed.files).length && !Object.keys(agreed.sent).length;
+  const reset = !remote.exists && !first;
+  // Nothing there is left to agree about. A file that does not arrive must not look deleted there.
+  if (!remote.exists) [agreed.files, agreed.sent] = [{}, {}];
   const files: Agreed['files'] = {};
   const left: string[] = [];
+  const sending: { path: string; data: Buffer; exec: boolean }[] = [];
   let total = 0;
-  const sending = new Set<Promise<void>>();
   for (const path of await copy.files()) {
     // The copy was made without them. Something may have written one into it since.
     if (skipped(path)) continue;
@@ -232,22 +248,31 @@ export async function push(
     const data = await readFile(full);
     const hash = hashOf(data);
     files[path] = hash;
-    if (remote.files.get(path)?.hash === hash) continue;
-    const sent = link.put(chat, path, data, (found.mode & 0o100) !== 0);
-    sending.add(sent);
-    void sent.then(
-      () => sending.delete(sent),
-      () => {},
-    );
-    // A few at a time, so a large project does not wait for every answer.
-    if (sending.size >= 16) await Promise.race(sending);
+    if (remote.files.get(path)?.hash !== hash)
+      sending.push({ path, data, exec: (found.mode & 0o100) !== 0 });
   }
-  await Promise.all(sending);
   // Only what was sent before: what commands made there is theirs until it comes back.
-  for (const path of Object.keys(agreed.files))
-    if (!(path in files) && remote.files.has(path)) await link.delete(chat, path);
-  await keep(taskDir, { files, left });
-  const first = !Object.keys(agreed.files).length;
+  const deleting = [...new Set([...Object.keys(agreed.files), ...Object.keys(agreed.sent)])].filter(
+    (path) => !(path in files) && remote.files.has(path),
+  );
+  const intend = (path: string, hash: string) =>
+    (agreed.sent[path] = [...new Set([...(agreed.sent[path] ?? []), hash])]);
+  for (const { path } of sending) intend(path, files[path]!);
+  for (const path of deleting) intend(path, none);
+  await keep(taskDir, { ...agreed, left });
+
+  // A few at a time, so a large project does not wait for every answer.
+  const queue = [...sending];
+  const sent = await Promise.allSettled(
+    Array.from({ length: 16 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift())
+        await link.put(chat, next.path, next.data, next.exec);
+    }),
+  );
+  const broke = sent.find((result) => result.status === 'rejected');
+  if (broke) throw broke.reason;
+  for (const path of deleting) await link.delete(chat, path);
+  await keep(taskDir, { files, sent: {}, left });
   return { first, reset, count: Object.keys(files).length, left };
 }
 
@@ -269,63 +294,85 @@ async function target(copy: Copy, path: string): Promise<string> {
   return full;
 }
 
-/** Brings back what commands changed there, into the copy and nowhere else. */
+/** The hash of the file in the copy, `none`, or nothing for what is not a file. */
+async function mine(full: string): Promise<string | undefined> {
+  const found = await lstat(full).catch(() => null);
+  if (!found) return none;
+  return found.isFile() ? hashOf(await readFile(full)) : undefined;
+}
+
+/**
+ * Brings back what commands changed there, into the copy and nowhere else. A file that changed on
+ * both sides stays as it is here.
+ */
 export async function pull(
   link: CloudLink,
   copy: Copy,
   taskDir: string,
   chat: string,
-): Promise<{ left: string[] }> {
+): Promise<{ left: string[]; differ: string[] }> {
   const agreed = await readAgreed(taskDir);
   const remote = await link.list(chat);
-  if (!remote.exists) return { left: [] };
-  const changed = [...remote.files].filter(
-    ([path, { hash }]) => agreed.files[path] !== hash && !agreed.left.includes(path),
-  );
   const left: string[] = [];
-  const wanted: typeof changed = [];
-  for (const entry of changed) {
-    if (!accepted(entry[0])) continue;
+  const differ: string[] = [];
+  if (!remote.exists) return { left, differ };
+  const paths = new Set([
+    ...remote.files.keys(),
+    ...Object.keys(agreed.files),
+    ...Object.keys(agreed.sent),
+  ]);
+  const changed: { path: string; theirs: string }[] = [];
+  for (const path of paths) {
+    const theirs = remote.files.get(path)?.hash ?? none;
+    if (theirs === (agreed.files[path] ?? none) || agreed.sent[path]?.includes(theirs)) continue;
+    if (remote.links.has(path) || agreed.left.includes(path) || !accepted(path)) continue;
     // Git refuses to judge a path behind a link, and nothing is written there anyway.
-    if (await target(copy, entry[0]).then(Boolean, () => false)) wanted.push(entry);
-    else left.push(entry[0]);
+    if (await target(copy, path).then(Boolean, () => false)) changed.push({ path, theirs });
+    else left.push(path);
   }
   // What was sent may change, also when it is committed in spite of the rules.
   const ignored = await copy.ignored(
-    wanted.map(([path]) => path).filter((path) => !(path in agreed.files)),
+    changed.map(({ path }) => path).filter((path) => !(path in agreed.files)),
   );
+  const agree = (path: string, hash: string) => {
+    if (hash === none) delete agreed.files[path];
+    else agreed.files[path] = hash;
+    delete agreed.sent[path];
+  };
   let total = 0;
-  for (const [path, { size, hash, exec }] of wanted) {
+  for (const { path, theirs } of changed) {
     if (ignored.has(path)) continue;
-    total += size;
-    if (size > cloudLimits.file || total > cloudLimits.total) {
-      left.push(path);
-      continue;
-    }
-    const data = await link.get(chat, path, size);
-    if (hashOf(data) !== hash) continue;
     try {
       const full = await target(copy, path);
-      const found = await lstat(full).catch(() => null);
+      const here = await mine(full);
       // A link of the project stays a link, and a folder a folder.
-      if (found && !found.isFile()) continue;
-      await mkdir(dirname(full), { recursive: true });
-      await writeFile(full, data);
-      await chmod(full, exec ? 0o755 : 0o644);
-      agreed.files[path] = hash;
+      if (here === undefined) continue;
+      if (here === theirs) agree(path, theirs);
+      else if (here !== (agreed.files[path] ?? none)) differ.push(path);
+      else if (theirs === none) {
+        await rm(full);
+        agree(path, theirs);
+      } else {
+        const { size, exec } = remote.files.get(path)!;
+        total += size;
+        if (size > cloudLimits.file || total > cloudLimits.total) {
+          left.push(path);
+          continue;
+        }
+        const data = await link.get(chat, path, size);
+        if (hashOf(data) !== theirs) continue;
+        await mkdir(dirname(full), { recursive: true });
+        await writeFile(full, data);
+        await chmod(full, exec ? 0o755 : 0o644);
+        agree(path, theirs);
+      }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       left.push(path);
     }
   }
-  for (const path of Object.keys(agreed.files)) {
-    if (remote.files.has(path) || remote.links.has(path) || !accepted(path)) continue;
-    const full = await target(copy, path).catch(() => '');
-    if (full && (await lstat(full).catch(() => null))?.isFile()) await rm(full);
-    delete agreed.files[path];
-  }
   await keep(taskDir, agreed);
-  return { left };
+  return { left, differ };
 }
 
 /** What a first upload of this project would take, and what stays here. */
