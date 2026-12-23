@@ -469,13 +469,18 @@ circle.scn-handle {
   .scn-pages {
     border-right: 0;
     border-bottom: 1px solid var(--jx-edge-soft);
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
   }
   .scn-pages ol {
     grid-auto-flow: column;
     grid-auto-columns: 112px;
   }
   .scn-page-tools {
-    display: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding-top: 0;
   }
   .scn-thumb svg {
     max-height: 60px;
