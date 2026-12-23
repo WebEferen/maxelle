@@ -173,8 +173,16 @@ export interface ConnectorTools {
   tools: ReadTool[];
   error?: string;
 }
+export interface ConnectorSource {
+  id: string;
+  name: string;
+  provider: string;
+  about: string;
+}
 export interface ConnectorGateway {
-  tools(): Promise<ConnectorTools[]>;
+  /** What is connected, without asking any of the services. */
+  sources(): ConnectorSource[];
+  tools(id: string): Promise<ConnectorTools>;
   call(id: string, name: string, args: JsonObject): Promise<JsonObject>;
 }
 

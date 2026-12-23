@@ -55,21 +55,26 @@ export function createGateway(
   }
 
   return {
-    tools: () =>
-      Promise.all(
-        store
-          .list()
-          .filter((record) => record.kind === 'mcp')
-          .slice(0, MAX_CONNECTORS)
-          .map(async ({ id, name, provider }) => {
-            try {
-              return { id, name, provider, tools: await list(id) };
-            } catch (error) {
-              const reason = error instanceof ApiError ? error.message : 'Tool list failed.';
-              return { id, name, provider, tools: [], error: reason };
-            }
-          }),
-      ),
+    sources: () =>
+      store
+        .list()
+        .filter((record) => record.kind === 'mcp')
+        .slice(0, MAX_CONNECTORS)
+        .map(({ id, name, provider }) => ({
+          id,
+          name,
+          provider,
+          about: registry.get(provider)?.description ?? '',
+        })),
+    async tools(id) {
+      const { name, provider } = store.get(id);
+      try {
+        return { id, name, provider, tools: await list(id) };
+      } catch (error) {
+        const reason = error instanceof ApiError ? error.message : 'Tool list failed.';
+        return { id, name, provider, tools: [], error: reason };
+      }
+    },
     async call(id, name, args) {
       const result = await run(id, 'call', { name, arguments: args });
       if (!('result' in result) || !isObject(result.result))
