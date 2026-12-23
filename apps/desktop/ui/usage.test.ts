@@ -18,7 +18,7 @@ test('hours of the cloud computer show once the service said', () => {
   assert.match(monthSection(month), /30 hours a month in your plan\./);
   assert.doesNotMatch(monthSection(month), /use-meter|used/);
   const html = monthSection({ ...month, computerSeconds: 17.5 * 3600 });
-  assert.match(html, /12 h 30 min of 30 h used/);
+  assert.match(html, /17 h 30 min left this month\. 12 h 30 min of 30 h used\./);
   assert.match(html, /width:41\.7%/);
 });
 

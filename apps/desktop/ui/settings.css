@@ -54,6 +54,10 @@
 .set-section h2 {
   font-size: 19px;
 }
+.set-section > section {
+  display: grid;
+  gap: 10px;
+}
 .set-section h2:focus {
   outline: none;
 }

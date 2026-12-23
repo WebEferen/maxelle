@@ -41,7 +41,11 @@ function computerRow({ plan, signedIn, computerSeconds }: MonthUsage): string {
   if (!hours || !signedIn) return '';
   if (computerSeconds < 0) return row('Cloud computer', `${hours} hours a month in your plan.`);
   const used = Math.max(0, hours * 3600 - computerSeconds);
-  return row('Cloud computer', `${duration(used)} of ${hours} h used`, meter(used, hours * 3600));
+  return row(
+    'Cloud computer',
+    `${duration(hours * 3600 - used)} left this month. ${duration(used)} of ${hours} h used.`,
+    meter(used, hours * 3600),
+  );
 }
 
 /** A balance has no upper end, so it has no meter. */
