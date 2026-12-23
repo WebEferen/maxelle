@@ -18,7 +18,7 @@ export const questions: readonly Question[] = [
   {
     ask: 'Which AI models can I use?',
     answer:
-      'You can sign in with ChatGPT or the Claude Console, use an OpenAI key, or run a local model with Ollama. You pick the model and can change it at any time.',
+      'You can sign in with ChatGPT or the Claude Console, use your own OpenAI or Google Gemini API key, or run a local model with Ollama. Each agent can have its own model, and you can change it at any time.',
   },
   {
     ask: 'Can it act without asking me?',

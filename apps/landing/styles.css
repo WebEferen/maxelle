@@ -301,6 +301,7 @@ a.jx-button {
 .decides,
 .learns,
 .integrations,
+.models,
 .privacy,
 .outro {
   padding-top: var(--section);
@@ -894,6 +895,31 @@ a.jx-button {
   margin-top: 8px;
 }
 
+.models h2 {
+  max-width: 14ch;
+  font-size: clamp(2.6rem, 6.4vw, 5.4rem);
+  line-height: 0.98;
+}
+.providers {
+  margin: clamp(40px, 6vw, 72px) 0 32px;
+  padding: 0;
+  list-style: none;
+}
+.providers li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: baseline;
+  gap: 6px 32px;
+  padding: clamp(18px, 2.4vw, 28px) 0;
+  border-top: 1px solid var(--jx-edge-soft);
+}
+.providers h3 {
+  font-size: clamp(1.5rem, 3vw, 2.4rem);
+}
+.models p {
+  max-width: 52ch;
+  font-size: 1.08rem;
+}
 .privacy h2 {
   max-width: 12ch;
   font-size: clamp(3rem, 9vw, 7.5rem);
@@ -1082,6 +1108,9 @@ a.jx-button {
   }
 }
 @media (max-width: 760px) {
+  .providers li {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .thread-line path {
     stroke-width: 7;
   }
