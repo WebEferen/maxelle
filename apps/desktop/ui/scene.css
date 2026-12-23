@@ -147,6 +147,21 @@
 .scn-over {
   pointer-events: none;
 }
+.scn-data {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.scn-data textarea {
+  width: 100%;
+  resize: vertical;
+  white-space: pre;
+  font-family: var(--jx-font-mono, monospace);
+  font-size: 12px;
+}
+.scn-data small {
+  color: var(--jx-ink-muted);
+}
 .scn-ghost {
   position: absolute;
   max-width: none;

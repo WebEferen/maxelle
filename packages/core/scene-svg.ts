@@ -1,4 +1,5 @@
 /** A page as SVG, used by the editor, the cards and the exports alike. */
+import { dataParts } from './scene-data.js';
 import { imageFrame } from './scene-image.js';
 import { resolveColor } from './scene.js';
 import type { Box, FontName, Item, Page, ThemeName } from './scene.js';
@@ -64,6 +65,13 @@ export function itemBody(item: Item, options: SvgOptions): string {
   const { theme, measure, images, links, ids } = options;
   const color = (value: string) => resolveColor(value, theme);
   const { width: w, height: h } = item;
+  if (item.type === 'table' || item.type === 'chart')
+    return dataParts(item, measure)
+      .map(
+        (part) =>
+          `<g transform="${itemTransform(part)}"${part.opacity === undefined ? '' : ` opacity="${n(part.opacity)}"`}>${itemBody(part, options)}</g>`,
+      )
+      .join('');
   if (item.type === 'image') {
     const data = images?.get(item.file);
     const { visible, source } = imageFrame(item);

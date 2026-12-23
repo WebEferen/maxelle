@@ -633,23 +633,32 @@ export async function importPptx(
           const table = every(node, 'tbl')[0];
           const raw = boxOf(one(node, 'xfrm'), space);
           if (table && raw) {
-            lose('tables (their text is kept)');
-            const rows = all(table, 'tr').map((tr) =>
-              all(tr, 'tc')
-                .map((tc) =>
-                  every(tc, 't')
-                    .map((t) => t.text)
-                    .join(''),
-                )
-                .join('   '),
+            const cells = all(table, 'tr').map((tr) => all(tr, 'tc'));
+            if (cells.flat().some((tc) => tc.attrs.gridSpan || tc.attrs.rowSpan))
+              lose('merged cells');
+            const rows = cells.map((row) =>
+              row.map((tc) =>
+                all(one(tc, 'txBody'), 'p')
+                  .map((p) =>
+                    every(p, 't')
+                      .map((t) => t.text)
+                      .join(''),
+                  )
+                  .join(' '),
+              ),
             );
+            const about = one(cells[0]?.[0], 'txBody', 'p', 'r', 'rPr');
+            const head = one(table, 'tblPr')?.attrs.firstRow === '1';
             found.push({
-              type: 'text',
+              type: 'table',
               ...px(raw),
               rotation: 0,
-              text: rows.join('\n'),
-              size: 16 * points,
-              color: ink,
+              rows,
+              header: head,
+              size: (Number(about?.attrs.sz ?? 1800) / 100) * points,
+              color: color(one(about, 'solidFill')) ?? ink,
+              fill: (head && color(one(cells[0]?.[0], 'tcPr', 'solidFill'))) || 'none',
+              stroke: color(one(cells[0]?.[0], 'tcPr', 'lnB', 'solidFill')) ?? 'none',
             });
           } else lose(every(node, 'chart').length ? 'charts' : 'SmartArt and embedded objects');
         } else if (node.name === 'AlternateContent' && depth < 20) {

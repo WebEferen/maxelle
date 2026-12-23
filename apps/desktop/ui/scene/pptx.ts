@@ -4,6 +4,8 @@ import {
   around,
   bounds,
   bulletIndent,
+  placedParts,
+  type Box,
   imageFrame,
   fonts,
   resolveColor,
@@ -17,6 +19,7 @@ import {
   type Page,
   type Scene,
 } from '@maxelle/core';
+import { measureText } from './fonts.js';
 
 export interface Picture {
   data: Uint8Array;
@@ -80,6 +83,14 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
     return `<a:xfrm${flips}><a:off x="${x}" y="${y}"/><a:ext cx="${at(Math.abs(half.x) * 2 * fit.scale)}" cy="${at(Math.abs(half.y) * 2 * fit.scale)}"/></a:xfrm>`;
   };
 
+  function grouped(id: number, name: string, box: Box, fit: Fit, parts: string): string {
+    const at = (value: number) => Math.round(value * emu);
+    // The parts keep their places on the slide, so both spaces of the group are the same.
+    const off = `x="${at(fit.x + box.x * fit.scale)}" y="${at(fit.y + box.y * fit.scale)}"`;
+    const size = `cx="${at(box.width * fit.scale)}" cy="${at(box.height * fit.scale)}"`;
+    return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off ${off}/><a:ext ${size}/><a:chOff ${off}/><a:chExt ${size}/></a:xfrm></p:grpSpPr>${parts}</p:grpSp>`;
+  }
+
   function shape(
     item: Item,
     id: number,
@@ -89,6 +100,36 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
   ): string {
     const name = xml(item.name ?? `${item.type} ${id}`);
     const opacity = item.opacity ?? 1;
+    if (item.type === 'chart') {
+      // A chart leaves as the shapes and words it is drawn with.
+      const parts = placedParts(item, measureText);
+      let inner = id;
+      const shapes = parts
+        .map((part) => shape(part, ++inner * 1000 + id, fit, links, addresses))
+        .join('');
+      return grouped(id, name, around(parts.map(bounds)), fit, shapes);
+    }
+    if (item.type === 'table') {
+      const at = (value: number) => Math.round(value * emu);
+      const columns = item.rows[0]!.length;
+      const column = at((item.width * fit.scale) / columns);
+      const height = at((item.height * fit.scale) / item.rows.length);
+      const size = Math.max(100, Math.round(item.size * fit.scale * 75));
+      const inset = at(item.size * 0.4 * fit.scale);
+      const edge = (tag: string, on: boolean) =>
+        `<a:${tag} w="${at(fit.scale)}">${on && item.stroke !== 'none' ? color(item.stroke, opacity) : '<a:noFill/>'}</a:${tag}>`;
+      const rows = item.rows.map((row, r) => {
+        const head = item.header && r === 0;
+        const cells = row.map(
+          (value) =>
+            `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="${size}" b="${+head}" dirty="0">${color(item.color, opacity)}<a:latin typeface="${fonts[item.font].office}"/></a:rPr><a:t>${xml(value)}</a:t></a:r></a:p></a:txBody><a:tcPr marL="${inset}" marR="${inset}" marT="0" marB="0" anchor="ctr">${edge('lnL', false)}${edge('lnR', false)}${edge('lnT', false)}${edge('lnB', true)}${head && item.fill !== 'none' ? color(item.fill, opacity) : '<a:noFill/>'}</a:tcPr></a:tc>`,
+        );
+        return `<a:tr h="${height}">${cells.join('')}</a:tr>`;
+      });
+      const x = at(fit.x + item.x * fit.scale);
+      const y = at(fit.y + item.y * fit.scale);
+      return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${column * columns}" cy="${height * item.rows.length}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${item.header ? ' firstRow="1"' : ''}/><a:tblGrid>${`<a:gridCol w="${column}"/>`.repeat(columns)}</a:tblGrid>${rows.join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    }
     if (item.type === 'image') {
       const picture = pictures.get(item.file);
       if (!picture) return '';
@@ -200,14 +241,9 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
         .map((unit) => {
           if (unit[0]!.groups?.[depth] === undefined)
             return shape(unit[0]!, ++next, fit, links, addresses);
-          const box = around(unit.map(bounds));
           const id = ++next;
-          const [x, y] = [fit.x + box.x * fit.scale, fit.y + box.y * fit.scale];
-          const [w, h] = [box.width * fit.scale, box.height * fit.scale];
-          // The parts keep their places on the slide, so both spaces of the group are the same.
-          const at = `x="${Math.round(x * emu)}" y="${Math.round(y * emu)}"`;
-          const size = `cx="${Math.round(w * emu)}" cy="${Math.round(h * emu)}"`;
-          return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off ${at}/><a:ext ${size}/><a:chOff ${at}/><a:chExt ${size}/></a:xfrm></p:grpSpPr>${nested(unit, depth + 1)}</p:grpSp>`;
+          const parts = nested(unit, depth + 1);
+          return grouped(id, `Group ${id}`, around(unit.map(bounds)), fit, parts);
         })
         .join('');
     const shapes = nested(page.items, 0);

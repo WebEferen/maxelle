@@ -1,5 +1,13 @@
 // A scene as files other programs open.
-import { fonts, pageSvg, textSpans, type FontName, type Page, type Scene } from '@maxelle/core';
+import {
+  dataParts,
+  fonts,
+  pageSvg,
+  textSpans,
+  type FontName,
+  type Page,
+  type Scene,
+} from '@maxelle/core';
 import { dataUrl, fontFile, loadSceneFonts, measureText, variants } from './fonts.js';
 import { pptxBytes, type Picture } from './pptx.js';
 
@@ -58,7 +66,10 @@ async function blobs(scene: Scene, source: ExportSource): Promise<Map<string, Bl
 /** The faces a page uses, as they appear in it. */
 function used(page: Page): Map<string, { font: FontName; variant: (typeof variants)[number] }> {
   const found = new Map<string, { font: FontName; variant: (typeof variants)[number] }>();
-  for (const item of page.items)
+  const drawn = page.items.flatMap((item) =>
+    item.type === 'table' || item.type === 'chart' ? dataParts(item, measureText) : [item],
+  );
+  for (const item of drawn)
     if (item.type === 'text')
       for (const span of [item, ...textSpans(item, 0, item.text.length)]) {
         const variant = variants.find((v) => v.bold === span.bold && v.italic === span.italic)!;

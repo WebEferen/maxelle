@@ -2,6 +2,8 @@
 import {
   alignments,
   allHave,
+  chartRows,
+  formatRows,
   colorTokens,
   fonts,
   framePresets,
@@ -21,7 +23,11 @@ export const itemLabel = (item: Item): string =>
     ? item.text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Empty text'
     : item.type === 'image'
       ? 'Image'
-      : { rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[item.shape]);
+      : item.type === 'table'
+        ? 'Table'
+        : item.type === 'chart'
+          ? 'Chart'
+          : { rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[item.shape]);
 
 export const alignLabels: Readonly<Record<Alignment, [string, string]>> = {
   left: ['Align left', 'M4 4v16M8 8h10M8 15h6'],
@@ -89,6 +95,8 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
   const text = all('text');
   const shape = all('shape');
   const image = one ? all('image') : undefined;
+  const table = one ? all('table') : undefined;
+  const chart = one ? all('chart') : undefined;
   const row = (inner: string, label: string) =>
     `<div class="scn-row" role="group" aria-label="${label}">${inner}</div>`;
   return (
@@ -113,6 +121,30 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
           )
           .join('')}</div>` +
         row(act('crop', 'Crop', drawn('M7 3v14h14M3 7h14v14')), 'Picture')
+      : '') +
+    (table || chart
+      ? `<label class="scn-data"><span>Data</span><textarea class="jx-input" data-field="data" rows="7" spellcheck="false">${escapeText(formatRows(table ? table.rows : chartRows(chart!)))}</textarea><small>One row a line, cells apart by | or tabs.${chart ? ' A first row of words names the series.' : ''}</small></label>` +
+        (table
+          ? row(
+              press(
+                'header',
+                String(!table.header),
+                'Header row',
+                table.header,
+                drawn('M4 5h16v14H4zM4 10h16'),
+              ),
+              'Table',
+            )
+          : pick('chart', 'Kind', chart!.chart, [
+              ['bar', 'Bars'],
+              ['line', 'Lines'],
+            ])) +
+        `<div class="scn-grid">${number('size', 'Size', (table ?? chart!).size, 'min="4" max="200"')}</div>` +
+        colors(scene, 'color', 'Text', (table ?? chart!).color, false) +
+        (table
+          ? colors(scene, 'fill', 'Header fill', table.fill, true) +
+            colors(scene, 'stroke', 'Rows', table.stroke, true)
+          : '')
       : '') +
     (text
       ? `<div class="scn-grid">${pick(

@@ -19,6 +19,8 @@ import {
   type RunStyle,
   around,
   blankPage,
+  chartFromRows,
+  parseRows,
   bounds,
   changeItems,
   changePage,
@@ -900,6 +902,19 @@ class SceneEditor implements SceneHandle {
     this.#insert([fitText(base, measureText, base.size)]);
     if (value === 'Text') this.#write(id, true);
   }
+  #addData(type: 'table' | 'chart'): void {
+    this.#entered = [];
+    const [item] = layoutItems(
+      type,
+      {},
+      this.#page,
+      this.#scene.theme,
+      () => idMaker(this.#scene)('i'),
+      measureText,
+    ).slice(-1);
+    this.#insert([{ ...item!, ...this.#middle(item!.width * 0.7, item!.height * 0.8) }]);
+    this.#stage.focus();
+  }
   #addShape(shape: ShapeKind): void {
     this.#entered = [];
     const scale = this.#scale;
@@ -1381,15 +1396,19 @@ class SceneEditor implements SceneHandle {
     } else if (act) this.#arrange(act);
   }
   #choices(menu: string): Choice[] {
-    if (menu === 'shape')
-      return (
-        [
-          ['rect', 'Rectangle'],
-          ['ellipse', 'Ellipse'],
-          ['line', 'Line'],
-          ['arrow', 'Arrow'],
-        ] as const
-      ).map(([shape, label]) => ({ label, pick: () => this.#addShape(shape) }));
+    if (menu === 'shape') {
+      const shapes = [
+        ['rect', 'Rectangle'],
+        ['ellipse', 'Ellipse'],
+        ['line', 'Line'],
+        ['arrow', 'Arrow'],
+      ] as const;
+      return [
+        ...shapes.map(([shape, label]) => ({ label, pick: () => this.#addShape(shape) })),
+        { label: 'Table', pick: () => this.#addData('table') },
+        { label: 'Chart', pick: () => this.#addData('chart') },
+      ];
+    }
     if (menu === 'theme')
       return (Object.keys(themes) as ThemeName[]).map((theme) => ({
         label: themes[theme].label + (theme === this.#scene.theme ? ' (current)' : ''),
@@ -1454,6 +1473,14 @@ class SceneEditor implements SceneHandle {
       return;
     }
     if (field === 'fit' && only) return void this.#fitImage(only.id, value);
+    if (field === 'data') {
+      const rows = parseRows(value);
+      const patch =
+        only?.type === 'table' ? (rows.length ? { rows } : undefined) : chartFromRows(rows);
+      if (!only || !patch) return this.#say('A chart needs a name and a number in each row.');
+      this.#patch(() => patch as ItemPatch, tag);
+      return;
+    }
     if (field.startsWith('crop.')) {
       if (only?.type !== 'image' || !value.trim() || !Number.isFinite(Number(value))) return;
       const crop: [number, number, number, number] = [...(only.crop ?? uncropped)];
@@ -1471,8 +1498,8 @@ class SceneEditor implements SceneHandle {
       this.#patch(() => cropTo(only, window), tag);
       return;
     }
-    const words = ['font', 'align', 'valign', 'color', 'fill', 'stroke'];
-    const flags = ['bold', 'italic', 'bullets'];
+    const words = ['font', 'align', 'valign', 'color', 'fill', 'stroke', 'chart'];
+    const flags = ['bold', 'italic', 'bullets', 'header'];
     const read = words.includes(field)
       ? value
       : flags.includes(field)

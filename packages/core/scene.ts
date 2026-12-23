@@ -1,5 +1,6 @@
 /** The data of presentations and canvases, and the pure operations on it. */
 import { gather, mostGroupDepth, tidyGroups, units } from './scene-groups.js';
+import { decodeChartData, decodeRows } from './scene-data.js';
 import { decodeRuns, type Run } from './scene-runs.js';
 
 export type SceneKind = 'slides' | 'canvas';
@@ -68,7 +69,27 @@ export interface ImageItem extends Placed {
   /** The id of a file kept with the document. */
   file: string;
 }
-export type Item = TextItem | ShapeItem | ImageItem;
+interface DataLook extends Placed {
+  font: FontName;
+  size: number;
+  color: Color;
+}
+export interface TableItem extends DataLook {
+  type: 'table';
+  rows: string[][];
+  header: boolean;
+  /** Behind the first row when it is a header. */
+  fill: Color;
+  /** The lines between rows. */
+  stroke: Color;
+}
+export interface ChartItem extends DataLook {
+  type: 'chart';
+  chart: 'bar' | 'line';
+  labels: string[];
+  series: { name: string; values: number[] }[];
+}
+export type Item = TextItem | ShapeItem | ImageItem | TableItem | ChartItem;
 
 export interface Page {
   id: string;
@@ -301,6 +322,30 @@ export function decodeItem(value: unknown, id?: string): Item | undefined {
       radius: number(from.radius, 0, 0, side),
     };
   }
+  if (from.type === 'table' || from.type === 'chart') {
+    const look = {
+      font: one(from.font, ['sans', 'display', 'serif', 'mono'], 'sans'),
+      size: number(from.size, from.type === 'table' ? 22 : 16, 4, 200),
+      color: decodeColor(from.color, 'ink'),
+    };
+    if (from.type === 'table') {
+      const rows = decodeRows(from.rows);
+      if (!rows.length) return undefined;
+      return {
+        ...placed,
+        type: 'table',
+        rows,
+        header: from.header !== false,
+        ...look,
+        fill: decodeColor(from.fill, 'surface'),
+        stroke: decodeColor(from.stroke, 'surface'),
+      };
+    }
+    const data = decodeChartData(from.labels, from.series);
+    if (!data) return undefined;
+    const chart = one(from.chart, ['bar', 'line'], 'bar');
+    return { ...placed, type: 'chart', chart, ...data, ...look };
+  }
   if (from.type === 'image' && isSceneId(from.file)) {
     const image: ImageItem = { ...placed, type: 'image', file: from.file };
     if (typeof from.ratio === 'number' && from.ratio > 0 && Number.isFinite(from.ratio))
@@ -345,6 +390,9 @@ export function decodeScene(value: unknown): Scene {
       if (item.type === 'text') {
         item.text = item.text.slice(0, Math.max(0, sceneLimits.allText - letters));
         letters += item.text.length;
+      } else if (item.type === 'table') {
+        letters += item.rows.flat().join('').length;
+        if (letters > sceneLimits.allText) continue;
       }
       items.push(item);
     }
@@ -382,7 +430,17 @@ export const sceneWords = (scene: Scene): string =>
     .map((page, index) =>
       [
         `[${scene.kind === 'slides' ? 'Slide ' + (index + 1) : page.name}]`,
-        ...page.items.flatMap((item) => (item.type === 'text' && item.text ? [item.text] : [])),
+        ...page.items.flatMap((item) =>
+          item.type === 'text' && item.text
+            ? [item.text]
+            : item.type === 'table'
+              ? item.rows.map((row) => row.join(' | '))
+              : item.type === 'chart'
+                ? item.labels.map(
+                    (label, i) => `${label}: ${item.series.map((s) => s.values[i]).join(', ')}`,
+                  )
+                : [],
+        ),
         ...(page.notes ? [`Notes: ${page.notes}`] : []),
       ].join('\n'),
     )

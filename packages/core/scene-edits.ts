@@ -39,6 +39,7 @@ import {
   type LayoutContent,
   type LayoutName,
 } from './scene-layouts.js';
+import { decodeChartData, decodeRows } from './scene-data.js';
 import { groupItems, ungroupItems, units, wholeUnits } from './scene-groups.js';
 import { parseMarks, toMarks, withoutStyle } from './scene-runs.js';
 import { fitText, roughMeasure, type Measure } from './scene-text.js';
@@ -94,8 +95,8 @@ export function sceneInstruction(title: string, kind: SceneKind): string {
     '~~~~',
     `Operations: layout (replaces what is on a ${page}), add-page (optional "after": number, "id": your own name for it), remove-page, move-page ("page", "to"), page ("page", "set": name, notes, background), add ("page", "item"), change ("id", "set"), remove ("id"), order ("id", "to": front or back), group and ungroup ("ids"), align ("ids", "to": ${alignments.join(', ')}), arrange ("ids", "as": row, column or grid, "gap", "columns"), theme ("name": ${Object.keys(themes).join(', ')}).`,
     'Inside any text: **bold**, *italic*, [words](https://address) and [words]{accent size=40} for a colour and a size. A backslash keeps a sign as it is.',
-    `Layouts: ${Object.keys(layouts).join(', ')}. Their fields: title, subtitle, text, bullets (list of strings), left, right. Use layouts whenever they fit: they align things and size the text so it fits.`,
-    `An item is {"type":"text"|"shape"|"image","x","y","width","height",...}. Text: "text", "role" (${Object.keys(typeScale).join(', ')}), "align", "color", "fill", "bold", "bullets". Shape: "shape" (rect, ellipse, line, arrow), "fill", "stroke", "strokeWidth", "radius". Colors are ${colorTokens.join(', ')}, none or #rrggbb. Prefer the named colors, they follow the theme. Without x and y an item goes below what is there. An image can only be one that is already in the ${what}.`,
+    `Layouts: ${Object.keys(layouts).join(', ')}. Their fields: title, subtitle, text, bullets (list of strings, also the steps), left, right (in comparison the first line of each names it), number (the big figure), rows (lists of cells, the first one the header), and for chart: "chart" (bar or line), "labels", "series" [{"name","values"}]. Use layouts whenever they fit: they align things and size the text so it fits.`,
+    `An item is {"type":"text"|"shape"|"image"|"table"|"chart","x","y","width","height",...}. Text: "text", "role" (${Object.keys(typeScale).join(', ')}), "align", "color", "fill", "bold", "bullets". Shape: "shape" (rect, ellipse, line, arrow), "fill", "stroke", "strokeWidth", "radius". Colors are ${colorTokens.join(', ')}, none or #rrggbb. Prefer the named colors, they follow the theme. Without x and y an item goes below what is there. An image can only be one that is already in the ${what}. A table has "rows", "header"; a chart has "chart", "labels", "series". Change those to change the data.`,
     `${page[0]!.toUpperCase() + page.slice(1)} numbers and ids mean the ${what} as you were shown it, also after your own earlier operations. Keep text short, leave margins and do not overlap things. Change only what was asked. The user sees every change at once and can undo it, so answer in one or two sentences about what you did. When the user only asks a question, answer without a block.`,
   ].join('\n');
 }
@@ -114,7 +115,11 @@ export function sceneText(scene: Scene, marker: string): string {
             ? `text size ${item.size} ${JSON.stringify(toMarks(item.text, item.runs).slice(0, 2000))}`
             : item.type === 'shape'
               ? `${item.shape} fill ${item.fill}`
-              : `image ${item.file}`;
+              : item.type === 'table'
+                ? `table rows ${JSON.stringify(item.rows).slice(0, 3000)}`
+                : item.type === 'chart'
+                  ? `${item.chart} chart labels ${JSON.stringify(item.labels)} series ${JSON.stringify(item.series)}`
+                  : `image ${item.file}`;
         const grouped = item.groups ? ` in group ${item.groups.join(' ')}` : '';
         return `  ${item.id}${grouped}: ${about} at ${r(item.x)},${r(item.y)} ${r(item.width)}x${r(item.height)}${item.rotation ? ` rotated ${r(item.rotation)}` : ''}`;
       }),
@@ -146,6 +151,13 @@ function contentOf(op: Record<string, unknown>, image?: LayoutContent['image']):
   }
   const bullets = list(op.bullets);
   if (bullets) content.bullets = bullets;
+  const number =
+    str(op.number, 20) ?? (typeof op.number === 'number' ? String(op.number) : undefined);
+  if (number !== undefined) content.number = number;
+  const rows = decodeRows(op.rows);
+  if (rows.length) content.rows = rows;
+  const data = decodeChartData(op.labels, op.series);
+  if (data) content.chart = { chart: op.chart === 'line' ? 'line' : 'bar', ...data };
   if (image) content.image = image;
   return content;
 }

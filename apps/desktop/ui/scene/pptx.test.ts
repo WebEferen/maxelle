@@ -5,6 +5,7 @@ import {
   applySceneOps,
   imageFrame,
   type ImageItem,
+  type TableItem,
   blankScene,
   type Item,
   type Scene,
@@ -291,4 +292,55 @@ test('cropped, fitted and rounded pictures keep their look', async () => {
     );
   }
   assert.ok(Math.abs(now!.radius! - 30) < 0.5);
+});
+
+test('a table goes to pptx as a table and comes back, a chart as its shapes', async () => {
+  const { scene } = applySceneOps(blankScene('slides'), [
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'table',
+        rows: [
+          ['Name', 'When'],
+          ['Ship', 'May'],
+        ],
+        x: 100,
+        y: 80,
+        width: 600,
+        height: 120,
+      },
+    },
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'chart',
+        chart: 'line',
+        labels: ['a', 'b'],
+        series: [{ name: 's', values: [1, 2] }],
+        x: 100,
+        y: 300,
+        width: 600,
+        height: 300,
+      },
+    },
+  ]);
+  const data = pptxBytes(scene, new Map());
+  const slide = strFromU8(unzipSync(data)['ppt/slides/slide1.xml']!);
+  assert.ok(slide.includes('<a:tbl>'));
+  const ids = [...slide.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [table] = back.pages[0]!.items as TableItem[];
+  const was = scene.pages[0]!.items[0] as TableItem;
+  assert.deepEqual(table!.rows, was.rows);
+  assert.deepEqual(
+    [table!.x, table!.y, table!.width, table!.header, table!.size],
+    [100, 80, 600, true, 22],
+  );
+  assert.match(table!.fill, /^#/);
+  assert.match(table!.stroke, /^#/);
+  assert.ok(back.pages[0]!.items.length > 8);
 });
