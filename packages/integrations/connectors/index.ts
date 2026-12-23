@@ -24,6 +24,7 @@ import granola from './granola.js';
 import fireflies from './fireflies.js';
 import intercom from './intercom.js';
 import attio from './attio.js';
+import instantly from './instantly.js';
 import zapier from './zapier.js';
 import typeform from './typeform.js';
 import tally from './tally.js';
@@ -79,6 +80,7 @@ export const connectors: readonly ConnectorDefinition[] = [
   fireflies,
   intercom,
   attio,
+  instantly,
   zapier,
   typeform,
   tally,
