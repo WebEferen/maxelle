@@ -1,3 +1,5 @@
+import { layouts } from './scene-layouts.js';
+import { themes } from './scene.js';
 import type { Message, Workspace } from './types.js';
 
 /**
@@ -23,6 +25,10 @@ export const fileTypes = {
   maxcanvas: 'application/json',
 } as const;
 export type FileKind = keyof typeof fileTypes;
+/** Made only by Export. They are kept and shown in their folder, never attached or opened. */
+export const exportTypes = ['svg', 'zip'] as const;
+export const isExport = (name: string): boolean =>
+  exportTypes.some((ending) => name.toLowerCase().endsWith('.' + ending));
 export const fileLimits = { bytes: 20 * 1024 * 1024, perMessage: 10, name: 120 } as const;
 
 /** Kept with the message. The file itself stays on the computer it was added on. */
@@ -71,19 +77,26 @@ export function fileName(value: string): string {
   return (reserved.test(stem) ? stem + '-' : stem) + ending;
 }
 
-const writable = ['docx', 'pdf', 'md', 'html', 'txt', 'csv'];
+const writable = ['docx', 'pdf', 'md', 'html', 'txt', 'csv', 'maxslides', 'maxcanvas'];
 const mark = '(~{4,}|`{3,})maxelle-file';
 const block = new RegExp(`${mark}[ \\t]*([^\\n]*)\\n([\\s\\S]*?)(?:\\n\\1[ \\t]*(?=\\n|$)|$)`, 'g');
 const closed = new RegExp(`\\n(?:~{4,}|\`{3,})[ \\t]*$`);
 
 export const fileInstruction = [
-  'You can create files in this app: Word documents, PDF, Markdown, web pages, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
+  'You can create files in this app: Word documents, PDF, presentations, canvases, Markdown, web pages, plain text and CSV. When the user asks for a document, a PDF, a report, a table to download or another file, say in one short sentence what you prepared and add a block like this, one for each file:',
   '~~~~maxelle-file Trip plan.pdf',
   '# Trip plan',
   '',
   'The whole content of the file.',
   '~~~~',
-  'The first line holds the file name with its ending: .docx, .pdf, .md, .html, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .html for a web page, one file with its styles, scripts and pictures inside, because its preview loads nothing from the internet. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+  'The first line holds the file name with its ending: .docx, .pdf, .md, .html, .txt, .csv, .maxslides or .maxcanvas. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .html for a web page, one file with its styles, scripts and pictures inside, because its preview loads nothing from the internet. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+  'Use .maxslides for a presentation or slides, and .maxcanvas for a canvas: a board of frames for a poster, a social post or a layout. Their content is not Markdown but a JSON list of operations on an empty one, which already has its first page:',
+  '~~~~maxelle-file Spring plan.maxslides',
+  '[{"op":"theme","name":"dark"},',
+  ' {"op":"layout","page":1,"layout":"title","title":"Spring plan","subtitle":"What we ship"},',
+  ' {"op":"add-page","layout":"bullets","title":"Goals","bullets":["Ship in May","Two new markets"],"notes":"Say why May."}]',
+  '~~~~',
+  `Themes: ${Object.keys(themes).join(', ')}. Layouts: ${Object.keys(layouts).join(', ')}, with the fields title, subtitle, text, bullets, left and right. A free item is {"op":"add","page":1,"item":{...}} with "type" text or shape, x, y, width, height, then "text" and "role" (title, heading, body) or "shape" (rect, ellipse, line, arrow) and "fill". Slides are 1280 by 720, a canvas frame is 1440 by 1024.`,
 ].join('\n');
 
 export interface FileInProgress {
@@ -128,18 +141,59 @@ const isId = (value: unknown): value is string =>
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0;
 
+/*
+ * Earlier versions of the app and of the phone refuse a whole workspace that names a kind of file
+ * they do not know. What other devices and the disk hold names these kinds as text files, which an
+ * earlier version keeps as they are, and reading gives the name back.
+ */
+const mask = '.maxelle.txt';
+const masked = /\.(html|maxslides|maxcanvas)$/i;
+export function wireName(name: string): string {
+  const ending = masked.exec(name)?.[0];
+  if (!ending) return name;
+  const stem = name
+    .slice(0, -ending.length)
+    .slice(0, fileLimits.name - ending.length - mask.length);
+  return stem.replace(/[\s.]+$/, '') + ending + mask;
+}
+export const realName = (name: string): string =>
+  name.endsWith(mask) && masked.test(name.slice(0, -mask.length))
+    ? name.slice(0, -mask.length)
+    : name;
+
+const wireFile = (file: MessageFile): MessageFile =>
+  wireName(file.name) === file.name ? file : { ...file, name: wireName(file.name) };
+export const wireMessage = <T extends Pick<Message, 'files'>>(message: T): T =>
+  message.files ? { ...message, files: message.files.map(wireFile) } : message;
+/** The workspace as it is written down or sent. */
+export const wireWorkspace = (workspace: Workspace): Workspace => ({
+  ...workspace,
+  rooms: workspace.rooms.map((room) => ({ ...room, messages: room.messages.map(wireMessage) })),
+  ...(workspace.documents
+    ? {
+        documents: workspace.documents.map((document) => ({
+          ...document,
+          versions: document.versions.map((version) => ({
+            ...version,
+            file: wireFile(version.file),
+          })),
+        })),
+      }
+    : {}),
+});
+
 export function decodeFile(value: unknown): MessageFile | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const { id, name, size, change } = value as Record<string, unknown>;
   if (!isId(id)) return undefined;
-  if (typeof name !== 'string' || !name || fileName(name) !== name || !fileKind(name))
-    return undefined;
+  const real = typeof name === 'string' ? realName(name) : '';
+  if (!real || fileName(real) !== real || !fileKind(real)) return undefined;
   if (!isCount(size)) return undefined;
-  if (change === undefined) return { id, name, size };
+  if (change === undefined) return { id, name: real, size };
   if (typeof change !== 'object' || change === null) return undefined;
   const { from, added, removed } = change as Record<string, unknown>;
   if (!isId(from) || !isCount(added) || !isCount(removed)) return undefined;
-  return { id, name, size, change: { from, added, removed } };
+  return { id, name: real, size, change: { from, added, removed } };
 }
 
 const comparable = ['md', 'html', 'txt', 'csv'];
@@ -155,15 +209,21 @@ export function earlierFile(messages: readonly Message[], name: string): Message
   return undefined;
 }
 
-const filesOf = (state: Workspace): MessageFile[] => [
-  ...state.rooms.flatMap((room) => room.messages.flatMap((message) => message.files ?? [])),
-  ...(state.documents ?? []).flatMap(({ versions }) => versions.map(({ file }) => file)),
+const filesOf = (state: Workspace): string[] => [
+  ...state.rooms.flatMap((room) =>
+    room.messages.flatMap((message) => (message.files ?? []).map(({ id }) => id)),
+  ),
+  ...(state.documents ?? []).flatMap(({ versions, images = [], exports = [] }) => [
+    ...versions.map(({ file }) => file.id),
+    ...images,
+    ...exports,
+  ]),
 ];
 /** Files no message points to any more. */
 export function droppedFiles(before: Workspace, after: Workspace): string[] {
   if (before.rooms === after.rooms && before.documents === after.documents) return [];
-  const kept = new Set(filesOf(after).map((file) => file.id));
-  return [...new Set(filesOf(before).map((file) => file.id))].filter((id) => !kept.has(id));
+  const kept = new Set(filesOf(after));
+  return [...new Set(filesOf(before))].filter((id) => !kept.has(id));
 }
 
 /** What stands for a message that is only files. */

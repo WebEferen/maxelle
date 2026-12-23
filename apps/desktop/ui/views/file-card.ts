@@ -45,7 +45,7 @@ export const revealLabel = /Mac/.test(system)
 const cover = (name: string, thumb: string) =>
   thumb
     ? `<img src="data:image/jpeg;base64,${e(thumb)}" alt="" draggable="false">`
-    : `<span class="file-kind">${e((fileKind(name) ?? '').toUpperCase())}</span>`;
+    : `<span class="file-kind">${e((fileKind(name) ?? '').replace(/^max/, '').toUpperCase())}</span>`;
 
 export { csvRows, miniSheet, paper } from './previews.js';
 
@@ -91,7 +91,14 @@ const pageText = (text: string) => (text.length > 2400 ? text.slice(0, 2400) + '
 function editorCard({ id, name, change }: MessageFile, look: Look | undefined): string {
   const kind = cardKind(name)!;
   const title = titleOfFile(name);
-  const about = change ? changeText(change) : kind.id === 'document' ? 'Word document' : kind.name;
+  const about = change
+    ? // Lines say nothing about slides.
+      kind.growing
+      ? 'Changed'
+      : changeText(change)
+    : kind.id === 'document'
+      ? 'Word document'
+      : kind.name;
   const open = `<button type="button" class="file-open" data-action="document-file" data-id="${e(id)}" title="Open"><span class="file-cover" aria-hidden="true">${cover(name, '')}</span><span class="file-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></button>${small('file-reveal', id, revealLabel, name, 'open')}`;
   return change || !look?.text
     ? `<li class="file-card">${open}</li>`
@@ -107,9 +114,12 @@ export const fileCards = (
     : '';
 
 /** Its page grows in the card while it is written. */
-const grows = (name: string) => ['docx', 'md', 'html'].includes(fileKind(name) ?? '');
-const soFar = (name: string, content: string) =>
-  (cardKind(name)?.read(content) ?? content).slice(-2400);
+const grows = (name: string) =>
+  ['docx', 'md', 'html', 'maxslides', 'maxcanvas'].includes(fileKind(name) ?? '');
+const soFar = (name: string, content: string) => {
+  const kind = cardKind(name);
+  return kind?.growing?.(content) ?? paper((kind?.read(content) ?? content).slice(-2400));
+};
 
 /** Holds the place of a file while an agent still writes it. */
 export const ghostCards = (files: readonly FileInProgress[]): string =>
@@ -117,7 +127,7 @@ export const ghostCards = (files: readonly FileInProgress[]): string =>
     ? `<ul class="file-list">${files
         .map(
           ({ name, words, done, content }) =>
-            `<li class="file-card is-ghost${grows(name) ? ' word-card' : ''}">${grows(name) ? paper(soFar(name, content)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
+            `<li class="file-card is-ghost${grows(name) ? ' word-card' : ''}">${grows(name) ? soFar(name, content) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name.replace(/\.max(slides|canvas)$/i, ''))}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
         )
         .join('')}</ul>`
     : '';

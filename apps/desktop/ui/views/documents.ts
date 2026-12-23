@@ -6,15 +6,7 @@ import {
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
-import {
-  button,
-  icon,
-  menu,
-  select,
-  selectField,
-  toggle,
-  type IconName,
-} from '@maxelle/design-system';
+import { icon, menu, select, selectField, toggle, type IconName } from '@maxelle/design-system';
 import type { Look } from '../files.js';
 import { relativeTime } from '../relative-time.js';
 import type { OpenDocument } from '../desk.js';
@@ -235,8 +227,29 @@ export const paragraphStyles = [
   ['Heading3', 'Heading 3'],
 ] as const;
 
+const headerButton = (action: string, label: string, more = '', dialog = true) =>
+  `<button type="button" class="jx-button jx-button--ghost doc-secondary${more}" data-document="${action}"${dialog ? ' aria-haspopup="dialog"' : ''}>${label}</button>`;
+
+/** The Export menu, and the menu that holds the rest where there is no room for it. */
+export const paneMenus = (
+  exports: readonly { id: string; label: string }[],
+  more: readonly { id: string; label: string }[],
+): string =>
+  menu({
+    label: 'Export',
+    className: 'doc-export',
+    items: exports.map(({ id, label }) => ({ label, action: 'document-export', id })),
+  }) +
+  menu({
+    label: '',
+    icon: icon('more'),
+    className: 'doc-more',
+    attrs: { 'aria-label': 'More' },
+    items: more.map(({ id, label }) => ({ label, action: 'document-pane', id })),
+  });
+
 export const documentPane = (): string =>
-  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="access" aria-haspopup="dialog">Access</button><button type="button" class="jx-button jx-button--ghost" data-document="hide" aria-haspopup="dialog">Hide personal data</button><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
+  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span>${headerButton('access', 'Access')}${headerButton('hide', 'Hide personal data')}${headerButton('versions', 'Versions')}${headerButton('outside', 'Open in Word', '', false)}${headerButton('print', 'Print view', ' doc-scene-print', false)}<span class="doc-menus"></span>${act('close', 'Close the document', 'close')}</header>` +
   `<div class="doc-tools" role="toolbar" aria-label="Formatting">${tool('history.undo', 'Undo', icon('undo'))}${tool('history.redo', 'Redo', icon('redo'))}<i></i>${select(
     {
       options: paragraphStyles.map(([value, label]) => ({ value, label })),
@@ -256,12 +269,14 @@ export const saveText: Readonly<Record<OpenDocument['state'], string>> = {
 };
 
 export function versionsView(state: Workspace, document: WorkDocument, now = new Date()): string {
+  // Slides and frames can be looked at before anybody goes back to them.
+  const looks = !!kindOf(newestVersion(document).file.name)?.growing;
   const rows = [...document.versions].reverse().map(({ at, by, file }, index) => {
     const first = index === document.versions.length - 1;
     const name = index === 0 ? 'The newest version' : first ? 'The first version' : when(at, now);
     const about =
       index === 0 || first ? `${authorOf(state, by)}, ${when(at, now)}` : authorOf(state, by);
-    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' }) : ''}</li>`;
+    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? `<div>${looks ? btn('document-look', 'Look', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' }) : ''}${btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' })}</div>` : ''}</li>`;
   });
   return `<p class="small muted">Going back adds a new version, so nothing is lost.</p><ul class="doc-versions">${rows.join('')}</ul>`;
 }

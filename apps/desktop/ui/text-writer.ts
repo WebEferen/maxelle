@@ -424,7 +424,8 @@ export class TextWriter {
     field.addEventListener('focus', () => (this.#field = field));
     field.addEventListener('blur', (event) => {
       // The tools of the bar still write into it.
-      if (event.relatedTarget instanceof Node && this.#bar.contains(event.relatedTarget)) return;
+      const to = event.relatedTarget;
+      if (to instanceof Element && (this.#bar.contains(to) || to.closest('.doc-menus'))) return;
       if (this.#editing === editing) this.#leave();
     });
     field.focus({ preventScroll: true });

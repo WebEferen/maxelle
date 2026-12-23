@@ -4,6 +4,7 @@ import {
   efforts,
   parseSteps,
   parseWorkspace,
+  wireWorkspace,
   type Device,
   type Effort,
   type MeetingLine,
@@ -171,7 +172,10 @@ export async function saveWorkspace(
   expectedRevision: number,
 ): Promise<Revision> {
   if (!integer(expectedRevision, 0)) throw new Error('Invalid expected workspace revision.');
-  if (native) return revision(await call('save_workspace', { expectedRevision, workspace }));
+  // Written so that an earlier version of the app still opens it.
+  const written = wireWorkspace(workspace);
+  if (native)
+    return revision(await call('save_workspace', { expectedRevision, workspace: written }));
   return transact<Revision>('workspace', 'readwrite', (store, finish, fail) => {
     const request: IDBRequest<unknown> = store.get('main');
     request.onsuccess = () => {
@@ -182,7 +186,7 @@ export async function saveWorkspace(
           return;
         }
         const next = { revision: previous + 1 };
-        store.put({ ...next, workspace }, 'main');
+        store.put({ ...next, workspace: written }, 'main');
         finish(next);
       } catch (error) {
         fail(error);

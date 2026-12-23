@@ -7,12 +7,18 @@ import {
   editInstruction,
   fileKind,
   lineInstruction,
+  pageSvg,
   parseScene,
+  sceneInstruction,
   sceneWords,
   sheetInstruction,
+  stringifyScene,
+  writtenScene,
+  type Scene,
 } from '@maxelle/core';
 import type { IconName } from '@maxelle/design-system';
-import { scenePicture } from './scene/index.js';
+import { measureText } from './scene/fonts.js';
+import { pagePictures } from './scene-pictures.js';
 import type { SceneWriter } from './scene-writer.js';
 import type { SheetWriter } from './sheet.js';
 import type { TextWriter } from './text-writer.js';
@@ -30,11 +36,20 @@ export interface WriterContext {
   changed(): void;
   moved(): void;
   failed(error: unknown): void;
+  /** A picture kept with this document. */
+  image(fileId: string): Promise<Blob>;
+  addImage(file: File): Promise<string>;
 }
 export interface Made {
   data: Uint8Array;
   text: string;
   ending: string;
+  /** What the file that was opened holds and this one does not. */
+  leftOut?: string[];
+}
+export interface Importing {
+  failed(error: unknown): void;
+  addImage(file: File): Promise<string>;
 }
 
 export interface Kind {
@@ -55,7 +70,11 @@ export interface Kind {
   hides: boolean;
   blank(): Promise<Made>;
   open(context: WriterContext): Promise<(data: Uint8Array) => AnyWriter>;
-  import(data: Uint8Array, name: string, failed: (error: unknown) => void): Promise<Made>;
+  import(data: Uint8Array, name: string, context: Importing): Promise<Made>;
+  /** The page of a card while an agent still writes it. Words on paper when missing. */
+  growing?(content: string): string;
+  /** Its words are read from the file, because the text kept beside it may be cut short. */
+  readsFile?: true;
   /** The picture on its card, from the text kept with the file. */
   preview(text: string): string;
   /** The words of it, for search and agents, from the text kept with the file. */
@@ -136,36 +155,79 @@ function textFile(
   };
 }
 
+/** By the text of a scene, because a card is drawn again with every change of the app. */
+const pictured = new Map<string, { state: string; html: string }>();
+function scenePage(scene: Scene, at: number, key: string): string {
+  const page = scene.pages[at]!;
+  const { images, state } = pagePictures(page);
+  const known = key ? pictured.get(key) : undefined;
+  if (known?.state === state) return known.html;
+  const svg = pageSvg(page, { theme: scene.theme, measure: measureText, images });
+  const html = `<div class="paper scene-card" inert aria-hidden="true">${svg}</div>`;
+  if (key) {
+    if (pictured.size >= 60) pictured.delete(pictured.keys().next().value!);
+    pictured.set(key, { state, html });
+  }
+  return html;
+}
+
 function scene(
   id: 'slides' | 'canvas',
   ending: string,
+  endings: readonly string[],
   about: Pick<Kind, 'name' | 'about' | 'icon'>,
 ): Kind {
+  const made = (value: Scene, leftOut?: string[]): Made => {
+    const text = stringifyScene(value);
+    return {
+      data: new TextEncoder().encode(text),
+      text,
+      ending,
+      ...(leftOut?.length ? { leftOut } : {}),
+    };
+  };
   return {
     id,
     ...about,
-    endings: [ending],
+    endings,
     cards: [ending],
     saveAs: () => ending,
     styles: './scene.css',
     outside: 'Show in folder',
     hides: false,
+    readsFile: true,
     async blank() {
-      const text = JSON.stringify(blankScene(id));
-      return { data: new TextEncoder().encode(text), text, ending };
+      return made(blankScene(id));
     },
     async open(context) {
       const { SceneWriter } = await import('./scene-writer.js');
       return (data) => new SceneWriter(data, context);
     },
-    async import(data) {
-      return { data, text: utf8(data), ending };
+    async import(data, name, { addImage }) {
+      if (fileKind(name) !== 'pptx') return made(parseScene(utf8(data)));
+      const { importPptx } = await import('./scene/pptx-import.js');
+      const { scene: read, leftOut } = await importPptx(data, addImage);
+      return made(read, leftOut);
     },
     preview(text) {
-      const found = parseScene(text);
-      return `<div class="paper scene-card" inert aria-hidden="true">${scenePicture(found, found.pages[0]!)}</div>`;
+      try {
+        return scenePage(parseScene(text), 0, text);
+      } catch {
+        return paper('');
+      }
     },
-    read: (text) => sceneWords(parseScene(text)),
+    growing(content) {
+      const found = writtenScene(id, content, measureText);
+      return found ? scenePage(found.scene, found.scene.pages.length - 1, '') : paper('');
+    },
+    read(text) {
+      try {
+        return sceneWords(parseScene(text));
+      } catch {
+        return '';
+      }
+    },
+    instruction: (title) => sceneInstruction(title, id),
   };
 }
 
@@ -225,19 +287,19 @@ export const kinds: readonly Kind[] = [
         );
     },
     // It is kept as it came, once it is known to open.
-    async import(data, name, failed) {
+    async import(data, name, { failed }) {
       return { data, text: await sheetText(data, name, failed), ending: fileKind(name)! };
     },
     preview: miniSheet,
     read: same,
     instruction: sheetInstruction,
   },
-  scene('slides', 'maxslides', {
+  scene('slides', 'maxslides', ['maxslides', 'pptx'], {
     name: 'Presentation',
     about: 'Slides to show in full screen',
     icon: 'play',
   }),
-  scene('canvas', 'maxcanvas', {
+  scene('canvas', 'maxcanvas', ['maxcanvas'], {
     name: 'Canvas',
     about: 'A free board for layouts and sketches',
     icon: 'image',

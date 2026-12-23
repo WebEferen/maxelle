@@ -2,15 +2,20 @@ import {
   diffCount,
   diffLines,
   extractEdits,
+  extractSceneEdits,
   newestVersion,
   numberedText,
+  parseScene,
   saveVersion,
+  sceneText,
+  skippedNote,
   type MessageFile,
   extractSheetEdits,
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
 import { kindOf, type AnyWriter } from './kinds.js';
+import type { SceneWriter } from './scene-writer.js';
 import type { SheetWriter } from './sheet.js';
 import type { TextWriter } from './text-writer.js';
 import type { Line, Writer } from './writer.js';
@@ -25,6 +30,9 @@ interface Host {
   commit(change: (state: Workspace) => Workspace): Promise<void>;
   bytes(fileId: string): Promise<Uint8Array>;
   keep(name: string, data: Uint8Array, text: string): Promise<MessageFile>;
+  /** A picture kept with a document. */
+  image(documentId: string, fileId: string): Promise<Blob>;
+  addImage(documentId: string, file: File): Promise<string>;
   /** The caret moved or something was written, saved or loaded. */
   changed(documentId: string): void;
   failed(error: unknown): void;
@@ -91,6 +99,8 @@ export class Desk {
         changed: () => opened.copy && this.#touched(opened.copy),
         moved: () => this.#host.changed(id),
         failed: this.#host.failed,
+        image: (fileId) => this.#host.image(id, fileId),
+        addImage: (source) => this.#host.addImage(id, source),
       }),
       this.#host.bytes(file.id).catch(() => {
         throw new Error('This document is on another computer.');
@@ -166,10 +176,11 @@ export class Desk {
   }
 
   /** Lets an agent write while its reply still grows. */
-  async edit(id: string, by: string): Promise<EditSession | SheetSession> {
+  async edit(id: string, by: string): Promise<AgentSession> {
     const copy = await this.take(id);
     // What the person wrote before stays a version of its own.
     await this.save(copy);
+    if (copy.writer.kind === 'scene') return new SceneSession(this, copy, copy.writer, by);
     return copy.writer.kind === 'sheet'
       ? new SheetSession(this, copy, copy.writer, by)
       : new EditSession(this, copy, by);
@@ -178,6 +189,8 @@ export class Desk {
     return newestVersion(this.#document(id)).file;
   }
 }
+
+export type AgentSession = EditSession | SheetSession | SceneSession;
 
 const plain = (lines: readonly Line[]) => lines.map(({ text }) => text).join('\n');
 
@@ -312,6 +325,74 @@ export class SheetSession {
       await this.#desk.save(this.#copy, this.#by);
       const { added, removed } = diffCount(diffLines(this.#shown, this.#writer.text()));
       return { ...this.#desk.file(this.#copy.id), change: { from: this.#from, added, removed } };
+    } finally {
+      await this.#desk.release(this.#copy);
+    }
+  }
+}
+
+/** An agent writing in a presentation or a canvas. */
+export class SceneSession {
+  readonly #desk: Desk;
+  readonly #copy: OpenDocument;
+  readonly #writer: SceneWriter;
+  readonly #by: string;
+  readonly #from: string;
+  readonly #seen = new Set<string>();
+  readonly #missed: string[] = [];
+  /** A block of the newest reply could not be read. */
+  #cut = false;
+  /** The scene as it was, which is where Undo goes back to. */
+  readonly before: string;
+  #ended = false;
+  done = 0;
+
+  constructor(desk: Desk, copy: OpenDocument, writer: SceneWriter, by: string) {
+    this.#desk = desk;
+    this.#copy = copy;
+    this.#writer = writer;
+    this.#by = by;
+    this.#from = desk.file(copy.id).id;
+    this.before = writer.text();
+  }
+  get id(): string {
+    return this.#copy.id;
+  }
+  get skipped(): number {
+    return this.#missed.length + (this.#cut ? 1 : 0);
+  }
+  /** Goes into the reply, so the person sees it and the agent knows it next time. */
+  note(): string {
+    const cut = this.#cut ? ['part of a block could not be read'] : [];
+    return skippedNote([...this.#missed, ...cut]);
+  }
+  read(marker: string): string {
+    return sceneText(parseScene(this.before), marker);
+  }
+  /** Makes each finished operation once, however often the growing reply comes. */
+  follow(reply: string): void {
+    const { ops, cut } = extractSceneEdits(reply);
+    this.#cut = cut;
+    const fresh = ops.filter((op, index) => {
+      const key = index + JSON.stringify(op);
+      return !this.#seen.has(key) && !!this.#seen.add(key);
+    });
+    if (!fresh.length) return;
+    const { changed, skipped } = this.#writer.apply(fresh);
+    this.done += changed;
+    this.#missed.push(...skipped);
+  }
+  rest(reply: string): string {
+    return extractSceneEdits(reply).text;
+  }
+  async end(): Promise<MessageFile | undefined> {
+    if (this.#ended) return undefined;
+    this.#ended = true;
+    try {
+      if (!this.done) return undefined;
+      await this.#desk.save(this.#copy, this.#by);
+      const change = { from: this.#from, added: this.done, removed: 0 };
+      return { ...this.#desk.file(this.#copy.id), change };
     } finally {
       await this.#desk.release(this.#copy);
     }

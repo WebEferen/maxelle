@@ -267,9 +267,12 @@ class SceneEditor implements SceneHandle {
     this.#drag = undefined;
     this.#preview.clear();
     this.#guides = {};
-    this.#past.push(this.#scene);
-    if (this.#past.length > history) this.#past.shift();
-    this.#future = [];
+    // Only the marks change when the scene is the same, which is no step to undo.
+    if (JSON.stringify(next) !== JSON.stringify(this.#scene)) {
+      this.#past.push(this.#scene);
+      if (this.#past.length > history) this.#past.shift();
+      this.#future = [];
+    }
     this.#burst.tag = '';
     this.#scene = next;
     // Words being written into an item that is gone have no place left.

@@ -99,6 +99,16 @@ The model has a short list of tools that resolve every path inside the copy. Com
 
 A task runs in rounds: the model changes files, the check command runs, its result goes back. Only a passing check, or the person, ends it. Projects, tasks and paths stay in the runtime's data folder and are not synced; a conversation keeps at most the one sentence of work an agent offered. The renderer cannot name a folder on macOS: the host opens the dialog.
 
+## Kinds of documents
+
+`apps/desktop/ui/kinds.ts` holds what the app knows about each kind: Word, spreadsheet, presentation, canvas, web page and Markdown text. A kind says which files it opens, how to make a new one, which editor to load, how to draw its card, which words search and agents read, how an agent is told to change it, and `document-export.ts` what it exports to. Editors load only when one is opened.
+
+Presentations and canvases are JSON scenes (`packages/core/scene*.ts`, `apps/desktop/ui/scene/`). An agent writes a new one as a `maxelle-file` block holding a list of operations, and changes an open one with `maxelle-scene` blocks. What an operation could not do is written into the reply. Pictures are files of the same store, listed in `images` of the document, read only through that list, and removed with the document. The newest export is listed in `exports` and replaces the one before. SVG and ZIP can only be made by Export and, like HTML, are only ever shown in their folder.
+
+A web page is hostile content. Its preview is a sandboxed frame under a policy that loads nothing. Scripts run only when the person turns them on, on a Mac, from the `maxelle-preview` scheme, after WebRTC and preconnect are switched off in the window. `scripts/preview-proof/run.ts` checks this in the WebKit of a Mac.
+
+Earlier versions of the app refuse a whole workspace that names a kind of file they do not know. Saved and synced data therefore names `.html`, `.maxslides` and `.maxcanvas` files with `.maxelle.txt` at the end (`wireName` in `packages/core/files.ts`), and reading takes it off. An earlier version shows such a file as text and keeps it. The phone shows a card that says it opens on the computer.
+
 ## Documents as knowledge
 
 A document is read outside its own conversation only when the person allows it: `access` on the document is `all` or a list of agents, and it stays on this computer. `packages/core/knowledge.ts` splits a long document by heading and then by size, and a spreadsheet by sheet and blocks of rows. A reply starts with a contents list of what the agent may read. It asks for parts with a `maxelle-read` block, the app adds their text to the same question and asks the model again, at most three times. A text block works with every provider, also those without tool calls. Access is checked each time text or a title is handed out.

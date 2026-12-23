@@ -1,8 +1,9 @@
-import { newestVersion, type WorkDocument } from '@maxelle/core';
+import { newestVersion, parseScene, type WorkDocument } from '@maxelle/core';
 import type { Desk, OpenDocument } from './desk.js';
-import { kindOf } from './kinds.js';
+import { exportChoices } from './document-export.js';
+import { kindOf, type Kind, type KindId } from './kinds.js';
 import type { Tool } from './writer.js';
-import { documentPane, paragraphStyles, saveText } from './views/documents.js';
+import { documentPane, paneMenus, paragraphStyles, saveText } from './views/documents.js';
 
 const printPreference = 'maxelle.documents.print';
 /** Documents look like the app until the person asks to see them as they print. */
@@ -13,6 +14,22 @@ export function readPrintView(): boolean {
     return false;
   }
 }
+
+/** Tools that move into the menu of the header where the pane is narrow. */
+const extraTools: Partial<Record<KindId, readonly (readonly [string, string])[]>> = {
+  document: [
+    ['[data-tool="list.bullet"]', 'Bulleted list'],
+    ['[data-tool="list.numbered"]', 'Numbered list'],
+    ['[data-tool="table.insert"]', 'Insert a table'],
+  ],
+  text: [
+    ['[data-format="code"]', 'Code'],
+    ['[data-format="link"]', 'Link'],
+    ['[data-format="numbers"]', 'Numbered list'],
+    ['[data-format="tasks"]', 'Task list'],
+    ['[data-format="table"]', 'Insert a table'],
+  ],
+};
 
 const chatWidth = 400;
 const splitFrom = 1080;
@@ -62,12 +79,14 @@ export class DocumentPane {
       const writer = this.#copy?.writer;
       if (button?.dataset.tool && writer?.kind === 'document')
         writer.use(button.dataset.tool as Tool);
-      if (button?.dataset.document) this.#act(button.dataset.document).catch(this.#context.failed);
+      if (button?.dataset.document) this.act(button.dataset.document).catch(this.#context.failed);
     });
     // The words chosen in the document must stay chosen when a tool is clicked.
     root.querySelector('.doc-tools')?.addEventListener('mousedown', (event) => {
       if (!(event.target instanceof HTMLSelectElement)) event.preventDefault();
     });
+    // Opening the menu must not end the writing its tools are for.
+    this.#find('.doc-menus').addEventListener('mousedown', (event) => event.preventDefault());
     this.#find('.doc-style').addEventListener('change', (event) => {
       const writer = this.#copy?.writer;
       if (writer?.kind === 'document') writer.setStyle((event.target as HTMLSelectElement).value);
@@ -121,6 +140,7 @@ export class DocumentPane {
       this.#root.dataset.kind = kind?.id ?? '';
       this.#find('[data-document="outside"]').textContent = kind?.outside ?? 'Show in folder';
       this.#find('[data-document="hide"]').hidden = !kind?.hides;
+      this.#menus(known!, kind);
       if (copy.writer.kind === 'document')
         copy.writer.place.style.maxWidth = copy.writer.width + 'px';
       this.#find('.doc-pages').replaceChildren(copy.writer.place);
@@ -133,6 +153,25 @@ export class DocumentPane {
       if (this.#id === id) await this.close();
       throw error;
     }
+  }
+  #menus(document: WorkDocument, kind: Kind | undefined): void {
+    const more = [
+      { id: 'access', label: 'Access' },
+      ...(kind?.hides ? [{ id: 'hide', label: 'Hide personal data' }] : []),
+      { id: 'versions', label: 'Versions' },
+      { id: 'outside', label: kind?.outside ?? 'Show in folder' },
+      ...(kind && ['document', 'text', 'slides', 'canvas'].includes(kind.id)
+        ? [{ id: 'print', label: 'Print view' }]
+        : []),
+      ...(extraTools[kind?.id as KindId] ?? []).map(([selector, label]) => ({
+        id: 'tool:' + selector,
+        label,
+      })),
+    ];
+    this.#find('.doc-menus').innerHTML = paneMenus(
+      kind ? exportChoices(kind.id, newestVersion(document).file.name) : [],
+      more,
+    );
   }
   /** Brings a part of the open document into view. */
   reveal({ range, first, nth }: { range?: string; first?: string; nth?: number }): void {
@@ -201,12 +240,16 @@ export class DocumentPane {
   /** Only the screen changes. The file always keeps its own colours. */
   #print(on: boolean): void {
     window.document.body.toggleAttribute('data-print-view', on);
-    this.#copy?.writer.place.classList.toggle('dark', !on);
+    const writer = this.#copy?.writer;
+    writer?.place.classList.toggle('dark', !on);
+    if (writer?.kind === 'scene') writer.print(on);
     for (const button of this.#root.querySelectorAll('[data-document="print"]'))
       button.ariaPressed = String(on);
   }
 
-  async #act(action: string): Promise<void> {
+  async act(action: string): Promise<void> {
+    if (action.startsWith('tool:'))
+      return this.#root.querySelector<HTMLElement>(action.slice(5))?.click();
     if (action === 'close') {
       await this.close();
       return window.document.querySelector<HTMLElement>('#chat-compose textarea')?.focus();
@@ -233,6 +276,7 @@ export class DocumentPane {
       const { before } = this.#last ?? {};
       this.#said('');
       if (writer?.kind === 'sheet') return writer.takeBack();
+      if (writer?.kind === 'scene') return before ? writer.takeBack(parseScene(before)) : undefined;
       for (let step = 0; writer && 'use' in writer && step < 60 && writer.text() !== before; step++)
         writer.use('history.undo');
     }

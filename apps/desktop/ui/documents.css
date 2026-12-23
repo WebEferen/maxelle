@@ -244,6 +244,19 @@ body[data-print-view] .paper {
 .doc-create .jx-menu__trigger::after {
   border-color: #141414;
 }
+/* Every kind is in sight, however many there are. */
+.doc-create .jx-menu__surface {
+  max-height: calc(100dvh - 150px);
+}
+.doc-create .jx-menu__item[data-action='document-import'] {
+  margin-top: 4px;
+  border-top: 1px solid var(--jx-edge);
+  border-radius: 0 0 9px 9px;
+}
+/* The choices follow the steps, so the steps sit close to the title. */
+.doc-page .guide ol {
+  margin-top: 24px;
+}
 .doc-choices {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -636,4 +649,84 @@ dialog form.pd-add {
     opacity: 0;
     translate: 24px 0;
   }
+}
+
+/* The header keeps to one line: what does not fit is in the menu beside Export. */
+#document-pane {
+  container: document / inline-size;
+}
+.doc-menus {
+  display: flex;
+  gap: 2px;
+}
+.doc-menus .jx-menu__surface {
+  max-height: 60dvh;
+}
+/* Long menus over a page full of words are not read through. */
+.doc-menus .jx-menu__surface,
+.doc-create .jx-menu__surface {
+  background: #262626;
+}
+.doc-more .jx-menu__trigger::after,
+.doc-more,
+.doc-scene-print,
+#document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-tools {
+  display: none;
+}
+#document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-scene-print {
+  display: inline-flex;
+}
+#document-pane header .doc-scene-print[aria-pressed='true'] {
+  background: #ececec;
+  color: #111;
+}
+@container document (max-width: 640px) {
+  #document-pane[data-kind] header .doc-secondary,
+  .doc-state:empty {
+    display: none;
+  }
+  .doc-more {
+    display: inline-flex;
+  }
+  #document-pane header {
+    flex-wrap: nowrap;
+  }
+  .doc-state {
+    min-width: 0;
+  }
+  /* These are in the menu of the header here, and the widths mean nothing in so little room. */
+  .doc-tools :is([data-tool^='list.'], [data-tool='table.insert'], .doc-print),
+  .tx-bar
+    :is(
+      [data-format='code'],
+      [data-format='link'],
+      [data-format='numbers'],
+      [data-format='tasks'],
+      [data-format='table'],
+      .doc-print,
+      .tx-widths
+    ),
+  .tx-bar > i,
+  .doc-tools > i {
+    display: none;
+  }
+}
+/* A deck or a board fills the pane and scrolls inside itself. */
+#document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-pages {
+  display: flex;
+  padding: 0;
+}
+.scene-doc {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+dialog:has(.doc-look) {
+  width: min(960px, calc(100vw - 32px));
+}
+.doc-look {
+  display: flex;
+  height: min(620px, 70dvh);
 }

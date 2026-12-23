@@ -64,6 +64,7 @@ export * from './scene-text.js';
 export * from './scene-layouts.js';
 export * from './scene-svg.js';
 export * from './scene-edits.js';
+export * from './written-scene.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
