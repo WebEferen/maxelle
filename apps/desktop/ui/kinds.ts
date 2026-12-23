@@ -3,14 +3,13 @@
  * everything heavy here is a dynamic import.
  */
 import {
-  decodeScene,
+  blankScene,
   editInstruction,
-  emptyScene,
   fileKind,
   lineInstruction,
-  sceneText,
+  parseScene,
+  sceneWords,
   sheetInstruction,
-  type Scene,
 } from '@maxelle/core';
 import type { IconName } from '@maxelle/design-system';
 import { scenePicture } from './scene/index.js';
@@ -142,7 +141,6 @@ function scene(
   ending: string,
   about: Pick<Kind, 'name' | 'about' | 'icon'>,
 ): Kind {
-  const read = (text: string): Scene => decodeScene(text, id);
   return {
     id,
     ...about,
@@ -153,21 +151,21 @@ function scene(
     outside: 'Show in folder',
     hides: false,
     async blank() {
-      const text = JSON.stringify(emptyScene(id));
+      const text = JSON.stringify(blankScene(id));
       return { data: new TextEncoder().encode(text), text, ending };
     },
     async open(context) {
       const { SceneWriter } = await import('./scene-writer.js');
-      return (data) => new SceneWriter(data, id, context);
+      return (data) => new SceneWriter(data, context);
     },
     async import(data) {
       return { data, text: utf8(data), ending };
     },
     preview(text) {
-      const found = read(text);
+      const found = parseScene(text);
       return `<div class="paper scene-card" inert aria-hidden="true">${scenePicture(found, found.pages[0]!)}</div>`;
     },
-    read: (text) => sceneText(read(text)),
+    read: (text) => sceneWords(parseScene(text)),
   };
 }
 

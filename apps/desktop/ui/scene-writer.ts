@@ -1,5 +1,5 @@
 // Loaded only when a presentation or a canvas is opened. See kinds.ts.
-import { decodeScene, type Scene } from '@maxelle/core';
+import { parseScene, type Scene } from '@maxelle/core';
 import { openScene } from './scene/index.js';
 
 export class SceneWriter {
@@ -8,8 +8,8 @@ export class SceneWriter {
   #scene: Scene;
   readonly #editor: ReturnType<typeof openScene>;
 
-  constructor(data: Uint8Array, kind: Scene['kind'], events: { changed(): void }) {
-    this.#scene = decodeScene(new TextDecoder().decode(data), kind);
+  constructor(data: Uint8Array, events: { changed(): void }) {
+    this.#scene = parseScene(new TextDecoder().decode(data));
     this.place.className = 'scene-doc';
     this.#editor = openScene(this.place, this.#scene, {
       onChange: (scene) => {

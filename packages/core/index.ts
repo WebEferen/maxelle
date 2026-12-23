@@ -59,6 +59,11 @@ export * from './personal-data.js';
 export * from './meetings.js';
 import { meetingLink } from './meetings.js';
 export * from './document-edits.js';
+export * from './scene.js';
+export * from './scene-text.js';
+export * from './scene-layouts.js';
+export * from './scene-svg.js';
+export * from './scene-edits.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
