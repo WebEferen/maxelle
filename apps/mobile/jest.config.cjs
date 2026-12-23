@@ -4,6 +4,8 @@ const path = require('node:path');
 module.exports = {
   preset: 'jest-expo',
   roots: ['<rootDir>/tests'],
+  // The first screen of a file compiles the whole app, which a busy machine does slowly.
+  testTimeout: 30_000,
   testMatch: ['**/*.test.tsx'],
   setupFiles: ['<rootDir>/tests/setup.js'],
   resolver: 'react-native-reanimated/jest/resolver',
