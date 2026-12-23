@@ -5,7 +5,6 @@ import {
   type Overlap,
   type Slot,
   type Workspace,
-  usage,
 } from '@maxelle/core';
 import type { RoutineSource } from '@maxelle/emotion';
 import {
@@ -395,32 +394,6 @@ const readableMove = (title: string) =>
       ` to ${prettyDate(date, { month: 'short', day: 'numeric' })}, ${time}`,
   );
 
-/** One square per day, like a wall of small windows. */
-function usageSection(state: Workspace, now: Date): string {
-  const { weeks, messages, answers, automations, activeDays, busiest } = usage(state, now);
-  const dayText = (date: string) =>
-    new Date(date + 'T12:00').toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-    });
-  const summary = activeDays
-    ? `${plural(messages, 'message')} from you, ${plural(answers, 'answer')} and ${plural(automations, 'automation run')} on ${plural(activeDays, 'day')} in the last ${weeks.length} weeks.${busiest ? ` The busiest was ${dayText(busiest.date)}.` : ''}`
-    : 'Days when you talk to your agents light up here.';
-  const cells = weeks
-    .flat()
-    .map(
-      (day) =>
-        `<i data-level="${day.level}" title="${e(`${dayText(day.date)}: ${day.total ? `${plural(day.messages, 'message')}, ${plural(day.answers, 'answer')}` : 'nothing'}`)}"></i>`,
-    )
-    .join('');
-  return (
-    '<section aria-labelledby="usage"><h2 id="usage">Your days with Maxelle</h2>' +
-    `<div class="usage-tiles" role="img" aria-label="${e(summary)}">${cells}</div>` +
-    `<div class="usage-foot"><p>${e(summary)}</p><span class="usage-key" aria-hidden="true">Less${[0, 1, 2, 3, 4].map((level) => `<i data-level="${level}"></i>`).join('')}More</span></div></section>`
-  );
-}
-
 function aside(state: Workspace, now: Date): string {
   const { routines, memory } = assistantOf(state);
   const recent = logOf(state).slice(0, 3);
@@ -475,7 +448,6 @@ export function activityPage(
         list(upcoming) +
         '</section>'
       : '') +
-    usageSection(state, now) +
     '</div>' +
     aside(state, now) +
     '</div></section>'

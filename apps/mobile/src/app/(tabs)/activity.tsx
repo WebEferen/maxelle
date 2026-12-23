@@ -8,7 +8,6 @@ import { Icon } from '../../ui/icon';
 import { Screen } from '../../ui/screen';
 import { Action } from '../../ui/sync-panel';
 import { T } from '../../ui/text';
-import { UsageTiles } from '../../ui/usage-tiles';
 import { useNow } from '../../ui/use-now';
 
 export default function Activity() {
@@ -123,7 +122,6 @@ export default function Activity() {
         hint="See it as a map"
         onPress={() => router.push('/mind')}
       />
-      <UsageTiles workspace={workspace} now={now} />
     </Screen>
   );
 }

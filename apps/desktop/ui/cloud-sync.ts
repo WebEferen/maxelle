@@ -21,7 +21,13 @@ export interface CloudHost {
   lively(): boolean;
   synced(): void;
 }
+export interface Minutes {
+  used: number;
+  included: number;
+}
 export interface CloudView extends CloudAccount {
+  /** Of calls and meetings this month. Absent until the service counts them. */
+  minutes?: Minutes;
   syncing: boolean;
   /** When both sides last agreed, or empty. */
   last: string;

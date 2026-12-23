@@ -8,10 +8,12 @@ import type { ModelDraft } from '../accounts.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
 import type { Plan } from '../../../../packages/sync/plan.js';
+import { daysSection } from './usage.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
   ['account', 'Account and sync'],
+  ['usage', 'Usage'],
   ['model', 'Model'],
   ['assistants', 'Other assistants'],
   ['code', 'Code'],
@@ -329,6 +331,7 @@ export function settingsView(
   cloud?: CloudSetting,
   assistants = '',
   code = '',
+  month = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -365,6 +368,7 @@ export function settingsView(
       ),
     ) +
     section('account', 'Account and sync', account) +
+    section('usage', 'Usage', month + daysSection(s, now)) +
     modelSection(s, draft, chooser) +
     section('assistants', 'Other assistants', assistants) +
     section('code', 'Code', code) +

@@ -124,6 +124,7 @@ import { Updates } from './updates.js';
 import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
+import { monthSection } from './views/usage.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -948,6 +949,25 @@ async function saveKey(key: string) {
   cloud.soon();
   accounts.forget('openai');
 }
+let computerSeconds = -1;
+let computerAsked = 0;
+function loadComputerHours() {
+  if (!hasCloudComputer()) {
+    computerSeconds = -1;
+    computerAsked = 0;
+    return;
+  }
+  // The runtime asks the service at most twice a minute.
+  if (Date.now() - computerAsked < 30_000) return;
+  computerAsked = Date.now();
+  cloudComputer('status')
+    .then(({ secondsLeft }) => {
+      if (secondsLeft === computerSeconds) return;
+      computerSeconds = secondsLeft;
+      render(true);
+    })
+    .catch(() => {});
+}
 const chooserState = (): ChooserState => ({
   native,
   statuses: accounts.statuses,
@@ -1160,6 +1180,7 @@ function render(background = false) {
   else if (ui.page === 'mind') body = mindView(store.current, assistant);
   else if (ui.page === 'settings') {
     assistants.load();
+    loadComputerHours();
     body = views.settingsView(
       store.current,
       settingsDraft(),
@@ -1179,6 +1200,14 @@ function render(background = false) {
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
       codeTab?.settings() ?? codeSettings('basic', false, false),
+      monthSection({
+        plan: cloud.view.plan,
+        signedIn: cloud.view.state === 'on',
+        billing: cloud.view.billing,
+        minutes: cloud.view.minutes,
+        computerSeconds,
+        limits: accounts.limits,
+      }),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });

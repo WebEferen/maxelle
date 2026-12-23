@@ -549,3 +549,24 @@ dialog:has(.plan-compare) {
     border-color: currentColor;
   }
 }
+
+.set-days {
+  padding-block: 16px;
+}
+.use-meter {
+  height: 4px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #ffffff14;
+}
+.use-meter i {
+  display: block;
+  height: 100%;
+  background: #ededed;
+}
+@media (forced-colors: active) {
+  .use-meter i {
+    background: CanvasText;
+  }
+}
