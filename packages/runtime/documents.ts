@@ -36,9 +36,9 @@ const isId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(value);
 
 /** Ids the app names, as `[{ id }]` or plain. Nothing given means none. */
-export function namedIds(value: unknown): string[] {
+export function namedIds(value: unknown, most = 10_000): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 10_000) throw invalid();
+  if (!Array.isArray(value) || value.length > most) throw invalid();
   return value.map((entry: unknown) => {
     const id = isObject(entry) ? entry.id : entry;
     if (!isId(id)) throw invalid();
@@ -81,11 +81,26 @@ export async function clearDownloads(files: DocumentFiles): Promise<void> {
   }
 }
 
-export function documentStore(files: DocumentFiles, documents: readonly SyncedDocument[]) {
+/**
+ * Removes what was made for a pass whose answer was never kept. `holds` are the files the app
+ * points to, so one it did apply stays, also when it never got to say so.
+ */
+export async function removeUnkept(
+  files: Pick<Files, 'remove'>,
+  made: readonly string[],
+  holds: ReadonlySet<string>,
+): Promise<void> {
+  for (const id of made) if (!holds.has(id)) await files.remove(id).catch(() => {});
+}
+
+export function documentStore(
+  files: DocumentFiles,
+  documents: readonly SyncedDocument[],
+  /** Told of every new file at once, so that it is remembered even if the app stops here. */
+  making: (file: string) => void,
+) {
   const current = new Map(documents.map((document) => [document.id, document]));
   const changes: DocumentChange[] = [];
-  /** Files made for this pass, to remove if the app does not take it. */
-  const made: string[] = [];
   /** A file never changes under its id, so it is read through once. */
   const hashes = new Map<string, string>();
 
@@ -100,7 +115,7 @@ export function documentStore(files: DocumentFiles, documents: readonly SyncedDo
   }
   async function adopt(name: string, path: string): Promise<MessageFile> {
     const file = await files.adopt(name, path);
-    made.push(file.id);
+    making(file.id);
     return file;
   }
   function put(id: string, title: string, file: MessageFile): void {
@@ -174,7 +189,7 @@ export function documentStore(files: DocumentFiles, documents: readonly SyncedDo
       changes.push({ kind: 'remove', id, keepUntil });
     },
   };
-  return { store, changes, made };
+  return { store, changes };
 }
 
 /** A signed address is followed only to the storage of Maxelle. */

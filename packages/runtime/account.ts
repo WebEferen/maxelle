@@ -46,6 +46,7 @@ import {
   documentStore,
   documentTransport,
   syncedDocuments,
+  removeUnkept,
   namedIds,
 } from './documents.js';
 
@@ -147,7 +148,7 @@ export function createAccount({
   let finishing = false;
   let pending: { ticket: string; state: SyncState; workspace: Workspace } | undefined;
   let moving = false;
-  let arrived: { ticket: string; state: DocumentState; made: string[] } | undefined;
+  let arrived: { ticket: string; state: DocumentState } | undefined;
 
   const read = <T>(name: string): T | undefined => {
     const value = vault.get('account:' + name, cloud.origin);
@@ -563,9 +564,23 @@ export function createAccount({
       const code = read<string>('code');
       if (!code || !files) throw new ApiError(409, 'Syncing is off.');
       if (moving) throw new ApiError(429, 'Documents are already syncing.');
+      if (!Array.isArray(body.holds)) throw new ApiError(400, 'The documents could not be read.');
       moving = true;
       try {
-        const { store, changes, made } = documentStore(files, syncedDocuments(body.documents));
+        const listed = syncedDocuments(body.documents);
+        const holds = new Set([
+          ...namedIds(body.holds, 100_000),
+          ...listed.map(({ file }) => file.id),
+        ]);
+        // An answer not kept by now never will be.
+        arrived = undefined;
+        await removeUnkept(files, read<string[]>('arriving') ?? [], holds);
+        drop('arriving');
+        const made: string[] = [];
+        const { store, changes } = documentStore(files, listed, (id) => {
+          made.push(id);
+          write('arriving', made);
+        });
         const answers = isObject(body.answers) ? body.answers : {};
         const named = {
           deleted: namedIds(body.deleted),
@@ -589,7 +604,7 @@ export function createAccount({
           pending: state.pending,
         });
         const ticket = randomUUID();
-        arrived = { ticket, state, made };
+        arrived = { ticket, state };
         return { ...result, ticket, changes };
       } catch (reason) {
         if (reason instanceof ApiError && reason.status === 409 && read('code')) {
@@ -604,10 +619,11 @@ export function createAccount({
     /** With `applied` false the app did not take the changes, and they come again. */
     async 'documents-keep'(body) {
       if (arrived && arrived.ticket === body.ticket) {
-        const { state, made } = arrived;
+        const { state } = arrived;
         arrived = undefined;
-        if (body.applied === false) for (const id of made) await files?.remove(id);
-        else write('documents', state);
+        if (body.applied !== false) write('documents', state);
+        else if (files) await removeUnkept(files, read<string[]>('arriving') ?? [], new Set());
+        drop('arriving');
       }
       return { ok: true };
     },

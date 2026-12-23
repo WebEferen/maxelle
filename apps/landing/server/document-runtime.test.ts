@@ -65,8 +65,7 @@ test('two computers exchange documents through real requests and files', async (
     }
   };
 
-  async function computer(folder: string) {
-    const secrets = new Map<string, string>();
+  async function computer(folder: string, secrets = new Map<string, string>()) {
     const vault: Vault = {
       get: (key) => secrets.get(key),
       set: (key, _origin, value) => void secrets.set(key, value),
@@ -82,16 +81,18 @@ test('two computers exchange documents through real requests and files', async (
       request,
       emailSignIn: true,
     });
-    await account.act('email', { email: 'ann@example.com' });
-    await account.act('otp', { code: auth.codeFor('ann@example.com') });
+    if (!secrets.size) {
+      await account.act('email', { email: 'ann@example.com' });
+      await account.act('otp', { code: auth.codeFor('ann@example.com') });
+    }
     const step = async (name: string, body: object) =>
-      (await account.act(name, body as never)) as {
+      (await account.act(name, { holds: [], ...body } as never)) as {
         ticket: string;
         changes: DocumentChange[];
         problems: unknown[];
         code: string;
       };
-    return { account, files, step };
+    return { account, files, step, secrets };
   }
 
   const laptop = await computer('laptop');
@@ -119,6 +120,25 @@ test('two computers exchange documents through real requests and files', async (
   const here = [{ id: 'doc', title: 'Plan', file: next.file }];
   assert.deepEqual((await desk.step('documents', { documents: here })).changes, []);
   assert.deepEqual(await readdir(join(root, 'desk', '.arriving')), []);
+
+  // The app stops before it keeps an answer. Files it did not take go, the taken ones stay.
+  await laptop.step('documents', {
+    documents: [...mine, { id: 'two', title: 'Two', file }, { id: 'three', title: 'Three', file }],
+  });
+  const lost = await desk.step('documents', { documents: here });
+  const [taken, left] = lost.changes;
+  assert.ok(taken?.kind === 'write' && left?.kind === 'write');
+  const restarted = await computer('desk', desk.secrets);
+  await restarted.step('documents', {
+    documents: [...here, { id: taken.id, title: taken.title, file: taken.file }],
+    holds: [taken.file.id],
+  });
+  await restarted.files.read(taken.file.id);
+  await assert.rejects(restarted.files.read(left.file.id), { status: 404 });
+  await assert.rejects(restarted.step('documents', { documents: here, holds: undefined }), {
+    status: 400,
+  });
+  await laptop.step('documents', { documents: mine, deleted: ['two', 'three'] });
 
   // Neither an empty list nor a file that is missing is a deletion.
   await desk.step('documents', { documents: [] });
