@@ -26,13 +26,16 @@ const hashOf = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
 export interface Remote {
   exists: boolean;
+  /** How many files had to be read for this listing. */
+  hashed: number;
   files: Map<string, { hash: string; size: number; exec: boolean }>;
   links: Set<string>;
 }
 export interface CloudLink {
   network: boolean;
   readonly closed: boolean;
-  list(chat: string): Promise<Remote>;
+  /** `enter` picks which of the folders found there are opened too. */
+  list(chat: string, enter?: (folders: string[]) => Promise<string[]>): Promise<Remote>;
   put(chat: string, path: string, data: Buffer, exec: boolean): Promise<void>;
   delete(chat: string, path: string): Promise<void>;
   get(chat: string, path: string, size: number): Promise<Buffer>;
@@ -119,24 +122,40 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
     get closed() {
       return closed;
     },
-    async list(chat) {
-      const found = await ask('list', { chat });
-      if (!isObject(found) || !Array.isArray(found.files) || !Array.isArray(found.links))
-        throw broken();
-      if (found.more || found.files.length > cloudLimits.files)
-        throw new Refused('There are too many files in the cloud computer to bring back.');
+    async list(chat, enter = async (folders) => folders) {
       const files: Remote['files'] = new Map();
-      for (const entry of found.files) {
-        if (!Array.isArray(entry) || typeof entry[0] !== 'string') throw broken();
-        const [path, hash, size, exec] = entry;
-        if (typeof size !== 'number' || !(size >= 0)) throw broken();
-        files.set(path, { hash: String(hash), size, exec: exec === true });
+      const links = new Set<string>();
+      let exists = false;
+      let hashed = 0;
+      let seen = 0;
+      for (let level = ['']; level.length; ) {
+        const next: string[] = [];
+        for (let at = 0; at < level.length; at += 100) {
+          const found = await ask('list', { chat, folders: level.slice(at, at + 100) });
+          if (
+            !isObject(found) ||
+            !Array.isArray(found.files) ||
+            !Array.isArray(found.links) ||
+            !Array.isArray(found.folders)
+          )
+            throw broken();
+          seen += found.files.length + found.links.length + found.folders.length;
+          if (found.more || seen > cloudLimits.files)
+            throw new Refused('There are too many files in the cloud computer to bring back.');
+          for (const entry of found.files) {
+            if (!Array.isArray(entry) || typeof entry[0] !== 'string') throw broken();
+            const [path, hash, size, exec] = entry;
+            if (typeof size !== 'number' || !(size >= 0)) throw broken();
+            files.set(path, { hash: String(hash), size, exec: exec === true });
+          }
+          for (const path of found.links) links.add(String(path));
+          next.push(...found.folders.map(String));
+          exists = found.exists === true;
+          hashed += Number(found.hashed) || 0;
+        }
+        level = next.length ? await enter(next) : [];
       }
-      return {
-        exists: found.exists === true,
-        files,
-        links: new Set(found.links.map(String)),
-      };
+      return { exists, hashed, files, links };
     },
     async put(chat, path, data, exec) {
       let at = 0;
@@ -222,7 +241,7 @@ export async function push(
   chat: string,
 ): Promise<{ first: boolean; reset: boolean; count: number; left: string[] }> {
   const agreed = await readAgreed(taskDir);
-  const remote = await link.list(chat);
+  const remote = await link.list(chat, opened(copy, agreed));
   const first = !Object.keys(agreed.files).length && !Object.keys(agreed.sent).length;
   const reset = !remote.exists && !first;
   // Nothing there is left to agree about. A file that does not arrive must not look deleted there.
@@ -294,6 +313,30 @@ async function target(copy: Copy, path: string): Promise<string> {
   return full;
 }
 
+/**
+ * Folders the ignore rules name are not opened, unless something that was sent lies in them. The
+ * rules are those of the copy here, applied to names alone.
+ */
+export function opened(copy: Copy, agreed: Agreed): (folders: string[]) => Promise<string[]> {
+  const holding = new Set<string>();
+  for (const path of [...Object.keys(agreed.files), ...Object.keys(agreed.sent)])
+    for (let at = path.indexOf('/'); at >= 0; at = path.indexOf('/', at + 1))
+      holding.add(path.slice(0, at));
+  return async (folders) => {
+    const usable: string[] = [];
+    for (const folder of folders) {
+      // Git refuses to judge a path behind a link.
+      const real =
+        accepted(folder) && (await target(copy, `${folder}/x`).then(Boolean, () => false));
+      if (real) usable.push(folder);
+    }
+    const ignored = await copy.ignored(
+      usable.filter((folder) => !holding.has(folder)).map((folder) => `${folder}/`),
+    );
+    return usable.filter((folder) => !ignored.has(`${folder}/`));
+  };
+}
+
 /** The hash of the file in the copy, `none`, or nothing for what is not a file. */
 async function mine(full: string): Promise<string | undefined> {
   const found = await lstat(full).catch(() => null);
@@ -312,7 +355,7 @@ export async function pull(
   chat: string,
 ): Promise<{ left: string[]; differ: string[] }> {
   const agreed = await readAgreed(taskDir);
-  const remote = await link.list(chat);
+  const remote = await link.list(chat, opened(copy, agreed));
   const left: string[] = [];
   const differ: string[] = [];
   if (!remote.exists) return { left, differ };

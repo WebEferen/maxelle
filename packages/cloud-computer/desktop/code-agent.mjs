@@ -44,29 +44,24 @@ async function inside(chat, path, make = false) {
   return join(folder, parts.at(-1));
 }
 
-async function walk(folder, prefix, found) {
-  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-    if (found.files.length + found.links.length >= mostFiles) {
-      found.more = true;
-      return;
-    }
-    const path = prefix + entry.name;
-    if (entry.name === 'node_modules' || entry.name.toLowerCase() === '.git') continue;
-    if (entry.isDirectory()) await walk(join(folder, entry.name), path + '/', found);
-    else if (entry.isSymbolicLink()) found.links.push(path);
-    else if (entry.isFile()) {
-      const full = join(folder, entry.name);
-      const about = await lstat(full).catch(() => null);
-      if (!about) continue;
-      const data = about.size <= largest ? await read(full, 0, about.size) : null;
-      found.files.push([
-        path,
-        data ? createHash('sha256').update(data).digest('hex') : '',
-        about.size,
-        (about.mode & 0o100) !== 0,
-      ]);
-    }
+/** Hashes of files that look as they did when they were read. */
+const hashes = new Map();
+
+async function describe(full, path, found) {
+  const about = await lstat(full, { bigint: true }).catch(() => null);
+  if (!about) return;
+  const size = Number(about.size);
+  const stamp = [about.size, about.mtimeNs, about.ctimeNs, about.ino].join(' ');
+  let hash = hashes.get(full)?.stamp === stamp ? hashes.get(full).hash : '';
+  if (!hash && size <= largest) {
+    const data = await read(full, 0, size);
+    if (!data) return;
+    hash = createHash('sha256').update(data).digest('hex');
+    found.hashed++;
+    // A file written a moment ago could change again within one tick of the clock.
+    if (Date.now() - Number(about.mtimeMs) > 1000) hashes.set(full, { stamp, hash });
   }
+  found.files.push([path, hash, size, (about.mode & 0o100n) !== 0n]);
 }
 
 async function read(full, offset, length) {
@@ -136,10 +131,25 @@ function stop(child) {
 }
 
 const steps = {
-  async list({ chat }) {
-    const folder = chatFolder(chat);
-    const found = { exists: !!(await lstat(folder).catch(() => null)), files: [], links: [] };
-    await walk(folder, '', found);
+  /**
+   * What lies in these folders, one level of each. The app says which folders to open next, so
+   * what its ignore rules name is never read here.
+   */
+  async list({ chat, folders }) {
+    const base = chatFolder(chat);
+    const found = { exists: !!(await lstat(base).catch(() => null)), files: [], links: [], folders: [], hashed: 0 };
+    for (const folder of folders) {
+      const full = folder ? dirname(await inside(chat, folder + '/x')) : base;
+      for (const entry of await readdir(full, { withFileTypes: true }).catch(() => [])) {
+        if (entry.name === 'node_modules' || entry.name.toLowerCase() === '.git') continue;
+        if (found.files.length + found.links.length + found.folders.length >= mostFiles)
+          return { ...found, more: true };
+        const path = folder ? folder + '/' + entry.name : entry.name;
+        if (entry.isDirectory()) found.folders.push(path);
+        else if (entry.isSymbolicLink()) found.links.push(path);
+        else if (entry.isFile()) await describe(join(full, entry.name), path, found);
+      }
+    }
     return found;
   },
   // Written beside and moved into place with its last piece, so a file is old or new, never half.

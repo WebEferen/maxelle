@@ -2,15 +2,25 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { readFile, rm, symlink } from 'node:fs/promises';
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { socketAddress, subprotocol } from '../cloud-computer/protocol.js';
 import { createComputer } from '../cloud-computer/server.js';
 import { signToken } from '../cloud-computer/token.js';
 import { ApiError } from '../integrations/errors.js';
-import { openLink, outline, pull, push, type CloudLink, type CodeCloud } from './cloud.js';
+import {
+  opened,
+  openLink,
+  outline,
+  pull,
+  push,
+  readAgreed,
+  type CloudLink,
+  type CodeCloud,
+} from './cloud.js';
 import { createCopy } from './copy.js';
 import { folder, repository, write } from './fixtures.js';
 import { createCode, type CodeReply } from './service.js';
@@ -268,6 +278,7 @@ test('what the cloud computer names is checked', { skip }, async (t) => {
               id,
               ok: {
                 exists: true,
+                folders: [],
                 files: listed++ ? named.map((path) => [path, hashOfX, 1, false]) : [],
                 links: [],
               },
@@ -373,6 +384,7 @@ async function linked(t: TestContext, content: Record<string, string>) {
     there,
     breaking,
     push: (to = link) => push(to, copy, task, chat),
+    list: async () => link.list(chat, opened(copy, await readAgreed(task))),
     pull: () => pull(link, copy, task, chat),
     here: (path: string) => read(copy.dir, path),
     cloud: (path: string) => read(there, path),
@@ -436,4 +448,39 @@ test('a file that changed on both sides stays as it is here, and is named', { sk
     [await at.cloud('both.txt'), await at.cloud('gone.txt'), await at.cloud('kept.txt')],
     ['here\n', 'here\n', undefined],
   );
+});
+
+test('an ignored folder of 30,000 files is neither listed nor hashed', { skip }, async (t) => {
+  const at = await linked(t, {
+    '.gitignore': 'target/\n.next/\ndist/*\n!dist/keep.js\n',
+    'src/a.ts': 'a\n',
+    'dist/keep.js': 'keep\n',
+  });
+  await at.push();
+  // What a build there would leave, without the time a command takes to write it.
+  for (const top of ['target/debug', '.next/cache', 'src/target'])
+    await mkdir(join(at.there, top), { recursive: true });
+  await Promise.all(
+    Array.from({ length: 30_000 }, (_, i) =>
+      writeFile(
+        join(at.there, ['target/debug', '.next/cache', 'src/target'][i % 3]!, `${i}.o`),
+        'o',
+      ),
+    ),
+  );
+  await write(at.there, { 'made.txt': 'made\n', 'dist/out.js': 'ignored\n' });
+  assert.deepEqual(await at.pull(), { left: [], differ: [] });
+  assert.equal(await at.here('made.txt'), 'made\n');
+  assert.equal(await at.here('dist/out.js'), undefined);
+  await at.push();
+  const paths = ['.gitignore', 'dist/keep.js', 'dist/out.js', 'made.txt', 'src/a.ts'];
+  await pause(1100);
+  assert.deepEqual([...(await at.list()).files.keys()].sort(), paths);
+  // Nothing changed, so nothing is read again; a change of the same size is.
+  assert.equal((await at.list()).hashed, 0);
+  await write(at.there, { 'src/a.ts': 'b\n' });
+  const after = await at.list();
+  assert.equal(after.hashed, 1);
+  await at.pull();
+  assert.equal(await at.here('src/a.ts'), 'b\n');
 });

@@ -433,13 +433,14 @@ export class Copy {
     if (!existsSync(store)) await unignored(this.#task, this.dir);
     const out = await git(
       ['--git-dir', store, '--work-tree', this.dir, 'check-ignore', '--no-index', '-z', '--stdin'],
-      { cwd: this.dir, own: true, input: paths.map((path) => path + '\0').join('') },
+      // With "./" a name that starts with ":" is a name and not a magic pathspec.
+      { cwd: this.dir, own: true, input: paths.map((path) => `./${path}\0`).join('') },
     ).catch((error: { code?: unknown }) => {
       // It exits with 1 when none of them is ignored.
       if (error.code === 1) return '';
       throw error;
     });
-    return new Set(listed(out));
+    return new Set(listed(out).map((path) => path.slice(2)));
   }
 
   /** What the project holds now, as the agent may see it. */
