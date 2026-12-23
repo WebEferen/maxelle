@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod banner;
+mod code;
 mod control;
 mod focus;
 mod links;
@@ -90,6 +91,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             runtime::runtime_request,
+            code::code_add_folder,
             load_workspace,
             save_workspace,
             notify_reminder,

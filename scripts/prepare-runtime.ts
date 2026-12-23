@@ -259,6 +259,7 @@ try {
   const compiledPackages = join(root, '.build', 'packages');
   for (const name of [
     'cloud-computer',
+    'code',
     'control',
     'core',
     'integrations',

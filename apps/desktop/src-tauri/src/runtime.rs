@@ -17,6 +17,7 @@ const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SYNC: &str = "/v1/account/sync";
+const CODE: &str = "/v1/code/";
 const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
 /// The whole workspace travels both ways.
@@ -312,6 +313,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input"],
         ) => Some(Method::POST),
+        ("POST", ["", "v1", "code", step]) if super::code::fields(step).is_some() => {
+            Some(Method::POST)
+        }
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "assistants"]) => Some(Method::GET),
         ("POST", ["", "v1", "assistants", "hermes" | "openclaw"]) => Some(Method::POST),
@@ -381,6 +385,29 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
         body["apiKey"] = Value::String(secret.clone());
     }
     Ok(key)
+}
+
+async fn code(app: AppHandle, path: String, mut body: Value) -> Result<Value, String> {
+    let key = match super::code::validate(&path[CODE.len()..], &body)? {
+        Some("openai") => Some(
+            crate::provider::read_key()
+                .await?
+                .ok_or("Add an OpenAI API key in Settings.")?,
+        ),
+        Some("codex-sdk") => crate::provider::read_key().await.unwrap_or_default(),
+        _ => None,
+    };
+    if let Some(secret) = &key {
+        body["apiKey"] = Value::String(secret.clone());
+    }
+    send(app, Method::POST, path, Some(body), key).await
+}
+
+/// The folder comes from the system dialog, so this does not go through the web view.
+#[cfg(target_os = "macos")]
+pub async fn add_code_folder(app: AppHandle, folder: String) -> Result<Value, String> {
+    let body = serde_json::json!({ "path": folder });
+    send(app, Method::POST, "/v1/code/add".into(), Some(body), None).await
 }
 
 /// The renderer sends a workspace only. The key joins here, and what comes back leaves here.
@@ -462,6 +489,9 @@ pub async fn runtime_request(
     }
     if path == SYNC {
         return sync(app, method, body.ok_or("Expected a workspace.")?).await;
+    }
+    if path.starts_with(CODE) {
+        return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
     }
     let model_key = if is_model_route(&path) {
         let request = body.as_mut().ok_or("Expected a model request.")?;
@@ -640,6 +670,46 @@ mod tests {
         assert!(route("GET", "/v1/assistants").is_some());
         assert!(route("POST", "/v1/assistants/other/reply").is_none());
         assert!(route("GET", "/v1/assistants/hermes").is_none());
+    }
+
+    #[test]
+    fn code_routes_name_each_step() {
+        for step in [
+            "state",
+            "remove",
+            "scripts",
+            "allow-provider",
+            "forget-rules",
+            "start",
+            "task",
+            "answer",
+            "stop",
+            "continue",
+            "finish",
+            "remove-task",
+            "diff",
+            "file",
+            "accept",
+            "undo",
+            "discard",
+            "stop-process",
+            "restart-process",
+            "close",
+        ] {
+            assert!(
+                route("POST", &format!("/v1/code/{step}")).is_some(),
+                "{step}"
+            );
+            assert!(route("GET", &format!("/v1/code/{step}")).is_none());
+        }
+        for path in [
+            "/v1/code",
+            "/v1/code/run",
+            "/v1/code/state/x",
+            "/v1/code/../account",
+        ] {
+            assert!(route("POST", path).is_none(), "{path}");
+        }
     }
 
     #[test]

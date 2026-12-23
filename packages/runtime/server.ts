@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { startServer, ApiError } from '../integrations/server.js';
 import {
   cannotSee,
@@ -28,6 +28,7 @@ import { Browser } from '../control/browser.js';
 import { Chromium } from '../control/chromium.js';
 import { hostChannel, WebView } from '../control/web-view.js';
 import { createControl } from '../control/runs.js';
+import { createCode } from '../code/service.js';
 import { controlSurfaces } from '../control/surfaces.js';
 
 const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
@@ -165,6 +166,11 @@ const control = createControl(
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
 );
+const code = createCode({
+  dir: join(dataDir, 'code'),
+  appData: dirname(dataDir),
+  reply: (input, tools, signal) => modelReply(input, { tools, signal }),
+});
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
   if (process.env.MAXELLE_NATIVE_CHILD !== '1') return undefined;
@@ -190,6 +196,7 @@ const server = await startServer({
     modelReply(input, undefined, onText, onSearch, onThought),
   ),
   control,
+  code,
   dataDir,
   listModels,
   accounts,
@@ -219,7 +226,13 @@ async function stop(): Promise<void> {
   accounts.close();
   voice.close();
   // The host waits a moment only, so nothing here waits for another.
-  await Promise.allSettled([control.close(), browser.close(), cloud.close(), server.close()]);
+  await Promise.allSettled([
+    control.close(),
+    code.close(),
+    browser.close(),
+    cloud.close(),
+    server.close(),
+  ]);
   process.exitCode = 0;
 }
 for (const name of ['SIGTERM', 'SIGINT'] as const) process.once(name, stop);

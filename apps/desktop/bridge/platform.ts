@@ -653,6 +653,20 @@ export const controlAnswer = async (id: string, ask: string, allowed: boolean): 
 export const controlStop = async (id: string): Promise<void> =>
   void (await integrationRequest('POST', `/v1/control/${id}/stop`));
 
+/** One step of the Code tab. Only the local runtime answers, and it checks what it gets. */
+export async function codeStep<T>(step: string, body: object = {}): Promise<T> {
+  const value = await integrationRequest('POST', '/v1/code/' + step, body);
+  if (!record(value)) return unexpected('code ' + step);
+  return value as T;
+}
+/** Opens the folder dialog where there is one. Null when the person closed it. */
+export async function codeAddFolder(): Promise<{ project: string } | null> {
+  const value = await call('code_add_folder');
+  if (value === null) return null;
+  if (!record(value) || typeof value.project !== 'string') return unexpected('code_add_folder');
+  return { project: value.project };
+}
+
 export interface CloudComputerView {
   state: 'off' | 'starting' | 'on';
   /** This person has taken over. */
