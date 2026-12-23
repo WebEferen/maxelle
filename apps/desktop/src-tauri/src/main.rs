@@ -4,6 +4,8 @@ mod banner;
 mod code;
 mod control;
 mod focus;
+#[cfg(windows)]
+mod held;
 mod links;
 mod meeting;
 mod notifications;
@@ -70,6 +72,10 @@ async fn notify_reminder(
 fn main() {
     if control::is_helper() {
         return control::serve();
+    }
+    #[cfg(windows)]
+    if let Some(command) = held::asked() {
+        held::run(command);
     }
     let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(not(target_os = "macos"))]

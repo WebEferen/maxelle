@@ -78,6 +78,8 @@ setInterval(() => {}, 1000);`,
 });
 
 test('a program that is only starting does not outlive a stop', async (t) => {
+  if (process.platform === 'win32' && !process.env.MAXELLE_CONTROL_BIN)
+    return t.skip('Windows needs the program of the app for this.');
   const folder = await mkdtemp(join(tmpdir(), 'mx-late-'));
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10 }));
   await writeFile(

@@ -92,7 +92,6 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
           npm run build:web
-          npm test
       - name: Keep the speech models between builds
         uses: actions/cache@v4
         with:
@@ -108,12 +107,21 @@ jobs:
         run: node scripts/prepare-runtime.ts
       - name: Test native logic
         run: cargo test --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - name: Drive a real app through the native helper
+      # Commands run through the program of the app there, so the tests need it.
+      - name: Build the native helper
         if: runner.os == 'Windows'
         shell: bash
         run: |
           cargo build --locked --release --manifest-path apps/desktop/src-tauri/Cargo.toml
-          MAXELLE_CONTROL_TEST="$(cygpath -m "$CARGO_TARGET_DIR/release/maxelle-desktop.exe")" node --test --test-reporter=spec .build/packages/control/computer.test.js
+          echo "MAXELLE_CONTROL_BIN=$(cygpath -m "$CARGO_TARGET_DIR/release/maxelle-desktop.exe")" >> "$GITHUB_ENV"
+      - name: Test the workspace
+        shell: bash
+        run: npm test
+      - name: Drive a real app through the native helper
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          MAXELLE_CONTROL_TEST="$MAXELLE_CONTROL_BIN" node --test --test-reporter=spec .build/packages/control/computer.test.js
       # Without publisher secrets the app gets an ad hoc signature, enough for local testing.
       - name: Choose macOS signing identity
         if: runner.os == 'macOS'

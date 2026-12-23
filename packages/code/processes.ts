@@ -44,11 +44,14 @@ export function supervise(
   { command, args, cwd, env }: Spawn,
   output: (text: string) => void,
 ): Supervised {
-  const child: ChildProcess = spawn(
-    process.execPath,
-    [supervisor, JSON.stringify({ command, args, cwd, env })],
-    { env: supervisorEnvironment(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true },
-  );
+  // Our own program ends everything at once there, which Node cannot.
+  const holder = process.platform === 'win32' ? process.env.MAXELLE_CONTROL_BIN : undefined;
+  const child: ChildProcess = holder
+    ? spawn(holder, ['--held', command, ...args], { cwd, env, windowsHide: true })
+    : spawn(process.execPath, [supervisor, JSON.stringify({ command, args, cwd, env })], {
+        env: supervisorEnvironment(),
+        windowsHide: true,
+      });
   child.stdin?.on('error', () => {});
   for (const stream of [child.stdout, child.stderr]) {
     stream?.setEncoding('utf8');
