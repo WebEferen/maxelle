@@ -355,7 +355,15 @@
   justify-content: flex-end;
 }
 .x-card .plan-foot > span {
-  margin-right: auto;
+  flex-basis: 100%;
+}
+.x-callback {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.x-callback code {
+  overflow-wrap: anywhere;
 }
 .x-pictures {
   display: flex;

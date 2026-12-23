@@ -183,7 +183,7 @@ test('connecting uses PKCE without a secret and disconnecting revokes', async (t
   );
   assert.equal(
     page.searchParams.get('scope'),
-    'tweet.read tweet.write users.read media.write offline.access',
+    'tweet.read tweet.write users.read media offline.access',
   );
   const exchange = new URLSearchParams(app.x.calls[0].body);
   assert.equal(exchange.get('client_id'), 'client-123456');

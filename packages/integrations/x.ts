@@ -5,7 +5,7 @@ import type { McpConnection } from './mcp.js';
 import type { Net } from './web-api.js';
 import { xLimits } from './x-text.js';
 
-export const xScopes = 'tweet.read tweet.write users.read media.write offline.access';
+export const xScopes = 'tweet.read tweet.write users.read media offline.access';
 const api = 'https://api.x.com/2/';
 
 export interface XUser {

@@ -451,7 +451,7 @@ function connectorPart(service: Service, part: Part): string {
   const signIn = (id: string) => {
     if (entry?.id === 'x') {
       const address = posting?.view?.callback || 'http://127.0.0.1:47831/oauth/callback';
-      return `<form class="stack" id="integration-own-app" data-id="${e(id)}"><div class="hook-address"><strong>Callback address</strong><code>${e(address)}</code>${posting?.view ? action('social-copy', 'Copy address', { className: 'soft' }) : ''}</div>${field(
+      return `<form class="stack" id="integration-own-app" data-id="${e(id)}"><div class="x-callback"><strong>Callback address</strong><code>${e(address)}</code>${posting?.view ? action('social-copy', 'Copy address', { className: 'soft' }) : ''}</div>${field(
         'Client ID',
         controlInput({
           name: 'clientId',

@@ -32,7 +32,7 @@ function body(offer: XOffer, look: PostState['look']): string {
         offer.action === 'delete'
           ? ''
           : `<p class="x-count"${length > xLimits.length ? ' data-over' : ''}>${offer.parts.length > 1 ? `${index + 1} of ${offer.parts.length} · ` : ''}${length} of ${xLimits.length}${xPrice(part) > 0.1 ? ' · has a link' : ''}</p>`;
-      return `<p class="act-text" tabindex="0" role="region" aria-label="Text of post ${index + 1}">${e(part)}</p>${count}`;
+      return `<p class="act-text" tabindex="0" role="group" aria-label="Text of post ${index + 1}">${e(part)}</p>${count}`;
     })
     .join('');
   const pictures = offer.pictures
@@ -112,7 +112,7 @@ export function xCard(
     offer.action === 'reply'
       ? '<p class="x-note">X accepts it only when that author mentioned or quoted you.</p>'
       : '';
-  return `<section class="plan-card act-card x-card" data-state="${state === 'sent' ? 'added' : 'proposed'}" aria-label="${e(titleOf(offer))}"><p class="act-head"><span class="plan-icon">${icon('edit')}</span><strong>${titleOf(offer)}</strong><small>@${e(offer.account)}</small></p>${body(offer, look)}${reply}${problem ? `<p class="connect-problem" role="alert">${e(problem)}</p>` : ''}<div class="plan-foot">${foot}</div></section>`;
+  return `<section class="plan-card act-card x-card" data-state="${state === 'sent' ? 'added' : 'proposed'}" aria-label="${e(`${titleOf(offer)}: ${offer.parts[0]?.slice(0, 40) ?? ''}`)}"><p class="act-head"><span class="plan-icon">${icon('edit')}</span><strong>${titleOf(offer)}</strong><small>@${e(offer.account)}</small></p>${body(offer, look)}${reply}${problem ? `<p class="connect-problem" role="alert">${e(problem)}</p>` : ''}<div class="plan-foot">${foot}</div></section>`;
 }
 
 export function laterForm(id: string, now = new Date()): string {
@@ -174,7 +174,7 @@ export function autoSection(item: Automation, view: SocialView): string {
     );
   const about = `<p class="small muted">Only new posts of your own from @${e(account)}, never replies, mentions or pictures. A run that read a page, a mail or a post waits for you instead. Turn it on again after changing the instruction.</p>`;
   const controls = auto
-    ? `<p role="status">${auto.paused ? 'Paused' : 'On'}. Up to ${auto.perDay} a day. ${dollars(auto.spent)} of ${dollars(auto.monthly)} used this month.</p><div class="actions">${btn('social-pause', auto.paused ? 'Resume' : 'Pause', { id: item.id })}${btn('social-off', 'Turn off', { id: item.id, className: 'text-button' })}</div>`
+    ? `<p role="status">${auto.paused ? 'Paused' : 'On'}. Up to ${auto.perDay} a day. ${dollars(auto.spent)} of ${dollars(auto.monthly)} used this month.</p><div class="actions">${btn('social-pause', auto.paused ? 'Resume' : 'Pause', { id: item.id, className: 'soft' })}${btn('social-off', 'Turn off', { id: item.id, className: 'text-button' })}</div>`
     : '<p role="status">Off. Every post waits for your yes.</p>';
-  return `<section class="x-auto" aria-label="Publish on its own"><h3>Publish to X on its own</h3>${controls}${about}<form class="stack" id="social-auto-form" data-id="${e(item.id)}">${number('Posts a day, at most', 'perDay', auto?.perDay ?? 1, 1, 10)}${number('Spending a month, at most (USD)', 'monthly', auto?.monthly ?? 5, 0.1, 100)}<div class="actions form-actions"><button type="submit">${auto ? 'Save and turn on' : 'Turn on'}</button></div></form>${log.length ? postLog(log) : ''}</section>`;
+  return `<section class="x-auto" aria-label="Publish on its own"><h3>Publish to X on its own</h3>${controls}${about}<form class="stack" id="social-auto-form" data-id="${e(item.id)}">${number('Posts a day, at most', 'perDay', auto?.perDay ?? 1, 1, 10)}${number('Spending a month, at most (USD)', 'monthly', auto?.monthly ?? 5, 0.1, 100)}<div class="actions form-actions"><button type="submit" class="soft">${auto ? 'Save and turn on' : 'Turn on'}</button></div></form>${log.length ? postLog(log) : ''}</section>`;
 }
