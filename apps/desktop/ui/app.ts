@@ -848,10 +848,17 @@ const nativeErrors: Record<string, string> = {
     'Notifications are unavailable. Check your system notification settings.',
   invalid_reminder: 'This reminder could not be delivered.',
 };
+// What the window and the host say to each other when they come from different builds.
+const versionMismatch =
+  /not allowed by ACL|^Command \S+ not found|^invalid args .+ for command|^The desktop host returned invalid data|^Unsupported integration route/;
 function messageText(error: unknown) {
   const raw = String(
     error instanceof Error ? error.message : error || 'This action could not be completed.',
   );
+  if (versionMismatch.test(raw)) {
+    console.warn(raw);
+    return 'This does not work in this version. Restart Maxelle or update it.';
+  }
   return nativeErrors[raw] || raw;
 }
 document.addEventListener('click', (event) => {
