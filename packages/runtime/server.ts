@@ -176,10 +176,13 @@ const control = createControl(
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
 );
+const files = createFiles(join(dataDir, 'files'));
 const code = createCode({
   dir: join(dataDir, 'code'),
   appData: dirname(dataDir),
-  reply: (input, tools, signal) => modelReply(input, { tools, signal }),
+  reply: (input, tools, signal, onText, onThought) =>
+    modelReply(input, { tools, signal }, onText, undefined, onThought),
+  attach: (input) => files.attach(input),
 });
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
@@ -223,7 +226,7 @@ const server = await startServer({
   },
   cloud,
   assistants: createAssistants,
-  files: createFiles(join(dataDir, 'files')),
+  files,
   voice,
   ...(vaultKey ? { vaultKey } : {}),
 });

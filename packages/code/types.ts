@@ -1,5 +1,8 @@
-/** What the screen sees of projects and tasks. Nothing here is part of the synced workspace. */
-export type CodeTaskState =
+/** What the screen sees of projects, chats and tasks. Nothing here is part of the synced workspace. */
+export type CodeChatState =
+  | 'idle'
+  /** Waits for one of the chats that work to finish. */
+  | 'queued'
   | 'running'
   | 'waiting'
   | 'paused'
@@ -9,27 +12,43 @@ export type CodeTaskState =
   | 'failed'
   | 'interrupted';
 
-export interface CodeTaskSummary {
+export interface CodeChatSummary {
   id: string;
   title: string;
-  state: CodeTaskState;
-  round: number;
-  maxRounds: number;
+  state: CodeChatState;
   updatedAt: string;
+}
+export type CodeTodoState = 'todo' | 'working' | 'waiting' | 'review' | 'done';
+export interface CodeTodo {
+  id: string;
+  title: string;
+  details: string;
+  state: CodeTodoState;
+  /** The chat that works on it. */
+  chat?: string;
 }
 export interface CodeProject {
   id: string;
   name: string;
   path: string;
+  /** The path with the home folder as `~`. */
+  shortPath: string;
+  branch: string;
   /** Model providers the person agreed to send parts of this project to. */
   providers: string[];
   /** Commands allowed for this project without asking. */
   rules: string[];
-  tasks: CodeTaskSummary[];
+  /** The agent a new chat starts with. Empty for the first one. */
+  agent: string;
+  /** Given to the agent in every chat of this project. */
+  instructions: string;
+  /** Newest first. */
+  chats: CodeChatSummary[];
+  tasks: CodeTodo[];
 }
 export interface CodeProcess {
   id: string;
-  task: string;
+  chat: string;
   project: string;
   name: string;
   command: string;
@@ -41,6 +60,13 @@ export interface CodeProcess {
   /** A local address it printed. */
   url?: string;
   output: string;
+}
+/** What the overview of a project shows about its folder. */
+export interface CodeFolder {
+  scripts: string[];
+  /** Absent where the folder is not a git repository. */
+  uncommitted?: number;
+  commit?: { subject: string; at: string };
 }
 export interface CodeState {
   /** Commands run inside a sandbox on this system. */
@@ -72,24 +98,55 @@ export interface CodeCheck {
   code: number;
   output: string;
 }
-export interface CodeTask extends CodeTaskSummary {
-  project: string;
-  projectName: string;
-  goal: string;
-  done: string;
+export interface CodeFile {
+  id: string;
+  name: string;
+  size: number;
+}
+export interface CodeMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  at: string;
+  /** Name of the agent that wrote it. */
+  agent?: string;
+  files?: CodeFile[];
+  steps?: string[];
+  plan?: string[];
+  /** What the copy leaves out. */
+  notes?: string[];
+  check?: CodeCheck;
+}
+/** "Work until done": rounds until the check command passes. */
+export interface CodeGoal {
   check: string;
+  done: string;
+  rounds: number;
+  minutes: number;
+  round: number;
+  maxRounds: number;
+}
+export interface CodeChat extends CodeChatSummary {
+  project: string;
+  /** Where its copy and its commands are. */
+  where: 'here';
+  /** Set for a chat that only runs a script of the project. */
+  script?: string;
+  /** Id of the agent it was last sent to. */
   agent: string;
-  plan: string[];
-  steps: string[];
   /** Why it is not running. */
   reason: string;
-  /** What the agent said last. */
-  text: string;
-  lastCheck?: CodeCheck;
+  goal?: CodeGoal;
+  /** The newest ones. A very long chat leaves its start out. */
+  messages: CodeMessage[];
   ask?: CodeAsk;
-  notes: string[];
   changes: CodeChange[];
   processes: CodeProcess[];
+}
+/** A reply while it is being written. */
+export interface CodeDraft {
+  text: string;
+  thought: string;
 }
 export interface CodeDiffLine {
   /** `gap`: unchanged lines that are left out. */

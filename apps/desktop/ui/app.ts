@@ -193,6 +193,7 @@ import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { icon, installControls } from '@maxelle/design-system';
+import { micButton } from './views/mic.js';
 import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -393,9 +394,18 @@ const codeTab = native
       announce: (message) => {
         requiredElement<HTMLElement>('#announce').textContent = message;
       },
-      open: (url) =>
-        void (webPane ? webPane.open(url).catch(() => openLink(url)) : openLink(url)).catch(fail),
       fail,
+      fit: fitComposer,
+      copy: copyText,
+      tray: (box) => trayOf(box),
+      hasTray: (box) => shelf.tray(box).length > 0,
+      mic: (box) => micButton(box),
+      files: {
+        ready: (box) => shelf.ready(box),
+        sent: (box) => shelf.sent(box),
+        drop: (ids) => shelf.remove(ids),
+        preview: (file) => showFile(file, 'preview'),
+      },
     })
   : undefined;
 ui.codeOn = () => !!codeTab?.shown;
@@ -508,7 +518,7 @@ const modelPanel = createModelPanel({
   room: () =>
     ui.page === 'room'
       ? { room: currentRoom(), agentId: ui.speaker }
-      : { room: undefined, agentId: ui.selected },
+      : { room: undefined, agentId: ui.page === 'code' ? (codeTab?.agentId ?? '') : ui.selected },
   hasKey: (provider) => (provider === 'gemini' ? ui.hasGeminiKey === true : ui.hasKey),
   modal,
   async save(agentId, choice) {
@@ -929,7 +939,12 @@ async function documentAction(action: string, id: string): Promise<unknown> {
 }
 const homeBox = 'home';
 const focusBox = 'focus';
-const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
+const boxOf = (formId: string | undefined) =>
+  formId === 'code-compose' && codeTab
+    ? codeTab.box
+    : formId === 'home-compose'
+      ? homeBox
+      : ui.roomId;
 const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
 ui.tray = trayOf;
 function attachTo(formId: string, files: readonly File[]) {
@@ -954,14 +969,20 @@ function fileById(id: string): core.MessageFile {
 async function fileAction(action: string, id: string) {
   if (action === 'file-open') return void (await shelf.show(id, 'open'));
   if (action === 'file-reveal') return void (await shelf.show(id, 'reveal'));
-  if (action === 'file-drop') return shelf.takeOut(ui.page === 'home' ? homeBox : ui.roomId, id);
+  if (action === 'file-drop')
+    return shelf.takeOut(
+      ui.page === 'code' && codeTab ? codeTab.box : ui.page === 'home' ? homeBox : ui.roomId,
+      id,
+    );
   const file = fileById(id);
   if (action === 'file-add') {
     close();
     shelf.reuse(ui.roomId, file);
     return app.querySelector<HTMLTextAreaElement>('#chat-compose textarea')?.focus();
   }
-  const side = action === 'file-changes' ? 'changes' : 'preview';
+  await showFile(file, action === 'file-changes' ? 'changes' : 'preview');
+}
+async function showFile(file: core.MessageFile, side: 'changes' | 'preview') {
   modal(file.name, fileWindow(file, side));
   const pages = dialogBody.querySelector<HTMLElement>('.file-pages');
   if (!pages) return;
@@ -3722,7 +3743,8 @@ document.addEventListener('input', (ev) => {
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
   if (input.form?.classList.contains('composer') && input instanceof HTMLTextAreaElement) {
     fitComposer(input.form);
-    mentions.update(input);
+    // "@", "#" and "/" belong to conversations.
+    if (input.form.id !== 'code-compose') mentions.update(input);
   }
 });
 document.addEventListener('compositionend', (ev) => {
