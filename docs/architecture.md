@@ -83,6 +83,14 @@ The host captures two sources, never to disk: the microphone, and what the compu
 
 A transcript is what other people said, so it reaches a model only as a JSON list marked as data. In the conversation of a meeting no connected tools, web search or computer control are offered, and tasks and events wait for a click. Lines come to the app through a `MeetingSource`, which a participant in the call could fill one day.
 
+## Code
+
+The Code tab (`packages/code`) is off until the person turns it on, and is offered to paid plans. The app decides that; the local runtime does not check the plan. An agent never touches the project folder. In a git repository it works in a detached worktree that holds the files as they are now, uncommitted changes included; elsewhere in a plain copy. Files that look like secrets and files git ignores stay out, and `node_modules` is cloned. Accepting writes a file only where the person's one is still what the copy started from, and can be undone under the same condition. Nothing is committed or pushed.
+
+The model has a short list of tools that resolve every path inside the copy. Commands are argument lists with a clean environment, run through a supervisor that kills the whole process group when its pipe to the runtime closes. On macOS they run under `sandbox-exec`: writing only in the copy and a temporary folder, no reading of personal folders or app data, no network beyond loopback. A new command still asks, and network, installs and anything that sends data out ask every time. Windows and Linux have no sandbox, so there every command asks. Git calls of the app switch off hooks, fsmonitor and protocols.
+
+A task runs in rounds: the model changes files, the check command runs, its result goes back. Only a passing check, or the person, ends it. Projects, tasks and paths stay in the runtime's data folder and are not synced; a conversation keeps at most the one sentence of work an agent offered. The renderer cannot name a folder on macOS: the host opens the dialog.
+
 ## Phone, syncing and the service
 
 | Part             | How it works                                                                                                                                                                                                                                                                                                                     |
