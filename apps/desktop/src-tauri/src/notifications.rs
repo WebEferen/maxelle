@@ -80,6 +80,12 @@ mod system {
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         // The center keeps only a weak reference.
         std::mem::forget(delegate);
+        // Shows nothing: people who allowed banners earlier get the badge too.
+        std::thread::spawn(|| {
+            if state() == "granted" {
+                request();
+            }
+        });
     }
 
     pub fn state() -> &'static str {
@@ -101,7 +107,9 @@ mod system {
     fn ask(done: &DynBlock<dyn Fn(Bool, *mut NSError)>) -> bool {
         let Some(center) = center() else { return false };
         center.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            UNAuthorizationOptions::Alert
+                | UNAuthorizationOptions::Sound
+                | UNAuthorizationOptions::Badge,
             done,
         );
         true
@@ -194,6 +202,14 @@ mod system {
 #[cfg(target_os = "macos")]
 pub use system::{request, state};
 pub use system::{setup, show};
+
+/// How many conversations wait, on the icon in the Dock or taskbar.
+#[tauri::command]
+pub fn unread_badge(window: tauri::WebviewWindow, count: u16) -> Result<(), String> {
+    window
+        .set_badge_count((count > 0).then_some(count.into()))
+        .map_err(|_| UNAVAILABLE.to_string())
+}
 
 /// Asks once and answers with what the person chose.
 #[tauri::command]

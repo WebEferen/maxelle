@@ -96,6 +96,7 @@ fn main() {
             save_workspace,
             notify_reminder,
             notifications::request_notifications,
+            notifications::unread_badge,
             provider::provider_status,
             provider::set_api_key,
             provider::forget_api_key,

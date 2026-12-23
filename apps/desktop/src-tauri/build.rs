@@ -4,6 +4,7 @@ fn main() {
         "save_workspace",
         "notify_reminder",
         "request_notifications",
+        "unread_badge",
         "provider_status",
         "set_api_key",
         "forget_api_key",

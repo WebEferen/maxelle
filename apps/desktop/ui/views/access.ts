@@ -10,7 +10,7 @@ const uses: Record<string, readonly [string, string]> = {
   screen: ['Screen Recording', 'Only for things without text, such as maps and charts.'],
   microphone: ['Microphone', 'For dictating messages.'],
   speech: ['Speech recognition', 'Turns dictation into text on this Mac.'],
-  notifications: ['Notifications', 'For reminders and suggestions.'],
+  notifications: ['Notifications', 'For replies, reminders and suggestions.'],
 };
 
 export interface AccessChoices {

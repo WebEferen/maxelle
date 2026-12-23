@@ -8,6 +8,7 @@
     "allow-save-workspace",
     "allow-notify-reminder",
     "allow-request-notifications",
+    "allow-unread-badge",
     "allow-provider-status",
     "allow-set-api-key",
     "allow-forget-api-key",

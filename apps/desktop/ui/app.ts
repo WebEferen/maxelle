@@ -28,6 +28,7 @@ import {
   type NotificationContent,
   notifyReminder,
   requestNotifications,
+  unreadBadge,
   localReply,
   integrationRequest,
   openLink,
@@ -1051,6 +1052,7 @@ function threadContext(): ThreadContext {
     close,
     notice,
     notify: inform,
+    badge: unreadBadge,
     informs,
     render,
     go,
@@ -2580,7 +2582,12 @@ async function handleAction(
   if (action.startsWith('code-offer')) return codeOffer(action, id);
   if (action.startsWith('code-')) return codeTab?.action(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
-  if (action === 'access-allow') return permissions.allow(id);
+  if (action === 'access-allow') {
+    if (id !== 'notifications' || (await requestNotifications()) !== 'granted')
+      return permissions.allow(id);
+    await commit((s) => core.setSettings(s, { notifications: true }));
+    return permissions.refresh();
+  }
   if (action === 'access-open') return permissions.open(id);
   if (action === 'access-reopen') return appReopen();
   if (action.startsWith('thread-'))

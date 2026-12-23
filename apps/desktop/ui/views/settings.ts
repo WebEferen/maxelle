@@ -295,8 +295,8 @@ function notificationSection(s: Workspace, now: Date): string {
     panel(
       switchRow(
         'reminders',
-        'Reminder notifications',
-        'While Maxelle is open it checks due reminders and shows the task or event title.',
+        'Notifications',
+        'For replies you have not seen, reminders and questions from your agents, while Maxelle is open. The app icon shows how many conversations wait.',
         s.settings.notifications,
       ) +
         row(

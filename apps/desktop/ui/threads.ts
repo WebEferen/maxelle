@@ -20,6 +20,8 @@ export interface ThreadContext {
   /** The person wants to hear about things that happen out of sight. */
   informs(): boolean;
   notify(content: NotificationContent): Promise<unknown>;
+  /** The number on the app's icon. */
+  badge(count: number): Promise<unknown>;
   render(): void;
   go(page: Page): void;
   openRoom(id: string): void;
@@ -30,6 +32,16 @@ export const collapsedGroups = new Set<string>();
 const roomById = (state: Workspace, id: string) => state.rooms.find((room) => room.id === id);
 const inView = (ctx: ThreadContext, roomId: string) =>
   ctx.ui.page === 'room' && ctx.ui.roomId === roomId && document.hasFocus();
+
+let badged = 0;
+function syncBadge(ctx: ThreadContext) {
+  const waiting = ctx.informs()
+    ? ctx.getState().rooms.filter((room) => !room.muted && core.unreadCount(room) > 0).length
+    : 0;
+  if (waiting === badged) return;
+  badged = waiting;
+  ctx.badge(waiting).catch((error: unknown) => console.warn('Badge:', error));
+}
 
 function syncUnreadDot(state: Workspace) {
   const link = document.querySelector('.dock-link[data-id="chats"]');
@@ -49,6 +61,7 @@ function markVisibleRoomRead(ctx: ThreadContext) {
 
 export function threadsRendered(ctx: ThreadContext) {
   syncUnreadDot(ctx.getState());
+  syncBadge(ctx);
   markVisibleRoomRead(ctx);
 }
 
@@ -80,6 +93,7 @@ export function threadsCommitted(ctx: ThreadContext, before: Workspace, after: W
   for (const { room, message } of unseen) if (!room.muted) announce(ctx, room, message);
   if (unseen.length && ctx.ui.page === 'chats') ctx.render();
   syncUnreadDot(after);
+  syncBadge(ctx);
   markVisibleRoomRead(ctx);
 }
 

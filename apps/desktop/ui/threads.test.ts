@@ -24,6 +24,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
   const toasts: [string, string | undefined][] = [];
   const sent: NotificationContent[] = [];
   const opened: string[] = [];
+  const badges: number[] = [];
   const ctx: ThreadContext = {
     ui: {
       native: true,
@@ -51,13 +52,14 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
     close: () => {},
     notice: (message, id) => toasts.push([message, id]),
     notify: async (content) => sent.push(content),
+    badge: async (count) => badges.push(count),
     informs: () => state.settings.notifications,
     render: () => {},
     go: () => {},
     openRoom: (id) => opened.push(id),
   };
   const run = () => threadsCommitted(ctx, before, state);
-  return { ctx, run, toasts, sent, opened, unread: () => core.unreadCount(state.rooms[0]) };
+  return { ctx, run, toasts, sent, opened, badges, unread: () => core.unreadCount(state.rooms[0]) };
 }
 
 test('a reply outside the current view raises a toast and a notification without its text', () => {
@@ -103,4 +105,18 @@ test('a notification click opens only an existing conversation', () => {
   openFromNotification(ctx, 'room:gone:a1');
   openFromNotification(ctx, 'room:r1:a1');
   assert.deepEqual(opened, ['r1']);
+});
+
+test('the app icon counts conversations that wait, and only when wanted', () => {
+  focused = false;
+  const first = setup('tasks');
+  first.run();
+  first.run();
+  assert.deepEqual(first.badges, [1]);
+  const muted = setup('tasks', { muted: true });
+  muted.run();
+  assert.deepEqual(muted.badges, [0]);
+  const off = setup('tasks', { notifications: false });
+  off.run();
+  assert.deepEqual(off.badges, []);
 });

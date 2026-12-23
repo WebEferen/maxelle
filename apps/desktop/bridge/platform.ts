@@ -503,6 +503,10 @@ export async function requestNotifications(): Promise<NotificationState> {
   return permission === 'default' ? 'prompt' : permission;
 }
 
+export async function unreadBadge(count: number): Promise<void> {
+  if (native) await call('unread_badge', { count });
+}
+
 export async function notifyReminder({
   reminderId,
   title,
