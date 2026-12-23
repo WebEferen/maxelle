@@ -51,6 +51,7 @@ export * from './mind-share.js';
 export * from './file-asks.js';
 export * from './documents.js';
 export * from './knowledge.js';
+export * from './personal-data.js';
 export * from './meetings.js';
 import { meetingLink } from './meetings.js';
 export * from './document-edits.js';
