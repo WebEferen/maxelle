@@ -1,6 +1,7 @@
 import { operator, pages, type Page } from './pages.ts';
 import { questions } from './questions.ts';
-import { repository, site, type Release } from './releases.ts';
+import { site, type Release } from './releases.ts';
+import { sourceButton, sourceFooter, sourceSection } from './source.ts';
 import { threadBox, threadEnds, threadPath } from './thread.ts';
 
 export const mediaFiles = [
@@ -207,8 +208,8 @@ function structuredData(release: Release | undefined, media: ReadonlySet<string>
 }
 
 const footer = (released: boolean) => {
-  const links = (title: string, items: readonly (readonly [string, string])[]) =>
-    `<nav aria-label="${title}"><strong>${title}</strong>${items.map(([href, name]) => `<a href="${href}">${name}</a>`).join('')}</nav>`;
+  const links = (title: string, items: readonly (readonly [string, string])[], more = '') =>
+    `<nav aria-label="${title}"><strong>${title}</strong>${items.map(([href, name]) => `<a href="${href}">${name}</a>`).join('')}${more}</nav>`;
   return (
     '<footer class="foot wrap"><p class="foot-brand">Maxelle<small>Ready before you ask.</small></p>' +
     links('Maxelle', [
@@ -217,14 +218,17 @@ const footer = (released: boolean) => {
       ['/#download', 'Get Maxelle'],
       ...(released ? [['/changelog', 'Changelog'] as const] : []),
     ]) +
-    links('Help', [
-      ['/#questions', 'Questions'],
-      ...pages(operator)
-        .filter(({ path }) => path === 'contact')
-        .map(({ path, name }) => ['/' + path, name] as const),
-      ['https://x.com/maxelle_ai', 'X'],
-      ...(released ? [['https://github.com/' + repository, 'GitHub'] as const] : []),
-    ]) +
+    links(
+      'Help',
+      [
+        ['/#questions', 'Questions'],
+        ...pages(operator)
+          .filter(({ path }) => path === 'contact')
+          .map(({ path, name }) => ['/' + path, name] as const),
+        ['https://x.com/maxelle_ai', 'X'],
+      ],
+      sourceFooter,
+    ) +
     links('Your data', [
       ['/#privacy', 'What stays on your device'],
       ...pages(operator)
@@ -274,7 +278,7 @@ const plainPage = (
   <body>
     <header class="bar">
       <a class="bar-brand" href="/"><img src="/assets/maxelle-icon.png" alt="" width="30" height="30" />Maxelle</a>
-      <a class="jx-button jx-button--primary pill" href="/#download">Get Maxelle</a>
+      <div class="bar-end">${sourceButton}<a class="jx-button jx-button--primary pill" href="/#download">Get Maxelle</a></div>
     </header>
     <main class="plain wrap">${body}</main>
     ${footer(released)}
@@ -377,6 +381,8 @@ export function renderLanding(
     download: download(release),
     footer: footer(!!release),
     'structured-data': structuredData(release, media),
+    'source-button': sourceButton,
+    source: sourceSection,
     thread: `<svg class="thread-line" viewBox="0 0 ${threadBox.width} ${threadBox.height}" aria-hidden="true"><path d="${threadPath()}"/><circle r="13" cx="${threadEnds.end}" cy="${threadEnds.y}"/></svg>`,
   };
   return template.replace(/<!-- slot:([a-z-]+) -->/g, (_, name: string) => {

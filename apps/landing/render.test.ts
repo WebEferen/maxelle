@@ -55,7 +55,7 @@ const published = {
 test('only files that exist publicly get a download link', () => {
   const slot = '<!-- slot:download --><!-- slot:footer -->';
   const before = renderLanding(slot, new Set(), []);
-  assert.doesNotMatch(before, /\/download\/|\/changelog|github\.com/);
+  assert.doesNotMatch(before, /\/download\/|\/changelog|releases/);
   const [release] = readReleases([{ ...published, draft: true }, published]);
   const after = renderLanding(slot, new Set(), [], release);
   assert.match(after, /href="\/download\/mac">Download<\/a><small>120 MB/);
@@ -107,4 +107,15 @@ test('the line is in the page before any script and only ever moves forward', ()
     assert.ok(points[at]!.centre >= points[at - 1]!.centre, `point ${at}`);
   for (const { x, y } of points)
     assert.ok(x > 0 && x < threadBox.width && y > 0 && y < threadBox.height, `${x} ${y}`);
+});
+
+test('every link to the code opens in a new tab and keeps the page out of its reach', () => {
+  const html = renderLanding(
+    '<!-- slot:source-button --><!-- slot:source --><!-- slot:footer -->',
+    new Set(),
+    [],
+  );
+  const links = html.match(/<a href="https:\/\/github\.com[^>]*>/g)!;
+  assert.equal(links.length, 7);
+  for (const link of links) assert.match(link, /target="_blank" rel="noopener"/);
 });

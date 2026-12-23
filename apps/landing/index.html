@@ -64,7 +64,10 @@
         <a href="#privacy">Privacy</a>
         <a href="#questions">Questions</a>
       </nav>
-      <a class="jx-button jx-button--primary pill" href="#download">Get Maxelle</a>
+      <div class="bar-end">
+        <!-- slot:source-button -->
+        <a class="jx-button jx-button--primary pill" href="#download">Get Maxelle</a>
+      </div>
     </header>
 
     <main id="main">
@@ -367,6 +370,8 @@
           </div>
         </div>
       </section>
+
+      <!-- slot:source -->
 
       <section class="questions wrap" id="questions" aria-labelledby="questions-title">
         <h2 id="questions-title">Fair questions</h2>
