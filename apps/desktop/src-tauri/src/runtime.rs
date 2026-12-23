@@ -373,6 +373,12 @@ fn validate_model_request(body: &Value) -> Result<&str, String> {
     Ok(provider)
 }
 
+async fn gemini_key() -> Result<String, String> {
+    crate::provider::read_provider_key("gemini")
+        .await?
+        .ok_or_else(|| "Add a Gemini API key in Settings.".to_string())
+}
+
 async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, String> {
     let provider = validate_model_request(body)?;
     let key = match provider {
@@ -381,6 +387,7 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
                 .await?
                 .ok_or("Add an OpenAI API key in Settings.")?,
         ),
+        "gemini" => Some(gemini_key().await?),
         "codex-sdk" => crate::provider::read_key().await.unwrap_or_default(),
         _ => None,
     };
@@ -397,6 +404,7 @@ async fn code(app: AppHandle, path: String, mut body: Value) -> Result<Value, St
                 .await?
                 .ok_or("Add an OpenAI API key in Settings.")?,
         ),
+        Some("gemini") => Some(gemini_key().await?),
         Some("codex-sdk") => crate::provider::read_key().await.unwrap_or_default(),
         _ => None,
     };
@@ -413,15 +421,28 @@ pub async fn add_code_folder(app: AppHandle, folder: String) -> Result<Value, St
     send(app, Method::POST, "/v1/code/add".into(), Some(body), None).await
 }
 
-/// The renderer sends a workspace only. The key joins here, and what comes back leaves here.
-async fn attach_synced_key(body: &mut Value) -> Result<Option<String>, String> {
+/// The providers whose keys travel between the person's devices.
+const SYNCED: [&str; 2] = ["openai", "gemini"];
+
+/// The renderer sends a workspace only. The keys join here, and what comes back leaves here.
+async fn attach_synced_keys(
+    body: &mut Value,
+) -> Result<Vec<(&'static str, Option<String>)>, String> {
     validate_sync_request(body)?;
-    // A locked store must not stop the rest from syncing.
-    let Ok(key) = crate::provider::read_key().await else {
-        return Ok(None);
-    };
-    body["apiKeys"] = serde_json::json!({ "openai": key });
-    Ok(key)
+    let mut held = Vec::new();
+    for provider in SYNCED {
+        // A locked store must not stop the rest from syncing.
+        let Ok(key) = crate::provider::read_provider_key(provider).await else {
+            return Ok(Vec::new());
+        };
+        held.push((provider, key));
+    }
+    body["apiKeys"] = held
+        .iter()
+        .map(|(provider, key)| (provider.to_string(), serde_json::json!(key)))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    Ok(held)
 }
 
 fn validate_sync_request(body: &Value) -> Result<(), String> {
@@ -432,39 +453,50 @@ fn validate_sync_request(body: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn take_synced_key(reply: &mut Value) -> Option<Value> {
-    reply
-        .as_object_mut()?
-        .remove("apiKeys")?
-        .get("openai")
-        .cloned()
+/// Every key leaves the reply, and only those of known providers are kept.
+fn take_synced_keys(reply: &mut Value) -> Vec<(&'static str, Value)> {
+    let Some(keys) = reply
+        .as_object_mut()
+        .and_then(|reply| reply.remove("apiKeys"))
+    else {
+        return Vec::new();
+    };
+    SYNCED
+        .into_iter()
+        .filter_map(|provider| Some((provider, keys.get(provider)?.clone())))
+        .collect()
 }
 
 async fn sync(app: AppHandle, method: Method, mut body: Value) -> Result<Value, String> {
-    let sent = attach_synced_key(&mut body).await?;
-    let mut reply = send(app, method, SYNC.into(), Some(body), None).await?;
-    let Some(next) = take_synced_key(&mut reply) else {
-        return Ok(reply);
-    };
-    // A key saved or removed meanwhile is newer. The next exchange carries it.
-    if crate::provider::read_key().await? == sent {
+    let sent = attach_synced_keys(&mut body).await?;
+    let secrets: Vec<String> = sent.iter().filter_map(|(_, key)| key.clone()).collect();
+    let mut reply = send(app, method, SYNC.into(), Some(body), secrets).await?;
+    for (provider, next) in take_synced_keys(&mut reply) {
+        let Some((_, before)) = sent.iter().find(|(name, _)| *name == provider) else {
+            continue;
+        };
+        // A key saved or removed meanwhile is newer. The next exchange carries it.
+        if &crate::provider::read_provider_key(provider).await? != before {
+            continue;
+        }
         match next {
-            Value::String(key) => crate::provider::set_api_key(key).await?,
-            _ => crate::provider::forget_api_key().await?,
+            Value::String(key) => crate::provider::set_api_key(key, provider.into()).await?,
+            _ => crate::provider::forget_api_key(provider.into()).await?,
         }
         reply["keysChanged"] = Value::Bool(true);
     }
     Ok(reply)
 }
 
-/// Only OpenAI's own model list needs the saved key.
+/// Only the model lists of OpenAI and Google need a saved key.
 async fn attach_listing_credential(body: &mut Value) -> Result<Option<String>, String> {
-    if validate_listing_request(body)? != "openai" {
-        return Ok(None);
-    }
-    let key = crate::provider::read_key()
-        .await?
-        .ok_or("Add an OpenAI API key in Settings.")?;
+    let key = match validate_listing_request(body)? {
+        "openai" => crate::provider::read_key()
+            .await?
+            .ok_or("Add an OpenAI API key in Settings.")?,
+        "gemini" => gemini_key().await?,
+        _ => return Ok(None),
+    };
     body["apiKey"] = Value::String(key.clone());
     Ok(Some(key))
 }
@@ -551,8 +583,10 @@ async fn send(
     method: Method,
     path: String,
     body: Option<Value>,
-    model_key: Option<String>,
+    // The keys that went along, so that none of them can come back to the web view.
+    model_keys: impl IntoIterator<Item = String>,
 ) -> Result<Value, String> {
+    let model_keys: Vec<String> = model_keys.into_iter().collect();
     let (max_request, max_response) = if path == SYNC || path == HEAR || path.starts_with(FILES) {
         (MAX_WORKSPACE, MAX_WORKSPACE)
     } else {
@@ -616,9 +650,9 @@ async fn send(
     // Check decoded strings (including escaped JSON) before sending any result or error to the UI.
     let serialized = result.to_string();
     if serialized.contains(token.as_str())
-        || model_key
-            .as_ref()
-            .is_some_and(|key| serialized.contains(key.as_str()))
+        || model_keys
+            .iter()
+            .any(|key| serialized.contains(key.as_str()))
     {
         return Err("The integration returned a private credential.".into());
     }
@@ -666,6 +700,16 @@ mod tests {
         let mut nested = valid;
         nested["messages"][0]["apiKey"] = Value::String("extra".into());
         assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn a_gemini_request_takes_no_new_fields_or_routes() {
+        let valid = serde_json::json!({"provider":"gemini","model":"gemini-3.8-flash","messages":[{"role":"user","content":"Hi."}],"effort":"low"});
+        assert_eq!(validate_model_request(&valid).unwrap(), "gemini");
+        let mut supplied = valid;
+        supplied["apiKey"] = Value::String("renderer-supplied".into());
+        assert!(validate_model_request(&supplied).is_err());
+        assert!(route("POST", "/v1/accounts/gemini/login").is_none());
     }
 
     #[test]
@@ -738,10 +782,16 @@ mod tests {
         assert!(validate_sync_request(&valid).is_ok());
         let supplied = serde_json::json!({"workspace":{},"apiKeys":{"openai":"renderer-supplied"}});
         assert!(validate_sync_request(&supplied).is_err());
-        let mut reply = serde_json::json!({"ticket":"t","apiKeys":{"openai":"sk-other-device"}});
-        assert_eq!(take_synced_key(&mut reply).unwrap(), "sk-other-device");
-        assert!(!reply.to_string().contains("sk-other-device"));
-        assert!(take_synced_key(&mut reply).is_none());
+        let mut reply = serde_json::json!({"ticket":"t","apiKeys":{"openai":"sk-other-device","gemini":null,"other":"x-other-device"}});
+        assert_eq!(
+            take_synced_keys(&mut reply),
+            [
+                ("openai", serde_json::json!("sk-other-device")),
+                ("gemini", Value::Null)
+            ]
+        );
+        assert!(!reply.to_string().contains("other-device"));
+        assert!(take_synced_keys(&mut reply).is_empty());
     }
 
     #[test]

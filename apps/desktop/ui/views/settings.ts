@@ -3,7 +3,14 @@ import { escapeText as e, input, field, select, titleBlock } from '@maxelle/desi
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
-import { modelChooser, providerNames, readyModel, type ChooserState } from './models.js';
+import {
+  modelChooser,
+  providerNames,
+  readyModel,
+  savedKey,
+  takesKey,
+  type ChooserState,
+} from './models.js';
 import type { ModelDraft } from '../accounts.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
@@ -34,20 +41,22 @@ const save = (label: string) =>
 function stillUsing(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
   const { provider } = s.settings;
   if (!draft.provider || draft.provider === provider || readyModel(draft, chooser)) return '';
-  const until =
-    draft.provider === 'openai'
-      ? 'until you save a key'
-      : draft.provider === 'ollama'
-        ? 'until a model is ready here'
-        : 'until you sign in';
+  const until = takesKey(draft.provider)
+    ? 'until you save a key'
+    : draft.provider === 'ollama'
+      ? 'until a model is ready here'
+      : 'until you sign in';
   return `<p class="hint" role="status">Replies come from ${e(providerNames[provider] ?? provider)} ${until}.</p>`;
 }
 
 function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
+  const paid = draft.provider === 'gemini' ? 'gemini' : 'openai';
+  const saved = savedKey(paid, chooser);
   const key = chooser.native
     ? panel(
-        '<form class="set-form" id="key-form"><p class="set-title">OpenAI key</p><p class="set-hint">' +
-          (chooser.hasKey
+        // Keyed by provider, so a key typed for one is never saved for the other.
+        `<form class="set-form" id="key-form" data-key="key:${paid}"><input type="hidden" name="provider" value="${paid}"><p class="set-title">${paid === 'gemini' ? 'Gemini' : 'OpenAI'} key</p><p class="set-hint">` +
+          (saved
             ? 'Stored in your system credential store.'
             : 'No key saved. It is kept in your system credential store, never in the workspace.') +
           '</p>' +
@@ -60,7 +69,7 @@ function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): s
             }),
           ) +
           '<div class="set-save">' +
-          (chooser.hasKey ? act('forget-key', 'Remove key', { variant: 'ghost' }) : '') +
+          (saved ? act('forget-key', 'Remove key', { id: paid, variant: 'ghost' }) : '') +
           '<button type="submit" class="jx-button jx-button--secondary act">Save key</button></div></form>',
       )
     : '';
@@ -72,7 +81,7 @@ function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): s
       modelChooser(draft, chooser, { settings: true }) +
       stillUsing(s, draft, chooser) +
       '</form>' +
-      (draft.provider === 'openai' && !draft.local ? key : ''),
+      (takesKey(draft.provider) && !draft.local ? key : ''),
   );
 }
 
@@ -278,7 +287,7 @@ function permissionSection(
         switchRow(
           'cloud-memory',
           'Send memory notes to cloud models',
-          'Confirmed notes go along with messages you send to OpenAI, Claude or Codex. Off, only a local model sees them.',
+          'Confirmed notes go along with messages you send to OpenAI, Gemini, Claude or Codex. Off, only a local model sees them.',
           consents.cloudMemory,
         ),
       ) +

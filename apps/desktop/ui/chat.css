@@ -598,7 +598,7 @@
 }
 .panel-providers {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
 }
 .panel-providers .jx-button {
   padding-inline: 6px;

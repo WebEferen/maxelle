@@ -5,11 +5,12 @@ import type { ActivityContext } from './activity.js';
 import { onboardingView, type OnboardingDraft } from './views/onboarding.js';
 import { followSources } from './proactive.js';
 import { learnableSources } from './views/switches.js';
-import { fallbackModel, type ChooserState } from './views/models.js';
+import { fallbackModel, takesKey, type ChooserState } from './views/models.js';
+import type { KeyProvider } from '../bridge/platform.js';
 
 export interface OnboardingContext extends ActivityContext {
   /** Stores the key in the system credential store, never in the workspace. */
-  saveKey(key: string): Promise<void>;
+  saveKey(key: string, provider: KeyProvider): Promise<void>;
   startRoom(text: string): Promise<void>;
 }
 
@@ -131,8 +132,8 @@ async function leaveModelStep(
   ctx: OnboardingContext,
 ) {
   const data = new FormData(form);
-  const key = String(data.get('key') ?? '').trim();
-  if (key && current.provider === 'openai') await ctx.saveKey(key);
+  const key = String(data.get(current.provider === 'gemini' ? 'geminiKey' : 'key') ?? '').trim();
+  if (key && takesKey(current.provider)) await ctx.saveKey(key, current.provider);
   const model = data.get('model');
   // No account card was picked: the saved settings stay as they are.
   if (typeof model !== 'string') Object.assign(current, ctx.getState().settings);

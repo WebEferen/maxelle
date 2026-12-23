@@ -2,7 +2,7 @@ import type { RoutineSource } from '@maxelle/emotion';
 import { escapeText as e, field, input } from '@maxelle/design-system';
 import { act, sourceNames } from './activity.js';
 import { learnableSources, switchRow } from './switches.js';
-import { modelChooser, providerNames, type ChooserState } from './models.js';
+import { modelChooser, providerNames, savedKey, type ChooserState } from './models.js';
 import { micButton } from './mic.js';
 import { premiumRow } from './plan.js';
 import type { ModelDraft } from '../accounts.js';
@@ -57,11 +57,17 @@ function nameStep(draft: OnboardingDraft): string {
 }
 
 function modelStep(draft: OnboardingDraft, chooser: ChooserState): string {
+  // A field of its own for each provider, so what was typed for one is never saved for another.
+  const paid = draft.provider === 'gemini' ? 'gemini' : 'openai';
   const keyField = chooser.native
     ? '<div class="ob-key">' +
       field(
-        chooser.hasKey ? 'API key (saved, leave empty to keep it)' : 'API key',
-        input({ type: 'password', name: 'key', attrs: { maxlength: 512, autocomplete: 'off' } }),
+        savedKey(paid, chooser) ? 'API key (saved, leave empty to keep it)' : 'API key',
+        input({
+          type: 'password',
+          name: paid === 'gemini' ? 'geminiKey' : 'key',
+          attrs: { maxlength: 512, autocomplete: 'off' },
+        }),
       ) +
       act('model-save-key', 'Save key') +
       '</div><p class="ob-hint">Kept in your system credential store, never in the workspace.</p>'
