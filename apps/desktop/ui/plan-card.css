@@ -286,6 +286,10 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.act-choices[data-many] {
+  display: grid;
+  justify-content: stretch;
+}
 .act-card .connect-problem {
   padding: 0 14px 12px;
 }

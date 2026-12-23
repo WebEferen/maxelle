@@ -58,8 +58,11 @@ function asking(id: string, offer: ActOffer, question: ServiceQuestion): string 
   const answer = (index: number, className: string) =>
     btn('act-answer-' + index, question.choices[index].label, { id, className });
   const allowing = question.choices.map((_, index) => index).filter((at) => at !== refusing);
+  const no = refusing < 0 ? '' : answer(refusing, 'text-button');
+  const yes = allowing.map((at, order) => answer(at, order ? '' : 'primary'));
+  const many = question.choices.length > 3;
   return `<div class="act-asks" role="group" aria-label="${e(offer.serviceName)} asks you"><p>${e(question.title || offer.serviceName + ' asks you to confirm.')}</p><div class="act-question" tabindex="0" role="region" aria-label="What ${e(offer.serviceName)} will do">${renderMarkdown(question.text, 'act-' + id)}</div></div>
-    <div class="plan-foot act-choices">${refusing < 0 ? '' : answer(refusing, 'text-button')}${allowing.map((at, order) => answer(at, order ? '' : 'primary')).join('')}</div>`;
+    <div class="plan-foot act-choices"${many ? ' data-many' : ''}>${(many ? [...yes, no] : [no, ...yes]).join('')}</div>`;
 }
 
 /** A mail or an event an agent prepared, whole, with the people who get it. */
