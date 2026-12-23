@@ -1071,7 +1071,8 @@ export function createCode({
       () => {},
     );
     const files = talkOf(chat.id).flatMap((message) => message.files ?? []);
-    await rm(taskDir(chat.id), { recursive: true, force: true });
+    // Windows holds a folder for a moment after the programs in it have ended.
+    await rm(taskDir(chat.id), { recursive: true, force: true, maxRetries: 10 });
     await dropTemp(chat.id);
     for (const map of [copies, queues, changed, talks]) map.delete(chat.id);
     chats = chats.filter((entry) => entry !== chat);

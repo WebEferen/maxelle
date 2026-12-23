@@ -20,9 +20,13 @@ export interface WorkDocument {
   access?: 'all' | string[];
   /** Personal data is replaced in it. The table of real values never is part of the workspace. */
   anonymised?: true;
+  /** Files of the pictures in it, kept on this computer and removed with it. */
+  images?: string[];
+  /** Files of the last export. */
+  exports?: string[];
 }
 
-export const documentLimits = { documents: 200, versions: 20, title: 120 } as const;
+export const documentLimits = { documents: 200, versions: 20, title: 120, images: 200 } as const;
 /** Saves of the person this close together are one version. Each change of an agent is its own. */
 const sameSitting = 10 * 60_000;
 
@@ -33,7 +37,14 @@ const titleOf = (value: string) =>
 
 export function addDocument(
   state: Workspace,
-  input: { id: string; title: string; roomId: string; file: MessageFile; by?: string },
+  input: {
+    id: string;
+    title: string;
+    roomId: string;
+    file: MessageFile;
+    by?: string;
+    images?: readonly string[];
+  },
   now = new Date(),
 ): Workspace {
   const documents = state.documents ?? [];
@@ -51,6 +62,7 @@ export function addDocument(
         roomId: input.roomId,
         createdAt: at,
         versions: [{ file: input.file, at, by: input.by ?? '' }],
+        ...(input.images?.length ? { images: [...input.images] } : {}),
       },
     ],
   };
@@ -112,6 +124,18 @@ export const setDocumentAccess = (
 export const markAnonymised = (state: Workspace, id: string): Workspace =>
   change(state, id, (document) => ({ ...document, anonymised: true }));
 
+export function addImage(state: Workspace, id: string, fileId: string): Workspace {
+  return change(state, id, (document) => {
+    const images = document.images ?? [];
+    if (images.length >= documentLimits.images)
+      throw new Error(`A document keeps up to ${documentLimits.images} pictures.`);
+    return { ...document, images: [...images, fileId] };
+  });
+}
+
+export const setExports = (state: Workspace, id: string, exports: string[]): Workspace =>
+  change(state, id, (document) => ({ ...document, exports }));
+
 export const linkDocument = (state: Workspace, id: string, roomId: string): Workspace =>
   change(state, id, (document) => ({ ...document, roomId }));
 
@@ -123,6 +147,9 @@ export const deleteDocument = (state: Workspace, id: string): Workspace => ({
 /** The document a file in a conversation became. */
 export const documentOfFile = (state: Workspace, fileId: string): WorkDocument | undefined =>
   state.documents?.find(({ versions }) => versions.some(({ file }) => file.id === fileId));
+
+export const documentOfImage = (state: Workspace, fileId: string): WorkDocument | undefined =>
+  state.documents?.find(({ images }) => images?.includes(fileId));
 
 /** The document a conversation is about: the one changed last. */
 export const documentOfRoom = (state: Workspace, roomId: string): WorkDocument | undefined =>
@@ -148,7 +175,10 @@ export function ofDocument(state: Workspace, roomId: string): boolean {
 export const listedRooms = (state: Workspace): Room[] =>
   state.documents?.length ? state.rooms.filter((room) => !ofDocument(state, room.id)) : state.rooms;
 
-/** Word files an agent wrote in a conversation become documents, or versions of the ones there. */
+/** What an agent can write that opens in an editor. Tables stay files until somebody opens them. */
+const written: readonly (string | undefined)[] = ['docx', 'md', 'html', 'maxslides', 'maxcanvas'];
+
+/** Such files an agent wrote in a conversation become documents, or versions of the ones there. */
 export function keepWritten(
   state: Workspace,
   roomId: string,
@@ -159,10 +189,10 @@ export function keepWritten(
 ): Workspace {
   return files.reduce((next, file) => {
     // A change made in the editor is a version already.
-    if (fileKind(file.name) !== 'docx' || documentOfFile(next, file.id)) return next;
+    if (!written.includes(fileKind(file.name)) || documentOfFile(next, file.id)) return next;
     const known = file.change && documentOfFile(next, file.change.from);
     if (known) return saveVersion(next, known.id, file, by, now);
-    const title = file.name.replace(/\.docx$/i, '');
+    const title = file.name.replace(/\.[^.]+$/, '');
     return addDocument(next, { id: ids(), title, roomId, file, by }, now);
   }, state);
 }
@@ -179,10 +209,10 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
   const seen = new Set<string>();
   return value.flatMap((entry: unknown): WorkDocument[] => {
     if (typeof entry !== 'object' || entry === null) return [];
-    const { id, title, roomId, createdAt, versions, access, anonymised } = entry as Record<
-      string,
-      unknown
-    >;
+    const { id, title, roomId, createdAt, versions, access, anonymised, images, exports } =
+      entry as Record<string, unknown>;
+    const files = (value: unknown) =>
+      Array.isArray(value) ? [...new Set(value.filter(isId))].slice(0, documentLimits.images) : [];
     if (!isId(id) || seen.has(id) || !text(title, documentLimits.title) || !isTime(createdAt))
       return [];
     const kept = (Array.isArray(versions) ? versions : []).flatMap(
@@ -210,6 +240,8 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
         versions: kept,
         ...(readers ? { access: readers } : {}),
         ...(anonymised === true ? { anonymised } : {}),
+        ...(files(images).length ? { images: files(images) } : {}),
+        ...(files(exports).length ? { exports: files(exports) } : {}),
       },
     ];
   });

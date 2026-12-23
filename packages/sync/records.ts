@@ -3,6 +3,7 @@ import {
   createProactive,
   parseWorkspace,
   uniteChoices,
+  wireMessage,
   withChoices,
   type Agent,
   type ProactiveChoices,
@@ -45,7 +46,7 @@ export function split(workspace: Workspace): Records {
   for (const { messages, ...room } of workspace.rooms) {
     records.set('room:' + room.id, room);
     for (const message of messages)
-      records.set(`message:${room.id}:${message.id}`, { ...message, roomId: room.id });
+      records.set(`message:${room.id}:${message.id}`, { ...wireMessage(message), roomId: room.id });
   }
   for (const task of workspace.tasks) records.set('task:' + task.id, { ...task });
   for (const event of workspace.events) records.set('event:' + event.id, { ...event });

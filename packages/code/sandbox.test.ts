@@ -10,7 +10,7 @@ import { cleanEnvironment, profile, sandboxed, sandboxProgram } from './sandbox.
 
 test('the sandbox holds', { skip: !sandboxed() && 'macOS only' }, async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'mx-box-')));
-  t.after(() => rm(base, { recursive: true, force: true }));
+  t.after(() => rm(base, { recursive: true, force: true, maxRetries: 10 }));
   const [copy, temp, project, data, home, other] = [
     'copy',
     'temp',

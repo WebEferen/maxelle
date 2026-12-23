@@ -370,9 +370,11 @@ export async function makePdf(markdown: string, title: string): Promise<Uint8Arr
       ],
       margin: [56, 26, 56, 0],
     }),
-    // A heading never stays alone at the bottom of a page.
-    pageBreakBefore: (node, { getFollowingNodesOnPage }) =>
-      node.headlineLevel !== undefined && getFollowingNodesOnPage().length === 0,
+    // A heading never stays alone at the bottom of a page. One that ends the document stays.
+    pageBreakBefore: (node, { getFollowingNodesOnPage, getNodesOnNextPage }) =>
+      node.headlineLevel !== undefined &&
+      getFollowingNodesOnPage().length === 0 &&
+      getNodesOnNextPage().length > 0,
   };
   return new Uint8Array(await pdfMake.createPdf(definition).getBuffer());
 }

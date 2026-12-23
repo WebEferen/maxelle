@@ -1,4 +1,6 @@
-import { Desk, fileNameOf, isSheet, type EditSession, type SheetSession } from './desk.js';
+import { Desk, fileNameOf, SceneSession, type AgentSession } from './desk.js';
+import { pictureType, picturesFrom } from './scene-pictures.js';
+import { kindById, kindOf, titleOfFile } from './kinds.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
 import { CodeTab } from './code-tab.js';
@@ -617,7 +619,7 @@ let noteAfter = '';
 /** The person's last message in the open conversation. A new one means they want to see the end. */
 let lastSent = '';
 /** Agents writing in a document right now, by conversation. */
-const edits = new Map<string, EditSession | SheetSession>();
+const edits = new Map<string, AgentSession>();
 const growing = new GrowingReply(replyDraft, follow, (roomId, text) =>
   edits.get(roomId)?.follow(text),
 );
@@ -641,6 +643,12 @@ const desk = new Desk({
   commit: (change) => dropFiles(() => commit(change)),
   bytes: (id) => shelf.bytes(id),
   keep: (name, data, text) => shelf.keep(name, data, text),
+  image: (_, fileId) => documentPicture(fileId),
+  addImage: async (documentId, source) => {
+    const fileId = await keepPicture(source);
+    await commit((s) => core.addImage(s, documentId, fileId));
+    return fileId;
+  },
   changed: (id) => documentPane?.moved(id),
   failed: fail,
 });
@@ -660,7 +668,7 @@ const documentPane = native
       outside: async (id) =>
         void (await shelf.show(core.newestVersion(documentById(id)).file.id, 'open')),
       beside: (roomId) => ui.page === 'room' && ui.roomId === roomId,
-      hide: (id) => documentAction('document-hide', id),
+      hide: async (id) => void (await documentAction('document-hide', id)),
       table: (id) => anonymiser.table(id),
       real: (id) => anonymiser.realView(id),
       saveReal: (id) => anonymiser.saveReal(id),
@@ -703,30 +711,96 @@ function openChat(roomId: string) {
   if (paper) void openDocument(core.documentOfRoom(store.current, roomId)!.id).catch(fail);
   else openRoom(roomId);
 }
-async function addDocument(title: string, data: Uint8Array, text: string, ending = 'docx') {
+/** Only pictures that a document holds are ever read, and they stay on this computer. */
+async function documentPicture(fileId: string): Promise<Blob> {
+  if (!store.current.documents?.some(({ images }) => images?.includes(fileId)))
+    throw new Error('This picture does not belong to a document.');
+  const data = await shelf.bytes(fileId);
+  const type = pictureType(data);
+  if (!type) throw new Error('This file is not a picture.');
+  return new Blob([data as BlobPart], { type });
+}
+async function keepPicture(source: File): Promise<string> {
+  if (source.size > core.fileLimits.bytes) throw new Error('Pictures can have up to 20 MB.');
+  const data = new Uint8Array(await source.arrayBuffer());
+  const type = pictureType(data);
+  if (!type) throw new Error('Add a PNG, JPEG, GIF or WebP picture.');
+  return (await shelf.keep(`picture.${type.slice(6)}`, data, '')).id;
+}
+async function addDocument(
+  title: string,
+  data: Uint8Array,
+  text: string,
+  ending = 'docx',
+  images: string[] = [],
+) {
   const id = core.newId();
   const file = await shelf.keep(fileNameOf(title, ending), data, text);
-  await commit((s) => core.addDocument(s, { id, title, roomId: '', file }));
+  await commit((s) => core.addDocument(s, { id, title, roomId: '', file, images }));
   await openDocument(id);
 }
 async function importDocument(source: File) {
   if (source.size > core.fileLimits.bytes) throw new Error('Files can have up to 20 MB.');
   const data = new Uint8Array(await source.arrayBuffer());
   const title = source.name.replace(/\.[^.]+$/, '');
-  if (isSheet(source.name)) {
-    // It is kept as it came, once it is known to open.
-    const { SheetWriter } = await import('./sheet.js');
-    const csv = core.fileKind(source.name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
-    const sheet = new SheetWriter(data, csv, { changed() {}, moved() {}, failed: fail });
-    await sheet.ready();
-    const text = sheet.text();
-    sheet.close();
-    return addDocument(title, data, text, core.fileKind(source.name));
+  const kind = kindOf(source.name) ?? kindById('text');
+  const images: string[] = [];
+  const addImage = async (picture: File) => {
+    const id = await keepPicture(picture);
+    images.push(id);
+    return id;
+  };
+  let made;
+  try {
+    made = await kind.import(data, source.name, { failed: fail, addImage });
+    await addDocument(title, made.data, made.text, made.ending, images);
+  } catch (error) {
+    // Pictures of a file that did not open belong to nothing.
+    shelf.remove(images.filter((id) => !core.documentOfImage(store.current, id)));
+    throw error;
   }
-  const { readWord, wordFrom } = await import('./writer.js');
-  if (core.fileKind(source.name) === 'docx') return addDocument(title, data, await readWord(data));
-  const text = decodeText(data, true) ?? '';
-  return addDocument(title, await wordFrom(text, navigator.language), text);
+  if (made.leftOut)
+    modal(
+      'Some things were left out',
+      `<p>“${e(title)}” opened without these:</p><ul>${made.leftOut.map((line) => `<li>${e(line)}</li>`).join('')}</ul><div class="actions">${btn('close', 'Got it', { className: 'primary' })}</div>`,
+    );
+}
+async function exportDocument(id: string, format: string) {
+  const copy = await desk.take(id);
+  try {
+    const { title, versions, exports = [] } = documentById(id);
+    const { name } = versions.at(-1)!.file;
+    const { exportDocument: make } = await import('./document-export.js');
+    const made = await make(copy.writer, format, {
+      title,
+      ending: kindOf(name)!.saveAs(name),
+      image: documentPicture,
+    });
+    if (made.data.length > core.fileLimits.bytes)
+      throw new Error('The exported file would be larger than 20 MB.');
+    const fileId = await shelf.keepExport(core.fileName(made.name), made.data);
+    // Only the newest export is kept.
+    if (exports.length) await dropFiles(() => commit((s) => core.setExports(s, id, [fileId])));
+    else await commit((s) => core.setExports(s, id, [fileId]));
+    await shelf.show(fileId, 'reveal');
+    notice(`Exported ${made.name}.`);
+  } finally {
+    await desk.release(copy);
+  }
+}
+/** An older version to look at. Nothing in it can be changed. */
+async function lookAtVersion(fileId: string) {
+  const data = await shelf.bytes(fileId);
+  const { openScene } = await import('./scene/editor.js');
+  modal('An earlier version', '<div class="doc-look"></div>');
+  const host = dialogBody.querySelector<HTMLElement>('.doc-look')!;
+  const view = openScene(host, core.parseScene(new TextDecoder().decode(data)), {
+    readOnly: true,
+    onChange() {},
+    image: documentPicture,
+    addImage: () => Promise.reject(new Error('An earlier version cannot be changed.')),
+  });
+  dialog.addEventListener('close', () => view.destroy(), { once: true });
 }
 /** By file, because a version never changes. */
 const partsRead = new Map<string, core.KnowledgePart[]>();
@@ -737,14 +811,16 @@ async function readParts(document: core.WorkDocument): Promise<core.KnowledgePar
   if (known) return known;
   try {
     let parts: core.KnowledgePart[];
-    if (isSheet(name)) {
+    const kind = kindOf(name);
+    if (kind?.id === 'sheet') {
       const [data, { readRows }] = await Promise.all([shelf.bytes(id), import('./sheet.js')]);
       const csv = core.fileKind(name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
       parts = core.splitSheets(readRows(data, csv));
     } else {
       const text = await shelf.text(id);
       if (text === undefined) return undefined;
-      parts = core.splitText(text);
+      const whole = kind?.readsFile ? (decodeText(await shelf.bytes(id), true) ?? text) : text;
+      parts = core.splitText(kind?.read(whole) ?? whole);
     }
     partsRead.set(id, parts);
     return parts;
@@ -778,9 +854,20 @@ async function accessChanged(id: string) {
   if (readers) readers.hidden = mode !== 'chosen';
   render(true);
 }
-async function documentAction(action: string, id: string) {
+async function documentAction(action: string, id: string): Promise<unknown> {
   if (!native) return notice('Open the desktop app to write documents.', undefined, 'info');
   if (action === 'document-open') return openDocument(id);
+  if (action === 'document-pane') {
+    await documentPane?.act(id);
+    return;
+  }
+  if (action === 'document-export') {
+    if (documentPane?.id) return exportDocument(documentPane.id, id);
+    return;
+  }
+  if (action === 'document-look') {
+    return lookAtVersion(id.split('|')[1] ?? '');
+  }
   if (action === 'document-source') {
     const [messageId = '', index] = id.split('|');
     return openSource(messageId, Number(index));
@@ -798,22 +885,19 @@ async function documentAction(action: string, id: string) {
     const { id: fileId, name, size } = fileById(id);
     const file = { id: fileId, name, size };
     const made = core.newId();
-    const title = file.name.replace(/\.(docx|xlsx|csv)$/i, '');
+    const title = titleOfFile(file.name);
     await commit((s) => core.addDocument(s, { id: made, title, roomId: ui.roomId, file }));
     return openDocument(made);
   }
   if (action === 'document-new') {
-    const { wordFrom } = await import('./writer.js');
-    return addDocument('Untitled document', await wordFrom('', navigator.language), '');
-  }
-  if (action === 'document-sheet') {
-    const { blankWorkbook } = await import('./sheet.js');
-    return addDocument('Untitled spreadsheet', blankWorkbook(), '', 'xlsx');
+    const kind = kindById(id);
+    const { data, text, ending } = await kind.blank();
+    return addDocument(`Untitled ${kind.name.toLowerCase()}`, data, text, ending);
   }
   if (action === 'document-import') {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.docx,.xlsx,.csv,.md,.txt';
+    input.accept = '.docx,.xlsx,.csv,.md,.txt,.html,.pptx,.maxslides,.maxcanvas';
     input.addEventListener('change', () => {
       const [source] = input.files ?? [];
       if (source) importDocument(source).catch(fail);
@@ -943,15 +1027,33 @@ async function makeFiles(
 ): Promise<{ text: string; files: core.MessageFile[] }> {
   const { text, files, cut } = core.extractFiles(reply);
   const made: core.MessageFile[] = [];
+  const notes: string[] = [];
   try {
     const messages = store.current.rooms.find((room) => room.id === roomId)?.messages ?? [];
-    for (const file of files)
-      made.push(await shelf.create(file, core.earlierFile(messages, file.name)));
+    for (const file of files) {
+      const scene = core.sceneEnding(file.name);
+      let { content } = file;
+      if (scene) {
+        const { loadSceneFonts, measureText } = await import('./scene/fonts.js');
+        await loadSceneFonts();
+        const written = core.writtenScene(scene, content, measureText);
+        if (!written) {
+          notes.push(`${file.name} was not made, because it held no list of operations.`);
+          continue;
+        }
+        content = core.stringifyScene(written.scene);
+        const note = core.skippedNote(written.skipped);
+        if (note) notes.push(note);
+      }
+      const earlier = core.earlierFile(messages, file.name);
+      made.push(await shelf.create({ ...file, content }, earlier));
+    }
     if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
   } catch (error) {
     fail(error);
   }
-  return { text: text || (made.length ? 'Here it is.' : ''), files: made };
+  const said = text || (made.length ? 'Here it is.' : '');
+  return { text: [said, ...notes].filter(Boolean).join('\n\n'), files: made };
 }
 const focusMode = new FocusMode({
   current: () => store.current,
@@ -1856,7 +1958,7 @@ async function requestReply(
   ui.busy.set(roomId, agentId);
   ui.errors.delete(roomId);
   refresh();
-  let editing: EditSession | SheetSession | undefined;
+  let editing: AgentSession | undefined;
   try {
     const { provider, model, effort } = core.modelFor(store.current, agentId);
     const outside = otherAssistant(provider);
@@ -1932,7 +2034,8 @@ async function requestReply(
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
     const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
-    editing = paper && (await desk.edit(paper.id, agentId).catch(() => undefined));
+    const editable = paper && kindOf(core.newestVersion(paper).file.name)?.instruction;
+    editing = editable ? await desk.edit(paper.id, agentId).catch(() => undefined) : undefined;
     if (editing) edits.set(roomId, editing);
     const question =
       prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
@@ -1974,8 +2077,9 @@ async function requestReply(
         ...(paper && editing
           ? {
               document: {
-                title: paper.title,
-                sheet: isSheet(core.newestVersion(paper).file.name),
+                instruction: kindOf(core.newestVersion(paper).file.name)?.instruction?.(
+                  paper.title,
+                ),
                 text: shown!,
                 files: paper.versions.map(({ file }) => file.id),
               },
@@ -2010,10 +2114,12 @@ async function requestReply(
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
     editing?.follow(reply.text);
     const changed = await editing?.end();
+    // What a presentation or a canvas did not take is said in the reply itself.
+    const missed = editing instanceof SceneSession ? editing.note() : '';
     if (editing && paper) {
       const { done, skipped, before } = editing;
       documentPane?.agentChanged(paper.id, agent.name, done, before);
-      if (skipped)
+      if (skipped && !missed)
         notice(
           `${skipped} ${skipped === 1 ? 'change did' : 'changes did'} not fit, because the document is different there now.`,
           undefined,
@@ -2021,7 +2127,7 @@ async function requestReply(
         );
     }
     const posted = core.extractPost(editing ? editing.rest(reply.text) : reply.text, targets);
-    const written = await makeFiles(roomId, posted.text);
+    const written = await makeFiles(roomId, [posted.text, missed].filter(Boolean).join('\n\n'));
     if (changed) written.files.push(changed);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);
@@ -3921,6 +4027,7 @@ window.addEventListener('storage', (ev) => {
 const opened = openingSplash(document.querySelector('#splash'));
 async function init() {
   await store.load();
+  picturesFrom({ load: documentPicture, arrived: () => render() });
   installControls(document);
   mentions.install(document);
   badges.install(document);
