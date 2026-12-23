@@ -387,6 +387,8 @@ function aside(state: Workspace, now: Date): string {
     '<aside class="activity-side" aria-label="About Maxelle">' +
     '<section><h2>Memory</h2>' +
     `<button type="button" class="side-link" data-action="assist-memory" data-id=""><span>${memory.length ? plural(memory.length, 'note') : 'No notes yet'}${guesses ? `<small>${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to confirm</small>` : ''}</span>${icon('right')}</button></section>` +
+    '<section><h2>What Maxelle knows</h2>' +
+    `<button type="button" class="side-link" data-action="assist-mind" data-id=""><span>See it as a map</span>${icon('right')}</button></section>` +
     '<section><h2>Learning from</h2>' +
     `<button type="button" class="side-link" data-action="assist-sources" data-id=""><span>${e(sources)}</span>${icon('right')}</button></section>` +
     '<section><h2>What agents did</h2>' +

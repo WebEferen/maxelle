@@ -53,7 +53,11 @@ export function writeCalendarView(view: CalendarViewMode): void {
 
 export function desktopShell(page: Page, expanded: boolean, content: string, update = ''): string {
   const active =
-    page === 'room' ? 'chats' : page === 'memory' || page === 'log' ? 'activity' : page;
+    page === 'room'
+      ? 'chats'
+      : page === 'memory' || page === 'log' || page === 'mind'
+        ? 'activity'
+        : page;
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
   const groups = navigation
     .map(

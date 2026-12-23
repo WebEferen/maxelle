@@ -38,6 +38,7 @@ export * from './control.js';
 export * from './threads.js';
 export * from './automations.js';
 export * from './learning.js';
+export * from './mind.js';
 
 // Calendar days and clock times are civil values. Reminders and message times
 // are UTC instants; travelling never changes when an existing reminder fires.
