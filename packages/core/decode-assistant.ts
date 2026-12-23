@@ -110,6 +110,9 @@ export function decodeAssistant(value: unknown): AssistantState {
       ...(consents.cloudControl === undefined
         ? {}
         : { cloudControl: bool(consents.cloudControl, 'consents.cloudControl') }),
+      ...(consents.openItems === undefined
+        ? {}
+        : { openItems: bool(consents.openItems, 'consents.openItems') }),
     },
     routines: {
       enabled: bool(routines.enabled, 'routines.enabled'),

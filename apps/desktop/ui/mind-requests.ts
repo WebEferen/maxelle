@@ -14,6 +14,7 @@ import {
   type Workspace,
 } from '@maxelle/core';
 import { forgetNote, routineContext } from './assistant.js';
+import { forgetLearned } from './proactive.js';
 
 /** Does on this computer what was asked on another device. Unknown ids change nothing. */
 export function applyMindRequest(
@@ -41,6 +42,9 @@ export function applyMindRequest(
   if (action === 'assist-habit-no') return quietHabit(state, id);
   if (action === 'automation-delete') return removeAutomation(state, id);
   if (action === 'thread-delete-group') return deleteRoomGroup(state, id);
+  if (action === 'assist-loop-forget') return forgetLearned(state, { record: id }, now);
+  if (action === 'assist-help-forget')
+    return forgetLearned(state, { kind: id as engine.HelpKind }, now);
   const { routines: saved, briefs } = assistantOf(state);
   return patchAssistant(state, {
     routines: engine.forgetRoutine(saved, id),

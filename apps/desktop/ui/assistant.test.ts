@@ -73,18 +73,18 @@ function harness(initial = history(), at = monday(0, 8, 45)) {
   return { box, assistant };
 }
 
-test('one meeting never gets the routine question and a separate suggestion', async () => {
+test('one meeting never gets the routine question and a separate offer', async () => {
   const { assistant } = harness();
   await assistant.configureAttention({ enabled: true });
   await assistant.tick(true);
   const asking = assistant.view;
   assert.ok(asking.ask);
-  assert.equal(asking.suggestion, undefined);
+  assert.equal(asking.offer, undefined);
   await assistant.answer(asking.ask.routine?.id ?? '', 'sync', 'decline');
   assistant.refresh(true);
   const declined = assistant.view;
   assert.equal(declined.ask, undefined);
-  assert.equal(declined.suggestion?.candidate?.eventId, 'sync4');
+  assert.equal(declined.offer?.proposal.subjects[0], 'sync4');
 });
 
 test('acceptance: one question, consent, a private brief with sources, no repeat', async () => {

@@ -120,7 +120,7 @@ function learningSection(s: Workspace): string {
       switchRow(
         'suggestions',
         'Suggestions',
-        'Maxelle points out meetings and tasks that need attention, on the Activity page.',
+        'Maxelle offers help with meetings, tasks and unfinished business. You decide each time.',
         attention.enabled,
       ) +
         switchRow(
@@ -128,6 +128,13 @@ function learningSection(s: Workspace): string {
           'Suggestion notifications',
           'When Maxelle is in the background, a suggestion can show as a system notification with its title.',
           attention.notifications,
+          !attention.enabled,
+        ) +
+        switchRow(
+          'open-items',
+          'Promises and replies you owe',
+          'After a reply, the model that answers in that conversation also reads your new messages there and notes what is still open. With a cloud model it is one more request on your key.',
+          consents.openItems === true,
           !attention.enabled,
         ) +
         switchRow(

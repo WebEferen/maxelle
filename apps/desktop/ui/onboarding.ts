@@ -3,6 +3,7 @@ import type { RoutineSource } from '@maxelle/emotion';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import type { ActivityContext } from './activity.js';
 import { onboardingView, type OnboardingDraft } from './views/onboarding.js';
+import { followSources } from './proactive.js';
 import { learnableSources } from './views/switches.js';
 import { fallbackModel, type ChooserState } from './views/models.js';
 
@@ -74,7 +75,10 @@ export function finishOnboardingState(
   const about = answers.working.trim();
   if (about && !next.profile.about) next = core.setProfile(next, { about });
   if (answers.sourcesAnswered)
-    next = core.setRoutineSources(next, answers.sources.length > 0, answers.sources);
+    next = followSources(
+      core.setRoutineSources(next, answers.sources.length > 0, answers.sources),
+      now,
+    );
   for (const key of ['working', 'help'] as const) {
     const text = answers[key].trim();
     if (!text) continue;

@@ -68,6 +68,8 @@ export interface AssistantConsents {
   computerControl?: boolean;
   /** Lets agents offer tasks on the cloud computer of a paid plan. Missing means yes. */
   cloudControl?: boolean;
+  /** Lets the model of a conversation look for promises and owed replies in it. Missing means no. */
+  openItems?: boolean;
 }
 export interface AssistantState {
   onboardedAt: string;

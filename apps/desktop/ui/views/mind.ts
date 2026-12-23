@@ -1,12 +1,18 @@
 import {
+  assistantOf,
+  helpNames,
+  mutedNow,
+  proactiveOf,
   mindGroupNames,
   mindGroups,
   mindLimit,
   type MindGroup,
   type MindMap,
   type MindNode,
+  type Workspace,
 } from '@maxelle/core';
-import { escapeText as e, titleBlock } from '@maxelle/design-system';
+import type { HelpKind, Learned, Level } from '@maxelle/emotion';
+import { escapeText as e, select, titleBlock } from '@maxelle/design-system';
 import { prettyDate, dateKey } from '../view-helpers.js';
 import { act } from './activity.js';
 
@@ -75,7 +81,95 @@ function panel(node: MindNode | undefined): string {
   );
 }
 
-export function mindPage(map: MindMap, { filter, selected, from }: MindOptions): string {
+export interface LevelRow {
+  kind: HelpKind;
+  name: string;
+  hint: string;
+  /** Empty while the level follows the person's answers. Missing where nothing is prepared. */
+  level?: string;
+  forget: boolean;
+}
+
+/** Kinds this computer can offer, and whether there is anything it could get ready for them. */
+const offered = {
+  brief: true,
+  review: false,
+  reply: true,
+  loop: true,
+  move: true,
+  lighten: true,
+  focus: true,
+  digest: false,
+} as const;
+const earnedSays: Record<Level, string> = {
+  suggest: 'I only tell you',
+  prepare: 'I get it ready first',
+  approve: 'I get it ready first',
+};
+
+export function levelRows(state: Workspace, learned: Learned): LevelRow[] {
+  const muted = [...mutedNow(proactiveOf(state))];
+  if (!assistantOf(state).attention.enabled && !learned.welcome.length) return [];
+  return (Object.keys(offered) as (keyof typeof offered)[]).map((kind) => {
+    const { level, pinned } = learned.levels[kind];
+    const answers = learned.welcome.find((entry) => entry.kind === kind)?.answers ?? 0;
+    const refused = muted.filter((key) => key === kind || key.startsWith(kind + ':')).length;
+    const hint = [
+      answers ? `Offered ${answers} ${answers === 1 ? 'time' : 'times'}.` : 'Not offered yet.',
+      refused ? 'You told me to drop some of these.' : '',
+      offered[kind] && !pinned ? `For now ${earnedSays[level]}.` : '',
+    ];
+    return {
+      kind,
+      name: helpNames[kind],
+      hint: hint.filter(Boolean).join(' '),
+      ...(offered[kind]
+        ? { level: pinned ? (level === 'suggest' ? 'suggest' : 'prepare') : '' }
+        : {}),
+      forget: answers > 0 || pinned || refused > 0,
+    };
+  });
+}
+
+function levelSection(rows: readonly LevelRow[]): string {
+  if (!rows.length) return '';
+  const items = rows
+    .map(
+      (row) =>
+        `<li data-key="level:${row.kind}"><span class="set-copy"><span class="set-title">${row.name}</span><span class="set-hint">${e(row.hint)}</span></span>` +
+        (row.level === undefined
+          ? ''
+          : select({
+              options: [
+                { value: '', label: 'Decide from my answers' },
+                { value: 'suggest', label: 'Only tell me' },
+                { value: 'prepare', label: 'Get it ready first' },
+              ],
+              value: row.level,
+              attrs: { 'data-help-level': row.kind, 'aria-label': `How far to go: ${row.name}` },
+            })) +
+        (row.forget
+          ? act('assist-help-forget', 'Forget', {
+              id: row.kind,
+              variant: 'ghost',
+              aria: 'Forget what I learned about ' + row.name.toLowerCase(),
+            })
+          : '') +
+        '</li>',
+    )
+    .join('');
+  return (
+    '<section class="mind-levels" aria-labelledby="mind-levels"><h2 id="mind-levels">How far I may go</h2>' +
+    '<p class="set-hint">Nothing is sent, bought, deleted or changed without your click.</p>' +
+    `<ul>${items}</ul></section>`
+  );
+}
+
+export function mindPage(
+  map: MindMap,
+  { filter, selected, from }: MindOptions,
+  levels: readonly LevelRow[] = [],
+): string {
   const { list, points, chosen } = mindSlice(map, filter, selected);
   const head =
     '<section class="page studio-page mind-page" data-key="page:mind">' +
@@ -101,6 +195,7 @@ export function mindPage(map: MindMap, { filter, selected, from }: MindOptions):
       head +
       '<p class="page-lead">Nothing yet. This fills as you talk to your agents, save notes and let Maxelle learn from your tasks and calendar.</p>' +
       stage +
+      levelSection(levels) +
       '</section>'
     );
   const groups = mindGroups.filter((group) => map.nodes.some((node) => node.group === group));
@@ -133,6 +228,8 @@ export function mindPage(map: MindMap, { filter, selected, from }: MindOptions):
           : '';
       })
       .join('') +
-    '</div></section>'
+    '</div>' +
+    levelSection(levels) +
+    '</section>'
   );
 }

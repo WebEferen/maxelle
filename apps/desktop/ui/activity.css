@@ -199,15 +199,46 @@
 .for-clash .for-actions {
   margin-top: 12px;
 }
+.for-offer {
+  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-areas:
+    'glyph text'
+    '. detail'
+    '. actions'
+    '. more';
+}
+.for-offer .for-context small {
+  display: block;
+  font-size: 12px;
+}
+.for-offer .for-actions {
+  flex-wrap: wrap;
+  margin-top: 9px;
+}
+.offer-ready,
+.offer-parts {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.offer-parts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 2px;
+}
 @container stream (max-width: 520px) {
-  .for-item:not(.for-ask, .for-clash) {
+  .for-item:not(.for-ask, .for-clash, .for-offer) {
     grid-template-columns: 34px minmax(0, 1fr);
     grid-template-areas:
       'glyph text'
       '. actions'
       '. more';
   }
-  .for-item:not(.for-ask, .for-clash) .for-actions {
+  .for-item:not(.for-ask, .for-clash, .for-offer) .for-actions {
     margin-top: 9px;
   }
 }

@@ -14,6 +14,18 @@ import {
   type BriefFact,
   type Workspace,
 } from '@maxelle/core';
+import {
+  answerOffer,
+  carryOut,
+  followSources,
+  forgetLearned,
+  noteOffer,
+  pinHelp,
+  planOffer,
+  prepared,
+  type Offer,
+  type Step,
+} from './proactive.js';
 
 export interface AssistantHost {
   current(): Workspace;
@@ -28,7 +40,7 @@ export interface AssistantHost {
 export interface AssistantView {
   routines: engine.Routine[];
   ask?: engine.RoutineDecision;
-  suggestion?: engine.AttentionDecision;
+  offer?: Offer & { ready: string[] };
   status: string;
 }
 
@@ -148,6 +160,7 @@ export class Assistant {
 
   private async evaluate(foreground: boolean): Promise<void> {
     const now = this.now();
+    await this.host.commit((state) => followSources(state, now));
     const decision = engine.decideRoutine(routineContext(this.host.current(), now), now, {
       foreground,
     });
@@ -161,22 +174,37 @@ export class Assistant {
     const state = this.host.current();
     const context = routineContext(state, now);
     const decision = engine.decideRoutine(context, now, { foreground });
-    const attention = engine.evaluateAttention(attentionSnapshot(state), now, {
-      foreground,
-      allowNotification: !foreground,
-    });
-    const covered =
-      attention.candidate?.eventId !== undefined &&
-      [
-        decision.action === 'ask' ? decision.event?.id : undefined,
-        ...this.currentBriefs(now).map((brief) => brief.eventId),
-      ].includes(attention.candidate.eventId);
+    const offer = this.plan(now, { foreground: true });
     this.view = {
       routines: engine.detectRoutines(context, now),
       status: decision.reason,
       ...(decision.action === 'ask' ? { ask: decision } : {}),
-      ...(attention.candidate && !covered ? { suggestion: attention } : {}),
+      ...(offer ? { offer: { ...offer, ready: prepared(state, offer) } } : {}),
     };
+  }
+
+  /** Meetings that already have a question or a brief get no second card. */
+  private plan(now: Date, available: engine.Availability): Offer | undefined {
+    const state = this.host.current();
+    const { ask } = this.asking(now, available.foreground);
+    const covered = new Set([
+      ...(ask ? [ask] : []),
+      ...this.currentBriefs(now).map((brief) => brief.eventId),
+    ]);
+    const snapshot = attentionSnapshot(state);
+    const tasks = snapshot.tasks.filter((task) => !task.eventId || !covered.has(task.eventId));
+    return planOffer({ ...snapshot, tasks }, state, now, available);
+  }
+  private asking(now: Date, foreground: boolean) {
+    const context = routineContext(this.host.current(), now);
+    const decision = engine.decideRoutine(context, now, { foreground });
+    return { ask: decision.action === 'ask' ? decision.event?.id : undefined };
+  }
+
+  /** What may be shown as a system notification while the app is in the background. */
+  notification(): Offer | undefined {
+    const offer = this.plan(this.now(), { foreground: false, allowNotification: true });
+    return offer?.channel === 'notification' ? offer : undefined;
   }
 
   currentBriefs(now = this.now()): Brief[] {
@@ -355,25 +383,33 @@ export class Assistant {
     );
   }
   /** Call after the card or notification actually reached the user. */
-  suggestionShown(
-    candidate: engine.AttentionCandidate,
-    channel: engine.AttentionChannel,
-  ): Promise<void> {
+  offerShown(offer: Offer): Promise<void> {
+    const now = this.now();
+    return this.host.commit((state) => noteOffer(attentionSnapshot(state), state, offer, now));
+  }
+  answerOffer(offer: Offer, response: 'dismissed' | 'later'): Promise<void> {
     const now = this.now();
     return this.host.commit((state) =>
-      withAttention(
-        state,
-        engine.recordExposure(attentionSnapshot(state), candidate, now, channel),
-      ),
+      answerOffer(attentionSnapshot(state), state, offer, response, now),
     );
   }
-  respond(candidate: engine.AttentionCandidate, response: engine.AttentionFeedback): Promise<void> {
+  /** The person's click on "Do it". Without it nothing that changes their data happens. */
+  async doOffer(offer: Offer, part: engine.Proposal, approved: boolean): Promise<Step> {
     const now = this.now();
-    return this.host.commit((state) =>
-      withAttention(
-        state,
-        engine.respondToAttention(attentionSnapshot(state), candidate, response, now),
-      ),
-    );
+    let step: Step | undefined;
+    await this.host.commit((state) => {
+      const done = carryOut(state, offer, part, approved, now);
+      step = done.step;
+      return answerOffer(attentionSnapshot(done.state), done.state, offer, 'accepted', now);
+    });
+    return step!;
+  }
+  pinHelp(kind: engine.HelpKind, level: engine.Level | null): Promise<void> {
+    const now = this.now();
+    return this.host.commit((state) => pinHelp(state, kind, level, now));
+  }
+  forgetLearned(target: engine.ForgetTarget): Promise<void> {
+    const now = this.now();
+    return this.host.commit((state) => forgetLearned(state, target, now));
   }
 }

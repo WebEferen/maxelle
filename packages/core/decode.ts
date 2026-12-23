@@ -11,6 +11,7 @@ import { decodeMindAsks, decodeMinds } from './mind-share.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
 import { decodeAssistant } from './decode-assistant.js';
+import { decodeProactive } from './decode-proactive.js';
 import { efforts } from './types.js';
 import type {
   Agent,
@@ -437,6 +438,7 @@ export function parseWorkspace(value: unknown): Workspace {
       ? {}
       : { issueAutomation: automation(v.issueAutomation, agentIds) }),
     ...(v.assistant === undefined ? {} : { assistant: decodeAssistant(v.assistant) }),
+    ...(v.proactive === undefined ? {} : { proactive: decodeProactive(v.proactive) }),
     ...(roomGroups === undefined ? {} : { roomGroups }),
     ...(v.audit === undefined ? {} : { audit: decodeAudit(v.audit) }),
     ...(v.minds === undefined ? {} : { minds: decodeMinds(v.minds) }),

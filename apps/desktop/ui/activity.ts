@@ -1,12 +1,13 @@
 import * as core from '@maxelle/core';
-import type { RoutineTiming } from '@maxelle/emotion';
+import type { HelpKind, RoutineTiming } from '@maxelle/emotion';
+import { learnedOf } from './proactive.js';
 import type { Brief, Workspace } from '@maxelle/core';
 import type { Assistant } from './assistant.js';
 import type { DialogContext, Page } from './types.js';
 import { forYouItems, itemHeadline, newsKeys, type MovedMeeting } from './activity-model.js';
 import { settingAction, settingSubmit } from './settings-actions.js';
 import { activityPage, briefDialog } from './views/activity.js';
-import { mindPage, mindSlice, type MindFilter, type MindOptions } from './views/mind.js';
+import { levelRows, mindPage, mindSlice, type MindFilter, type MindOptions } from './views/mind.js';
 import { logFilters, logPage, logView, type LogFilter } from './views/log.js';
 import {
   memoryFilters,
@@ -22,6 +23,8 @@ export interface ActivityContext extends DialogContext {
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   go(page: Page): void;
   openRoom(id: string, messageId?: string): void;
+  /** Sends the person's request into a conversation. A prepared mail still waits for a click. */
+  askForDraft(roomId: string, text: string): Promise<void>;
   editRecord(kind: 'task' | 'event', id: string): void;
   /** Asks the system to let agents work in other apps. */
   allowControl?(): Promise<void>;
@@ -46,9 +49,10 @@ export function activityView(state: Workspace, assistant: Assistant, now = new D
 export const auditView = (state: Workspace) => logView(state, logFilter, logShown);
 export const memoryView = (state: Workspace) => memoryPage(state, filter);
 export function mindView(state: Workspace, assistant: Assistant): string {
-  mindMap = core.mindOf(state, { routines: assistant.view.routines }, new Date());
+  const now = new Date();
+  mindMap = core.mindOf(state, { routines: assistant.view.routines }, now);
   if (!mindSlice(mindMap, mind.filter, mind.selected).chosen) mind.selected = '';
-  return mindPage(mindMap, mind);
+  return mindPage(mindMap, mind, levelRows(state, learnedOf(state, now)));
 }
 export function mindShown() {
   const { points, links } = mindSlice(mindMap, mind.filter, mind.selected);
@@ -118,6 +122,19 @@ async function rate(ctx: ActivityContext, id: string, field: 'useful' | 'timing'
   const pressed = find(`[data-action="assist-${field}"][data-id="${escape(id)}"]`);
   for (const button of pressed?.parentElement?.querySelectorAll('button') ?? [])
     button.setAttribute('aria-pressed', String(button === pressed));
+}
+
+async function doOffer(ctx: ActivityContext, id: string) {
+  const { offer } = ctx.assistant.view;
+  const part = offer?.proposal.items?.find((item) => item.id === id) ?? offer?.proposal;
+  if (!offer || part?.id !== id) return;
+  const index = indexOfItem('offer:' + offer.proposal.id);
+  const step = await ctx.assistant.doOffer(offer, part, true);
+  focusAfter(ctx, index);
+  if ('done' in step) ctx.notice(step.done);
+  else if ('draft' in step) await ctx.askForDraft(step.draft, step.text);
+  else if (step.open === 'room') openMessage(ctx, step.id + '|' + step.messageId);
+  else ctx.editRecord(step.open, step.id);
 }
 
 async function approveClash(ctx: ActivityContext, id: string) {
@@ -194,21 +211,30 @@ export async function activityAction(action: string, id: string, ctx: ActivityCo
     case 'assist-timing':
       await rate(ctx, id, 'timing');
       break;
-    case 'assist-accept':
-    case 'assist-snooze':
-    case 'assist-dismiss': {
-      const candidate = ctx.assistant.view.suggestion?.candidate;
-      if (candidate?.id !== id) return;
-      const index = indexOfItem('suggestion:' + id);
-      const response = action.slice('assist-'.length) as 'accept' | 'snooze' | 'dismiss';
-      await ctx.assistant.respond(candidate, response);
+    case 'assist-offer-do':
+      await doOffer(ctx, id);
+      break;
+    case 'assist-offer-later':
+    case 'assist-offer-never': {
+      const { offer } = ctx.assistant.view;
+      if (offer?.proposal.id !== id) return;
+      const index = indexOfItem('offer:' + id);
+      const never = action === 'assist-offer-never';
+      await ctx.assistant.answerOffer(offer, never ? 'dismissed' : 'later');
       focusAfter(ctx, index);
-      if (response !== 'accept') return;
-      const taskId = candidate.taskIds[0];
-      if (candidate.eventId) ctx.editRecord('event', candidate.eventId);
-      else if (taskId) ctx.editRecord('task', taskId);
+      ctx.notice(never ? 'Okay. I won’t ask about this again.' : 'Okay. Later.');
       break;
     }
+    case 'assist-help-forget':
+    case 'assist-loop-forget':
+      await ctx.assistant.forgetLearned(
+        action === 'assist-help-forget' ? { kind: id as HelpKind } : { record: id },
+      );
+      ctx.assistant.refresh(true);
+      ctx.render();
+      ctx.notice('Forgotten.');
+      find('.mind-page h1')?.focus({ preventScroll: true });
+      break;
     case 'assist-done': {
       const index = indexOfItem(
         find(`[data-action="assist-done"][data-id="${escape(id)}"]`)?.closest<HTMLElement>(
@@ -421,7 +447,7 @@ export function showSection(id: string) {
 
 const seenKey = 'maxelle.activity.seen';
 const announced = new Set<string>();
-const shownSuggestions = new Set<string>();
+const shownOffers = new Set<string>();
 function readSeen(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]');
@@ -432,8 +458,8 @@ function readSeen(): string[] {
 }
 
 /**
- * Runs after every draw: dock dot, polite announcement of new items, and the record that a
- * suggestion actually reached the person on the Activity page.
+ * Runs after every draw: dock dot, polite announcement of new items, and the record that an
+ * offer actually reached the person on Home or the Activity page.
  */
 export function activityRendered(ctx: ActivityContext, page: Page) {
   if (page !== 'activity') movedMeetings = [];
@@ -452,8 +478,8 @@ export function activityRendered(ctx: ActivityContext, page: Page) {
     } catch {
       /* The dot then returns after a restart. */
     }
-    recordSuggestion(ctx);
   }
+  if (foreground && (page === 'activity' || page === 'home')) recordShown(ctx);
   const link = document.querySelector('.dock-link[data-id="activity"]');
   const unseen = keys.some((key) => !seen.has(key));
   link?.toggleAttribute('data-unread', unseen);
@@ -464,16 +490,15 @@ export function activityRendered(ctx: ActivityContext, page: Page) {
   if (region && fresh.length) region.textContent = fresh.map(itemHeadline).join('. ');
 }
 
-function recordSuggestion(ctx: ActivityContext) {
-  const { suggestion } = ctx.assistant.view;
-  const candidate = suggestion?.candidate;
-  if (suggestion?.channel !== 'card' || !candidate || shownSuggestions.has(candidate.id)) return;
-  if (!find(`.for-item[data-key="${escape('suggestion:' + candidate.id)}"]`)) return;
-  shownSuggestions.add(candidate.id);
-  const { history } = core.assistantOf(ctx.getState()).attention;
-  if (history.some((entry) => entry.id === candidate.id && entry.channel === 'card')) return;
-  ctx.assistant.suggestionShown(candidate, 'card').catch((error: unknown) => {
-    shownSuggestions.delete(candidate.id);
-    console.warn('Suggestion:', error);
+function recordShown(ctx: ActivityContext) {
+  const { offer } = ctx.assistant.view;
+  if (!offer) return;
+  const { id } = offer.proposal;
+  if (shownOffers.has(id)) return;
+  if (!find(`.for-item[data-key="${escape('offer:' + id)}"]`)) return;
+  shownOffers.add(id);
+  ctx.assistant.offerShown({ ...offer, channel: 'card' }).catch((error: unknown) => {
+    shownOffers.delete(id);
+    console.warn('Offer:', error);
   });
 }

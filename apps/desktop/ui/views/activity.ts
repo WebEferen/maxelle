@@ -189,6 +189,51 @@ function movedView(state: Workspace, key: string, moved: MovedMeeting, now: Date
   );
 }
 
+const offerGlyphs: Partial<Record<string, IconName>> = {
+  reply: 'chats',
+  loop: 'chats',
+  brief: 'calendar',
+  focus: 'calendar',
+  move: 'tasks',
+  lighten: 'tasks',
+};
+
+/** Everything else only opens the thing it is about. */
+const offerVerbs: Partial<Record<string, string>> = {
+  'draft-reply': 'Draft it',
+  'move-task': 'Move it',
+  'lighten-day': 'Move it',
+  'protect-time': 'Keep it free',
+};
+
+function offerView(item: ForYouItem & { kind: 'offer' }, extra: string): string {
+  const { proposal, ready } = item.offer;
+  const answer = (name: string, label: string) =>
+    act(name, label, { id: proposal.id, variant: 'ghost' });
+  const doIt = (part: typeof proposal, variant: ButtonVariant) => {
+    const label = offerVerbs[part.action] ?? 'Open';
+    return act('assist-offer-do', label, { id: part.id, variant, aria: `${label}: ${part.title}` });
+  };
+  const rows = proposal.items?.map(
+    (part) => `<li><span>${e(part.title)}</span>${doIt(part, 'secondary')}</li>`,
+  );
+  return card(item, {
+    glyph: offerGlyphs[proposal.kind] ?? 'clock',
+    title: e(proposal.title),
+    context: `${e(proposal.why.what)} <small>${e(proposal.why.whyNow)}</small>`,
+    detail: rows
+      ? `<ul class="offer-parts">${rows.join('')}</ul>`
+      : ready.length
+        ? `<ul class="offer-ready" aria-label="Ready for you">${ready.map((line) => `<li>${e(line)}</li>`).join('')}</ul>`
+        : '',
+    actions:
+      (rows ? '' : doIt(proposal, 'primary')) +
+      answer('assist-offer-later', 'Not now') +
+      answer('assist-offer-never', 'Don’t ask about this'),
+    extra,
+  });
+}
+
 function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlySet<string>) {
   const why = whyOf(state, item);
   const extra = why ? disclosure(item.key, 'Why this', open.has(item.key), whyBody(why)) : '';
@@ -232,34 +277,7 @@ function itemView(state: Workspace, item: ForYouItem, now: Date, open: ReadonlyS
       extra,
     });
   }
-  if (item.kind === 'suggestion') {
-    const { candidate } = item;
-    const event = state.events.find((entry) => entry.id === candidate.eventId);
-    const when = event
-      ? capitalize(relativeTime(new Date(`${event.date}T${event.start}`).toISOString(), now))
-      : '';
-    const primary = event
-      ? act('assist-accept', 'Open event', { id: candidate.id, variant: 'primary' })
-      : act('assist-accept', 'Review', { id: candidate.id, variant: 'primary' });
-    return card(item, {
-      glyph: 'clock',
-      title: e(candidate.title),
-      context: e([when, candidate.body].filter(Boolean).join(' · ')),
-      actions:
-        primary +
-        act('assist-snooze', 'Snooze 15 minutes', {
-          id: candidate.id,
-          variant: 'icon',
-          pictogram: 'clock',
-        }) +
-        act('assist-dismiss', 'Dismiss', {
-          id: candidate.id,
-          variant: 'icon',
-          pictogram: 'close',
-        }),
-      extra,
-    });
-  }
+  if (item.kind === 'offer') return offerView(item, extra);
   if (item.kind === 'habit') {
     const { habit } = item;
     const repeat = habit.kind === 'repeat';
@@ -337,7 +355,14 @@ export function homeNote(
           context: 'I found a free time for it.',
           actions: act('go', 'Review', { id: 'activity', variant: 'primary' }),
         })
-      : itemView(state, item, now, new Set());
+      : item.kind === 'offer' && item.offer.proposal.items
+        ? card(item, {
+            glyph: 'clock',
+            title: e(item.offer.proposal.title),
+            context: e(item.offer.proposal.why.what),
+            actions: act('go', 'Review', { id: 'activity', variant: 'primary' }),
+          })
+        : itemView(state, item, now, new Set());
   const next =
     items.length > 1
       ? act('home-note-next', `${at + 1} of ${items.length}`, {

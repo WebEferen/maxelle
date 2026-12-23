@@ -1,3 +1,4 @@
+import type { Proactive } from './proactive.js';
 import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
 import type { MindAsk } from './mind-share.js';
@@ -126,6 +127,8 @@ export interface Workspace {
   deliveredReminders: string[];
   issueAutomation?: IssueAutomation;
   assistant?: AssistantState;
+  /** Offers made, the answers to them and what is still open. */
+  proactive?: Proactive;
   roomGroups?: RoomGroup[];
   automations?: Automation[];
   /** What agents did on this computer. It does not travel to other ones. */

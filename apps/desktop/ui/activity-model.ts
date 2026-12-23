@@ -1,7 +1,8 @@
 import * as core from '@maxelle/core';
 import type { Brief, BriefFact, Habit, Overlap, Reminder, Workspace } from '@maxelle/core';
-import type { AttentionCandidate, Routine } from '@maxelle/emotion';
-import type { Assistant } from './assistant.js';
+import type { Routine } from '@maxelle/emotion';
+import type { Assistant, AssistantView } from './assistant.js';
+import { sourceMessage } from './proactive.js';
 
 /** A move approved on this visit, shown in place until the person leaves the page. */
 export interface MovedMeeting {
@@ -14,7 +15,7 @@ export type ForYouItem =
   | { kind: 'moved'; key: string; moved: MovedMeeting }
   | { kind: 'ask'; key: string; routine: Routine }
   | { kind: 'brief'; key: string; brief: Brief; opened: boolean }
-  | { kind: 'suggestion'; key: string; candidate: AttentionCandidate }
+  | { kind: 'offer'; key: string; offer: NonNullable<AssistantView['offer']> }
   | { kind: 'habit'; key: string; habit: Habit }
   | { kind: 'due' | 'upcoming'; key: string; reminder: Reminder };
 
@@ -38,7 +39,7 @@ export function forYouItems(
   }));
   const overlap = core.nextOverlap(state, now);
   if (overlap) items.push({ kind: 'clash', key: 'clash:' + overlap.key, overlap });
-  const { ask, suggestion } = assistant.view;
+  const { ask, offer } = assistant.view;
   if (ask?.routine) items.push({ kind: 'ask', key: 'ask:' + ask.routine.id, routine: ask.routine });
   const prepared = core.assistantOf(state).routines.prepared;
   for (const brief of [...assistant.currentBriefs(now)].sort((a, b) =>
@@ -50,9 +51,7 @@ export function forYouItems(
     );
     items.push({ kind: 'brief', key: 'brief:' + brief.id, brief, opened });
   }
-  const candidate = suggestion?.candidate;
-  if (candidate && (suggestion.channel === 'card' || suggestion.channel === 'notification'))
-    items.push({ kind: 'suggestion', key: 'suggestion:' + candidate.id, candidate });
+  if (offer) items.push({ kind: 'offer', key: 'offer:' + offer.proposal.id, offer });
   for (const habit of core.habits(state, now))
     items.push({ kind: 'habit', key: 'habit:' + habit.key, habit });
   for (const reminder of core.dueReminders(state, now).slice(-6))
@@ -90,7 +89,7 @@ export function itemHeadline(item: ForYouItem): string {
   if (item.kind === 'moved') return 'Meeting moved';
   if (item.kind === 'ask') return 'A question about ' + item.routine.title;
   if (item.kind === 'brief') return 'Brief ready for ' + item.brief.title;
-  if (item.kind === 'suggestion') return item.candidate.title;
+  if (item.kind === 'offer') return item.offer.proposal.title;
   if (item.kind === 'habit') return habitHeadline(item.habit);
   return 'Reminder: ' + item.reminder.title;
 }
@@ -102,7 +101,7 @@ export function homeItems(state: Workspace, assistant: Assistant, now = new Date
     'brief',
     'clash',
     'ask',
-    'suggestion',
+    'offer',
     'habit',
     'upcoming',
   ];
@@ -168,14 +167,24 @@ export interface Why {
   sources: SourceRef[];
 }
 export function whyOf(state: Workspace, item: ForYouItem): Why | undefined {
-  if (item.kind === 'suggestion') {
-    const { candidate } = item;
+  if (item.kind === 'offer') {
+    const { subjects } = item.offer.proposal;
     return {
-      reason: candidate.reason,
-      sources: unique([
-        eventRef(state, candidate.eventId),
-        ...candidate.taskIds.map((id) => taskRef(state, id)),
-      ]),
+      reason: subjects.some((id) => sourceMessage(state, id))
+        ? 'The model that answers in this conversation noticed it.'
+        : 'Worked out on this computer.',
+      sources: unique(
+        subjects.map((id) => {
+          const found = sourceMessage(state, id);
+          return found
+            ? {
+                kind: 'message' as const,
+                id: found.room.id + '|' + found.message.id,
+                label: found.room.title,
+              }
+            : (taskRef(state, id) ?? eventRef(state, id));
+        }),
+      ),
     };
   }
   if (item.kind === 'brief') {

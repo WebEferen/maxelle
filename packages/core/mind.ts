@@ -1,6 +1,7 @@
 import type { Routine } from '@maxelle/emotion';
 import { assistantOf, type MemoryNote } from './assistant.js';
 import { habits } from './habits.js';
+import { proactiveOf } from './proactive.js';
 import type { Device, Workspace } from './types.js';
 
 export const mindGroups = ['habits', 'memory', 'people', 'times', 'help'] as const;
@@ -334,6 +335,48 @@ function timeNodes(state: Workspace): Found[] {
   return found;
 }
 
+export const helpNames = {
+  brief: 'Meeting preparation',
+  review: 'Task reviews',
+  reply: 'Replies',
+  loop: 'Promises and half-done work',
+  move: 'Moving tasks',
+  lighten: 'Lighter days',
+  focus: 'Focus time',
+  digest: 'Small things',
+} as const;
+
+const loopSays = {
+  promise: 'You said you would do this.',
+  reply: 'Someone is waiting for your answer.',
+  waiting: 'You are waiting for this.',
+  unfinished: 'You started this and did not finish.',
+};
+/** Unfinished business read from conversations. Other devices see it only in the encrypted copy of this map. */
+function loopNodes(state: Workspace): Found[] {
+  return proactiveOf(state)
+    .loops.filter((loop) => loop.status === 'open' || loop.status === 'nudged')
+    .map((loop): Found => {
+      const room = state.rooms.find((entry) =>
+        entry.messages.some((message) => message.id === loop.ref),
+      );
+      return {
+        id: loop.id,
+        group: 'help',
+        title: short(loop.title),
+        detail: loopSays[loop.kind] + (loop.due ? ` You named ${loop.due}.` : ''),
+        evidence: {
+          source: room ? `The conversation ${short(room.title)}` : 'A conversation',
+          count: 1,
+          since: loop.createdAt,
+        },
+        strength: loop.due ? 0.5 : 0.3,
+        use: 'Maxelle may bring it up.',
+        actions: [act('Forget', 'assist-loop-forget', loop.id)],
+      };
+    });
+}
+
 function helpNodes(state: Workspace): Found[] {
   const { attention, actions } = assistantOf(state);
   const found: Found[] = (state.automations ?? []).map((item) => ({
@@ -352,11 +395,19 @@ function helpNodes(state: Workspace): Found[] {
     weekdays: item.days,
     minute: minutes(item.time),
   }));
-  const accepted = { 'meeting-prep': 'Meeting preparation', 'task-review': 'Task reviews' };
-  for (const [kind, title] of Object.entries(accepted)) {
-    const list = attention.history.filter(
-      (entry) => entry.kind === kind && entry.response === 'accept',
-    );
+  const { outcomes, forgotten } = proactiveOf(state);
+  // Answers given before offers came from the engine still count.
+  const earlier = { brief: 'meeting-prep', review: 'task-review' } as Record<string, string>;
+  for (const [kind, title] of Object.entries(helpNames)) {
+    const list = [
+      ...outcomes.filter((entry) => entry.kind === kind && entry.response === 'accepted'),
+      ...attention.history.filter(
+        (entry) =>
+          entry.kind === earlier[kind] &&
+          entry.response === 'accept' &&
+          !forgotten.some((gone) => gone.scope === 'kind' && gone.key === kind),
+      ),
+    ];
     if (!list.length) continue;
     found.push({
       id: 'accepted:' + kind,
@@ -366,11 +417,11 @@ function helpNodes(state: Workspace): Found[] {
       evidence: {
         source: 'Your answers to suggestions',
         count: list.length,
-        since: first(list.map((entry) => entry.shownAt)),
+        since: first(list.map((entry) => ('at' in entry ? entry.at : entry.shownAt))),
       },
       strength: share(list.length, 4),
       use: 'Maxelle counts it when it decides what to suggest.',
-      actions: [act('Suggestion settings', 'assist-sources', '')],
+      actions: [act('Forget', 'assist-help-forget', kind)],
     });
   }
   const briefs = actions.filter((entry) => entry.kind === 'prepared');
@@ -446,6 +497,7 @@ export function mindOf(
     ...peopleNodes(state),
     ...timeNodes(state),
     ...helpNodes(state),
+    ...loopNodes(state),
   ].sort((a, b) => b.strength - a.strength || a.id.localeCompare(b.id));
   return {
     nodes: found.map(({ id, group, title, detail, evidence, strength, use, actions }) => ({
@@ -468,6 +520,8 @@ export const forgetActions = [
   'assist-note-delete',
   'assist-routine-forget',
   'assist-habit-no',
+  'assist-help-forget',
+  'assist-loop-forget',
   'automation-delete',
   'thread-delete-group',
 ];

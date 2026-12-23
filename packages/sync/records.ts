@@ -1,4 +1,13 @@
-import { parseWorkspace, type Agent, type Workspace } from '../core/index.js';
+import {
+  choicesOf,
+  createProactive,
+  parseWorkspace,
+  uniteChoices,
+  withChoices,
+  type Agent,
+  type ProactiveChoices,
+  type Workspace,
+} from '../core/index.js';
 
 export type Fields = Record<string, unknown>;
 /** Records by a readable key such as task:abc. A missing key means there is no such record. */
@@ -16,15 +25,17 @@ const kinds = [
   'mind',
   'mindask',
   'fileask',
+  'proactive',
 ];
+export const choicesKey = 'proactive:choices';
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 3;
+export const format = 4;
 
 /**
  * The default model, memory, learned routines and rules stay on the device they were made on. Other
- * devices get a copy to look at: `mind`.
+ * devices get a copy to look at: `mind`. Of the offers, only the person's own answers travel.
  */
 export function split(workspace: Workspace): Records {
   const records: Records = new Map();
@@ -42,6 +53,9 @@ export function split(workspace: Workspace): Records {
   for (const mind of workspace.minds ?? []) records.set('mind:' + mind.device.id, { ...mind });
   for (const ask of workspace.mindAsks ?? []) records.set('mindask:' + ask.id, { ...ask });
   for (const ask of workspace.fileAsks ?? []) records.set('fileask:' + ask.id, { ...ask });
+  const choices = workspace.proactive && choicesOf(workspace.proactive);
+  if (choices && Object.values(choices).some((list) => list.length))
+    records.set(choicesKey, { ...choices });
   return records;
 }
 
@@ -89,6 +103,20 @@ export function mergeRecord(
     if (value !== undefined) merged[key] = value;
   }
   return merged;
+}
+
+/** Answers from both devices are kept, also when one of them never synced before. */
+export function mergeChoices(
+  base: Fields | undefined,
+  local: Fields | undefined,
+  remote: Fields | undefined,
+): Fields | undefined {
+  if (same(local, base) || same(local, remote) || !local || !remote)
+    return mergeRecord(base, local, remote);
+  if (same(remote, base)) return local;
+  return {
+    ...uniteChoices(local as unknown as ProactiveChoices, remote as unknown as ProactiveChoices),
+  };
 }
 
 const byTime = (a: Fields, b: Fields) =>
@@ -165,8 +193,10 @@ export function assemble(current: Workspace, records: Records, known: Records): 
       source: source && said.has(`${source.roomId}:${source.messageId}`) ? source : null,
     };
   });
+  const choices = records.get(choicesKey) as ProactiveChoices | undefined;
   return parseWorkspace({
     ...current,
+    ...(choices ? { proactive: withChoices(current.proactive ?? createProactive(), choices) } : {}),
     profile: records.get('profile') ?? current.profile,
     agents,
     rooms,

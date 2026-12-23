@@ -2,7 +2,9 @@ import type { Workspace } from '../core/index.js';
 import type { Keys } from './seal.js';
 import {
   assemble,
+  choicesKey,
   format,
+  mergeChoices,
   mergeRecord,
   same,
   split,
@@ -162,7 +164,8 @@ export async function synchronize(
       const records = split(current);
       const old = agreed(state);
       for (const [id, theirs] of incoming) {
-        const merged = mergeRecord(
+        const merge = theirs.key === choicesKey ? mergeChoices : mergeRecord;
+        const merged = merge(
           old.get(theirs.key),
           records.get(theirs.key),
           theirs.value ?? undefined,

@@ -52,6 +52,7 @@ function harness(initial: Workspace) {
     go() {},
     openRoom() {},
     editRecord() {},
+    async askForDraft() {},
   };
   return { box, ctx, assistant };
 }

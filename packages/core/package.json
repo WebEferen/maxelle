@@ -23,6 +23,6 @@
     "dist"
   ],
   "dependencies": {
-    "@maxelle/emotion": "file:../../vendor/maxelle-emotion-0.2.0.tgz"
+    "@maxelle/emotion": "file:../../vendor/maxelle-emotion-0.3.0.tgz"
   }
 }

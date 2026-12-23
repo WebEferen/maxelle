@@ -1,6 +1,7 @@
 import * as core from '@maxelle/core';
 import type { RoutineSource } from '@maxelle/emotion';
 import type { ActivityContext } from './activity.js';
+import { followSources } from './proactive.js';
 import { learnableSources } from './views/switches.js';
 
 function refreshed(ctx: ActivityContext, message = '') {
@@ -15,7 +16,7 @@ async function setSource(ctx: ActivityContext, source: RoutineSource, on: boolea
     const current = routines.enabled ? routines.sources : [];
     const sources = current.filter((entry) => entry !== source);
     if (on) sources.push(source);
-    return core.setRoutineSources(state, sources.length > 0, sources);
+    return followSources(core.setRoutineSources(state, sources.length > 0, sources), new Date());
   });
   refreshed(ctx);
 }
@@ -38,6 +39,10 @@ export async function settingChange(key: string, on: boolean, ctx: ActivityConte
     await ctx.commit((state) => core.setConsent(state, { cloudMemory: on }));
   } else if (key === 'agent-memory') {
     await ctx.commit((state) => core.setConsent(state, { agentMemory: on }));
+  } else if (key === 'open-items') {
+    await ctx.commit((state) =>
+      followSources(core.setConsent(state, { openItems: on }), new Date()),
+    );
   } else if (key === 'control:browser') {
     await ctx.commit((state) => core.setConsent(state, { browserControl: on }));
   } else if (key === 'control:cloud') {

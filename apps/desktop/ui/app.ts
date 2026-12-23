@@ -83,6 +83,8 @@ import { createSlash } from './slash.js';
 import { installThreadDrag } from './thread-drag.js';
 import { firstShown, part } from './views/rooms.js';
 import { Assistant } from './assistant.js';
+import { LoopReader, mergeProactive } from './proactive.js';
+import type { HelpKind, Level } from '@maxelle/emotion';
 import {
   activityAction,
   activityRendered,
@@ -239,6 +241,12 @@ const assistant = new Assistant({
   commit,
   ...(native ? { localReply } : {}),
 });
+const openItems = new LoopReader({
+  current: () => store.current,
+  commit,
+  reply: ({ provider, model, effort }, messages) =>
+    plainReply({ provider, model, ...(effort ? { effort } : {}), messages }),
+});
 let expanded = readSidebarPreference();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let checkingReminders = false;
@@ -308,6 +316,11 @@ const cloud = new CloudSync({
   visible: () => document.hasFocus(),
   replace: async (before, next) => {
     let replaced = false;
+    if (next.proactive)
+      next = {
+        ...next,
+        proactive: mergeProactive(before.proactive ?? next.proactive, next.proactive),
+      };
     // Not through commit: what another device did is not this person's activity here.
     await store.update(
       (now) => ((replaced = now === before) ? next : now),
@@ -534,6 +547,16 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     cloud.soon();
   }
 }
+async function askForDraft(roomId: string, text: string) {
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  const agentId = room?.agentIds[0];
+  if (!room || !agentId) throw new Error('This conversation no longer exists.');
+  openRoom(roomId);
+  if (ui.busy.has(roomId)) return notice('A reply is still being written. Try again soon.');
+  await commit((s) => core.addMessage(s, roomId, { role: 'user', text: text.slice(0, 12000) }));
+  render();
+  await requestReplies(roomId, [agentId]);
+}
 /** Lets the engine look again after planner or conversation changes settle. */
 let lookAgain: ReturnType<typeof setTimeout> | undefined;
 function scheduleAssistant(delay = 400) {
@@ -546,15 +569,14 @@ async function runAssistant() {
   if (store.conflicted || !store.current.profile.name) return;
   const foreground = document.visibilityState === 'visible' && document.hasFocus();
   await assistant.tick(foreground);
-  const { suggestion } = assistant.view;
-  if (suggestion?.channel === 'notification' && suggestion.candidate) {
-    const { candidate } = suggestion;
+  const offer = foreground ? undefined : assistant.notification();
+  if (offer) {
     await inform({
-      reminderId: 'suggestion:' + candidate.id,
-      title: candidate.title,
-      body: candidate.reason,
+      reminderId: 'suggestion:' + offer.proposal.id,
+      title: offer.proposal.title,
+      body: offer.proposal.why.what,
     });
-    await assistant.suggestionShown(candidate, 'notification');
+    await assistant.offerShown(offer);
     assistant.refresh(foreground);
   }
   const busy =
@@ -585,6 +607,7 @@ function activityContext(): ActivityContext {
     go,
     openRoom,
     editRecord: recordEditor,
+    askForDraft,
     allowControl,
     requestNotifications,
   };
@@ -1222,6 +1245,7 @@ async function requestReply(
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
     });
+    if (!unattended) openItems.soon(roomId);
     if (linked.connect && from === 'here') connects.start(roomId, id, linked.connect);
     if (prepared.invalid) notice('The mail or event was not complete. Ask for it once more.');
     if (invalid || repeated.invalid) notice('Nothing was added. Say the day and time once more.');
@@ -2360,6 +2384,15 @@ document.addEventListener('change', (ev) => {
     return;
   }
   if (!(ev.target instanceof HTMLSelectElement)) return;
+  const { helpLevel } = ev.target.dataset;
+  if (helpLevel) {
+    const level = ev.target.value as Level | '';
+    assistant
+      .pinHelp(helpLevel as HelpKind, level || null)
+      .then(() => render(true))
+      .catch(fail);
+    return;
+  }
   if (ev.target.id === 'dictation-language') {
     const dictation = ev.target.value;
     commit((s) => core.setSettings(s, { dictation }))
