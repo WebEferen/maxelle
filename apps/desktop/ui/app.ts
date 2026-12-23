@@ -230,6 +230,7 @@ const cloudPane = native
   : undefined;
 /** A paid, signed-in account has a cloud computer. */
 const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
+if (cloudPane) ui.remote = hasCloudComputer;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */

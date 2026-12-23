@@ -43,6 +43,8 @@ export interface UIState {
   look?(fileId: string): Look | undefined;
   tray?(roomId: string): string;
   hasKey: boolean;
+  /** There is a cloud computer to open. */
+  remote?: () => boolean;
   source: Source | null;
 }
 export interface DialogContext {
