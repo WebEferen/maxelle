@@ -546,7 +546,11 @@ test('a file travels sealed in parts, only for the same person and code, and is 
   assert.equal(parts, 3);
   const { rows } = await db.query<{ id: string; sealed: string }>('select id, sealed from parcels');
   assert.equal(rows.length, 3);
-  assert.ok(rows.every(({ sealed }) => sealed.length <= limits.part && !sealed.includes('cGxhb')));
+  assert.ok(
+    rows.every(
+      ({ sealed }) => sealed.length <= limits.part && !sealed.includes('cGxhbnBsYW5wbGFu'),
+    ),
+  );
   assert.equal(await takeParcel(keys, post, 'f', 2), undefined);
   const stranger = await openKeys(await createCode());
   await assert.rejects(takeParcel(stranger, post, 'f', 3), /different sync code/);

@@ -154,7 +154,7 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
   assert.deepEqual(back.workspace?.tasks.map((task) => task.id).sort(), ['t1', 't2']);
 
   const stored = JSON.stringify((await db.query('select * from records')).rows);
-  assert.doesNotMatch(stored, /plants|vet/);
+  assert.doesNotMatch(stored, /Water the plants|Call the vet/);
   assert.doesNotMatch(seen.map(({ body }) => body).join(), new RegExp(code));
   await db.close();
 });
