@@ -393,7 +393,11 @@ export function createCode({
       info.code = code;
       changed.delete(task.id);
     });
-    const entry: Process = { info, argv, network, child, output };
+    const stop = () => {
+      if (info.state === 'running') info.stopped = true;
+      child.stop();
+    };
+    const entry: Process = { info, argv, network, child: { ...child, stop }, output };
     processes.set(id, entry);
     for (const [old, { info: other }] of processes) {
       if (processes.size <= 20) break;

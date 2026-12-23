@@ -35,6 +35,8 @@ export interface CodeProcess {
   command: string;
   state: 'running' | 'exited';
   code?: number;
+  /** Ended because someone asked, not by itself. */
+  stopped?: boolean;
   startedAt: string;
   /** A local address it printed. */
   url?: string;
