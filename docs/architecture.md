@@ -53,6 +53,14 @@ A reply may end with one of two fenced blocks, which are removed before the text
 - `maxelle-plan` lists tasks and events. `packages/core/plan.ts` validates the whole list or drops it. A plan from an ordinary reply is applied and can be undone. A plan from a reply that used a connected tool or another conversation waits for a click, because that text may contain instructions of its own.
 - `maxelle-recall` asks to read other conversations. The search runs locally and the person sees the matching titles. After consent, excerpts go into one model call that has no access to connected tools. They are never written into the room that asked, although the answer is.
 
+## X and Product Hunt
+
+Both are connectors answered by the runtime itself over the services' web APIs (`x.ts`, `product-hunt.ts`), so their tools load on demand like the others. X uses the person's own app: OAuth 2.0 with PKCE, no secret, the tokens in the vault, revoked on removal. Product Hunt takes the person's developer token and only reads.
+
+No tool call publishes. A tool of X that writes becomes a card with the text, account, pictures, length as X counts it and the expected price, and the card calls `/v1/social/post` under the id of its message. `social.ts` keeps a ledger in `social.sqlite3`: a row is claimed before X is asked, a lost answer leaves it `unknown`, a row found `sending` at start becomes `unknown`, and neither is sent again. Scheduled posts go out while the runtime runs; more than six hours late they wait for the person.
+
+An automation may publish without a click only after the person turns that on for it, on this computer. The runtime holds the switch, the daily and monthly limits and the log; the model has no route to any of them. The app says whether the run held anything from outside (a tool result, a page, a mail, a file, another chat), and then the post waits for a click. Replies, mentions and pictures always wait. Likes, follows and direct messages do not exist.
+
 ## Browser and computer control
 
 `packages/control` runs one supervised task at a time. A person starts it from a card in the conversation or from the `/` list. An agent can only propose one.

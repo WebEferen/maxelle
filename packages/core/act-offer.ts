@@ -1,6 +1,6 @@
 import type { Workspace } from './types.js';
 
-export type ActVerb = 'mail-draft' | 'mail-send' | 'event' | 'change';
+export type ActVerb = 'mail-draft' | 'mail-send' | 'event' | 'change' | 'x-post';
 /** A connected service and what a person may approve there. */
 export interface ActTarget {
   id: string;
@@ -34,7 +34,21 @@ export interface ChangeOffer {
   risky: boolean;
   args: Record<string, unknown>;
 }
-export type ActOffer = (MailOffer | EventOffer | ChangeOffer) & {
+/** A post on X, whole, with the account it goes out from. */
+export interface XOffer {
+  kind: 'x';
+  action: 'post' | 'reply' | 'delete';
+  /** The handle without the @. */
+  account: string;
+  /** One text, or the posts of a thread. For a delete, the text that would go. */
+  parts: string[];
+  pictures: { id: string; name: string }[];
+  /** Pictures that were named and are not in the conversation. */
+  missing: string[];
+  /** The post answered or deleted. */
+  target: string;
+}
+export type ActOffer = (MailOffer | EventOffer | ChangeOffer | XOffer) & {
   service: string;
   serviceName: string;
   /** What that service could do with it when it was prepared. */
@@ -45,6 +59,8 @@ export interface MessageAct {
   state: 'asked' | 'working' | 'done' | 'failed' | 'declined';
   offer: ActOffer;
   verb?: ActVerb;
+  /** When it is meant to go out, for something scheduled. */
+  when?: string;
   /** Where to see what was made, or why it did not work. */
   url?: string;
   error?: string;
@@ -52,7 +68,7 @@ export interface MessageAct {
 
 const fence = /```maxelle-act[^\n]*\n([\s\S]*?)(?:```|$)/g;
 const mailVerbs: readonly ActVerb[] = ['mail-draft', 'mail-send'];
-const verbsOf = { mail: mailVerbs, event: ['event'], change: ['change'] } as const;
+const verbsOf = { mail: mailVerbs, event: ['event'], change: ['change'], x: ['x-post'] } as const;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const line = (value: unknown, max: number) =>
@@ -75,7 +91,7 @@ export function decodeOffer(value: unknown): ActOffer | undefined {
   const service = line(value.service, 63);
   const serviceName = line(value.serviceName, 100);
   const wanted: unknown[] = Array.isArray(value.verbs) ? value.verbs : [];
-  const kind = (['event', 'change'] as const).find((entry) => entry === value.kind) ?? 'mail';
+  const kind = (['event', 'change', 'x'] as const).find((entry) => entry === value.kind) ?? 'mail';
   const verbs = verbsOf[kind].filter((verb) => wanted.includes(verb));
   if (!service || !serviceName || !verbs.length) return undefined;
   const base = { service, serviceName, verbs };
@@ -96,6 +112,7 @@ export function decodeOffer(value: unknown): ActOffer | undefined {
       return undefined;
     return { ...base, kind: 'change', tool, title, risky: value.risky !== false, args };
   }
+  if (value.kind === 'x') return xOffer(value, base);
   if (value.kind !== 'event') return undefined;
   const guests = people(value.guests);
   const title = line(value.title, 200);
@@ -109,6 +126,38 @@ export function decodeOffer(value: unknown): ActOffer | undefined {
   return { ...base, kind: 'event', title, start, end, place, guests, about };
 }
 
+function xOffer(
+  value: Record<string, unknown>,
+  base: { service: string; serviceName: string; verbs: ActVerb[] },
+): ActOffer | undefined {
+  const action = (['post', 'reply', 'delete'] as const).find((entry) => entry === value.action);
+  const account = line(value.account, 30);
+  const parts: unknown[] = Array.isArray(value.parts) ? value.parts : [];
+  const pictures: unknown[] = Array.isArray(value.pictures) ? value.pictures : [];
+  const missing: unknown[] = Array.isArray(value.missing) ? value.missing : [];
+  const target = line(value.target, 30);
+  if (!action || !account || !parts.length || parts.length > 25) return undefined;
+  if (!parts.every((part): part is string => typeof part === 'string' && part.length <= 4000))
+    return undefined;
+  if (action !== 'post' && !/^\d{1,19}$/.test(target)) return undefined;
+  return {
+    ...base,
+    kind: 'x',
+    action,
+    account,
+    parts,
+    target,
+    pictures: pictures
+      .flatMap((entry) =>
+        isRecord(entry) && line(entry.id, 100) && line(entry.name, 120)
+          ? [{ id: line(entry.id, 100), name: line(entry.name, 120) }]
+          : [],
+      )
+      .slice(0, 8),
+    missing: missing.map((entry) => line(entry, 120)).filter(Boolean),
+  };
+}
+
 export function decodeAct(value: unknown): MessageAct | undefined {
   if (!isRecord(value)) return undefined;
   const offer = decodeOffer(value.offer);
@@ -116,7 +165,7 @@ export function decodeAct(value: unknown): MessageAct | undefined {
     (entry) => entry === value.state,
   );
   if (!offer || !state) return undefined;
-  const verb = [...mailVerbs, 'event' as const, 'change' as const].find(
+  const verb = [...mailVerbs, 'event' as const, 'change' as const, 'x-post' as const].find(
     (entry) => entry === value.verb,
   );
   const url = line(value.url, 1000);
@@ -125,6 +174,7 @@ export function decodeAct(value: unknown): MessageAct | undefined {
     state,
     offer,
     ...(verb ? { verb } : {}),
+    ...(moment.test(line(value.when, 30)) ? { when: line(value.when, 30) } : {}),
     ...(url.startsWith('https://') ? { url } : {}),
     ...(error ? { error } : {}),
   };
@@ -178,7 +228,7 @@ export function extractAct(
     const value: unknown = JSON.parse(block);
     const target = isRecord(value) && targets.find((entry) => entry.id === value.service);
     const act =
-      target && isRecord(value) && value.kind !== 'change'
+      target && isRecord(value) && value.kind !== 'change' && value.kind !== 'x'
         ? decodeOffer({ ...(value as object), serviceName: target.name, verbs: target.verbs })
         : undefined;
     if (act) return { text, act };
@@ -251,9 +301,11 @@ export function actNote(act: MessageAct | undefined): string {
   const what =
     offer.kind === 'mail'
       ? `mail to ${offer.to.join(', ') || 'nobody yet'}, subject "${offer.subject}"`
-      : offer.kind === 'event'
-        ? `event "${offer.title}" on ${offer.start}`
-        : `change "${offer.title}" with ${JSON.stringify(offer.args).slice(0, 600)}`;
+      : offer.kind === 'x'
+        ? `${offer.action === 'delete' ? 'removal of the post' : offer.action + ' on X'} "${offer.parts.join(' / ').slice(0, 600)}"`
+        : offer.kind === 'event'
+          ? `event "${offer.title}" on ${offer.start}`
+          : `change "${offer.title}" with ${JSON.stringify(offer.args).slice(0, 600)}`;
   const outcome = {
     asked: 'waits for the user to decide',
     working: 'was started, the outcome is not known',
@@ -266,7 +318,11 @@ export function actNote(act: MessageAct | undefined): string {
           ? 'is a draft and was not sent by the app'
           : verb === 'change'
             ? `was made${act.url ? ', see ' + act.url : ''}`
-            : 'was added',
+            : verb === 'x-post'
+              ? act.when
+                ? `is scheduled for ${act.when}`
+                : `was carried out${act.url ? ', see ' + act.url : ''}`
+              : 'was added',
   }[state];
   return `\n[The app: the ${what}, in ${offer.serviceName}, ${outcome}.]`;
 }

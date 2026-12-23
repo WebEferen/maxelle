@@ -1,4 +1,4 @@
-import type { Agent } from '@maxelle/core';
+import { agentTemplates, type Agent } from '@maxelle/core';
 import { escapeText as e, field, input } from '@maxelle/design-system';
 import { agentArt } from '../view-helpers.js';
 import { button, submit } from './shared.js';
@@ -18,8 +18,16 @@ export function agentDialog(agent: Agent) {
     '</div>'
   );
 }
-export function agentForm(model: string, agent?: Agent) {
+export function agentForm(model: string, agent?: Agent, template?: Omit<Agent, 'model'>) {
+  const start = agent ?? template;
   return (
+    (agent
+      ? ''
+      : '<div class="actions">' +
+        agentTemplates
+          .map(({ id, name }) => button('agent-template', 'Start from ' + name, id))
+          .join('') +
+        '</div>') +
     '<form id="agent-form" class="stack" data-id="' +
     e(agent?.id ?? '') +
     '">' +
@@ -27,7 +35,7 @@ export function agentForm(model: string, agent?: Agent) {
       'Name',
       input({
         name: 'name',
-        value: agent?.name ?? '',
+        value: start?.name ?? '',
         attrs: { required: true, maxlength: 60, autocomplete: 'off' },
       }),
     ) +
@@ -35,14 +43,14 @@ export function agentForm(model: string, agent?: Agent) {
       'Role',
       input({
         name: 'role',
-        value: agent?.role ?? '',
+        value: start?.role ?? '',
         attrs: { required: true, maxlength: 100, placeholder: 'For example, project assistant' },
       }),
     ) +
     field(
       'What should this agent do?',
       '<textarea name="instructions" rows="5" required maxlength="4000">' +
-        e(agent?.instructions ?? '') +
+        e(start?.instructions ?? '') +
         '</textarea>',
     ) +
     model +

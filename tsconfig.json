@@ -41,6 +41,12 @@
       ],
       "@maxelle/integrations/contracts": [
         "packages/integrations/contracts.ts"
+      ],
+      "@maxelle/integrations/x-text": [
+        "packages/integrations/x-text.ts"
+      ],
+      "@maxelle/integrations/social-types": [
+        "packages/integrations/social-types.ts"
       ]
     },
     "rewriteRelativeImportExtensions": true,
