@@ -148,11 +148,15 @@ struct Session {
 }
 
 #[derive(Default)]
-pub struct Meetings(Mutex<HashMap<String, Session>>);
+pub struct Meetings {
+    sessions: Mutex<HashMap<String, Session>>,
+    /// Held while a start waits for the devices, so the menus never wait with it.
+    starting: Mutex<()>,
+}
 
 impl Meetings {
     fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
-        self.0
+        self.sessions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -373,6 +377,9 @@ fn known(id: &str) -> Result<(), String> {
 
 fn begin(app: &AppHandle, id: String, language: String) -> Result<Status, String> {
     let meetings = app.state::<Meetings>();
+    let Ok(_starting) = meetings.starting.try_lock() else {
+        return Err("A meeting is being started.".into());
+    };
     let mut sessions = meetings.sessions();
     if Meetings::live(&sessions).is_some() {
         return Err("Another meeting is being recorded. Stop it first.".into());
@@ -381,6 +388,7 @@ fn begin(app: &AppHandle, id: String, language: String) -> Result<Status, String
         return Err("This meeting was recorded already.".into());
     }
     sessions.retain(|_, session| session.shared.state().phase != Phase::Done);
+    drop(sessions);
     let shared = Shared::new();
     let (control, rx) = mpsc::sync_channel(256);
     let (ready, opened) = mpsc::channel();
@@ -430,8 +438,7 @@ fn begin(app: &AppHandle, id: String, language: String) -> Result<Status, String
         .map_err(|_| UNAVAILABLE)?;
     tauri::async_runtime::spawn(runtime::wake_hearing(app.clone()));
     let status = shared.status(&id);
-    sessions.insert(id, Session { control, shared });
-    drop(sessions);
+    meetings.sessions().insert(id, Session { control, shared });
     crate::focus::meeting(app, true);
     Ok(status)
 }
@@ -539,7 +546,7 @@ pub async fn meeting_forget(app: AppHandle, id: String) -> Result<(), String> {
         if let Some(session) = session {
             session.shared.backlog.discard();
             let _ = session.control.send(Message::Stop);
-            crate::focus::meeting(&app, false);
+            crate::focus::meeting(&app, recording(&app));
         }
         app.state::<Store>().forget_meeting(&id)
     })
