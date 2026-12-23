@@ -124,6 +124,12 @@ describe('a phone in use', () => {
   });
 });
 
+test('activity counts the days that were used', async () => {
+  await open(fakePlatform({ workspace: sample() }).services, '/activity');
+  expect(screen.getByText('Your days with Maxelle')).toBeTruthy();
+  expect(screen.getByText(/in the last 16 weeks/)).toBeTruthy();
+});
+
 describe('accessibility', () => {
   test.each([
     '/',

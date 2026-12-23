@@ -26,10 +26,7 @@ export function UsageTiles({ workspace, now }: { workspace: Workspace; now: Date
         {weeks.map((week) => (
           <View key={week[0]!.date} style={styles.week}>
             {week.map((day) => (
-              <View
-                key={day.date}
-                style={[styles.day, { backgroundColor: shades[day.level]! }]}
-              />
+              <View key={day.date} style={[styles.day, { backgroundColor: shades[day.level]! }]} />
             ))}
           </View>
         ))}

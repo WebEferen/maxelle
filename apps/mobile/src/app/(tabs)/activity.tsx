@@ -7,6 +7,7 @@ import { Button, Card, Empty, Line, Round } from '../../ui/controls';
 import { Icon } from '../../ui/icon';
 import { Screen } from '../../ui/screen';
 import { T } from '../../ui/text';
+import { UsageTiles } from '../../ui/usage-tiles';
 import { useNow } from '../../ui/use-now';
 
 export default function Activity() {
@@ -87,6 +88,7 @@ export default function Activity() {
           })}
         </View>
       ) : null}
+      <UsageTiles workspace={workspace} now={now} />
     </Screen>
   );
 }
