@@ -126,6 +126,16 @@ The table of replacements and real values is sealed by the vault of the local ru
 | Cloud computer   | A sandbox per paid account runs Chromium behind a filter that allows a short list of DevTools methods and refuses private addresses. Short-lived tokens open one socket for the viewer and one for the agent. While the person is in control, the agent's commands are refused and what was typed is taken out of what it reads. |
 | Plans            | Stripe holds the subscription, and its signed webhook writes the plan to the account. Credits are a ledger with one entry for each payment.                                                                                                                                                                                      |
 
+## Synced documents
+
+Premium and Ultimate. No screen uses it yet: the runtime has the account steps `documents` and `documents-keep`.
+
+A document is sealed with the key of the sync code before it leaves, in chunks of 1 MiB, each bound to its document, content and place. Its name and title are sealed with the version, which is bound to the document and names its parents, so the service can neither swap two documents nor bring back an older version to a device that saw a newer one. It can still hold back changes, and a new device has nothing to compare with.
+
+The bytes are in a private Storage bucket under random names. `api/documents.ts` checks the person, the plan and the room, then signs one address for an upload or a download. An upload counts once Storage confirms its size. Rows that go, also by cascade, leave their object names in `document_trash` until Storage has deleted them. The service keeps one version of a document. Without a plan it can be read and deleted.
+
+A change in two places keeps both: the later one becomes a copy. An edit beats a deletion. A document marked `stays` never goes up, and one synced before is withdrawn, which leaves the copies on other devices.
+
 ## Accounts and the server database
 
 Signing in is optional. Supabase Auth runs it: Google and GitHub in the system browser with PKCE, returning to the runtime's loopback address or to `maxelle://`, and a 6 digit code by email that stays hidden until `emailSignIn` in `packages/sync/cloud.ts` is true. Both apps speak its REST API with `fetch` (`packages/sync/auth.ts`). Tokens stay in the runtime's vault or the phone's key store. A refresh token works once, and sending the one before again returns the live session, so a lost answer costs nothing.

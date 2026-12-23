@@ -120,6 +120,9 @@ interface LocalVoice {
   say(input: JsonObject): Promise<object>;
 }
 interface FileStore {
+  locate(id: string): Promise<{ name: string; path: string }>;
+  scratch(key: string): Promise<string>;
+  adopt(name: string, path: string): Promise<{ id: string; name: string; size: number }>;
   save(input: JsonObject): Promise<object>;
   read(id: string): Promise<object>;
   look(id: string): Promise<object>;

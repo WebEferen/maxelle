@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chunkBytes } from '../../../packages/sync/chunks.js';
+import { cloud } from '../../../packages/sync/cloud.js';
+import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
+import { fakeAuth } from '../../../packages/sync/testing.js';
+import { createAccount } from '../../../packages/runtime/account.js';
+import type { DocumentChange } from '../../../packages/runtime/documents.js';
+import { createFiles } from '../../../packages/runtime/files.js';
+import type { Vault } from '../../../packages/integrations/vault.js';
+import { documents } from './documents.js';
+import { world } from './documents.testing.js';
+
+test('two computers exchange documents through real requests and files', async (t) => {
+  const w = await world();
+  const auth = fakeAuth();
+  // Storage behind HTTP, so the bodies are streamed as they are for real.
+  const server = createServer((request, response) => {
+    const name = decodeURIComponent(request.url!.slice(1));
+    if (request.method === 'PUT') {
+      const parts: Buffer[] = [];
+      request.on('data', (part: Buffer) => parts.push(part));
+      request.on('end', () => {
+        const data = Buffer.concat(parts);
+        assert.equal(data.length, Number(request.headers['content-length']));
+        w.store.files.set(name, data);
+        response.end();
+      });
+    } else response.end(w.store.files.get(name));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const root = await mkdtemp(join(tmpdir(), 'maxelle-documents-'));
+  t.after(async () => {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  w.parts.store.uploadUrl = async (name) => `${cloud.storage}/${name}`;
+  w.parts.store.downloadUrl = w.parts.store.uploadUrl;
+
+  const request: typeof fetch = async (input, init) => {
+    const address = String(input);
+    if (address.startsWith(cloud.storage + '/'))
+      return fetch(local + address.slice(cloud.storage.length + 1), init);
+    const answered = auth.handle(address, init);
+    if (answered) return answered;
+    const user = auth.userOf(new Headers(init?.headers).get('authorization')!.slice(7))!;
+    const { pathname } = new URL(address);
+    const body = init?.body ? (JSON.parse(String(init.body)) as object) : {};
+    try {
+      if (pathname === '/api/documents') return Response.json(await documents(w.parts, user, body));
+      if (pathname === '/api/sync')
+        return Response.json(await synchronizeAccount(w.sql, user, body));
+      if (init?.method === 'DELETE') return Response.json(await removeAccount(w.sql, user));
+      const { rows } = await w.sql.query('select 1 from maxelle.accounts');
+      return Response.json({ exists: rows.length > 0, id: user, plan: 'premium' });
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      return Response.json({ error: error.message }, { status: error.status });
+    }
+  };
+
+  async function computer(folder: string) {
+    const secrets = new Map<string, string>();
+    const vault: Vault = {
+      get: (key) => secrets.get(key),
+      set: (key, _origin, value) => void secrets.set(key, value),
+      delete: (key) => void secrets.delete(key),
+    } as Vault;
+    const files = createFiles(join(root, folder));
+    const account = createAccount({
+      vault,
+      durable: true,
+      callback: () => 'http://127.0.0.1:1/oauth/callback',
+      files,
+      hooks: { list: () => [], receive: async () => {} },
+      request,
+      emailSignIn: true,
+    });
+    await account.act('email', { email: 'ann@example.com' });
+    await account.act('otp', { code: auth.codeFor('ann@example.com') });
+    const step = async (name: string, body: object) =>
+      (await account.act(name, body as never)) as {
+        ticket: string;
+        changes: DocumentChange[];
+        problems: unknown[];
+        code: string;
+      };
+    return { account, files, step };
+  }
+
+  const laptop = await computer('laptop');
+  const { code } = await laptop.step('reveal', {});
+  await laptop.step('sync', { workspace: (await import('@maxelle/core')).createWorkspace() });
+  const data = Buffer.alloc(chunkBytes * 2 + 17, 9).toString('base64');
+  const file = await laptop.files.save({ name: 'Plan.txt', data });
+  const mine = [{ id: 'doc', title: 'Plan', file }];
+  const sent = await laptop.step('documents', { documents: mine });
+  assert.deepEqual([sent.changes, sent.problems], [[], []]);
+
+  const desk = await computer('desk');
+  await desk.step('code', { code });
+  const got = await desk.step('documents', { documents: [] });
+  const [change] = got.changes;
+  assert.ok(change?.kind === 'write');
+  assert.equal((await desk.files.read(change.file.id)).data, data);
+  // Not taken, so it comes again and the file made for it is gone.
+  await desk.step('documents-keep', { ticket: got.ticket, applied: false });
+  await assert.rejects(desk.files.read(change.file.id), { status: 404 });
+  const again = await desk.step('documents', { documents: [] });
+  const [next] = again.changes;
+  assert.ok(next?.kind === 'write');
+  await desk.step('documents-keep', { ticket: again.ticket });
+  const here = [{ id: 'doc', title: 'Plan', file: next.file }];
+  assert.deepEqual((await desk.step('documents', { documents: here })).changes, []);
+  assert.deepEqual(await readdir(join(root, 'desk', '.arriving')), []);
+
+  // A file that is missing here is not a deletion.
+  await desk.files.remove(next.file.id);
+  await desk.step('documents', { documents: here });
+  assert.equal(w.store.files.size, 1);
+});
