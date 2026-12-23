@@ -29,7 +29,7 @@ export interface Part {
   append(bytes: Bytes): Promise<void>;
 }
 export interface DocumentStore {
-  /** Every document of this device. One that is missing counts as deleted. */
+  /** Every document of this device. One that is missing is left alone, never taken as deleted. */
   list(): Promise<LocalDocument[]>;
   read(id: string, offset: number, length: number): Promise<Bytes>;
   part(key: string): Promise<Part>;
@@ -87,6 +87,12 @@ export interface DocumentResult {
    * rest, and remembering it keeps the next pass from seeing its own upload as a change elsewhere.
    */
   sent: Record<string, KnownDocument>;
+  /** Deletions that need not be named again. */
+  deleted: string[];
+  /** Synced before, and now neither listed nor named as deleted. Nothing was done with them. */
+  missing: string[];
+  /** Deletions held back until the person says yes: named here, or arrived from elsewhere. */
+  confirm: { here: string[]; elsewhere: string[] };
   used: number;
   space: number;
   /** There is more to move than one pass takes. */
@@ -98,6 +104,8 @@ export const historyKept = 32;
 export const transfersPerPass = 20;
 const attempts = 3;
 const rounds = 3;
+/** More deletions than this in one pass, and more than a quarter of all, are asked about first. */
+const deletionsUnasked = 5;
 const sealedChunk = chunkBytes + chunkExtra;
 
 const metaName = (document: string, version: string) => `document:${document}:${version}`;
@@ -166,9 +174,19 @@ export async function syncDocuments(
   transport: DocumentTransport,
   {
     device,
+    deleted = [],
+    answers = {},
     now = () => new Date(),
     wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
-  }: { device: string; now?: () => Date; wait?: (ms: number) => Promise<void> },
+  }: {
+    device: string;
+    /** Documents the person deleted on this device, until a result names them. */
+    deleted?: readonly string[];
+    /** To a `confirm` of an earlier pass. `keep` sends a document deleted elsewhere up again. */
+    answers?: { remove?: readonly string[]; keep?: readonly string[] };
+    now?: () => Date;
+    wait?: (ms: number) => Promise<void>;
+  },
 ): Promise<DocumentResult> {
   const state: DocumentState = {
     cursor: before.cursor,
@@ -179,6 +197,19 @@ export async function syncDocuments(
   const conflicts: DocumentResult['conflicts'] = [];
   const committed = new Set<string>();
   const changedHere = new Set<string>();
+  const approved = new Set(answers.remove);
+  const kept = new Set(answers.keep);
+  const confirmed = new Set<string>();
+  const missing = new Set<string>();
+  /** Deletions of this pass that nobody was asked about, and those waiting for an answer. */
+  const gone = { here: new Set<string>(), elsewhere: new Set<string>() };
+  const held = { here: new Set<string>(), elsewhere: new Set<string>() };
+  const known = Object.values(before.known).filter((entry) => !entry.gone).length;
+  const tooMany = (count: number) => count > deletionsUnasked && count > known / 4;
+  const live = (entry: KnownDocument | undefined) => (entry && !entry.gone ? entry : undefined);
+  /** The content both sides had before one of them deleted it. An edit beats a deletion. */
+  const unedited = (local: LocalDocument, theirs: KnownDocument) =>
+    local.hash === (live(state.known[local.id])?.hash ?? theirs.hash);
   let used = 0;
   let space = 0;
   let transfers = 0;
@@ -372,47 +403,75 @@ export async function syncDocuments(
     return title.slice(0, 120 - note.length) + note;
   };
 
+  /** What becomes of a document that this device does not list. */
+  async function absent(
+    id: string,
+    dropped: boolean,
+    theirs: KnownDocument | undefined,
+  ): Promise<boolean> {
+    const mine = live(state.known[id]);
+    if (dropped) {
+      if (theirs && !theirs.gone) {
+        // Changed elsewhere since, and an edit beats a deletion.
+        if (!(await take(theirs))) return false;
+      } else if (theirs) state.known[id] = theirs;
+      else if (mine) {
+        if (held.here.has(id)) return true;
+        if (!approved.has(id)) gone.here.add(id);
+        if (!(await end(mine, 'deleted'))) return false;
+      }
+      confirmed.add(id);
+      return true;
+    }
+    if (mine) {
+      missing.add(id);
+      return !theirs;
+    }
+    if (theirs && !theirs.gone) return take(theirs);
+    if (theirs) state.known[id] = theirs;
+    return true;
+  }
+
   /** True once nothing is left to remember about the version the service has. */
   async function settle(
     id: string,
     local: LocalDocument | undefined,
+    dropped: boolean,
     theirs: KnownDocument | undefined,
   ): Promise<boolean> {
     const known = state.known[id];
-    if (local?.unreadable) return false;
-    if (local?.stays) {
+    if (!local) return absent(id, dropped, theirs);
+    if (local.unreadable) return false;
+    if (local.stays) {
       const base = theirs ?? known;
       if (base && !base.gone) return end(base, 'withdrawn');
       if (theirs) state.known[id] = theirs;
       return true;
     }
     const changed =
-      local &&
-      (!known ||
-        known.gone !== undefined ||
-        local.hash !== known.hash ||
-        local.title !== known.title ||
-        local.name !== known.name);
+      !known ||
+      known.gone !== undefined ||
+      local.hash !== known.hash ||
+      local.title !== known.title ||
+      local.name !== known.name;
     if (!theirs) {
       if (known?.gone === 'withdrawn' && !known.own) return true;
-      if (!local) return known && !known.gone ? end(known, 'deleted') : true;
       return changed ? push(local, known) : true;
     }
     if (theirs.gone) {
-      // An edit beats a deletion.
-      const agreed = known && !known.gone ? known.hash : theirs.hash;
-      if (theirs.gone === 'deleted' && local) {
-        if (local.hash !== agreed) return push(local, theirs);
+      if (theirs.gone === 'deleted') {
+        if (!unedited(local, theirs) || kept.has(id)) return push(local, theirs);
+        if (held.elsewhere.has(id)) return false;
+        if (!approved.has(id)) gone.elsewhere.add(id);
         changedHere.add(id);
         await store.remove(id);
       }
       state.known[id] = theirs;
       return true;
     }
-    if (!local) return take(theirs);
-    const live = known && !known.gone ? known : undefined;
-    const title = live && local.title !== live.title ? local.title : theirs.title;
-    const name = live && local.name !== live.name ? local.name : theirs.name;
+    const agreed = live(known);
+    const title = agreed && local.title !== agreed.title ? local.title : theirs.title;
+    const name = agreed && local.name !== agreed.name ? local.name : theirs.name;
     const renamed = title !== theirs.title || name !== theirs.name;
     if (local.hash === theirs.hash) {
       if (title !== local.title || name !== local.name) {
@@ -422,11 +481,11 @@ export async function syncDocuments(
       state.known[id] = theirs;
       return renamed ? push({ ...local, title, name }, theirs) : true;
     }
-    if (live && local.hash === live.hash) {
+    if (agreed && local.hash === agreed.hash) {
       if (!(await take(theirs, title, name))) return false;
       return renamed ? push({ ...local, ...theirs, title, name }, theirs) : true;
     }
-    if (live && theirs.hash === live.hash) return push({ ...local, title, name }, theirs);
+    if (agreed && theirs.hash === agreed.hash) return push({ ...local, title, name }, theirs);
     // Changed in two places. The service has the earlier one, so this one becomes a copy.
     const key = await fetchContent(theirs);
     if (key === undefined) return false;
@@ -496,12 +555,32 @@ export async function syncDocuments(
       if (!page.more) break;
     }
     const local = new Map((await store.list()).map((document) => [document.id, document]));
-    for (const id of new Set([...local.keys(), ...incoming.keys(), ...Object.keys(state.known)])) {
+    // Listed wins over named as deleted, so a document brought back is never removed.
+    const dropped = new Set(deleted.filter((id) => !local.has(id)));
+    const leaving = [...dropped].filter(
+      (id) => !incoming.has(id) && !approved.has(id) && live(state.known[id]),
+    );
+    const arriving = [...incoming].flatMap(([id, { theirs }]) => {
+      const mine = local.get(id);
+      const removes =
+        theirs.gone === 'deleted' &&
+        mine &&
+        !mine.stays &&
+        !mine.unreadable &&
+        unedited(mine, theirs);
+      return removes && !approved.has(id) && !kept.has(id) ? [id] : [];
+    });
+    if (tooMany(new Set([...gone.here, ...leaving]).size))
+      for (const id of leaving) held.here.add(id);
+    if (tooMany(new Set([...gone.elsewhere, ...arriving]).size))
+      for (const id of arriving) held.elsewhere.add(id);
+    const ids = [...local.keys(), ...incoming.keys(), ...Object.keys(state.known), ...dropped];
+    for (const id of new Set(ids)) {
       if (distrusted.has(id)) continue;
       const change = incoming.get(id);
       let settled = false;
       try {
-        settled = await settle(id, local.get(id), change?.theirs);
+        settled = await settle(id, local.get(id), dropped.has(id), change?.theirs);
       } catch (error) {
         if (fatal(error)) throw error;
         if (error instanceof Moved) again = true;
@@ -520,6 +599,9 @@ export async function syncDocuments(
     sent: Object.fromEntries(
       [...committed].filter((id) => !changedHere.has(id)).map((id) => [id, state.known[id]!]),
     ),
+    deleted: [...confirmed],
+    missing: [...missing],
+    confirm: { here: [...held.here], elsewhere: [...held.elsewhere] },
     used,
     space,
     more,

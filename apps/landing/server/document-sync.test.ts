@@ -30,6 +30,8 @@ const lost = () => new Error('The connection was lost.');
 class Device {
   state = freshDocuments();
   docs = new Map<string, Held>();
+  /** Deletions the app has named and no pass has confirmed. */
+  deleted = new Set<string>();
   parts = new Map<string, Bytes>();
   /** Calls that fail, by how often. */
   broken = { put: 0, get: 0, cutAt: 0, answer: 0 };
@@ -50,6 +52,11 @@ class Device {
   add(id: string, text: string | Bytes, title = id) {
     const data = typeof text === 'string' ? bytes(text) : text;
     this.docs.set(id, { ...this.docs.get(id), title, name: id + '.txt', data });
+  }
+
+  delete(id: string) {
+    this.docs.delete(id);
+    this.deleted.add(id);
   }
 
   private store: DocumentStore = {
@@ -118,16 +125,19 @@ class Device {
     },
   };
 
-  async sync() {
+  async sync(answers?: { remove?: string[]; keep?: string[] }) {
     await this.w
       .call(this.user, { proof: this.keys.proof, step: 'list', cursor: 0 })
       .catch(() => {});
     const result = await syncDocuments(this.state, this.keys, this.store, this.transport, {
       device: 'Laptop',
+      deleted: [...this.deleted],
+      ...(answers ? { answers } : {}),
       now: () => new Date('2026-12-23T10:00:00Z'),
       wait: async () => {},
     });
     this.state = result.state;
+    for (const id of result.deleted) this.deleted.delete(id);
     return result;
   }
 }
@@ -294,11 +304,11 @@ test('an edit beats a deletion, and a plain deletion removes the object', async 
   for (const id of ['a', 'b', 'c']) laptop.add(id, id + ' base');
   await laptop.sync();
   await desk.sync();
-  laptop.docs.delete('a');
+  laptop.delete('a');
   desk.add('a', 'edited at the desk');
   laptop.add('b', 'edited on the laptop');
-  desk.docs.delete('b');
-  laptop.docs.delete('c');
+  desk.delete('b');
+  laptop.delete('c');
   await laptop.sync();
   await desk.sync();
   await laptop.sync();
@@ -372,7 +382,7 @@ test('after a plan ends documents still arrive and can be deleted, and nothing g
   await desk.sync();
   assert.equal(desk.text('a'), 'synced');
   assert.equal(objects(w).length, 1);
-  desk.docs.delete('a');
+  desk.delete('a');
   await desk.sync();
   assert.equal(objects(w).length, 0);
 });
@@ -410,5 +420,102 @@ test('a document can be shared again by the device that withdrew it', async () =
   assert.equal(objects(w).length, 0);
   delete laptop.docs.get('a')!.stays;
   await laptop.sync();
+  assert.equal(objects(w).length, 1);
+});
+
+test('a document that is only missing from the list is never deleted', async () => {
+  const { w, laptop, desk } = await setup();
+  for (const id of ['a', 'b']) laptop.add(id, id);
+  await laptop.sync();
+  await desk.sync();
+  const whole = new Map(laptop.docs);
+  laptop.docs.clear();
+  const result = await laptop.sync();
+  assert.deepEqual(result.missing.sort(), ['a', 'b']);
+  assert.equal(objects(w).length, 2);
+  // Changes from elsewhere wait for it too, and arrive once it is listed again.
+  desk.add('a', 'edited');
+  desk.delete('b');
+  await desk.sync();
+  assert.deepEqual((await laptop.sync()).missing.sort(), ['a', 'b']);
+  assert.equal(laptop.docs.size, 0);
+  laptop.docs = whole;
+  await laptop.sync();
+  assert.equal(laptop.text('a'), 'edited');
+  assert.equal(laptop.text('b'), undefined);
+});
+
+test('a named deletion is kept until confirmed, also without ever being synced', async () => {
+  const { w, laptop } = await setup();
+  laptop.add('a', 'text');
+  await laptop.sync();
+  laptop.delete('a');
+  laptop.delete('never');
+  laptop.broken.answer = 9;
+  assert.deepEqual((await laptop.sync()).deleted, ['never']);
+  assert.deepEqual([...laptop.deleted], ['a']);
+  laptop.broken.answer = 0;
+  assert.deepEqual((await laptop.sync()).deleted, ['a']);
+  assert.equal(objects(w).length, 0);
+});
+
+test('many deletions at once are asked about, on both sides', async () => {
+  const { w, laptop, desk } = await setup();
+  const ids = Array.from({ length: 12 }, (_, index) => 'd' + index);
+  for (const id of ids) laptop.add(id, id);
+  await laptop.sync();
+  await desk.sync();
+  const six = ids.slice(0, 6);
+  for (const id of six) laptop.delete(id);
+  const asked = await laptop.sync();
+  assert.deepEqual(asked.confirm, { here: six, elsewhere: [] });
+  assert.deepEqual(asked.deleted, []);
+  assert.equal(objects(w).length, 12);
+  await laptop.sync({ remove: six });
+  assert.equal(objects(w).length, 6);
+  // The other device is asked too, and may keep what it was about to lose.
+  const there = await desk.sync();
+  assert.deepEqual(there.confirm.elsewhere.sort(), [...six].sort());
+  assert.equal(desk.docs.size, 12);
+  assert.deepEqual((await desk.sync()).confirm.elsewhere.length, 6);
+  await desk.sync({ remove: six.slice(0, 2), keep: six.slice(2) });
+  assert.equal(desk.docs.size, 10);
+  assert.equal(objects(w).length, 10);
+  await laptop.sync();
+  assert.equal(laptop.docs.size, 10);
+});
+
+test('five deletions, or a quarter of many, go without asking', async () => {
+  const { laptop, desk } = await setup();
+  for (let index = 0; index < 6; index++) laptop.add('d' + index, 'n' + index);
+  await laptop.sync();
+  await desk.sync();
+  for (let index = 0; index < 5; index++) laptop.delete('d' + index);
+  await laptop.sync();
+  assert.equal((await desk.sync()).confirm.elsewhere.length, 0);
+  assert.equal(desk.docs.size, 1);
+  const many = await setup();
+  for (let index = 0; index < 24; index++) many.laptop.add('d' + index, 'n' + index);
+  await many.laptop.sync();
+  await many.laptop.sync();
+  for (let index = 0; index < 6; index++) many.laptop.delete('d' + index);
+  const result = await many.laptop.sync();
+  assert.deepEqual([result.confirm.here.length, result.deleted.length], [0, 6]);
+});
+
+test('a document brought back after a removal from elsewhere goes up again', async () => {
+  const { w, laptop, desk } = await setup();
+  laptop.add('a', 'text');
+  await laptop.sync();
+  await desk.sync();
+  const recent = desk.docs.get('a')!;
+  laptop.delete('a');
+  await laptop.sync();
+  await desk.sync();
+  assert.equal(desk.docs.size, 0);
+  desk.docs.set('a', recent);
+  await desk.sync();
+  await laptop.sync();
+  assert.equal(laptop.text('a'), 'text');
   assert.equal(objects(w).length, 1);
 });

@@ -120,8 +120,18 @@ test('two computers exchange documents through real requests and files', async (
   assert.deepEqual((await desk.step('documents', { documents: here })).changes, []);
   assert.deepEqual(await readdir(join(root, 'desk', '.arriving')), []);
 
-  // A file that is missing here is not a deletion.
+  // Neither an empty list nor a file that is missing is a deletion.
+  await desk.step('documents', { documents: [] });
+  assert.equal(w.store.files.size, 1);
   await desk.files.remove(next.file.id);
   await desk.step('documents', { documents: here });
   assert.equal(w.store.files.size, 1);
+
+  await laptop.step('documents', { documents: [], deleted: [{ id: 'doc' }] });
+  assert.equal(w.store.files.size, 0);
+  const back = await desk.files.save({ name: 'Plan.txt', data });
+  const removed = await desk.step('documents', { documents: [{ ...here[0]!, file: back }] });
+  const [gone] = removed.changes;
+  assert.ok(gone?.kind === 'remove');
+  assert.ok(Date.parse(gone.keepUntil) > Date.now() + 29 * 24 * 60 * 60_000);
 });

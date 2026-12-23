@@ -41,7 +41,13 @@ import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 import { openInBrowser } from '../integrations/sign-in.js';
 import type { AccountParts, PersonalAccount } from '../integrations/server.js';
-import { clearDownloads, documentStore, documentTransport, syncedDocuments } from './documents.js';
+import {
+  clearDownloads,
+  documentStore,
+  documentTransport,
+  syncedDocuments,
+  namedIds,
+} from './documents.js';
 
 export interface AccountOptions extends AccountParts {
   openPage?: (url: URL) => void;
@@ -560,6 +566,11 @@ export function createAccount({
       moving = true;
       try {
         const { store, changes, made } = documentStore(files, syncedDocuments(body.documents));
+        const answers = isObject(body.answers) ? body.answers : {};
+        const named = {
+          deleted: namedIds(body.deleted),
+          answers: { remove: namedIds(answers.remove), keep: namedIds(answers.keep) },
+        };
         await clearDownloads(files).catch(() => {});
         const before = read<DocumentState>('documents') ?? freshDocuments();
         const post = (input: object) => call('POST', '/api/documents', input);
@@ -568,7 +579,7 @@ export function createAccount({
           await openKeys(code),
           store,
           documentTransport(post, request),
-          { device: device()?.name ?? 'Computer' },
+          { device: device()?.name ?? 'Computer', ...named },
         );
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
         // What went up is true already. The rest waits until the app has applied it.

@@ -24,19 +24,34 @@ export interface SyncedDocument {
 export type DocumentChange =
   | { kind: 'write'; id: string; title: string; file: MessageFile }
   | { kind: 'rename'; id: string; title: string }
-  | { kind: 'remove'; id: string };
+  /** Deleted on another device. The app keeps it, and its files, until `keepUntil`. */
+  | { kind: 'remove'; id: string; keepUntil: string };
 
 const day = 24 * 60 * 60_000;
+const recentlyDeletedDays = 30;
 const moveMs = 10 * 60_000;
 
+const invalid = () => new ApiError(400, 'The documents could not be read.');
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(value);
+
+/** Ids the app names, as `[{ id }]` or plain. Nothing given means none. */
+export function namedIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 10_000) throw invalid();
+  return value.map((entry: unknown) => {
+    const id = isObject(entry) ? entry.id : entry;
+    if (!isId(id)) throw invalid();
+    return id;
+  });
+}
+
 export function syncedDocuments(value: unknown): SyncedDocument[] {
-  const invalid = () => new ApiError(400, 'The documents could not be read.');
   if (!Array.isArray(value) || value.length > 1000) throw invalid();
   return value.map((entry: unknown) => {
     const { id, title, file, stays } = isObject(entry) ? entry : {};
     if (
-      typeof id !== 'string' ||
-      !/^[a-zA-Z0-9._-]{1,128}$/.test(id) ||
+      !isId(id) ||
       typeof title !== 'string' ||
       !isObject(file) ||
       typeof file.id !== 'string' ||
@@ -155,7 +170,8 @@ export function documentStore(files: DocumentFiles, documents: readonly SyncedDo
     },
     async remove(id) {
       current.delete(id);
-      changes.push({ kind: 'remove', id });
+      const keepUntil = new Date(Date.now() + recentlyDeletedDays * day).toISOString();
+      changes.push({ kind: 'remove', id, keepUntil });
     },
   };
   return { store, changes, made };
