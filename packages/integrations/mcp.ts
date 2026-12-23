@@ -10,6 +10,7 @@ import {
   type McpManifest,
   type IntegrationRecord,
 } from './contracts.js';
+import type { JsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types.js';
 import type { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import type { StreamableHTTPClientTransport as SdkTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { openAppleApp } from './apple.js';
@@ -41,6 +42,9 @@ export type McpFactory = (
   manifest?: McpManifest,
 ) => Promise<McpConnection>;
 export type TransportFactory = (endpoint: string, deadline: AbortSignal) => FetchLike;
+
+/** Services with a few hundred tools describe them in more than one megabyte. */
+const largestResponse = 8 * 1024 * 1024;
 
 const excluded = new BlockList();
 for (const [prefix, bits] of [
@@ -92,7 +96,7 @@ function responseBody(response: IncomingMessage): ReadableStream<Uint8Array> {
         const bytes: unknown = next.value;
         if (!(bytes instanceof Uint8Array)) throw new Error('Invalid remote response.');
         received += bytes.byteLength;
-        if (received > 1024 * 1024) throw new Error('Remote response too large.');
+        if (received > largestResponse) throw new Error('Remote response too large.');
         controller.enqueue(bytes);
       } catch (error) {
         response.destroy();
@@ -196,7 +200,18 @@ export async function openMcpClient(
     fetch: transportFetch(url, deadline),
     requestInit: { headers },
   });
-  const client = new Client({ name: 'maxelle-desktop', version: '0.1.0' }, { capabilities: {} });
+  const client = new Client(
+    { name: 'maxelle-desktop', version: '0.1.0' },
+    {
+      capabilities: {},
+      // One broken description would make the package drop every tool. Results are never trusted.
+      jsonSchemaValidator: {
+        getValidator:
+          <T>(): JsonSchemaValidator<T> =>
+          (input) => ({ valid: true, data: input as T, errorMessage: undefined }),
+      },
+    },
+  );
   try {
     await client.connect(transport, { timeout: 10000 });
     return client;
@@ -268,6 +283,20 @@ export function refusal(error: unknown, { url }: McpSource): ApiError | undefine
       ? 'Google did not accept the sign-in. In Google Cloud, open the OAuth client and turn on its use for an AI-powered agent, then sign in again.'
       : 'Google did not give access. In Google Cloud, check that its API and its MCP API are both enabled. If they are, sign in again and allow everything on the Google page.',
   );
+}
+
+/** Names what went wrong without repeating the server. */
+function problem(error: unknown): string {
+  const { name, message, code } = error as { name?: string; message?: string; code?: unknown };
+  if (message?.includes('response too large'))
+    return 'This service sent more than the app can read at once.';
+  if (name === 'TimeoutError' || name === 'AbortError' || code === -32001)
+    return 'This service took too long to answer. Try again.';
+  if (name === 'ZodError' || name === '$ZodError')
+    return 'This service answered in a way the app does not understand.';
+  if (typeof code === 'number' && code >= 400 && code < 600)
+    return `This service answered with an error (${code}). Try again later.`;
+  return 'MCP request failed. Check connectivity, credentials and endpoint compatibility.';
 }
 
 /** Shown only on the card the person approved, so it may carry the service's own words. */
@@ -345,10 +374,7 @@ export async function mcpOperation(
       if (/output schema|validate structured content/.test(error.message)) return { result: {} };
       throw new ApiError(502, failedAct(error.message));
     }
-    throw new ApiError(
-      502,
-      'MCP request failed. Check connectivity, credentials and endpoint compatibility.',
-    );
+    throw new ApiError(502, problem(error));
   } finally {
     if (client) await client.close().catch(() => {});
   }
