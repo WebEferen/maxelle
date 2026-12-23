@@ -32,6 +32,7 @@ export function createGateway(
   credential: (source: IntegrationRecord) => Promise<string | undefined>,
   createClient?: McpFactory,
   local?: (id: string) => McpFactory,
+  builtin?: (id: string) => McpFactory | undefined,
 ): ConnectorGateway {
   const cache = new Map<string, { key: string; at: number; tools: Promise<Listed> }>();
 
@@ -45,7 +46,7 @@ export function createGateway(
       program ? undefined : await credential(source),
       operation,
       input,
-      program ? local?.(id) : createClient,
+      program ? local?.(id) : (builtin?.(id) ?? createClient),
       mcpManifest(registry, source.provider),
     );
   }

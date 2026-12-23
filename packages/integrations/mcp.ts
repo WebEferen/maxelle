@@ -203,6 +203,7 @@ export async function openMcpClient(
   transportFetch: TransportFactory = endpointFetch,
 ): Promise<McpConnection> {
   if (manifest?.app) return openAppleApp(manifest.app);
+  if (manifest?.builtin) throw new ApiError(503, 'The runtime answers for this service itself.');
   const client = await newClient();
   let StreamableHTTPClientTransport: typeof SdkTransport;
   try {

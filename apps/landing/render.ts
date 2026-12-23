@@ -121,7 +121,7 @@ const day = (date: string) =>
   });
 
 /** Links appear only for files that visitors can really download. */
-function download(release: Release | undefined): string {
+export function renderDownload(release: Release | undefined): string {
   const cards = systems
     .map(({ id, name, about, file }) => {
       const size = release?.files['Maxelle-' + file];
@@ -286,6 +286,11 @@ const plainPage = (
 </html>
 `;
 
+/** Vercel serves these two, so they exist only on the site itself. */
+export const visits = ['insights', 'speed-insights']
+  .map((name) => `<script defer src="/_vercel/${name}/script.js"></script>`)
+  .join('');
+
 export const renderChangelog = (releases: readonly Release[]): string =>
   plainPage(
     'Changelog: what is new in Maxelle',
@@ -378,7 +383,7 @@ export function renderLanding(
     'trailer-dialog': dialog(media),
     integrations: () => integrations(services),
     questions: answers(),
-    download: download(release),
+    download: renderDownload(release),
     footer: footer(!!release),
     'structured-data': structuredData(release, media),
     'source-button': sourceButton,

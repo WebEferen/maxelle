@@ -10,7 +10,23 @@ const system = /Windows/.test(navigator.userAgent)
     : /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
       ? 'linux'
       : '';
-document.querySelector(`[data-system="${system}"]`)?.setAttribute('data-yours', '');
+const markYours = () =>
+  document.querySelector(`[data-system="${system}"]`)?.setAttribute('data-yours', '');
+markYours();
+
+/** The newest release may be newer than this page. Without an answer the page stays as it is. */
+async function refreshDownloads(): Promise<void> {
+  const response = await fetch('/api/releases');
+  if (response.status !== 200) return;
+  const fresh = document.createElement('template');
+  fresh.innerHTML = await response.text();
+  for (const part of ['p', 'ul.systems']) {
+    const now = fresh.content.querySelector(part);
+    if (now) document.querySelector('#download > ' + part)?.replaceWith(now);
+  }
+  markYours();
+}
+refreshDownloads().catch(() => {});
 
 const film = document.querySelector<HTMLVideoElement>('video#film-video');
 const toggle = document.querySelector<HTMLButtonElement>('#film-toggle');

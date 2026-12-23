@@ -160,6 +160,17 @@ function body(id: string, service: string, now: ConnectProgress | undefined): st
       )
     );
   }
+  if (now.access === 'own-app' && now.known?.id === 'x')
+    return (
+      row(name, host, now.known) +
+      problem +
+      vault(
+        id,
+        secret('clientId', 'Client ID'),
+        'The Client ID of your own X app. It is stored encrypted on this computer and never reaches a model.',
+        tokenGuide(now.known).steps,
+      )
+    );
   if (now.access === 'own-app')
     return (
       row(name, host, now.known) +

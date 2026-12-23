@@ -6,7 +6,10 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "regions": ["fra1"],
-  "rewrites": [{ "source": "/hooks/:box", "destination": "/api/hook?box=:box" }],
+  "rewrites": [
+    { "source": "/hooks/:box", "destination": "/api/hook?box=:box" },
+    { "source": "/changelog", "destination": "/api/releases?view=changelog" }
+  ],
   "functions": {
     "api/computer.ts": { "includeFiles": "computer/**", "maxDuration": 300 },
     "api/models.ts": { "maxDuration": 300, "supportsCancellation": true }

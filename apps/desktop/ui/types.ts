@@ -3,6 +3,7 @@ import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
 import type { Look } from './files.js';
+import type { SocialPost } from '@maxelle/integrations/social-types';
 
 export const routes = [
   'home',
@@ -48,6 +49,8 @@ export interface UIState {
   toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;
   control?: { of(roomId: string): LiveControl | undefined };
   connects?: { of(messageId: string): ConnectProgress | undefined };
+  /** What became of posts on X. */
+  social?: { post(messageId: string): SocialPost | undefined };
   look?(fileId: string): Look | undefined;
   tray?(roomId: string): string;
   hasKey: boolean;

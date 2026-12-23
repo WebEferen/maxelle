@@ -335,3 +335,95 @@
 .act-card .connect-problem {
   padding: 0 14px 12px;
 }
+
+/* A post for X, with what it costs, and the switch that lets an automation post. */
+.x-card .act-text {
+  padding: 12px 14px 0;
+}
+.x-count,
+.x-note {
+  margin: 0;
+  padding: 4px 14px 8px;
+  color: #a9a9a9;
+  font-size: 12.5px;
+}
+.x-count[data-over] {
+  color: #e8a0a0;
+}
+.x-card .plan-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.x-card .plan-foot > span {
+  flex-basis: 100%;
+}
+.x-callback {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.x-callback code {
+  overflow-wrap: anywhere;
+}
+.x-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+.plan-card .x-pictures li {
+  display: grid;
+  gap: 4px;
+  max-width: 120px;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.x-pictures img {
+  width: 96px;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.x-auto {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+.x-auto h3,
+.x-auto p {
+  margin: 0;
+}
+.x-log {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.x-log li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.x-log div {
+  display: grid;
+  min-width: 0;
+}
+.x-log strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.x-log small {
+  color: #a9a9a9;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}

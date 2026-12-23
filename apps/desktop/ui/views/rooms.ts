@@ -402,7 +402,7 @@ export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
 export function thread(
   s: Workspace,
   room: Room,
-  { connects, look, questions, since, codeOn, codeTasks }: UIState,
+  { connects, look, questions, since, codeOn, codeTasks, social }: UIState,
 ) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
@@ -466,7 +466,7 @@ export function thread(
         connectCard(m, connects?.of(m.id)) +
         meetingCard(m) +
         codeCard(s, m, !!codeOn?.()) +
-        actCard(m, questions.get(m.id)) +
+        actCard(m, questions.get(m.id), { post: social?.post(m.id), look }) +
         recallCard(s, m) +
         postCard(s, m, titles) +
         controlCard(s, m) +

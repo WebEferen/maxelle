@@ -4,6 +4,7 @@ import { mediaFiles, renderChangelog, renderLanding, renderPage, siteFiles } fro
 import { threadBox, threadPoints } from './thread.js';
 import { createConnectorRegistry } from '../../packages/integrations/catalog.js';
 import { pages } from './pages.js';
+import { answer } from './api/releases.js';
 import { readReleases } from './releases.js';
 
 const template =
@@ -68,6 +69,24 @@ test('the changelog escapes notes and links only to GitHub', () => {
   assert.match(html, /<li>Add &lt;b&gt;calls&lt;\/b&gt;<\/li>/);
   assert.match(html, /<a href="https:\/\/github\.com\/a\/b">All<\/a>/);
   assert.doesNotMatch(html, /href="javascript/);
+});
+
+test('the newest release reaches a page that was built before it', async () => {
+  const ask = (view: string, load: () => Promise<ReturnType<typeof readReleases>>) =>
+    answer('https://maxelle.ai/api/releases' + view, load);
+  const newest = async () => readReleases([published]);
+  const cards = await ask('', newest);
+  assert.match(cards.headers.get('cache-control')!, /s-maxage=600/);
+  assert.match(await cards.text(), /Version 1\.2\.0.*href="\/download\/mac"/);
+  assert.match(await (await ask('?view=changelog', newest)).text(), /<h2>1\.2\.0<\/h2>/);
+  assert.equal((await ask('', async () => [])).status, 204);
+  assert.equal(
+    (await ask('?view=changelog', async () => [])).headers.get('location'),
+    '/#download',
+  );
+  const failed = await ask('', () => Promise.reject(new Error('limit')));
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers.get('cache-control'), 'no-store');
 });
 
 test('structured data parses and the sitemap lists only pages that exist', () => {

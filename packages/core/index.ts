@@ -33,6 +33,8 @@ export * from './automation-offer.js';
 export * from './connect-offer.js';
 export * from './code-offer.js';
 export * from './act-offer.js';
+export * from './social.js';
+export * from './agent-templates.js';
 export * from './files.js';
 export * from './diff.js';
 export * from './work.js';

@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import {
   mediaFiles,
   renderBilling,
-  renderChangelog,
   renderLanding,
   renderMissing,
   renderPage,
   siteFiles,
+  visits,
   type Service,
 } from '../apps/landing/render.ts';
 import { operator, pages as textPages } from '../apps/landing/pages.ts';
@@ -78,7 +78,6 @@ export async function buildLanding() {
       'index.html': renderLanding(template, media, await services(staged), releases[0]),
       '404.html': renderMissing(),
       'billing.html': renderBilling(),
-      ...(releases.length ? { 'changelog.html': renderChangelog(releases) } : {}),
       ...Object.fromEntries(
         textPages(operator).map((page) => [
           page.path + '.html',
@@ -87,16 +86,12 @@ export async function buildLanding() {
       ),
       ...siteFiles(releases.length > 0, new Date().toISOString().slice(0, 10)),
     };
-    // Vercel serves these two, so they exist only on the site itself.
-    const visits = process.env.VERCEL
-      ? ['insights', 'speed-insights']
-          .map((name) => `<script defer src="/_vercel/${name}/script.js"></script>`)
-          .join('')
-      : '';
     for (const [name, text] of Object.entries(pages))
       await writeFile(
         join(staged, name),
-        name.endsWith('.html') ? text.replace('</head>', visits + '</head>') : text,
+        process.env.VERCEL && name.endsWith('.html')
+          ? text.replace('</head>', visits + '</head>')
+          : text,
       );
     await build({
       entryPoints: [join(landing, 'main.ts')],

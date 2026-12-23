@@ -8,6 +8,7 @@ import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { questionFrom, type ServiceQuestion } from './views/act-card.js';
+import { Social } from './social.js';
 import * as core from '@maxelle/core';
 import {
   native,
@@ -82,6 +83,7 @@ import {
   integrationView,
   connectedProviders,
   loadIntegrations,
+  showPosting,
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
@@ -632,6 +634,19 @@ const connects = new Connects({
   installed: () => void loadIntegrations(integrationContext()).catch(fail),
 });
 ui.connects = connects;
+const social = new Social({
+  native,
+  request: integrationRequest,
+  current: () => store.current,
+  commit,
+  changed: () => {
+    if (ui.page === 'room' || ui.page === 'integrations') render(true);
+  },
+  modal,
+  close,
+});
+ui.social = social;
+showPosting(social);
 const shelf = new FileShelf({
   request: integrationRequest,
   changed: () => render(true),
@@ -1797,6 +1812,7 @@ function openRoom(id: string, messageId = '') {
   const wanted = messageId ? room.messages.findIndex((message) => message.id === messageId) : -1;
   const newest = firstShown(room);
   ui.since?.set(id, wanted < 0 ? newest : Math.min(newest, Math.max(0, wanted - 10)));
+  if (room.messages.some((message) => message.act?.offer.kind === 'x')) void social.load();
   go('room');
 }
 async function startRoom(text = '', respond = false, selected = ui.selected) {
@@ -2056,11 +2072,16 @@ async function requestReply(
     const shared = reader && (await reader.prepare()) ? reader : undefined;
     // Read once: the numbers in it must stay the same while the agent asks for more.
     const shown = editing?.read(core.newId().slice(0, 8));
+    if (unattended) await social.load();
+    const ownPosting = unattended && !!social.onItsOwn(roomId);
     const request = () => ({
       provider,
       model,
       ...(effort ? { effort } : {}),
-      ...(!allowed && !meeting && !carried && searchesWeb(provider) ? { search: true } : {}),
+      // A run that may post by itself reads nothing from the web.
+      ...(!allowed && !meeting && !carried && !ownPosting && searchesWeb(provider)
+        ? { search: true }
+        : {}),
       ...(!allowed && !meeting && carried ? { guarded: arrived ? '' : question } : {}),
       messages: conversationContext(store.current, prompt ? only(room, prompt) : room, agent, {
         ...(heard ? { meeting: heard } : {}),
@@ -2139,7 +2160,8 @@ async function requestReply(
     });
     const linked = core.extractConnect(repeated.text);
     const prepared = core.extractAct(linked.text, acts);
-    const offer = reply.change ?? prepared.act;
+    const made = reply.change ?? prepared.act;
+    const offer = made && (await social.offer(made, roomId));
     const planned = core.extractPlan(prepared.text);
     const noted = core.extractMeeting(planned.text);
     const coded = core.extractCode(noted.text);
@@ -2377,7 +2399,10 @@ async function actAction(action: string, id: string) {
   const { roomId } = ui;
   const act = messageById(id)?.act;
   if (!act) return;
-  if (action === 'act-open') return openLink(act.url ?? '');
+  if (action === 'act-open') return openLink(act.url || social.post(id)?.url || '');
+  if (action === 'act-x-post') return social.publish(roomId, id);
+  if (action === 'act-x-later') return social.later(id);
+  if (action === 'act-x-cancel') return social.cancel(id, roomId);
   if (action === 'act-decline') {
     if (act.state !== 'asked' && act.state !== 'failed') return;
     await commit((s) => core.setAct(s, roomId, id, { state: 'declined', offer: act.offer }));
@@ -2469,6 +2494,9 @@ async function runAutomation(id: string, scheduled: boolean, stay = false) {
         item.browser ? 'browser' : item.web ? 'search' : '',
       );
       failed = ui.errors.has(roomId);
+      if (scheduled && !failed) await social.afterRun(item, roomId).catch(fail);
+      const last = store.current.rooms.find((room) => room.id === roomId)?.messages.at(-1);
+      waits = last?.act?.state === 'asked' && last.act.offer.kind === 'x';
     }
     if (scheduled)
       notice(
@@ -2565,19 +2593,11 @@ async function runBlocks(item: core.Automation, flow: core.Block[], roomId: stri
       marker: () => core.newId().slice(0, 8),
     },
   );
-  await commit((s) => {
-    const id = core.newId();
-    const next = core.addMessage(s, roomId, {
-      id,
-      role: 'assistant',
-      agentId: item.agentId,
-      text: core.runText(report),
-    });
-    if (!change) return next;
+  let offer: core.ActOffer | undefined;
+  if (change) {
     const { connection, serviceName, tool, title, risky, args } = change;
-    return core.setAct(next, roomId, id, {
-      state: 'asked',
-      offer: {
+    offer = await social.offer(
+      {
         kind: 'change',
         service: connection,
         serviceName,
@@ -2587,7 +2607,18 @@ async function runBlocks(item: core.Automation, flow: core.Block[], roomId: stri
         args,
         verbs: ['change'],
       },
+      roomId,
+    );
+  }
+  await commit((s) => {
+    const id = core.newId();
+    const next = core.addMessage(s, roomId, {
+      id,
+      role: 'assistant',
+      agentId: item.agentId,
+      text: core.runText(report),
     });
+    return offer ? core.setAct(next, roomId, id, { state: 'asked', offer }) : next;
   });
   if (ui.roomId === roomId && ui.page === 'room') render();
   return report;
@@ -2734,8 +2765,13 @@ async function automationAction(action: string, id: string) {
   if (action === 'automation-new')
     return modal('New automation', automationForm(store.current, undefined, findIdea(id)));
   if (!item) return;
-  if (action === 'automation-edit')
-    return modal(item.title, automationForm(store.current, item, undefined, cloud.view.device?.id));
+  if (action === 'automation-edit') {
+    await social.load();
+    return modal(
+      item.title,
+      automationForm(store.current, item, undefined, cloud.view.device?.id) + social.section(item),
+    );
+  }
   close();
   if (action === 'automation-run') return runAutomation(id, false);
   if (action === 'automation-move') {
@@ -2747,6 +2783,7 @@ async function automationAction(action: string, id: string) {
   }
   if (action === 'automation-delete') {
     await commit((s) => core.removeAutomation(s, id));
+    await social.removed(id);
     render();
     notice('Automation deleted. Its conversation stays.');
   }
@@ -3116,6 +3153,7 @@ async function handleAction(
   if (action.startsWith('code-offer')) return codeOffer(action, id);
   if (action.startsWith('code-')) return codeTab?.action(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
+  if (action.startsWith('social-')) return social.action(action, id);
   if (action === 'access-allow') {
     if (id !== 'notifications' || (await requestNotifications()) !== 'granted')
       return permissions.allow(id);
@@ -3250,6 +3288,13 @@ async function handleAction(
       break;
     case 'new-agent':
       modal('Create an agent', views.agentForm(modelPanel.field('')));
+      await modelPanel.fill();
+      break;
+    case 'agent-template':
+      modal(
+        'Create an agent',
+        views.agentForm(modelPanel.field(''), undefined, core.agentTemplate(id)),
+      );
       await modelPanel.fill();
       break;
     case 'edit-agent': {
@@ -3589,6 +3634,20 @@ async function handleForm(form: HTMLFormElement) {
   }
   if (form.id === 'cloud-email-form' || form.id === 'cloud-otp-form') return signInSubmit(form);
   if (form.id === 'connect-form') return connects.submit(form);
+  if (form.id === 'social-later-form') {
+    const when = new Date(String(new FormData(form).get('when')));
+    if (!(when.getTime() > Date.now())) throw new Error('Pick a time in the future.');
+    close();
+    return social.publish(ui.roomId, form.dataset.id ?? '', when.toISOString());
+  }
+  if (form.id === 'social-auto-form') {
+    const data = new FormData(form);
+    return social.turnOn(
+      form.dataset.id ?? '',
+      Number(data.get('perDay')),
+      Number(data.get('monthly')),
+    );
+  }
   if (form.id.startsWith('outside-')) return connectOutside(form);
   if (form.id === 'issue-rule-form') return saveIssueRule(form, integrationContext());
   if (form.id.startsWith('integration-')) return integrationSubmit(form, integrationContext());
@@ -4082,6 +4141,12 @@ async function init() {
   checkIssueRule();
   await checkReminders();
   void checkAutomations();
+  if (
+    store.current.rooms.some((room) =>
+      room.messages.some((message) => message.act?.offer.kind === 'x'),
+    )
+  )
+    void social.load();
   scheduleAssistant(0);
   setInterval(() => {
     const now = new Date();
@@ -4091,6 +4156,7 @@ async function init() {
     checkReminders();
     checkIssueRule();
     void checkAutomations();
+    social.poll();
     scheduleAssistant(0);
   }, 30000);
 }

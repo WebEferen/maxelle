@@ -22,6 +22,7 @@ function outcome({ state, verb, error, offer }: MessageAct): string {
   if (state === 'failed')
     return `${error ?? 'It did not work.'} Check in ${offer.serviceName}, then try again on your computer.`;
   if (verb === 'change') return 'Done.';
+  if (verb === 'x-post') return 'Approved on your computer.';
   if (verb === 'event') return 'Added to your calendar.';
   return verb === 'mail-send' ? 'Sent.' : 'Saved as a draft.';
 }
@@ -41,12 +42,21 @@ function Detail({ label, value }: { label: string; value: string }) {
 /** A mail or an event an agent prepared, to read. The answer is given on the computer. */
 export function ActCard({ act }: { act: MessageAct }) {
   const { offer } = act;
-  const title = offer.kind === 'mail' ? (offer.replyTo ? 'Answer' : 'Mail') : offer.title;
+  const title =
+    offer.kind === 'mail'
+      ? offer.replyTo
+        ? 'Answer'
+        : 'Mail'
+      : offer.kind === 'x'
+        ? { post: 'Post on X', reply: 'Reply on X', delete: 'Delete a post on X' }[offer.action]
+        : offer.title;
   return (
     <Card>
       <View style={styles.head}>
         <Icon
-          name={({ mail: 'mail', event: 'calendar', change: 'edit' } as const)[offer.kind]}
+          name={
+            ({ mail: 'mail', event: 'calendar', change: 'edit', x: 'edit' } as const)[offer.kind]
+          }
           size={19}
         />
         <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
@@ -61,6 +71,13 @@ export function ActCard({ act }: { act: MessageAct }) {
           <Detail label="Subject" value={offer.subject || 'No subject'} />
           <T selectable style={styles.text}>
             {offer.body}
+          </T>
+        </>
+      ) : offer.kind === 'x' ? (
+        <>
+          <Detail label="From" value={'@' + offer.account} />
+          <T selectable style={styles.text}>
+            {offer.parts.join('\n\n')}
           </T>
         </>
       ) : offer.kind === 'change' ? (

@@ -18,6 +18,8 @@ import {
   toggle,
 } from '@maxelle/design-system';
 import type { IntegrationContext } from './types.js';
+import type { Social } from './social.js';
+import { postLog } from './views/social.js';
 import {
   confirmRemoval,
   decodeCatalog,
@@ -130,6 +132,12 @@ let signing = 0;
 const toolsById = new Map<string, ReadTool[]>();
 const checks = new Map<string, Check>();
 const inFlight = new Map<string, Promise<Check>>();
+
+let posting: Social | undefined;
+/** The X window shows its callback address and what was posted. */
+export const showPosting = (social: Social): void => {
+  posting = social;
+};
 
 const button = (cmd: string, label: string, id = '', css = 'soft', disabled = false) =>
   action('integration-' + cmd, label, { id, className: css, disabled });
@@ -441,6 +449,16 @@ function connectorPart(service: Service, part: Part): string {
     return `<form class="stack" id="integration-${kind}" data-id="${e(id)}">${name ? `<input type="hidden" name="name" value="${e(name)}">` : ''}${passwordField(true, guide)}<p class="integration-field-help">Stored encrypted on this computer. It never reaches a model.</p><details class="connector-guide"><summary>Where do I get this?</summary>${steps(guide.steps)}</details>${controlButton({ type: 'submit', variant: 'primary', label, className: 'primary', disabled: off })}</form>`;
   };
   const signIn = (id: string) => {
+    if (entry?.id === 'x') {
+      const address = posting?.view?.callback || 'http://127.0.0.1:47831/oauth/callback';
+      return `<form class="stack" id="integration-own-app" data-id="${e(id)}"><div class="x-callback"><strong>Callback address</strong><code>${e(address)}</code>${posting?.view ? action('social-copy', 'Copy address', { className: 'soft' }) : ''}</div>${field(
+        'Client ID',
+        controlInput({
+          name: 'clientId',
+          attrs: { required: true, maxlength: 200, autocomplete: 'off', spellcheck: 'false' },
+        }),
+      )}<p class="integration-field-help">Your own X app, so you pay X for your own use and set the limit there. There is no client secret.</p><details class="connector-guide" open><summary>What to set up at X</summary>${steps(tokenGuide(entry).steps)}</details><p class="small muted">Maxelle asks to read and write posts, upload pictures and stay signed in.</p>${connect('Sign in')}</form>`;
+    }
     if (entry?.access === 'own-app') {
       const guide = tokenGuide(entry);
       return `<form class="stack" id="integration-own-app" data-id="${e(id)}">${(
@@ -497,7 +515,7 @@ function connectorPart(service: Service, part: Part): string {
           ? ''
           : button('test', 'Test connection', record.id, 'primary', off) +
             button('tools', 'Browse tools', record.id, 'soft', off)) +
-        (entry?.category === 'mac' || record.provider === 'local'
+        (entry?.category === 'mac' || record.provider === 'local' || entry?.id === 'x'
           ? ''
           : button('edit', 'Settings', record.id, 'soft', off))
       : '';
@@ -509,6 +527,12 @@ function connectorPart(service: Service, part: Part): string {
         : part.role === 'tools'
           ? `<code>${e(displayUrl(record.url) || 'On this Mac')}</code>`
           : hookAddress(record)) +
+      (entry?.id === 'x' && posting?.view?.posts.length
+        ? `<h3>Posts</h3>${postLog(posting.view.posts)}`
+        : '') +
+      (entry?.id === 'producthunt'
+        ? '<p class="small muted">Maxelle only reads here. A launch is submitted on producthunt.com.</p>'
+        : '') +
       `<div class="integration-detail-actions">${actions}${button('remove', 'Remove', record.id, 'text-button', off)}</div>`,
   );
 }
@@ -788,7 +812,10 @@ export async function integrationAction(
     return ctx.modal('Delivery', deliveryDialog(state, item, source, formatTime));
   }
   if (actionName === 'integration-hook') return openWebhook(ctx, id);
-  if (actionName === 'integration-open') return openConnector(ctx, id);
+  if (actionName === 'integration-open') {
+    if (keyOfProvider('x') === id) await posting?.load();
+    return openConnector(ctx, id);
+  }
   requireReady(ctx);
   if (actionName === 'integration-custom') return openCustom(ctx);
   if (actionName === 'integration-install') {

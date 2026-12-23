@@ -52,6 +52,8 @@ import microsoftLearn from './microsoft-learn.js';
 import jira from './jira.js';
 import linear from './linear.js';
 import githubWebhook from './github-webhook.js';
+import x from './x.js';
+import producthunt from './producthunt.js';
 
 /** Every integration in the catalogue, in the order people see it. A new one adds its file and a line here. */
 export const connectors: readonly ConnectorDefinition[] = [
@@ -81,6 +83,8 @@ export const connectors: readonly ConnectorDefinition[] = [
   intercom,
   attio,
   instantly,
+  x,
+  producthunt,
   zapier,
   typeform,
   tally,

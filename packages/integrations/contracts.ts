@@ -131,6 +131,8 @@ export interface McpDefinition extends ManifestMetadata {
   category?: Category;
   /** An app on this Mac, read by a script. It has no address. */
   app?: AppleApp;
+  /** Answered by the runtime itself, over the service's web API. */
+  builtin?: true;
   /** What to ask for when signing in. */
   scope?: string;
   /** What a person can approve here. Each becomes one call that agents cannot make by themselves. */
