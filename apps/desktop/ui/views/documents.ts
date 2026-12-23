@@ -211,7 +211,19 @@ export function documentsView(
         : native
           ? emptyDocuments(choices())
           : '<p class="empty">Open the desktop app to write documents.</p>'
-  }</section>`;
+  }${trash(state, now)}</section>`;
+}
+
+function trash(state: Workspace, now: Date): string {
+  const entries = [...(state.deletedDocuments ?? [])].sort((a, b) =>
+    b.until.localeCompare(a.until),
+  );
+  if (!entries.length) return '';
+  const rows = entries.map(({ document: { id, title }, until }) => {
+    const days = Math.max(1, Math.ceil((Date.parse(until) - now.getTime()) / 86_400_000));
+    return `<li data-key="trash:${e(id)}"><span><strong>${e(title)}</strong><small>Goes for good in ${days} ${days === 1 ? 'day' : 'days'}</small></span><div>${btn('document-recover', 'Restore', { id, className: '', variant: 'ghost' })}${btn('document-purge', 'Delete for good', { id, className: '', variant: 'ghost' })}</div></li>`;
+  });
+  return `<section class="doc-trash" aria-labelledby="doc-trash-title"><h2 id="doc-trash-title">Recently deleted</h2><ul class="doc-versions">${rows.join('')}</ul></section>`;
 }
 
 const tool = (id: Tool, label: string, content: string) =>

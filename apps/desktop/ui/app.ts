@@ -912,31 +912,38 @@ async function documentAction(action: string, id: string): Promise<unknown> {
     const room = after.rooms.find((entry) => entry.id === roomId);
     const returns = core.ofDocument(store.current, roomId) && !core.ofDocument(after, roomId);
     const fate = !returns
-      ? ' The conversation stays.'
+      ? ''
       : room?.messages.length
         ? ' Its conversation moves to Conversations.'
         : '';
     return modal(
       'Delete this document?',
-      `<p>“${e(title)}” and its versions go away for good.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
+      `<p>“${e(title)}” and its versions move to Recently deleted and go for good after ${core.recentlyDeletedDays} days. If it is synced, your other devices do the same.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
     );
   }
   if (action === 'document-delete-yes') {
     if ([...edits.values()].some((session) => session.id === id))
       throw new Error('An agent is writing in this document. Wait until it is done.');
     await desk.forget(id);
-    if (documentById(id).anonymised) await anonymiser.forget(id);
-    const { roomId } = documentById(id);
-    // An empty conversation nobody ever saw goes with its document.
-    const unused =
-      core.ofDocument(store.current, roomId) &&
-      !store.current.rooms.find((room) => room.id === roomId)?.messages.length;
-    await dropFiles(() =>
-      commit((s) => {
-        const next = core.deleteDocument(s, id);
-        return unused && !core.documentOfRoom(next, roomId) ? core.deleteRoom(next, roomId) : next;
-      }),
+    await commit((s) => core.trashDocument(s, id));
+    close();
+    return render();
+  }
+  if (action === 'document-recover') {
+    await commit((s) => core.restoreDocument(s, id));
+    render();
+    return notice('The document is back.');
+  }
+  if (action === 'document-purge') {
+    const found = store.current.deletedDocuments?.find((entry) => entry.document.id === id);
+    if (!found) return;
+    return modal(
+      'Delete for good?',
+      `<p>“${e(found.document.title)}” and its versions go away for good.</p><div class="actions">${btn('close', 'Cancel')}${btn('document-purge-yes', 'Delete for good', { id, className: 'primary' })}</div>`,
     );
+  }
+  if (action === 'document-purge-yes') {
+    await purgeDocuments(id);
     close();
     return render();
   }
@@ -1019,6 +1026,13 @@ async function dropFiles(work: () => Promise<void>) {
   const before = store.current;
   await work();
   shelf.remove(core.droppedFiles(before, store.current));
+}
+/** Recently deleted documents that waited long enough, or the one given, go with their files. */
+async function purgeDocuments(id?: string) {
+  const { purged } = core.purgeDocuments(store.current, { id });
+  if (!purged.length) return;
+  for (const paper of purged) if (paper.anonymised) await anonymiser.forget(paper.id);
+  await dropFiles(() => commit((s) => core.purgeDocuments(s, { id }).state));
 }
 /** Makes the files an agent wrote. The reply is kept even when one of them fails. */
 async function makeFiles(
@@ -4079,6 +4093,7 @@ async function init() {
       .resumeAfterLoad()
       .then(() => meetings.forgetOrphans())
       .catch(fail);
+  if (native) await purgeDocuments().catch(fail);
   checkIssueRule();
   await checkReminders();
   void checkAutomations();
@@ -4090,6 +4105,7 @@ async function init() {
       ?.style.setProperty('--now', String(now.getHours() * 60 + now.getMinutes()));
     checkReminders();
     checkIssueRule();
+    if (native) void purgeDocuments().catch(fail);
     void checkAutomations();
     scheduleAssistant(0);
   }, 30000);

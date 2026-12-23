@@ -513,6 +513,17 @@ body[data-print-view] .paper {
 .doc-versions small {
   color: #b4b4b4;
 }
+.doc-trash {
+  margin-top: 40px;
+}
+.doc-trash h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.doc-trash li {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 #document-pane header {
   flex-wrap: wrap;
   justify-content: flex-end;

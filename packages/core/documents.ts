@@ -1,5 +1,6 @@
 import { decodeFile, fileKind, type MessageFile } from './files.js';
 import { meetingOfRoom } from './meetings.js';
+import { deleteRoom } from './threads.js';
 import type { Room, Workspace } from './types.js';
 
 export interface DocumentVersion {
@@ -24,9 +25,25 @@ export interface WorkDocument {
   images?: string[];
   /** Files of the last export. */
   exports?: string[];
+  /** The document this anonymised copy was made from. Empty when that one is on another device. */
+  source?: string;
+  /** Why it never leaves this computer, or `shared` when the person said an unsure one may. */
+  stays?: 'chosen' | 'original' | 'real' | 'shared';
+}
+export interface DeletedDocument {
+  document: WorkDocument;
+  /** When it goes for good, with its files. */
+  until: string;
+}
+/** What the person did to documents that the next sync has to be told. */
+export interface DocumentActs {
+  deleted: string[];
+  edited: string[];
 }
 
 export const documentLimits = { documents: 200, versions: 20, title: 120, images: 200 } as const;
+export const recentlyDeletedDays = 30;
+const actsKept = 1000;
 /** Saves of the person this close together are one version. Each change of an agent is its own. */
 const sameSitting = 10 * 60_000;
 
@@ -87,7 +104,7 @@ export function saveVersion(
   /** Going back to an older version must not swallow the newest one. */
   apart = false,
 ): Workspace {
-  return change(state, id, (document) => {
+  return change(named(state, { edited: id }), id, (document) => {
     const last = newestVersion(document);
     const together =
       !apart &&
@@ -121,8 +138,47 @@ export const setDocumentAccess = (
     ...(access ? { access } : {}),
   }));
 
-export const markAnonymised = (state: Workspace, id: string): Workspace =>
-  change(state, id, (document) => ({ ...document, anonymised: true }));
+export const markAnonymised = (state: Workspace, id: string, source?: string): Workspace =>
+  change(state, id, (document) => ({
+    ...document,
+    anonymised: true,
+    ...(source === undefined ? {} : { source }),
+  }));
+
+export const setStays = (state: Workspace, id: string, stays: WorkDocument['stays']): Workspace =>
+  change(state, id, ({ stays: _, ...document }) => ({
+    ...document,
+    ...(stays ? { stays } : {}),
+  }));
+
+const copyTitle = (title: string) => title.replace(/ \((hidden|real data)\)/g, '');
+
+/**
+ * Why a document stays on this computer. `unsure` is for one that may be the original of a copy
+ * made before the app remembered which document that was.
+ */
+export function staysBecause(
+  state: Workspace,
+  document: WorkDocument,
+): 'chosen' | 'original' | 'real' | 'unsure' | undefined {
+  const all = [
+    ...(state.documents ?? []),
+    ...(state.deletedDocuments ?? []).map((entry) => entry.document),
+  ];
+  if (document.stays === 'real' || document.title.includes('(real data)')) return 'real';
+  if (document.stays === 'original' || all.some(({ source }) => source === document.id))
+    return 'original';
+  if (document.stays) return document.stays === 'shared' ? undefined : document.stays;
+  if (document.anonymised) return undefined;
+  const unlinked = all.filter((copy) => copy.anonymised && copy.source === undefined);
+  const guessed = unlinked.some((copy) => {
+    const older = all.filter((other) => !other.anonymised && other.createdAt <= copy.createdAt);
+    const titled = older.filter((other) => other.title === copyTitle(copy.title));
+    // The title was replaced or renamed, so any older one could be the original.
+    return (titled.length ? titled : older).includes(document);
+  });
+  return guessed ? 'unsure' : undefined;
+}
 
 export function addImage(state: Workspace, id: string, fileId: string): Workspace {
   return change(state, id, (document) => {
@@ -144,6 +200,81 @@ export const deleteDocument = (state: Workspace, id: string): Workspace => ({
   documents: (state.documents ?? []).filter((document) => document.id !== id),
 });
 
+function named(state: Workspace, act: { deleted?: string; edited?: string }): Workspace {
+  const { deleted = [], edited = [] } = state.documentSync ?? {};
+  const id = act.deleted ?? act.edited!;
+  const without = (list: string[]) => list.filter((entry) => entry !== id);
+  return {
+    ...state,
+    documentSync: {
+      deleted: act.deleted ? [...without(deleted), id].slice(-actsKept) : without(deleted),
+      edited: act.edited ? [...without(edited), id].slice(-actsKept) : without(edited),
+    },
+  };
+}
+
+export const deletedUntil = (now = new Date()): string =>
+  new Date(now.getTime() + recentlyDeletedDays * 24 * 60 * 60_000).toISOString();
+
+/** Moves a document to Recently deleted. `mine` is false for a deletion made on another device. */
+export function trashDocument(
+  state: Workspace,
+  id: string,
+  { until = deletedUntil(), mine = true }: { until?: string; mine?: boolean } = {},
+): Workspace {
+  const document = state.documents?.find((entry) => entry.id === id);
+  if (!document) return state;
+  const next = {
+    ...deleteDocument(state, id),
+    deletedDocuments: [
+      ...(state.deletedDocuments ?? []).filter((entry) => entry.document.id !== id),
+      { document, until },
+    ],
+  };
+  return mine ? named(next, { deleted: id }) : next;
+}
+
+const untrashed = (state: Workspace, id: string): Workspace => ({
+  ...state,
+  deletedDocuments: (state.deletedDocuments ?? []).filter((entry) => entry.document.id !== id),
+});
+
+/** The person brings it back, which the sync is told, so it is not taken for an old copy. */
+export function restoreDocument(state: Workspace, id: string): Workspace {
+  const found = state.deletedDocuments?.find((entry) => entry.document.id === id);
+  if (!found) return state;
+  const documents = state.documents ?? [];
+  if (documents.length >= documentLimits.documents)
+    throw new Error(`Maxelle keeps up to ${documentLimits.documents} documents. Delete one first.`);
+  return named(untrashed({ ...state, documents: [...documents, found.document] }, id), {
+    edited: id,
+  });
+}
+
+/** Drops what has waited long enough, or one the person removes for good. */
+export function purgeDocuments(
+  state: Workspace,
+  { id, now = new Date() }: { id?: string | undefined; now?: Date } = {},
+): { state: Workspace; purged: WorkDocument[] } {
+  const gone = (state.deletedDocuments ?? []).filter((entry) =>
+    id === undefined ? Date.parse(entry.until) <= now.getTime() : entry.document.id === id,
+  );
+  let next = state;
+  for (const { document } of gone) {
+    const { roomId } = document;
+    // An empty conversation nobody ever saw goes with its document.
+    const room = next.rooms.find((entry) => entry.id === roomId);
+    const unused = !!room && !room.messages.length && ofDocument(next, roomId);
+    next = untrashed(next, document.id);
+    const still = [
+      ...(next.documents ?? []),
+      ...(next.deletedDocuments ?? []).map((entry) => entry.document),
+    ].some((other) => other.roomId === roomId);
+    if (unused && !still) next = deleteRoom(next, roomId);
+  }
+  return { state: next, purged: gone.map((entry) => entry.document) };
+}
+
 /** The document a file in a conversation became. */
 export const documentOfFile = (state: Workspace, fileId: string): WorkDocument | undefined =>
   state.documents?.find(({ versions }) => versions.some(({ file }) => file.id === fileId));
@@ -164,7 +295,10 @@ export const documentOfRoom = (state: Workspace, roomId: string): WorkDocument |
  * document was written or opened stays an ordinary conversation, and so does a meeting.
  */
 export function ofDocument(state: Workspace, roomId: string): boolean {
-  const own = state.documents?.filter((document) => document.roomId === roomId) ?? [];
+  const own = [
+    ...(state.documents ?? []),
+    ...(state.deletedDocuments ?? []).map((entry) => entry.document),
+  ].filter((document) => document.roomId === roomId);
   if (!own.length || meetingOfRoom(state, roomId)) return false;
   const messages = state.rooms.find((room) => room.id === roomId)?.messages ?? [];
   const attached = new Set(messages.flatMap(({ files = [] }) => files.map((file) => file.id)));
@@ -173,7 +307,9 @@ export function ofDocument(state: Workspace, roomId: string): boolean {
 
 /** The conversations that lists of conversations show. */
 export const listedRooms = (state: Workspace): Room[] =>
-  state.documents?.length ? state.rooms.filter((room) => !ofDocument(state, room.id)) : state.rooms;
+  state.documents?.length || state.deletedDocuments?.length
+    ? state.rooms.filter((room) => !ofDocument(state, room.id))
+    : state.rooms;
 
 /** What an agent can write that opens in an editor. Tables stay files until somebody opens them. */
 const written: readonly (string | undefined)[] = ['docx', 'md', 'html', 'maxslides', 'maxcanvas'];
@@ -211,6 +347,7 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
     if (typeof entry !== 'object' || entry === null) return [];
     const { id, title, roomId, createdAt, versions, access, anonymised, images, exports } =
       entry as Record<string, unknown>;
+    const { source, stays } = entry as Record<string, unknown>;
     const files = (value: unknown) =>
       Array.isArray(value) ? [...new Set(value.filter(isId))].slice(0, documentLimits.images) : [];
     if (!isId(id) || seen.has(id) || !text(title, documentLimits.title) || !isTime(createdAt))
@@ -240,9 +377,42 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
         versions: kept,
         ...(readers ? { access: readers } : {}),
         ...(anonymised === true ? { anonymised } : {}),
+        ...(source === '' || isId(source) ? { source } : {}),
+        // Anything unclear stays here.
+        ...(stays === undefined
+          ? {}
+          : {
+              stays:
+                stays === 'original' || stays === 'real' || stays === 'shared' ? stays : 'chosen',
+            }),
         ...(files(images).length ? { images: files(images) } : {}),
         ...(files(exports).length ? { exports: files(exports) } : {}),
       },
     ];
   });
+}
+
+export function decodeDeletedDocuments(value: unknown): DeletedDocument[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown): DeletedDocument[] => {
+    const { document, until } = (entry ?? {}) as Record<string, unknown>;
+    const [known] = decodeDocuments([document]);
+    if (!known) return [];
+    // A date that cannot be read starts the 30 days again, so nothing goes early.
+    const readable = typeof until === 'string' && !Number.isNaN(Date.parse(until));
+    return [{ document: known, until: readable ? until : deletedUntil() }];
+  });
+}
+
+export function decodeDocumentActs(value: unknown): DocumentActs {
+  const { deleted, edited } = (value ?? {}) as Record<string, unknown>;
+  const ids = (list: unknown) =>
+    Array.isArray(list)
+      ? list
+          .filter(
+            (id): id is string => typeof id === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(id),
+          )
+          .slice(-actsKept)
+      : [];
+  return { deleted: ids(deleted), edited: ids(edited) };
 }
