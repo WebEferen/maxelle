@@ -9,6 +9,7 @@ import {
 import type { ReceivedEvent, RuleSource } from '@maxelle/core/rules';
 import type { Workspace } from '@maxelle/core';
 import type { IntegrationContext } from './types.js';
+import { showWebhooks } from './integrations.js';
 import { integrationRequest } from '@maxelle/desktop-platform';
 import { action, escapeText, selectField } from '@maxelle/design-system';
 
@@ -86,10 +87,11 @@ async function editRule(ctx: IntegrationContext) {
   if (!document.getElementById('issue-rule-loading') || !document.querySelector('dialog[open]'))
     return;
   if (!installed.length) {
+    showWebhooks();
     ctx.modal(
       'New GitHub issues',
       '<p>Install a GitHub webhook and subscribe it to Issues events in your repository.</p>' +
-        action('go', 'Open Integrations', { id: 'integrations', className: 'primary' }),
+        action('go', 'Open Webhooks', { id: 'integrations', className: 'primary' }),
     );
     return;
   }
@@ -147,6 +149,7 @@ export async function ruleAction(name: string, id: string, ctx: IntegrationConte
   if (name === 'rule-evidence') {
     const evidence = evidenceForTask(ctx.getState(), id);
     if (!evidence) return;
+    showWebhooks();
     await ctx.go('integrations');
     const rows = document.querySelectorAll<HTMLElement>('[data-delivery-id]');
     const row = Array.from(rows).find(
