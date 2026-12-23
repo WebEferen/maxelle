@@ -736,7 +736,7 @@ function render(background = false) {
       device: cloud.view.device?.id,
       plan: cloud.view.plan,
     });
-  else if (ui.page === 'integrations') body = integrationView();
+  else if (ui.page === 'integrations') body = integrationView(store.current);
   else if (ui.page === 'activity') body = activityView(store.current, assistant);
   else if (ui.page === 'memory') body = memoryView(store.current);
   else if (ui.page === 'log') body = auditView(store.current);

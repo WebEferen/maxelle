@@ -358,27 +358,6 @@
   color: var(--muted);
   font-size: 13px;
 }
-.integration-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.integration-row .integration-mark {
-  width: 33px;
-  height: 33px;
-  border-radius: 10px;
-}
-.integration-row .integration-mark svg {
-  width: 17px;
-  height: 17px;
-}
-.integration-row .row-body {
-  flex: 1;
-}
-.integration-row .row-body small {
-  overflow-wrap: anywhere;
-  text-align: left;
-}
 .integration-result {
   max-height: 16rem;
   overflow: auto;
@@ -441,4 +420,94 @@
 }
 .connector .mark-letter {
   font-size: 24px;
+}
+
+/* Webhooks */
+.integrations-page .segmented-control {
+  margin: 16px 0 14px;
+}
+.hook-list {
+  margin: 8px -12px 0;
+  padding: 0;
+  list-style: none;
+}
+.hook-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 12px;
+  border-radius: 14px;
+}
+.hook-row:hover,
+.hook-row:focus-within,
+.hook-event:hover {
+  background: #ffffff0b;
+}
+.hook-open,
+.hook-event {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  text-align: left;
+}
+.hook-open .studio-face {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.hook-mark {
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: #ffffff0f;
+}
+.hook-copy {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hook-copy strong {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.hook-copy > span:not(.connector-state),
+.hook-outcome {
+  color: #a9a9a9;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.hook-outcome {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  max-width: 45%;
+}
+.hook-outcome .studio-face {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.hook-add {
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .hook-event {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .hook-copy {
+    flex-basis: 100%;
+  }
+  .hook-outcome {
+    max-width: none;
+  }
 }

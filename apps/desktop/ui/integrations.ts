@@ -1,4 +1,5 @@
 import { integrationRequest, native } from '@maxelle/desktop-platform';
+import type { Workspace } from '@maxelle/core';
 import {
   isObject,
   type ConnectorCatalogEntry,
@@ -40,6 +41,7 @@ import {
   type Service,
 } from './integration-catalog.js';
 import { describeParameters, renderResult } from './integration-results.js';
+import { deliveries, deliveryDialog, webhooksView } from './views/webhooks.js';
 import { linkService, stopped } from './link-service.js';
 import type { ChatConnector } from './slash-text.js';
 import { toolIdeas } from './automation-ideas.js';
@@ -119,6 +121,11 @@ let inboxProblem = false;
 let generation = 0;
 const pending = new Set<string>();
 let query = '';
+let tab: 'connectors' | 'webhooks' = 'connectors';
+/** The next look at this page starts with the webhooks. */
+export const showWebhooks = (): void => {
+  tab = 'webhooks';
+};
 let signing = 0;
 const toolsById = new Map<string, ReadTool[]>();
 const checks = new Map<string, Check>();
@@ -262,13 +269,6 @@ function connectorTile(service: Service) {
 const customTile = () =>
   `<li><button type="button" class="connector connector-new" data-action="integration-custom" data-id="" aria-haspopup="dialog"${status === 'ready' ? '' : ' disabled'}><span class="integration-mark" aria-hidden="true">${icon('plus')}</span><strong>Custom</strong><span class="connector-state">Any MCP server</span></button></li>`;
 
-function inboxView() {
-  if (inboxProblem) return '<p class="integration-empty">The event inbox could not be loaded.</p>';
-  if (!events.length)
-    return '<p class="integration-empty">Incoming webhook deliveries will appear here.</p>';
-  return `<ul class="list">${events.map((item) => `<li class="row integration-row" tabindex="-1" data-delivery-id="${e(item.id)}" data-motion="delivery:${e(item.id)}">${icon('bell')}<div class="row-body"><strong>${e(item.summary || item.type)}</strong><small>${e([item.repository, formatTime(item.receivedAt)].filter(Boolean).join(' · '))}</small></div></li>`).join('')}</ul>`;
-}
-
 const groupOf = {
   mac: 'On this Mac',
   everyday: 'Everyday',
@@ -292,7 +292,28 @@ export function filterIntegrations(root: ParentNode, typed = query): void {
   }
 }
 
-export function integrationView() {
+const tabs = () =>
+  `<div class="segmented-control" role="group" aria-label="Integrations view">${(
+    [
+      ['connectors', 'Connectors'],
+      ['webhooks', 'Webhooks'],
+    ] as const
+  )
+    .map(([id, label]) =>
+      controlButton({
+        label,
+        variant: 'ghost',
+        attrs: { 'data-action': 'integration-tab', 'data-id': id, 'aria-pressed': tab === id },
+      }),
+    )
+    .join('')}</div>`;
+
+const only = (role: Part['role']) =>
+  services(catalog, installed)
+    .map((service) => ({ ...service, parts: service.parts.filter((part) => part.role === role) }))
+    .filter((service) => service.parts.length);
+
+export function integrationView(state: Workspace) {
   const alerts =
     status === 'preview'
       ? '<p class="notice">Open the desktop app to install integrations and receive events.</p>'
@@ -301,8 +322,25 @@ export function integrationView() {
         : status === 'loading'
           ? '<p class="integration-loading" role="status">Loading integrations…</p>'
           : '';
+  const page = (body: string) =>
+    `<section class="page integrations-page">${titleBlock('Integrations')}${tabs()}${body}</section>`;
+  if (tab === 'webhooks')
+    return page(
+      `<p class="page-lead">Other services tell Maxelle when something changes. Here you see what came in and what an agent did with it.</p>${alerts}${
+        status === 'ready'
+          ? webhooksView(
+              state,
+              only('events').flatMap(({ parts }) =>
+                parts.map((part) => ({ part, state: stateOf(part) })),
+              ),
+              events,
+              { time: formatTime, failed: inboxProblem },
+            )
+          : ''
+      }`,
+    );
   const groups = new Map<string, Service[]>(groupNames.map((name) => [name, []]));
-  for (const service of services(catalog, installed))
+  for (const service of only('tools'))
     groups
       .get(
         service.parts.some((part) => part.record)
@@ -310,7 +348,7 @@ export function integrationView() {
           : groupOf[service.parts[0].entry?.category ?? 'work'],
       )
       ?.push(service);
-  return `<section class="page integrations-page">${titleBlock('Integrations')}
+  return page(`
     <p class="page-lead">Pick a service to connect it, or ask an agent to do it in a conversation.</p>${alerts}
     <label class="connector-search"><input id="integration-search" type="search" autocomplete="off" placeholder="Find a service" aria-label="Find a service" value="${e(query)}"></label>
     ${[...groups]
@@ -320,13 +358,7 @@ export function integrationView() {
           `<section class="connector-group"><h2>${name}</h2><ul class="connectors">${list.map(connectorTile).join('')}</ul></section>`,
       )
       .join('')}
-    <section class="connector-group" data-always><h2>Your own</h2><ul class="connectors">${customTile()}</ul></section>
-    ${
-      status === 'ready'
-        ? `<section class="integration-section" id="event-inbox" tabindex="-1"><div class="integration-section-head"><h2>Event inbox</h2>${button('reload', 'Refresh', '', 'integration-refresh')}</div>${inboxView()}</section>`
-        : ''
-    }
-  </section>`;
+    <section class="connector-group" data-always><h2>Your own</h2><ul class="connectors">${customTile()}</ul></section>`);
 }
 
 function requireReady(ctx: IntegrationContext) {
@@ -487,6 +519,19 @@ function openConnector(ctx: IntegrationContext, key: string) {
   ctx.modal(
     service.name,
     `<div class="connector-window"><div class="connector-intro">${mark(service)}<p>${e(service.description)}</p></div>${ctx.native ? '' : '<p class="notice">Open the desktop app to install this.</p>'}${service.parts.map((part) => connectorPart(service, part)).join('')}${connectorIdeas(service)}</div>`,
+  );
+}
+
+/** One webhook, by its record or by its place in the catalog. */
+function openWebhook(ctx: IntegrationContext, id: string) {
+  const service = only('events').find(({ parts }) =>
+    parts.some((part) => part.record?.id === id || part.entry?.id === id),
+  );
+  const part = service?.parts[0];
+  if (!service || !part) throw new Error('This webhook is no longer available.');
+  ctx.modal(
+    part.record?.name ?? part.entry?.name ?? service.name,
+    `<div class="connector-window">${connectorPart(service, part)}${part.record ? '' : `<p class="small muted">${e(part.entry?.description)}</p>`}</div>`,
   );
 }
 
@@ -704,6 +749,19 @@ export async function integrationAction(
     }
     return;
   }
+  if (actionName === 'integration-tab') {
+    tab = id === 'webhooks' ? 'webhooks' : 'connectors';
+    ctx.render();
+    return;
+  }
+  if (actionName === 'integration-event') {
+    const state = ctx.getState();
+    const item = deliveries(state, events).find((entry) => entry.id === id);
+    if (!item) throw new Error('This delivery is no longer here.');
+    const source = findRecord(item.sourceId)?.name ?? 'Removed webhook';
+    return ctx.modal('Delivery', deliveryDialog(state, item, source, formatTime));
+  }
+  if (actionName === 'integration-hook') return openWebhook(ctx, id);
   if (actionName === 'integration-open') return openConnector(ctx, id);
   requireReady(ctx);
   if (actionName === 'integration-custom') return openCustom(ctx);
