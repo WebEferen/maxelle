@@ -1,6 +1,9 @@
 /** A page as SVG, used by the editor, the cards and the exports alike. */
-import { resolveColor, type FontName, type Item, type Page, type ThemeName } from './scene.js';
-import { bulletIndent, textPadding, wrapText, type Measure } from './scene-text.js';
+import { dataParts } from './scene-data.js';
+import { imageFrame } from './scene-image.js';
+import { resolveColor } from './scene.js';
+import type { Box, FontName, Item, Page, ThemeName } from './scene.js';
+import { bulletIndent, linesHeight, textPadding, wrapText, type Measure } from './scene-text.js';
 
 export interface FontFace {
   /** The name the app loads the files under. */
@@ -51,19 +54,41 @@ export interface SvgOptions {
   measure: Measure;
   /** Data URLs of the images, by file id. */
   images?: ReadonlyMap<string, string>;
+  /** Links that can be followed, for files that leave the app. */
+  links?: boolean;
+  /** Tells apart the clips of drawings that share a document. */
+  ids?: string;
 }
 
 /** What an item draws, with its own left top corner at zero. */
-export function itemBody(item: Item, { theme, measure, images }: SvgOptions): string {
+export function itemBody(item: Item, options: SvgOptions): string {
+  const { theme, measure, images, links, ids } = options;
   const color = (value: string) => resolveColor(value, theme);
   const { width: w, height: h } = item;
+  if (item.type === 'table' || item.type === 'chart')
+    return dataParts(item, measure)
+      .map(
+        (part) =>
+          `<g transform="${itemTransform(part)}"${part.opacity === undefined ? '' : ` opacity="${n(part.opacity)}"`}>${itemBody(part, options)}</g>`,
+      )
+      .join('');
   if (item.type === 'image') {
     const data = images?.get(item.file);
-    return data
-      ? `<image href="${xml(data)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="none"/>`
-      : `<rect width="${n(w)}" height="${n(h)}" fill="#808080" fill-opacity="0.22"/>` +
-          `<path d="M${n(w * 0.3)} ${n(h * 0.65)}L${n(w * 0.45)} ${n(h * 0.45)}L${n(w * 0.55)} ${n(h * 0.55)}L${n(w * 0.62)} ${n(h * 0.48)}L${n(w * 0.72)} ${n(h * 0.65)}Z" fill="#808080" fill-opacity="0.6"/>`;
+    const { visible, source } = imageFrame(item);
+    const radius = Math.min(item.radius ?? 0, visible.width / 2, visible.height / 2);
+    const at = (box: Box) =>
+      `x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}"`;
+    const picture = data
+      ? `<image href="${xml(data)}" ${at(source)} preserveAspectRatio="none"/>`
+      : `<rect ${at(visible)} fill="${color('surface')}" stroke="${color('muted')}" stroke-dasharray="8 8"/>`;
+    const cut = (['x', 'y', 'width', 'height'] as const).some(
+      (key) => Math.abs(source[key] - visible[key]) > 0.01,
+    );
+    if (!cut && !radius) return picture;
+    const clip = `clip-${ids ?? ''}${item.id}`;
+    return `<clipPath id="${clip}"><rect ${at(visible)}${radius ? ` rx="${n(radius)}"` : ''}/></clipPath><g clip-path="url(#${clip})">${picture}</g>`;
   }
+
   if (item.type === 'shape') {
     const stroke =
       item.stroke === 'none' || !item.strokeWidth
@@ -85,9 +110,8 @@ export function itemBody(item: Item, { theme, measure, images }: SvgOptions): st
   const pad = textPadding(item);
   const indent = item.bullets ? bulletIndent(item.size) : 0;
   const lines = wrapText(item, measure);
-  const step = item.size * item.lineHeight;
-  const spare = h - 2 * pad - lines.length * step;
-  const top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
+  const spare = h - 2 * pad - linesHeight(item, lines);
+  let top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
   const face = fonts[item.font];
   const room = w - 2 * pad - indent;
   const body =
@@ -95,14 +119,32 @@ export function itemBody(item: Item, { theme, measure, images }: SvgOptions): st
       ? ''
       : `<rect width="${n(w)}" height="${n(h)}" rx="${n(Math.min(item.size * 0.35, h / 2))}" fill="${color(item.fill)}"/>`;
   let words = '';
-  lines.forEach((line, index) => {
-    const y = n(top + index * step + (step - item.size) / 2 + item.size * 0.8);
+  for (const line of lines) {
+    const step = line.size * item.lineHeight;
+    const y = n(top + (step - line.size) / 2 + line.size * 0.8);
+    top += step;
     const share = item.align === 'center' ? 0.5 : item.align === 'right' ? 1 : 0;
-    const x = n(pad + indent + (room - line.width) * share);
+    const x = pad + indent + (room - line.width) * share;
     if (line.bullet)
       words += `<text x="${n(x - indent + item.size * 0.15)}" y="${y}">\u2022</text>`;
-    if (line.text) words += `<text x="${x}" y="${y}">${xml(line.text)}</text>`;
-  });
+    for (const span of line.spans) {
+      if (!span.text) continue;
+      const own =
+        (span.size === item.size ? '' : ` font-size="${n(span.size)}"`) +
+        (span.bold === item.bold ? '' : ` font-weight="${span.bold ? 'bold' : 'normal'}"`) +
+        (span.italic === item.italic ? '' : ` font-style="${span.italic ? 'italic' : 'normal'}"`) +
+        (span.color === item.color ? '' : ` fill="${color(span.color)}"`);
+      // Not every renderer keeps spaces at the start, so they become part of the place.
+      const lead = /^ */.exec(span.text)![0];
+      const skip = lead ? measure(lead, item.font, span.size, span.bold, span.italic) : 0;
+      let drawn = `<text x="${n(x + span.x + skip)}" y="${y}"${own}>${xml(span.text.slice(lead.length))}</text>`;
+      if (span.link) {
+        drawn += `<rect x="${n(x + span.x)}" y="${n(y + span.size * 0.1)}" width="${n(span.width)}" height="${n(Math.max(1, span.size * 0.06))}" fill="${color(span.color)}"/>`;
+        if (links) drawn = `<a href="${xml(span.link)}">${drawn}</a>`;
+      }
+      words += drawn;
+    }
+  }
   return (
     body +
     `<g font-family="'${face.family}', '${face.office}', ${face.fallback}" font-size="${n(item.size)}" font-weight="${item.bold ? 'bold' : 'normal'}" font-style="${item.italic ? 'italic' : 'normal'}" fill="${color(item.color)}" xml:space="preserve" style="white-space:pre">${words}</g>`

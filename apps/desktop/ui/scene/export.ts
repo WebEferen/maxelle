@@ -1,9 +1,18 @@
 // A scene as files other programs open.
-import { fonts, pageSvg, type FontName, type Page, type Scene } from '@maxelle/core';
+import {
+  dataParts,
+  fonts,
+  pageSvg,
+  textSpans,
+  type FontName,
+  type Page,
+  type Scene,
+} from '@maxelle/core';
 import { dataUrl, fontFile, loadSceneFonts, measureText, variants } from './fonts.js';
 import { pptxBytes, type Picture } from './pptx.js';
 
-export type ExportFormat = 'pptx' | 'pdf' | 'png' | 'svg';
+/** 'svg-small' is an SVG without the fonts: a fraction of the size, and drawn with local ones. */
+export type ExportFormat = 'pptx' | 'pdf' | 'png' | 'svg' | 'svg-small';
 export interface ExportedFile {
   name: string;
   data: Uint8Array;
@@ -13,7 +22,9 @@ export interface ExportSource {
   image(id: string): Promise<Blob>;
 }
 export const exportFormats = (scene: Scene): ExportFormat[] =>
-  scene.kind === 'slides' ? ['pptx', 'pdf', 'png', 'svg'] : ['png', 'svg', 'pdf'];
+  scene.kind === 'slides'
+    ? ['pptx', 'pdf', 'png', 'svg', 'svg-small']
+    : ['png', 'svg', 'svg-small', 'pdf'];
 
 const load = (url: string): Promise<HTMLImageElement> => {
   const image = new Image();
@@ -58,11 +69,15 @@ async function blobs(scene: Scene, source: ExportSource): Promise<Map<string, Bl
 /** The faces a page uses, as they appear in it. */
 function used(page: Page): Map<string, { font: FontName; variant: (typeof variants)[number] }> {
   const found = new Map<string, { font: FontName; variant: (typeof variants)[number] }>();
-  for (const item of page.items)
-    if (item.type === 'text') {
-      const variant = variants.find((v) => v.bold === item.bold && v.italic === item.italic)!;
-      found.set(item.font + variant.name, { font: item.font, variant });
-    }
+  const drawn = page.items.flatMap((item) =>
+    item.type === 'table' || item.type === 'chart' ? dataParts(item, measureText) : [item],
+  );
+  for (const item of drawn)
+    if (item.type === 'text')
+      for (const span of [item, ...textSpans(item, 0, item.text.length)]) {
+        const variant = variants.find((v) => v.bold === span.bold && v.italic === span.italic)!;
+        found.set(item.font + variant.name, { font: item.font, variant });
+      }
   return found;
 }
 async function fetched(font: FontName, variant: string): Promise<Blob> {
@@ -83,7 +98,8 @@ async function standalone(
       return `@font-face{font-family:'${fonts[font].family}';font-weight:${variant.bold ? 'bold' : 'normal'};font-style:${variant.italic ? 'italic' : 'normal'};src:url(${url})}`;
     }),
   );
-  return pageSvg(page, { theme: scene.theme, measure: measureText, images }, faces.join(''));
+  const options = { theme: scene.theme, measure: measureText, images, links: true };
+  return pageSvg(page, options, faces.join(''));
 }
 
 async function png(svg: string, page: Page): Promise<Uint8Array> {
@@ -133,7 +149,7 @@ async function pdf(
     pageMargins: [0, 0, 0, 0],
     section: [
       {
-        svg: pageSvg(page, { theme: scene.theme, measure: measureText, images }),
+        svg: pageSvg(page, { theme: scene.theme, measure: measureText, images, links: true }),
         width: page.width * 0.75,
       },
     ],
@@ -171,10 +187,13 @@ export async function exportScene(
   const files: ExportedFile[] = [];
   for (const [index, page] of scene.pages.entries()) {
     const part = scene.pages.length > 1 ? ` ${index + 1}` : '';
-    const svg = await standalone(scene, page, images);
+    const svg =
+      format === 'svg-small'
+        ? pageSvg(page, { theme: scene.theme, measure: measureText, images, links: true })
+        : await standalone(scene, page, images);
     files.push({
-      name: `${title}${part}.${format}`,
-      data: format === 'svg' ? new TextEncoder().encode(svg) : await png(svg, page),
+      name: `${title}${part}.${format === 'png' ? 'png' : 'svg'}`,
+      data: format === 'png' ? await png(svg, page) : new TextEncoder().encode(svg),
     });
   }
   return files;

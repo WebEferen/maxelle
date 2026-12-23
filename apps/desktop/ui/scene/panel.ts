@@ -1,6 +1,9 @@
 // What the side panel shows: the settings of the selection and the list of items.
 import {
   alignments,
+  allHave,
+  chartRows,
+  formatRows,
   colorTokens,
   fonts,
   framePresets,
@@ -9,6 +12,8 @@ import {
   type Item,
   type Page,
   type Scene,
+  type TextItem,
+  units,
 } from '@maxelle/core';
 import { escapeText } from '@maxelle/design-system';
 
@@ -18,7 +23,11 @@ export const itemLabel = (item: Item): string =>
     ? item.text.replace(/\s+/g, ' ').trim().slice(0, 40) || 'Empty text'
     : item.type === 'image'
       ? 'Image'
-      : { rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[item.shape]);
+      : item.type === 'table'
+        ? 'Table'
+        : item.type === 'chart'
+          ? 'Chart'
+          : { rect: 'Rectangle', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[item.shape]);
 
 export const alignLabels: Readonly<Record<Alignment, [string, string]>> = {
   left: ['Align left', 'M4 4v16M8 8h10M8 15h6'],
@@ -85,12 +94,57 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
     items.every((entry) => entry.type === type) ? (item as Extract<Item, { type: T }>) : undefined;
   const text = all('text');
   const shape = all('shape');
+  const image = one ? all('image') : undefined;
+  const table = one ? all('table') : undefined;
+  const chart = one ? all('chart') : undefined;
   const row = (inner: string, label: string) =>
     `<div class="scn-row" role="group" aria-label="${label}">${inner}</div>`;
   return (
     `<h2>${one ? escapeText(itemLabel(item)) : `${items.length} items`}</h2>` +
     (one
       ? `<div class="scn-grid">${number('x', 'X', item.x)}${number('y', 'Y', item.y)}${number('width', 'W', item.width, 'min="1" aria-label="Width"')}${number('height', 'H', item.height, 'min="1" aria-label="Height"')}${number('rotation', 'Turn', item.rotation, 'aria-label="Rotation in degrees"')}${number('opacity', 'Opacity', (item.opacity ?? 1) * 100, 'min="0" max="100" aria-label="Opacity in percent"')}</div>`
+      : `<div class="scn-grid">${number('turn-by', 'Turn by', 0, 'aria-label="Turn all of them by degrees"')}</div>`) +
+    (image
+      ? `<div class="scn-grid">${pick('fit', 'Fit', image.fit ?? '', [
+          ['', 'Stretch'],
+          ['fill', 'Fill'],
+          ['fit', 'Fit'],
+        ])}${number('radius', 'Corner', image.radius ?? 0, 'min="0" aria-label="Corner radius"')}</div>` +
+        `<div class="scn-grid">${(['Left', 'Top', 'Right', 'Bottom'] as const)
+          .map((side, i) =>
+            number(
+              `crop.${i}`,
+              side,
+              (image.crop?.[i] ?? 0) * 100,
+              `min="0" max="95" aria-label="Cut from the ${side.toLowerCase()} in percent"`,
+            ),
+          )
+          .join('')}</div>` +
+        row(act('crop', 'Crop', drawn('M7 3v14h14M3 7h14v14')), 'Picture')
+      : '') +
+    (table || chart
+      ? `<label class="scn-data"><span>Data</span><textarea class="jx-input" data-field="data" rows="7" spellcheck="false">${escapeText(formatRows(table ? table.rows : chartRows(chart!)))}</textarea><small>One row a line, cells apart by | or tabs.${chart ? ' A first row of words names the series.' : ''}</small></label>` +
+        (table
+          ? row(
+              press(
+                'header',
+                String(!table.header),
+                'Header row',
+                table.header,
+                drawn('M4 5h16v14H4zM4 10h16'),
+              ),
+              'Table',
+            )
+          : pick('chart', 'Kind', chart!.chart, [
+              ['bar', 'Bars'],
+              ['line', 'Lines'],
+            ])) +
+        `<div class="scn-grid">${number('size', 'Size', (table ?? chart!).size, 'min="4" max="200"')}</div>` +
+        colors(scene, 'color', 'Text', (table ?? chart!).color, false) +
+        (table
+          ? colors(scene, 'fill', 'Header fill', table.fill, true) +
+            colors(scene, 'stroke', 'Rows', table.stroke, true)
+          : '')
       : '') +
     (text
       ? `<div class="scn-grid">${pick(
@@ -161,6 +215,12 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
         act('forward', 'Bring forward', drawn('M12 19V6M7 11l5-5 5 5')) +
         act('backward', 'Send backward', drawn('M12 5v13M7 13l5 5 5-5')) +
         act('back', 'Send to back', drawn('M4 4h12v12H4zM20 8v12H8')) +
+        (units(items).length > 1
+          ? act('group', 'Group', drawn('M4 4h7v7H4zM13 13h7v7h-7zM4 15v5h5M20 9V4h-5'))
+          : '') +
+        (items.some((item) => item.groups?.length)
+          ? act('ungroup', 'Ungroup', drawn('M3 3h8v8H3zM13 13h8v8h-8z'))
+          : '') +
         act('duplicate', 'Duplicate', drawn('M5 5h14v14H5zM12 9v6M9 12h6')) +
         act('delete', 'Delete', drawn('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13')),
       'Arrange',
@@ -168,12 +228,56 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
   );
 }
 
-/** The topmost item comes first, as it lies on the page. */
-export const layersView = (page: Page, selected: ReadonlySet<string>, active: string): string =>
-  page.items
-    .toReversed()
-    .map(
-      (item) =>
-        `<li role="option" data-layer="${item.id}" aria-selected="${selected.has(item.id)}" tabindex="${item.id === active ? 0 : -1}"><span>${escapeText(itemLabel(item))}</span><small>${item.type === 'shape' ? item.shape : item.type}</small></li>`,
-    )
-    .join('');
+/** What the panel offers while words are being written. */
+export function wordsView(scene: Scene, item: TextItem, [a, b]: [number, number]): string {
+  const [from, to] = a === b ? [0, item.text.length] : [a, b];
+  const word = (key: string, label: string, inner: string, extra = '') =>
+    `<button type="button" class="scn-tool" data-word="${key}" aria-label="${label}" title="${label}" ${extra}>${inner}</button>`;
+  return (
+    '<h2>Selected words</h2><div class="scn-row" role="group" aria-label="Style of the words">' +
+    word('bold', 'Bold', '<b>B</b>', `aria-pressed="${allHave(item, from, to, 'bold')}"`) +
+    word('italic', 'Italic', '<em>I</em>', `aria-pressed="${allHave(item, from, to, 'italic')}"`) +
+    '</div><fieldset class="scn-colors"><legend>Colour</legend>' +
+    colorTokens
+      .filter((name) => name !== 'on-accent')
+      .map(
+        (name) =>
+          `<button type="button" class="scn-swatch" data-word="color" data-color="${name}" aria-label="Colour: ${name}" title="${name}" style="--swatch:${resolveColor(name, scene.theme)}"></button>`,
+      )
+      .join('') +
+    `<input type="color" data-words="color" aria-label="Own colour" value="${resolveColor(item.color, scene.theme)}"></fieldset>` +
+    `<label class="scn-number"><span>Size</span><input type="number" data-words="size" min="4" max="800" value="${item.size}" aria-label="Size of the words"></label>` +
+    `<label class="scn-pick"><span>Link</span><input class="jx-input" data-words="link" type="url" placeholder="https://" maxlength="2000" value="${escapeText(item.runs?.find((run) => run.link && run.start < to && run.end > from)?.link ?? '')}"></label>` +
+    '<div class="scn-row" role="group" aria-label="Link">' +
+    word('link', 'Add link', 'Add link') +
+    word('unlink', 'Remove link', 'Remove link') +
+    '</div>'
+  );
+}
+
+/** The topmost item comes first, as it lies on the page. A group heads its parts. */
+export function layersView(page: Page, selected: ReadonlySet<string>, active: string): string {
+  const rows: string[] = [];
+  const row = (key: string, on: boolean, depth: number, name: string, kind: string) =>
+    rows.push(
+      `<li role="option" data-layer="${key}" aria-selected="${on}" tabindex="${key === active ? 0 : -1}"${depth ? ` style="padding-left:${8 + depth * 14}px"` : ''}><span>${escapeText(name)}</span><small>${kind}</small></li>`,
+    );
+  const walk = (items: readonly Item[], depth: number) => {
+    for (const unit of units(items, depth).toReversed()) {
+      const group = unit[0]!.groups?.[depth];
+      if (group === undefined) {
+        const item = unit[0]!;
+        const kind = item.type === 'shape' ? item.shape : item.type;
+        row(item.id, selected.has(item.id), depth, itemLabel(item), kind);
+      } else {
+        const on = unit.every((item) => selected.has(item.id));
+        row(group, on, depth, `Group of ${unit.length}`, 'group');
+        walk(unit, depth + 1);
+      }
+    }
+  };
+  walk(page.items, 0);
+  // One row can always be reached by the keyboard.
+  const list = rows.join('');
+  return list.includes('tabindex="0"') ? list : list.replace('tabindex="-1"', 'tabindex="0"');
+}

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { applySceneOps, blankScene, type Item, type Scene, type TextItem } from '@maxelle/core';
+import {
+  applySceneOps,
+  imageFrame,
+  type ImageItem,
+  type TableItem,
+  blankScene,
+  type Item,
+  type Scene,
+  type TextItem,
+} from '@maxelle/core';
 import { importPptx, parseXml } from './pptx-import.js';
 import { pptxBytes } from './pptx.js';
 
@@ -183,4 +192,155 @@ test('a file that is not a presentation is refused, and entities stay text', asy
   await assert.rejects(importPptx(strToU8('no zip'), async () => 'x'));
   const doc = parseXml('<!DOCTYPE x [<!ENTITY e "boom">]><a t="&amp;&e;">&e;<b/></a>');
   assert.equal(doc.children.at(-1)!.name, 'a');
+});
+
+test('styles and links of words go to pptx and come back', async () => {
+  const scene = applySceneOps(blankScene('slides', 'light'), [
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'text',
+        text: 'Plain **bold** *slanted* [red]{color=#ff0000 size=40} [site](https://a.example/?a=1&b=2)',
+        x: 100,
+        y: 100,
+        width: 900,
+        height: 120,
+      },
+    },
+  ]).scene;
+  const data = pptxBytes(scene, new Map());
+  const files = unzipSync(data);
+  assert.match(
+    strFromU8(files['ppt/slides/_rels/slide1.xml.rels']!),
+    /Target="https:\/\/a\.example\/\?a=1&#38;b=2" TargetMode="External"/,
+  );
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [was] = scene.pages[0]!.items as TextItem[];
+  const [now] = back.pages[0]!.items as TextItem[];
+  assert.equal(now!.text, was!.text);
+  const near = (runs: TextItem['runs']) =>
+    runs!.map((run) => ({ ...run, ...(run.size ? { size: Math.round(run.size) } : {}) }));
+  assert.deepEqual(near(now!.runs), near(was!.runs));
+});
+
+test('groups go to pptx and come back', async () => {
+  const rect = (x: number, groups?: string[]) => ({
+    op: 'add',
+    page: 1,
+    item: {
+      type: 'shape',
+      shape: 'rect',
+      x,
+      y: 100,
+      width: 100,
+      height: 80,
+      ...(groups ? { groups } : {}),
+    },
+  });
+  const { scene } = applySceneOps(blankScene('slides'), [
+    rect(100, ['a', 'b']),
+    rect(250, ['a', 'b']),
+    rect(400, ['a']),
+    rect(600),
+  ]);
+  const data = pptxBytes(scene, new Map());
+  assert.equal(strFromU8(unzipSync(data)['ppt/slides/slide1.xml']!).split('<p:grpSp>').length, 3);
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const items = back.pages[0]!.items;
+  assert.deepEqual(
+    items.map((i) => i.x),
+    [100, 250, 400, 600],
+  );
+  assert.deepEqual(
+    items.map((i) => i.groups?.length ?? 0),
+    [2, 2, 1, 0],
+  );
+  assert.equal(items[0]!.groups![1], items[1]!.groups![1]);
+});
+
+test('cropped, fitted and rounded pictures keep their look', async () => {
+  const picture = {
+    id: 'a',
+    type: 'image' as const,
+    file: 'f1',
+    x: 100,
+    y: 100,
+    width: 400,
+    height: 200,
+    rotation: 0,
+    ratio: 1,
+    fit: 'fill' as const,
+    crop: [0.1, 0, 0, 0] as [number, number, number, number],
+    radius: 30,
+  };
+  const scene = blankScene('slides');
+  scene.pages[0]!.items = [picture];
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const data = pptxBytes(scene, new Map([['f1', { data: png, type: 'png' }]]));
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [now] = back.pages[0]!.items as ImageItem[];
+  const seen = imageFrame(now!);
+  const was = imageFrame(picture);
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    assert.ok(
+      Math.abs(seen.source[key] - was.source[key]) < 0.5,
+      key + JSON.stringify([now, seen, was]),
+    );
+  }
+  assert.ok(Math.abs(now!.radius! - 30) < 0.5);
+});
+
+test('a table goes to pptx as a table and comes back, a chart as its shapes', async () => {
+  const { scene } = applySceneOps(blankScene('slides'), [
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'table',
+        rows: [
+          ['Name', 'When'],
+          ['Ship', 'May'],
+        ],
+        x: 100,
+        y: 80,
+        width: 600,
+        height: 120,
+      },
+    },
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'chart',
+        chart: 'line',
+        labels: ['a', 'b'],
+        series: [{ name: 's', values: [1, 2] }],
+        x: 100,
+        y: 300,
+        width: 600,
+        height: 300,
+      },
+    },
+  ]);
+  const data = pptxBytes(scene, new Map());
+  const slide = strFromU8(unzipSync(data)['ppt/slides/slide1.xml']!);
+  assert.ok(slide.includes('<a:tbl>'));
+  const ids = [...slide.matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [table] = back.pages[0]!.items as TableItem[];
+  const was = scene.pages[0]!.items[0] as TableItem;
+  assert.deepEqual(table!.rows, was.rows);
+  assert.deepEqual(
+    [table!.x, table!.y, table!.width, table!.header, table!.size],
+    [100, 80, 600, true, 22],
+  );
+  assert.match(table!.fill, /^#/);
+  assert.match(table!.stroke, /^#/);
+  assert.ok(back.pages[0]!.items.length > 8);
 });

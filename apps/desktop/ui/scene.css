@@ -147,6 +147,27 @@
 .scn-over {
   pointer-events: none;
 }
+.scn-data {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.scn-data textarea {
+  width: 100%;
+  resize: vertical;
+  white-space: pre;
+  font-family: var(--jx-font-mono, monospace);
+  font-size: 12px;
+}
+.scn-data small {
+  color: var(--jx-ink-muted);
+}
+.scn-ghost {
+  position: absolute;
+  max-width: none;
+  opacity: 0.35;
+  pointer-events: none;
+}
 .scn-view text {
   cursor: default;
 }
@@ -164,8 +185,13 @@
   stroke: #4c8dff;
   stroke-width: 1.5;
 }
-.scn-group {
+.scn-group,
+.scn-entered {
   stroke-dasharray: 4 3;
+}
+.scn-entered {
+  fill: none;
+  stroke: var(--jx-ink-muted);
 }
 .scn-changed {
   stroke: #7aa7ff;
@@ -208,10 +234,11 @@ circle.scn-handle {
   margin: 0;
   overflow: hidden;
   border: 0;
-  resize: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   outline: 1.5px solid #4c8dff;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .scn-side {
   display: flex;
@@ -457,13 +484,18 @@ circle.scn-handle {
   .scn-pages {
     border-right: 0;
     border-bottom: 1px solid var(--jx-edge-soft);
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
   }
   .scn-pages ol {
     grid-auto-flow: column;
     grid-auto-columns: 112px;
   }
   .scn-page-tools {
-    display: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding-top: 0;
   }
   .scn-thumb svg {
     max-height: 60px;

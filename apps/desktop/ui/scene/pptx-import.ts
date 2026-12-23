@@ -3,9 +3,11 @@ import { strFromU8, unzipSync } from 'fflate';
 import {
   decodeScene,
   sceneLimits,
+  turn,
   type FontName,
   type Item,
   type Page,
+  type Run,
   type Scene,
 } from '@maxelle/core';
 
@@ -125,6 +127,7 @@ export async function importPptx(
           {
             type: attrs.Type?.slice(attrs.Type.lastIndexOf('/') + 1) ?? '',
             part: attrs.TargetMode === 'External' ? '' : path.join('/'),
+            address: attrs.TargetMode === 'External' ? (attrs.Target ?? '') : '',
           },
         ];
       }),
@@ -282,6 +285,7 @@ export async function importPptx(
         holder: Element | undefined;
         from: Element[];
         opacity: number | undefined;
+        links: ReturnType<typeof relationsOf>;
       },
     ): void => {
       const { holder } = extra;
@@ -298,30 +302,21 @@ export async function importPptx(
         styles,
       ];
       const paragraphs = all(body, 'p');
-      const lines = paragraphs.map((paragraph) =>
-        paragraph.children
-          .map((child) =>
-            child.name === 'br'
-              ? '\n'
-              : child.name === 'r' || child.name === 'fld'
-                ? (one(child, 't')?.text ?? '')
-                : '',
-          )
-          .join(''),
-      );
-      if (!lines.join('').trim()) return;
-      const runs = paragraphs.flatMap((p) => all(p, 'r'));
-      const looks = new Set(
-        runs.map((run) =>
-          JSON.stringify([
-            one(run, 'rPr')?.attrs.b,
-            one(run, 'rPr')?.attrs.i,
-            one(run, 'rPr')?.attrs.sz,
-            one(run, 'rPr', 'solidFill'),
-          ]),
+      const pieces = paragraphs.flatMap((paragraph, index) => [
+        ...(index ? [{ words: '\n', about: undefined }] : []),
+        ...paragraph.children.flatMap((child) =>
+          child.name === 'br'
+            ? [{ words: '\n', about: undefined }]
+            : child.name === 'r' || child.name === 'fld'
+              ? [{ words: one(child, 't')?.text ?? '', about: one(child, 'rPr') }]
+              : [],
         ),
-      );
-      if (looks.size > 1) lose('mixed styles inside one text box (the first one is used)');
+      ]);
+      const whole = pieces.map(({ words }) => words).join('');
+      if (!whole.trim()) return;
+      const runs = paragraphs.flatMap((p) => all(p, 'r'));
+      if (new Set(runs.map((r) => one(r, 'rPr', 'latin')?.attrs.typeface)).size > 1)
+        lose('mixed fonts inside one text box (the first one is used)');
       const run = one(runs[0], 'rPr');
       const paragraph = one(
         paragraphs.find((p) => one(p, 'r')),
@@ -371,6 +366,31 @@ export async function importPptx(
               inset('bIns', 45_720),
             ]
           : [0, 0, 0, 0];
+      const level = (name: string) =>
+        levels.map((each) => one(each, 'defRPr')?.attrs[name]).find((value) => value !== undefined);
+      const usual = {
+        bold: attr('b') === '1',
+        italic: attr('i') === '1',
+        color: runColor ?? ink,
+        size: sz * shrink * points,
+      };
+      let offset = 0;
+      const spansOf: Run[] = pieces.map(({ words, about }) => {
+        const piece: Run = { start: offset, end: (offset += words.length) };
+        if (!about && words === '\n') return piece;
+        const bold = (about?.attrs.b ?? level('b')) === '1';
+        const italic = (about?.attrs.i ?? level('i')) === '1';
+        const size = (Number(about?.attrs.sz ?? level('sz') ?? sz * 100) / 100) * shrink * points;
+        const painted = color(one(about, 'solidFill')) ?? usual.color;
+        const id = one(about, 'hlinkClick')?.attrs['r:id'];
+        const link = id ? extra.links.get(id)?.address : undefined;
+        if (bold !== usual.bold) piece.bold = bold;
+        if (italic !== usual.italic) piece.italic = italic;
+        if (Math.abs(size - usual.size) > 0.1) piece.size = size;
+        if (painted !== usual.color) piece.color = painted;
+        if (link) piece.link = link;
+        return piece;
+      });
       found.push({
         type: 'text',
         x: box.x + left,
@@ -379,16 +399,14 @@ export async function importPptx(
         height: Math.max(1, box.height - top - bottom),
         ...(extra.opacity === undefined ? {} : { opacity: extra.opacity }),
         rotation: extra.rotation,
-        text: lines.join('\n'),
-        size: sz * shrink * points,
+        text: whole,
+        runs: spansOf,
+        ...usual,
         font: family(
           one(run, 'latin')?.attrs.typeface ??
             levels.map((level) => one(level, 'defRPr', 'latin')?.attrs.typeface).find(Boolean),
           title,
         ),
-        bold: attr('b') === '1',
-        italic: attr('i') === '1',
-        color: runColor ?? ink,
         fill: extra.fill,
         align: align === 'ctr' ? 'center' : align === 'r' ? 'right' : 'left',
         valign: anchor === 'ctr' ? 'middle' : anchor === 'b' ? 'bottom' : 'top',
@@ -397,6 +415,7 @@ export async function importPptx(
       });
     };
 
+    let grouped = 0;
     const walk = async (
       tree: Element,
       space: Space,
@@ -454,6 +473,7 @@ export async function importPptx(
               strokeWidth: Number(line?.attrs.w ?? 9525) * scale,
               radius: preset === 'roundRect' ? Math.min(box.width, box.height) * 0.16 : 0,
             });
+          const before = found.length;
           if (words)
             text(body!, box, {
               opacity: wordsFill ? solid : opacity(every(body!, 'rPr')[0]),
@@ -461,7 +481,13 @@ export async function importPptx(
               fill: wordsFill ? background : 'none',
               holder,
               from,
+              links,
             });
+          // A shape and its words stay together.
+          if (plain && !wordsFill && found.length > before) {
+            const group = `g${index + 1}-${++grouped}`;
+            for (const item of found.slice(before - 1)) item.groups = [group];
+          }
         } else if (connector) {
           const xfrm = one(properties, 'xfrm');
           const raw = boxOf(xfrm, space);
@@ -513,11 +539,22 @@ export async function importPptx(
             lose('pictures that cannot be shown here (such as EMF, SVG only or linked ones)');
             continue;
           }
-          if (
-            one(node, 'blipFill', 'srcRect') &&
-            Object.keys(one(node, 'blipFill', 'srcRect')!.attrs).length
-          )
-            lose('picture cropping');
+          const cut = one(node, 'blipFill', 'srcRect')?.attrs ?? {};
+          const crop = ['l', 't', 'r', 'b'].map((side) => Number(cut[side] ?? 0) / 100_000) as [
+            number,
+            number,
+            number,
+            number,
+          ];
+          if (crop.some((side) => side < 0)) lose('the empty margins around pictures');
+          const geometry = one(properties, 'prstGeom');
+          const preset = geometry?.attrs.prst;
+          if (preset && preset !== 'rect' && preset !== 'roundRect')
+            lose('the shapes pictures are cut to');
+          const rounding =
+            preset === 'roundRect'
+              ? Number(one(geometry, 'avLst', 'gd')?.attrs.fmla?.split(' ')[1] ?? 16_667) / 100_000
+              : 0;
           let file = files.get(target);
           if (!file) {
             if (files.size >= 200) {
@@ -536,6 +573,8 @@ export async function importPptx(
             type: 'image',
             file,
             ...px(raw),
+            crop,
+            radius: rounding * Math.min(px(raw).width, px(raw).height),
             rotation: turned(xfrm),
             ...(alpha === undefined ? {} : { opacity: Number(alpha) / 100_000 }),
           });
@@ -546,7 +585,10 @@ export async function importPptx(
           );
           const sx = Number(ext?.cx) / Number(of?.cx) || 1;
           const sy = Number(ext?.cy) / Number(of?.cy) || 1;
-          if (turned(xfrm)) lose('the turn of grouped items');
+          if (xfrm?.attrs.flipH === '1' || xfrm?.attrs.flipV === '1')
+            lose('the mirroring of groups');
+          const first = found.length;
+          const group = `g${index + 1}-${++grouped}`;
           await walk(
             node,
             (box) =>
@@ -559,27 +601,64 @@ export async function importPptx(
             links,
             depth + 1,
           );
+          const members = found.slice(first);
+          const angle = turned(xfrm);
+          const outer =
+            angle && off && ext
+              ? px(
+                  space({
+                    x: Number(off.x),
+                    y: Number(off.y),
+                    width: Number(ext.cx),
+                    height: Number(ext.cy),
+                  }),
+                )
+              : undefined;
+          for (const item of members) {
+            // A turned group turns each of its parts around its middle.
+            if (outer) {
+              const [cx, cy] = [outer.x + outer.width / 2, outer.y + outer.height / 2];
+              const centre = turn(
+                item.x! + item.width! / 2 - cx,
+                item.y! + item.height! / 2 - cy,
+                angle,
+              );
+              item.x = cx + centre.x - item.width! / 2;
+              item.y = cy + centre.y - item.height! / 2;
+              item.rotation = (item.rotation ?? 0) + angle;
+            }
+            item.groups = [group, ...(item.groups ?? [])];
+          }
         } else if (node.name === 'graphicFrame') {
           const table = every(node, 'tbl')[0];
           const raw = boxOf(one(node, 'xfrm'), space);
           if (table && raw) {
-            lose('tables (their text is kept)');
-            const rows = all(table, 'tr').map((tr) =>
-              all(tr, 'tc')
-                .map((tc) =>
-                  every(tc, 't')
-                    .map((t) => t.text)
-                    .join(''),
-                )
-                .join('   '),
+            const cells = all(table, 'tr').map((tr) => all(tr, 'tc'));
+            if (cells.flat().some((tc) => tc.attrs.gridSpan || tc.attrs.rowSpan))
+              lose('merged cells');
+            const rows = cells.map((row) =>
+              row.map((tc) =>
+                all(one(tc, 'txBody'), 'p')
+                  .map((p) =>
+                    every(p, 't')
+                      .map((t) => t.text)
+                      .join(''),
+                  )
+                  .join(' '),
+              ),
             );
+            const about = one(cells[0]?.[0], 'txBody', 'p', 'r', 'rPr');
+            const head = one(table, 'tblPr')?.attrs.firstRow === '1';
             found.push({
-              type: 'text',
+              type: 'table',
               ...px(raw),
               rotation: 0,
-              text: rows.join('\n'),
-              size: 16 * points,
-              color: ink,
+              rows,
+              header: head,
+              size: (Number(about?.attrs.sz ?? 1800) / 100) * points,
+              color: color(one(about, 'solidFill')) ?? ink,
+              fill: (head && color(one(cells[0]?.[0], 'tcPr', 'solidFill'))) || 'none',
+              stroke: color(one(cells[0]?.[0], 'tcPr', 'lnB', 'solidFill')) ?? 'none',
             });
           } else lose(every(node, 'chart').length ? 'charts' : 'SmartArt and embedded objects');
         } else if (node.name === 'AlternateContent' && depth < 20) {
