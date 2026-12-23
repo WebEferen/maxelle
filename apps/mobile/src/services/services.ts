@@ -150,7 +150,9 @@ export function createServices(platform: Platform) {
     visible: platform.visible,
     lively: () =>
       platform.visible() &&
-      asking().some(({ ask }) => Date.now() - Date.parse(ask!.at) < 10 * 60_000),
+      [...asking().map(({ ask }) => ask!), ...(store.view.workspace.mindAsks ?? [])].some(
+        ({ at }) => Date.now() - Date.parse(at) < 10 * 60_000,
+      ),
     synced: () => {},
   });
   view = sync.view;
