@@ -306,13 +306,14 @@ body[data-print-view] .tx-page .jx-button {
 .tx-preview {
   display: flex;
   flex: 1;
-  justify-content: center;
   min-width: 0;
   padding: 12px;
   overflow: auto;
 }
 .tx-preview iframe {
   flex: none;
+  /* Auto margins centre it and still let a wider page scroll from its left edge. */
+  margin: 0 auto;
   width: var(--tx-page, 100%);
   max-width: none;
   height: 100%;
