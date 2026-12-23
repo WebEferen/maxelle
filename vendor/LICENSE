@@ -1,0 +1,21 @@
+Maxelle emotion engine (maxelle-emotion-*.tgz)
+
+Copyright (c) 2026 MoxxyLabs sp. z o.o. All rights reserved.
+
+The MIT License in the root of this repository does not cover this package.
+As the separate written permission that the license inside the package refers
+to, MoxxyLabs sp. z o.o. allows anyone, free of charge, to use the package and
+to pass it on, on these conditions:
+
+1. The files of the package are not changed. Including them in a build of
+   Maxelle is fine.
+2. It is used and passed on only as a part of Maxelle or of a version of
+   Maxelle that you changed.
+3. This notice and the notices inside the package stay with it.
+
+No other rights are granted. The parts by other authors listed in the package's
+notices folder keep their own licenses.
+
+THE PACKAGE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. MOXXYLABS SP.
+Z O.O. IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE
+PACKAGE OR ITS USE.
