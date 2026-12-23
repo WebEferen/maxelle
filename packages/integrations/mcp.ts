@@ -248,6 +248,28 @@ function spoken(result: JsonObject): string {
   return isObject(first) && typeof first.text === 'string' ? first.text : 'Could not read the app.';
 }
 
+/** Says why a server turned us away. Its own words never reach the person, only ours. */
+function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
+  if (!(error instanceof Error) || !('code' in error)) return undefined;
+  if (error.code !== 401 && error.code !== 403) return undefined;
+  if (!new URL(url).hostname.endsWith('.googleapis.com'))
+    return new ApiError(
+      502,
+      'This service did not accept the sign-in or the key. Connect it again.',
+    );
+  if (/"SERVICE_DISABLED"|has not been used in project/.test(error.message))
+    return new ApiError(
+      502,
+      'Google has this service turned off for the app. In Google Cloud, enable its API and its MCP API, wait a few minutes and sign in again.',
+    );
+  return new ApiError(
+    502,
+    error.code === 401
+      ? 'Google did not accept the sign-in. In Google Cloud, open the OAuth client and turn on its use for an AI-powered agent, then sign in again.'
+      : 'Google did not give access. Sign in again and allow everything on the Google page.',
+  );
+}
+
 export async function mcpOperation(
   source: McpSource,
   token: unknown,
@@ -308,6 +330,8 @@ export async function mcpOperation(
     return { result };
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    const refused = refusal(error, source);
+    if (refused) throw refused;
     throw new ApiError(
       502,
       'MCP request failed. Check connectivity, credentials and endpoint compatibility.',
