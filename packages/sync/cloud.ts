@@ -5,6 +5,8 @@ export const cloud = {
   auth: 'https://auth.maxelle.ai/auth/v1',
   /** What a token may name as its issuer: the project's own address now, or `auth` later. */
   issuers: ['https://bfmsnvgupfcwrlibhkre.supabase.co/auth/v1', 'https://auth.maxelle.ai/auth/v1'],
+  /** Signed addresses of documents point here, and the app opens no other. */
+  storage: 'https://bfmsnvgupfcwrlibhkre.supabase.co/storage/v1',
   publishableKey: 'sb_publishable_2u2noQ9op0Tbn1IALnjOTA_11yxzfMi',
 } as const;
 

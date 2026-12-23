@@ -12,7 +12,7 @@ test('the publishable key and a signed-in person reach nothing in the database',
     `select c.relname as name, c.relrowsecurity as secured from pg_class c
      join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'maxelle' and c.relkind = 'r'`,
   );
-  assert.equal(rows.length, 13);
+  assert.equal(rows.length, 16);
   assert.ok(rows.every((table) => table.secured));
   const elsewhere = await db.query(
     "select 1 from information_schema.tables where table_schema = 'public'",
@@ -42,6 +42,36 @@ test('the publishable key and a signed-in person reach nothing in the database',
   await db.query('delete from maxelle.people');
   await db.exec('reset role');
   assert.equal((await db.query('select * from maxelle.people')).rows.length, 1);
+  await db.close();
+});
+
+test('the bucket of documents stays closed to the publishable key', async () => {
+  const db = new PGlite();
+  await db.exec(schema);
+  const { rows } = await db.query("select public from storage.buckets where id = 'documents'");
+  assert.deepEqual(rows, [{ public: false }]);
+  const stored = "insert into storage.objects (bucket_id, name) values ('documents', 'ann/a')";
+  await db.exec(stored);
+  const closed = async () => {
+    for (const role of ['anon', 'authenticated']) {
+      await db.exec('set role ' + role);
+      assert.equal((await db.query('select * from storage.objects')).rows.length, 0);
+      assert.equal((await db.query('select * from storage.buckets')).rows.length, 0);
+      await assert.rejects(db.query(stored), /row-level security/);
+      await db.query('delete from storage.objects');
+      await db.query("update storage.objects set name = 'eve'");
+      await db.exec('reset role');
+    }
+    assert.deepEqual((await db.query('select name from storage.objects')).rows, [
+      { name: 'ann/a' },
+    ]);
+  };
+  await closed();
+  // A permissive policy added by mistake still opens nothing of this bucket.
+  await db.exec(
+    'create policy mistake on storage.objects for all to anon, authenticated using (true)',
+  );
+  await closed();
   await db.close();
 });
 
