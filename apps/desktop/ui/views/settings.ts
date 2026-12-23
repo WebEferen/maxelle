@@ -180,7 +180,7 @@ const cloudPanel = (cloud: CloudSetting | undefined) =>
         row(
           'Cloud computer',
           cloud.signedIn
-            ? 'Open it to sign in to websites before a task. Removing it deletes everything on it.'
+            ? 'Open it to sign in to websites. Removing it deletes all its files.'
             : 'Sign in under Account and sync to use it.',
           cloud.signedIn
             ? act('remote-open', 'Open') +
