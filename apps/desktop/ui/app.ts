@@ -3242,7 +3242,14 @@ dialog.addEventListener('close', () => {
   shelf.closed();
   if (!dialog.open) {
     // The opener may have been rendered again while the dialog was up.
-    if (!document.activeElement || document.activeElement === document.body)
+    // WebKit still holds the focus inside the closed dialog here, or on an item of a closed menu.
+    const held = document.activeElement;
+    if (
+      !held ||
+      held === document.body ||
+      dialog.contains(held) ||
+      held.closest('[data-jx-surface][hidden]')
+    )
       if (!restoreFocus(app, dialogOpener))
         app.querySelector<HTMLElement>('#main-content')?.focus();
     ui.source = null;
