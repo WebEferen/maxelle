@@ -1,3 +1,4 @@
+import { changeLines } from './act-offer.js';
 import { patchAssistant } from './assistant.js';
 import { controlNames } from './control.js';
 import type { Message, Room, Workspace } from './types.js';
@@ -120,13 +121,22 @@ function facts(room: Room, message: Message, earlier: Message | undefined): Fact
   if (act && act.state !== earlier?.act?.state) {
     const { offer, verb, state } = act;
     const who = offer.kind === 'mail' ? offer.to.join(', ') || 'nobody yet' : offer.title;
-    const detail = offer.kind === 'mail' ? `${offer.subject}\n${offer.body}` : offer.start;
+    const detail =
+      offer.kind === 'mail'
+        ? `${offer.subject}\n${offer.body}`
+        : offer.kind === 'event'
+          ? offer.start
+          : changeLines(offer)
+              .map(({ label, value }) => `${label}: ${value}`)
+              .join('\n');
     const done =
       verb === 'mail-send'
         ? 'Sent a mail to'
         : verb === 'event'
           ? 'Added the event'
-          : 'Drafted a mail to';
+          : verb === 'change'
+            ? 'Did what you approved:'
+            : 'Drafted a mail to';
     if (state === 'done') add('change', `${done} ${who}, in ${offer.serviceName}`, detail);
     if (state === 'failed') add('change', `Did not manage: ${offer.serviceName}`, act.error, true);
     if (state === 'declined')

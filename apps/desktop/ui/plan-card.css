@@ -251,6 +251,20 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.act-change {
+  max-height: 340px;
+  overflow-y: auto;
+}
+.act-card .act-change dl div {
+  grid-template-columns: minmax(84px, 26%) minmax(0, 1fr);
+}
+.act-change dt {
+  overflow-wrap: anywhere;
+}
+.act-card .plan-foot button {
+  flex: none;
+  max-width: 100%;
+}
 .act-text {
   max-height: 320px;
   margin: 0;

@@ -22,7 +22,7 @@ export { ApiError };
 import { openStore } from './store.js';
 import { mcpOperation, type McpFactory, type TransportFactory } from './mcp.js';
 import { asksItself, createGoogleActs } from './google-act.js';
-import { actCall, pageOf } from './acts.js';
+import { actCall, changeCall, ownSite, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
 import { accessOf, createSignIns } from './sign-in.js';
 import { googleApp, hasGoogleApp } from './google-app.js';
@@ -482,15 +482,18 @@ export async function startServer({
           return send(res, 200, { done: true, url: pageOf(outcome.result) });
         }
         if (operation === 'act') {
+          const change = body.kind === 'change';
           const done = await mcpOperation(
             source,
             await signIns.credential(source),
-            'act',
-            { ...actCall(manifest?.acts, body) },
+            change ? 'change' : 'act',
+            { ...(change ? changeCall(body) : actCall(manifest?.acts, body)) },
             createMcpClient,
             manifest,
           );
-          return send(res, 200, { done: true, url: 'result' in done ? pageOf(done.result) : '' });
+          const url =
+            'result' in done ? pageOf(done.result, change ? ownSite(source.url) : undefined) : '';
+          return send(res, 200, { done: true, url });
         }
         return send(
           res,

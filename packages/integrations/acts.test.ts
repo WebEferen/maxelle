@@ -129,6 +129,8 @@ test('an approved act runs its one tool, and an agent still only reads', async (
     (listed.data.tools as { name: string }[]).map(({ name }) => name),
     ['search_threads'],
   );
+  assert.deepEqual(listed.data.changes, []);
+  await refused({ kind: 'change', tool: 'send_message', args: {} }, 403);
 });
 
 test('the catalogue says what can be approved, and only for services that can', () => {

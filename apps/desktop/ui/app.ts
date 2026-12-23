@@ -1183,7 +1183,13 @@ async function requestReply(
       }),
     };
     const reply = allowed
-      ? { text: await plainReply(turn), steps: [], thought: '', thoughtSeconds: 0 }
+      ? {
+          text: await plainReply(turn),
+          steps: [],
+          thought: '',
+          thoughtSeconds: 0,
+          change: undefined,
+        }
       : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
     const { steps } = reply;
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
@@ -1194,6 +1200,7 @@ async function requestReply(
     const repeated = core.extractAutomation(offered.text);
     const linked = core.extractConnect(repeated.text);
     const prepared = core.extractAct(linked.text, acts);
+    const offer = reply.change ?? prepared.act;
     const { text, items, invalid } = core.extractPlan(prepared.text);
     const id = core.newId();
     await commit((s) => {
@@ -1207,7 +1214,7 @@ async function requestReply(
           items.map((item) => item.title).join('\n') ||
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
-          (prepared.act ? 'This is ready for you to check.' : '') ||
+          (offer ? 'This is ready for you to check.' : '') ||
           (offered.control ? 'I can do this for you.' : 'I could not do that.'),
         steps,
         files: written.files,
@@ -1236,8 +1243,7 @@ async function requestReply(
       }
       if (linked.connect && from === 'here')
         next = core.setConnect(next, roomId, id, linked.connect);
-      if (prepared.act)
-        next = core.setAct(next, roomId, id, { state: 'asked', offer: prepared.act });
+      if (offer) next = core.setAct(next, roomId, id, { state: 'asked', offer });
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());

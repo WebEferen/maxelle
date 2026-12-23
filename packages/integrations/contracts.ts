@@ -107,6 +107,8 @@ export interface McpDefinition extends ManifestMetadata {
   scope?: string;
   /** What a person can approve here. Each becomes one call that agents cannot make by themselves. */
   acts?: Acts;
+  /** False keeps this service to reading. Otherwise agents may prepare changes for a click. */
+  changes?: false;
   /** Accept any tool the server marks readOnlyHint true, as for a custom server. */
   readOnlyHinted?: boolean;
 }
@@ -163,6 +165,13 @@ export interface ReadTool {
   inputSchema?: JsonObject;
   readOnly: true;
 }
+/** A tool that changes something. Agents may fill it in, and only a person's click runs it. */
+export interface ChangeTool extends Omit<ReadTool, 'readOnly'> {
+  title: string;
+  readOnly: false;
+  /** It may remove or overwrite something for good. */
+  risky: boolean;
+}
 
 export type ActKind = 'mail-draft' | 'mail-send' | 'event';
 
@@ -171,6 +180,7 @@ export interface ConnectorTools {
   name: string;
   provider: string;
   tools: ReadTool[];
+  changes?: ChangeTool[];
   error?: string;
 }
 export interface ConnectorSource {

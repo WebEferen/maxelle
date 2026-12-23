@@ -4,6 +4,7 @@ export default defineConnector({
   id: 'square',
   name: 'Square',
   description: 'Read orders, items and customers.',
+  changes: false,
   category: 'work',
   access: 'sign-in',
   url: 'https://mcp.squareup.com/mcp',

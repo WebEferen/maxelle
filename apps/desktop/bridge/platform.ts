@@ -9,7 +9,7 @@ import {
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
-import type { ActTarget } from '@maxelle/core';
+import { decodeOffer, type ActOffer, type ActTarget } from '@maxelle/core';
 import {
   planOf,
   type Plan,
@@ -191,7 +191,13 @@ export const forgetApiKey = (): Promise<void> => callVoid('forget_api_key');
 export async function assist(
   { provider, model, messages, effort, search }: ModelTurn & { search?: boolean },
   draft: string,
-): Promise<{ text: string; steps: MessageStep[]; thought: string; thoughtSeconds: number }> {
+): Promise<{
+  text: string;
+  steps: MessageStep[];
+  thought: string;
+  thoughtSeconds: number;
+  change?: ActOffer;
+}> {
   const value = await integrationRequest('POST', '/v1/assist', {
     draft,
     provider,
@@ -202,7 +208,11 @@ export async function assist(
   });
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
+  const change = record(value.change)
+    ? decodeOffer({ ...value.change, kind: 'change', verbs: ['change'] })
+    : undefined;
   return {
+    ...(change ? { change } : {}),
     text: value.text,
     steps: parseSteps(value.steps),
     thought: typeof value.thought === 'string' ? value.thought : '',

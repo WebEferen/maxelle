@@ -1,4 +1,4 @@
-import type { EventOffer, MessageAct } from '@maxelle/core';
+import { changeLines, type EventOffer, type MessageAct } from '@maxelle/core';
 import { StyleSheet, View } from 'react-native';
 import { Card, Line } from './controls';
 import { Icon } from './icon';
@@ -21,6 +21,7 @@ function outcome({ state, verb, error, offer }: MessageAct): string {
   if (state === 'declined') return 'You decided not to use this.';
   if (state === 'failed')
     return `${error ?? 'It did not work.'} Check in ${offer.serviceName}, then try again on your computer.`;
+  if (verb === 'change') return 'Done.';
   if (verb === 'event') return 'Added to your calendar.';
   return verb === 'mail-send' ? 'Sent.' : 'Saved as a draft.';
 }
@@ -44,7 +45,10 @@ export function ActCard({ act }: { act: MessageAct }) {
   return (
     <Card>
       <View style={styles.head}>
-        <Icon name={offer.kind === 'mail' ? 'mail' : 'calendar'} size={19} />
+        <Icon
+          name={({ mail: 'mail', event: 'calendar', change: 'edit' } as const)[offer.kind]}
+          size={19}
+        />
         <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
           {title}
         </T>
@@ -59,6 +63,10 @@ export function ActCard({ act }: { act: MessageAct }) {
             {offer.body}
           </T>
         </>
+      ) : offer.kind === 'change' ? (
+        changeLines(offer).map(({ label, value }) => (
+          <Detail key={label} label={label} value={value} />
+        ))
       ) : (
         <>
           <Detail label="When" value={when(offer)} />

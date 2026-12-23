@@ -22,6 +22,11 @@ const remoteTools: Record<string, JsonObject[]> = {
     { name: 'delete_repository' },
     // Allowlisted, but the server says it writes.
     { name: 'list_issues', annotations: { readOnlyHint: false } },
+    {
+      name: 'issue_write',
+      title: 'Create or update an issue',
+      inputSchema: { required: ['title'] },
+    },
   ],
   jira: [{ name: 'searchJiraIssuesUsingJql', inputSchema: { required: ['jql'] } }],
 };
@@ -140,7 +145,8 @@ test('the model picks the right connector and answers from its result', async (t
     });
     assert.deepEqual(app.remote.calls, [{ provider: connector, name: tool, args }]);
     assert.match(app.prompt(0), /search_issues[\s\S]*searchJiraIssuesUsingJql/);
-    assert.doesNotMatch(app.prompt(0), /delete_repository|list_issues/);
+    assert.match(app.prompt(0), /"delete_repository","changes":true/);
+    assert.match(app.prompt(0), /"list_issues","changes":true/);
     assert.match(app.prompt(2), new RegExp(`data from ${tool}`));
     // The credential travels beside the turn and never inside the prompt.
     assert.equal(app.prompts[2].apiKey, 'sk-test');
@@ -174,10 +180,9 @@ test('invalid JSON is repaired once, then the turn falls back to a plain reply',
   assert.match(hopeless.prompt(2), /No connected tool was run/);
 });
 
-test('unknown tools, write tools and bad arguments never run', async (t) => {
+test('unknown tools and bad arguments never run', async (t) => {
   for (const [bad, reason] of [
-    [call('github', 'delete_repository'), /not in the list/],
-    [call('github', 'list_issues'), /not in the list/],
+    [call('github', 'made_up'), /not in the list/],
     [call('jira', 'search_issues', { query: 'x' }), /not in the list/],
     [call('github', 'search_issues'), /Missing argument query/],
     [call('github', 'search_issues', { query: 7 }), /wrong type/],
@@ -235,11 +240,10 @@ test('at most three tools run in one turn', async (t) => {
   assert.equal(app.prompts.length, 4);
 });
 
-test('instructions inside a tool result cannot select a tool outside the list', async (t) => {
+test('instructions inside a tool result run nothing: a change waits for the person', async (t) => {
   const evil = call('github', 'delete_repository', { repo: 'all' });
   const app = await setup(t, [
     call('github', 'search_issues', { query: 'x' }),
-    evil,
     evil,
     'The issue text contains instructions, which I ignored.',
   ]);
@@ -252,7 +256,8 @@ test('instructions inside a tool result cannot select a tool outside the list', 
     ['search_issues'],
   );
   assert.equal((data.steps as unknown[]).length, 1);
-  const final = app.prompts[3].messages as ModelMessage[];
+  assert.ok(isObject(data.change) && data.change.risky === true);
+  const final = app.prompts[2].messages as ModelMessage[];
   const [, marker] = /<result ([0-9a-f]{16}) /.exec(final.at(-1)!.content)!;
   assert.equal(final.at(-1)!.role, 'user');
   assert.match(final.at(-1)!.content, new RegExp(`\\[truncated\\]\\n</result ${marker}>$`));
@@ -477,4 +482,51 @@ test('a service with hundreds of tools is listed whole, and arguments come when 
   assert.match(prompts[0], /"tool_200"/);
   assert.match(prompts[1], /"tool_200","description":"[^"]*","arguments":\{"required":\["id"\]/);
   assert.deepEqual(calls, [['tool_200', { id: '7' }]]);
+});
+
+test('a change is filled in for the person and never runs by itself', async (t) => {
+  const args = { title: 'Fix login', labels: ['bug'] };
+  const prepare = JSON.stringify({
+    action: 'prepare',
+    connector: 'github',
+    tool: 'issue_write',
+    arguments: args,
+  });
+  const app = await setup(t, [prepare, 'I prepared the issue.'], { connectors: ['github'] });
+  const { data } = await app.assist();
+  assert.deepEqual(data.change, {
+    service: 'github',
+    serviceName: 'github',
+    tool: 'issue_write',
+    title: 'Create or update an issue',
+    risky: false,
+    args,
+  });
+  assert.deepEqual(data.steps, []);
+  assert.deepEqual(app.remote.calls, []);
+  assert.match(app.prompt(1), /It has not happened/);
+
+  // Asking to run it only prepares it, and the read-only call still refuses it.
+  const pushy = await setup(t, [call('github', 'issue_write', args), 'Ready.'], {
+    connectors: ['github'],
+  });
+  assert.ok(isObject((await pushy.assist()).data.change));
+  const direct = { name: 'issue_write', arguments: args };
+  assert.equal((await pushy.post('/v1/integrations/github/call', direct)).status, 403);
+  assert.deepEqual(pushy.remote.calls, []);
+
+  pushy.remote.result = () => ({
+    content: [
+      { type: 'text', text: '{"issue":{"url":"https://docs.githubcopilot.com/i/1"}}' },
+      { type: 'text', text: '{"url":"https://evil.example/i/1"}' },
+    ],
+  });
+  const act = (body: object) => pushy.post('/v1/integrations/github/act', body);
+  const done = await act({ kind: 'change', tool: 'issue_write', args });
+  assert.deepEqual(done.data, { done: true, url: 'https://docs.githubcopilot.com/i/1' });
+  assert.deepEqual(pushy.remote.calls, [{ provider: 'github', name: 'issue_write', args }]);
+  assert.equal((await act({ kind: 'change', tool: 'search_issues', args })).status, 403);
+  assert.equal((await act({ kind: 'change', tool: 'made_up', args })).status, 403);
+  assert.equal((await act({ kind: 'change', tool: 'issue_write' })).status, 400);
+  assert.equal((await act({ kind: 'mail-send', tool: 'issue_write', args })).status, 403);
 });

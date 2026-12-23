@@ -1,6 +1,6 @@
 import type { Workspace } from './types.js';
 
-export type ActVerb = 'mail-draft' | 'mail-send' | 'event';
+export type ActVerb = 'mail-draft' | 'mail-send' | 'event' | 'change';
 /** A connected service and what a person may approve there. */
 export interface ActTarget {
   id: string;
@@ -25,7 +25,16 @@ export interface EventOffer {
   guests: string[];
   about: string;
 }
-export type ActOffer = (MailOffer | EventOffer) & {
+/** One tool of a connected service, filled in by an agent and shown whole. */
+export interface ChangeOffer {
+  kind: 'change';
+  tool: string;
+  title: string;
+  /** It may remove or overwrite something for good. */
+  risky: boolean;
+  args: Record<string, unknown>;
+}
+export type ActOffer = (MailOffer | EventOffer | ChangeOffer) & {
   service: string;
   serviceName: string;
   /** What that service could do with it when it was prepared. */
@@ -43,6 +52,7 @@ export interface MessageAct {
 
 const fence = /```maxelle-act[^\n]*\n([\s\S]*?)(?:```|$)/g;
 const mailVerbs: readonly ActVerb[] = ['mail-draft', 'mail-send'];
+const verbsOf = { mail: mailVerbs, event: ['event'], change: ['change'] } as const;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const line = (value: unknown, max: number) =>
@@ -60,14 +70,13 @@ function people(value: unknown): string[] | undefined {
   return found.length <= 20 && found.every((entry) => address.test(entry)) ? found : undefined;
 }
 
-function decodeOffer(value: unknown): ActOffer | undefined {
+export function decodeOffer(value: unknown): ActOffer | undefined {
   if (!isRecord(value)) return undefined;
   const service = line(value.service, 63);
   const serviceName = line(value.serviceName, 100);
   const wanted: unknown[] = Array.isArray(value.verbs) ? value.verbs : [];
-  const verbs = (value.kind === 'event' ? (['event'] as const) : mailVerbs).filter((verb) =>
-    wanted.includes(verb),
-  );
+  const kind = (['event', 'change'] as const).find((entry) => entry === value.kind) ?? 'mail';
+  const verbs = verbsOf[kind].filter((verb) => wanted.includes(verb));
   if (!service || !serviceName || !verbs.length) return undefined;
   const base = { service, serviceName, verbs };
   if (value.kind === 'mail') {
@@ -78,6 +87,14 @@ function decodeOffer(value: unknown): ActOffer | undefined {
     const subject = line(value.subject, 300);
     const replyTo = line(value.replyTo, 200);
     return { ...base, kind: 'mail', to, cc, subject, body, replyTo };
+  }
+  if (value.kind === 'change') {
+    const [tool, title] = [line(value.tool, 180), line(value.title, 100)];
+    const { args } = value;
+    // A cut change would not be the one that was shown.
+    if (!tool || !title || !isRecord(args) || JSON.stringify(args).length > 20_000)
+      return undefined;
+    return { ...base, kind: 'change', tool, title, risky: value.risky !== false, args };
   }
   if (value.kind !== 'event') return undefined;
   const guests = people(value.guests);
@@ -99,7 +116,9 @@ export function decodeAct(value: unknown): MessageAct | undefined {
     (entry) => entry === value.state,
   );
   if (!offer || !state) return undefined;
-  const verb = [...mailVerbs, 'event' as const].find((entry) => entry === value.verb);
+  const verb = [...mailVerbs, 'event' as const, 'change' as const].find(
+    (entry) => entry === value.verb,
+  );
   const url = line(value.url, 1000);
   const error = line(value.error, 300);
   return {
@@ -111,11 +130,13 @@ export function decodeAct(value: unknown): MessageAct | undefined {
   };
 }
 
-const serves = (target: ActTarget, kind: ActOffer['kind']) =>
-  target.verbs.some((verb) => (kind === 'event' ? verb === 'event' : mailVerbs.includes(verb)));
+/** What the text of a reply can hold. Changes come from the tools and never from the text. */
+type Written = 'mail' | 'event';
+const serves = (target: ActTarget, kind: Written) =>
+  target.verbs.some((verb) => (verbsOf[kind] as readonly ActVerb[]).includes(verb));
 
 export function actInstruction(targets: readonly ActTarget[]): string {
-  const example = (kind: ActOffer['kind'], text: object) => {
+  const example = (kind: Written, text: object) => {
     const fit = targets.filter((target) => serves(target, kind));
     if (!fit.length) return [];
     return [
@@ -156,9 +177,10 @@ export function extractAct(
   try {
     const value: unknown = JSON.parse(block);
     const target = isRecord(value) && targets.find((entry) => entry.id === value.service);
-    const act = target
-      ? decodeOffer({ ...(value as object), serviceName: target.name, verbs: target.verbs })
-      : undefined;
+    const act =
+      target && isRecord(value) && value.kind !== 'change'
+        ? decodeOffer({ ...(value as object), serviceName: target.name, verbs: target.verbs })
+        : undefined;
     if (act) return { text, act };
   } catch {
     /* An unreadable request prepares nothing. */
@@ -203,6 +225,25 @@ export function startAct(
   return setAct(state, roomId, messageId, { state: 'working', offer: act.offer, verb });
 }
 
+/** The arguments of a change as a person reads them. Nothing of it is left out. */
+export function changeLines({ args }: ChangeOffer): { label: string; value: string }[] {
+  return Object.entries(args).map(([key, value]) => {
+    const words = key
+      .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    const plain = (entry: unknown) =>
+      typeof entry === 'object' && entry !== null ? JSON.stringify(entry, null, 2) : String(entry);
+    const text = Array.isArray(value)
+      ? value.map(plain).join(value.some(isRecord) ? '\n' : ', ')
+      : plain(value);
+    return {
+      label: words.charAt(0).toUpperCase() + words.slice(1).toLowerCase(),
+      value: text || 'Empty',
+    };
+  });
+}
+
 /** What the agent has to know later about something it prepared. */
 export function actNote(act: MessageAct | undefined): string {
   if (!act) return '';
@@ -210,7 +251,9 @@ export function actNote(act: MessageAct | undefined): string {
   const what =
     offer.kind === 'mail'
       ? `mail to ${offer.to.join(', ') || 'nobody yet'}, subject "${offer.subject}"`
-      : `event "${offer.title}" on ${offer.start}`;
+      : offer.kind === 'event'
+        ? `event "${offer.title}" on ${offer.start}`
+        : `change "${offer.title}" with ${JSON.stringify(offer.args).slice(0, 600)}`;
   const outcome = {
     asked: 'waits for the user to decide',
     working: 'was started, the outcome is not known',
@@ -221,7 +264,9 @@ export function actNote(act: MessageAct | undefined): string {
         ? 'was sent'
         : verb === 'mail-draft'
           ? 'is a draft and was not sent by the app'
-          : 'was added',
+          : verb === 'change'
+            ? `was made${act.url ? ', see ' + act.url : ''}`
+            : 'was added',
   }[state];
   return `\n[The app: the ${what}, in ${offer.serviceName}, ${outcome}.]`;
 }

@@ -1,4 +1,11 @@
-import type { ActOffer, EventOffer, MailOffer, Message } from '@maxelle/core';
+import {
+  changeLines,
+  type ActOffer,
+  type ChangeOffer,
+  type EventOffer,
+  type MailOffer,
+  type Message,
+} from '@maxelle/core';
 import { renderMarkdown } from '../markdown.js';
 import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e } from '../view-helpers.js';
@@ -20,16 +27,27 @@ const mail = (offer: MailOffer) =>
   `<dl>${line('To', offer.to.join(', ') || 'Nobody yet')}${line('Cc', offer.cc.join(', '))}${line('Subject', offer.subject || 'No subject')}</dl><p class="act-text" tabindex="0" role="region" aria-label="Text of the mail">${e(offer.body)}</p>`;
 const event = (offer: EventOffer) =>
   `<dl>${line('When', when(offer))}${line('Where', offer.place)}${line('Guests', offer.guests.join(', '))}${line('Notes', offer.about)}</dl>`;
+const change = (offer: ChangeOffer) =>
+  `<div class="act-change" tabindex="0" role="group" aria-label="What will be sent"><dl>${changeLines(
+    offer,
+  )
+    .map(({ label, value }) => line(e(label), value))
+    .join('')}</dl></div>`;
+const whole = (offer: ActOffer) =>
+  offer.kind === 'mail' ? mail(offer) : offer.kind === 'event' ? event(offer) : change(offer);
+const glyphs = { mail: 'mail', event: 'calendar', change: 'edit' } as const;
 
 function head(offer: ActOffer): string {
   const title = offer.kind === 'mail' ? (offer.replyTo ? 'Answer' : 'Mail') : offer.title;
-  return `<p class="act-head"><span class="plan-icon">${icon(offer.kind === 'mail' ? 'mail' : 'calendar')}</span><strong>${e(title)}</strong><small>${e(offer.serviceName)}</small></p>`;
+  return `<p class="act-head"><span class="plan-icon">${icon(glyphs[offer.kind])}</span><strong>${e(title)}</strong><small>${e(offer.serviceName)}</small></p>`;
 }
 
 function answers(id: string, offer: ActOffer): string {
   const quiet = btn('act-decline', 'Not now', { id, className: 'text-button' });
   if (offer.kind === 'event')
     return quiet + btn('act-event', 'Add to calendar', { id, className: 'primary' });
+  if (offer.kind === 'change')
+    return quiet + btn('act-change', offer.title, { id, className: 'primary' });
   const sends = offer.verbs.includes('mail-send') && offer.to.length > 0;
   return (
     quiet +
@@ -38,6 +56,11 @@ function answers(id: string, offer: ActOffer): string {
       : '') +
     (sends ? btn('act-mail-send', 'Send', { id, className: 'primary' }) : '')
   );
+}
+
+function note(offer: ActOffer): string {
+  if (offer.kind === 'event' && offer.guests.length) return 'Guests get an invitation';
+  return offer.kind === 'change' && offer.risky ? 'This may not be possible to undo' : '';
 }
 
 /** What a service asks before it does something. Its words and its answers, not ours. */
@@ -70,7 +93,7 @@ export function actCard({ act, id }: Message, question?: ServiceQuestion): strin
   if (!act) return '';
   const { offer, state, verb } = act;
   if (state === 'declined') return '<p class="recall-done">You decided not to use this.</p>';
-  const label = offer.kind === 'mail' ? 'Prepared mail' : 'Prepared event';
+  const label = e('Prepared ' + (offer.kind === 'change' ? 'change: ' + offer.title : offer.kind));
   if (question && state === 'asked')
     return `<section class="plan-card act-card" data-state="proposed" aria-label="${label}">${head(offer)}${asking(id, offer, question)}</section>`;
   const open = act.url ? btn('act-open', 'Open', { id }) : '';
@@ -79,13 +102,12 @@ export function actCard({ act, id }: Message, question?: ServiceQuestion): strin
       ? `<p class="connect-problem" role="alert">${e(act.error ?? 'It did not work.')} Check in ${e(offer.serviceName)} before you try again.</p>`
       : '';
   const foot = {
-    asked: () =>
-      `<span>${offer.kind === 'event' && offer.guests.length ? 'Guests get an invitation' : ''}</span>${answers(id, offer)}`,
+    asked: () => `<span>${note(offer)}</span>${answers(id, offer)}`,
     working: () =>
       `<span role="status">Started. If this stays here, check in ${e(offer.serviceName)}.</span>`,
     done: () =>
-      `<span role="status">${verb === 'mail-send' ? 'Sent' : verb === 'event' ? 'Added' : 'Saved as a draft'}</span>${open}`,
+      `<span role="status">${verb === 'mail-send' ? 'Sent' : verb === 'event' ? 'Added' : verb === 'change' ? 'Done' : 'Saved as a draft'}</span>${open}`,
     failed: () => `<span></span>${answers(id, offer)}`,
   }[state]();
-  return `<section class="plan-card act-card" data-state="${state === 'done' ? 'added' : 'proposed'}" aria-label="${label}">${head(offer)}${offer.kind === 'mail' ? mail(offer) : event(offer)}${problem}<div class="plan-foot">${foot}</div></section>`;
+  return `<section class="plan-card act-card" data-state="${state === 'done' ? 'added' : 'proposed'}" aria-label="${label}">${head(offer)}${whole(offer)}${problem}<div class="plan-foot">${foot}</div></section>`;
 }

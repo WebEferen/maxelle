@@ -148,6 +148,23 @@ export function createConnectorRegistry(
   };
 }
 
+/** Where agents may prepare changes: not where money moves, on this Mac, or where we have acts. */
+export const changeable = (manifest: McpManifest | undefined, url: string): boolean =>
+  manifest?.changes !== false &&
+  !manifest?.app &&
+  !manifest?.acts &&
+  !new URL(url).hostname.endsWith('.googleapis.com');
+
+/** A tool that writes, by the server's own word or because it never promised only to read. */
+export function changes(tool: unknown, manifest?: McpManifest): boolean {
+  if (!isObject(tool) || typeof tool.name !== 'string' || !tool.name || tool.name.length > 180)
+    return false;
+  const flags = tool.annotations;
+  if (flags !== undefined && !isObject(flags)) return false;
+  if (tool.inputSchema !== undefined && !isObject(tool.inputSchema)) return false;
+  return flags?.readOnlyHint !== true && !readable(tool, manifest);
+}
+
 export function readable(tool: unknown, manifest?: McpManifest): boolean {
   if (!isObject(tool) || typeof tool.name !== 'string' || !tool.name || tool.name.length > 180)
     return false;

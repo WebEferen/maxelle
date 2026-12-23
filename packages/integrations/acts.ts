@@ -99,8 +99,25 @@ export function actCall(acts: Acts | undefined, input: JsonObject): ActCall {
   return call;
 }
 
-/** A page of Google's own that shows what was made. Anything else a server returns is ignored. */
-export function pageOf(result: JsonObject): string {
+/** The change a person approved on its card, exactly as it was shown there. */
+export function changeCall({ tool, args }: JsonObject): ActCall {
+  if (typeof tool !== 'string' || !tool || tool.length > 180 || !isObject(args))
+    return refuse('This change is not complete.');
+  if (JSON.stringify(args).length > 20_000) refuse('This change is too large.');
+  return { name: tool, arguments: args };
+}
+
+const pages = ({ viewUrl, htmlLink, html_url, url, permalink }: JsonObject) =>
+  [viewUrl, htmlLink, html_url, url, permalink].filter((entry) => typeof entry === 'string');
+const isGoogle = (host: string) => host.endsWith('.google.com');
+/** The service's own site, such as linear.app for mcp.linear.app. */
+export function ownSite(url: string): (host: string) => boolean {
+  const site = new URL(url).hostname.split('.').slice(-2).join('.');
+  return (host) => host === site || host.endsWith('.' + site);
+}
+
+/** A page of the service itself that shows what was made. Other addresses are ignored. */
+export function pageOf(result: JsonObject, own = isGoogle): string {
   const seen: unknown[] = [result.structuredContent];
   const content: unknown[] = Array.isArray(result.content) ? result.content : [];
   for (const part of content)
@@ -112,11 +129,11 @@ export function pageOf(result: JsonObject): string {
       }
   for (const value of seen) {
     if (!isObject(value)) continue;
-    const inner = isObject(value.event) ? value.event : value;
-    for (const found of [inner.viewUrl, inner.htmlLink]) {
+    const inner = Object.values(value).find((entry) => isObject(entry) && pages(entry).length);
+    for (const found of [...pages(value), ...(isObject(inner) ? pages(inner) : [])]) {
       if (typeof found !== 'string' || found.length > 1000) continue;
       const url = URL.parse(found);
-      if (url?.protocol === 'https:' && url.hostname.endsWith('.google.com')) return url.href;
+      if (url?.protocol === 'https:' && own(url.hostname)) return url.href;
     }
   }
   return '';

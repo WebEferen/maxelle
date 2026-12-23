@@ -3,18 +3,19 @@ import { defineConnector } from '../connector.js';
 export default defineConnector({
   id: 'linear',
   name: 'Linear MCP',
-  description: 'Read Linear issues and projects.',
+  description: 'Read issues and projects. Creates or changes them when you approve it.',
   category: 'work',
   access: 'sign-in',
-  url: 'https://mcp.linear.app/mcp/readonly',
-  tokenHelp: 'Use a Linear API key that has only the Read permission.',
+  url: 'https://mcp.linear.app/mcp',
+  tokenHelp:
+    'Use a Linear API key with the Read permission, and Write if agents may prepare changes.',
   guide: {
     label: 'Linear API key',
     placeholder: 'lin_api_…',
     steps: [
       'In Linear open Settings, then Security & access.',
       'Under Personal API keys choose New API key.',
-      'Give it only the Read permission.',
+      'Give it the Read permission. Add Write if your agents may prepare changes for you to approve.',
       'Create the key and paste it below.',
     ],
   },

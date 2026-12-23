@@ -6,6 +6,7 @@ import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
   isObject,
   type JsonObject,
+  type ChangeTool,
   type ReadTool,
   type McpManifest,
   type IntegrationRecord,
@@ -14,13 +15,13 @@ import type { JsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/t
 import type { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import type { StreamableHTTPClientTransport as SdkTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { openAppleApp } from './apple.js';
-import { ApiError, checkUrl, readable } from './catalog.js';
+import { ApiError, changeable, changes, checkUrl, readable } from './catalog.js';
 
 export type McpSource = Pick<IntegrationRecord, 'provider' | 'url'>;
-export type McpOperation = 'test' | 'tools' | 'call' | 'act';
+export type McpOperation = 'test' | 'tools' | 'call' | 'act' | 'change';
 export type OperationResult =
   | { ok: true; detail: string }
-  | { tools: ReadTool[] }
+  | { tools: ReadTool[]; changes: ChangeTool[] }
   | { result: JsonObject };
 interface CallOptions {
   signal: AbortSignal;
@@ -221,12 +222,26 @@ export async function openMcpClient(
   }
 }
 
+const removes = /delete|remove|destroy|archive|cancel|purge|revoke|trash|drop|merge/i;
+function titleOf({ name, title, annotations }: JsonObject & { name: string }): string {
+  const given = isObject(annotations) && annotations.title ? annotations.title : title;
+  const words = name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_.\-\s]+/g, ' ')
+    .trim();
+  return (
+    (typeof given === 'string' ? given.replace(/\s+/g, ' ').trim() : '').slice(0, 100) ||
+    words.charAt(0).toUpperCase() + words.slice(1, 100).toLowerCase()
+  );
+}
+
 async function toolsFrom(
   client: McpConnection,
-  offered: (tool: unknown) => boolean,
+  kindOf: (tool: unknown) => 'read' | 'change' | undefined,
   signal: AbortSignal,
-): Promise<ReadTool[]> {
+): Promise<{ tools: ReadTool[]; changes: ChangeTool[] }> {
   const tools: ReadTool[] = [];
+  const writing: ChangeTool[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 8; page++) {
     const result = await client.listTools(cursor ? { cursor } : {}, { signal, timeout: 10000 });
@@ -237,22 +252,28 @@ async function toolsFrom(
     )
       throw new ApiError(502, 'Invalid remote tool catalog.');
     const entries: unknown[] = result.tools;
-    for (const entry of entries)
-      if (
-        isObject(entry) &&
-        typeof entry.name === 'string' &&
-        offered(entry) &&
-        !tools.some((t) => t.name === entry.name)
-      )
-        tools.push({
-          name: entry.name,
-          description:
-            typeof entry.description === 'string' ? entry.description.slice(0, 2000) : '',
-          ...(isObject(entry.inputSchema) ? { inputSchema: entry.inputSchema } : {}),
-          readOnly: true,
+    for (const entry of entries) {
+      if (!isObject(entry) || typeof entry.name !== 'string') continue;
+      const { name, annotations } = entry;
+      const kind = kindOf(entry);
+      if (!kind || [...tools, ...writing].some((tool) => tool.name === name)) continue;
+      const about = {
+        name,
+        description: typeof entry.description === 'string' ? entry.description.slice(0, 2000) : '',
+        ...(isObject(entry.inputSchema) ? { inputSchema: entry.inputSchema } : {}),
+      };
+      if (kind === 'read') tools.push({ ...about, readOnly: true });
+      else
+        writing.push({
+          ...about,
+          title: titleOf({ ...entry, name }),
+          readOnly: false,
+          risky:
+            (isObject(annotations) && annotations.destructiveHint === true) || removes.test(name),
         });
+    }
     cursor = result.nextCursor;
-    if (!cursor) return tools;
+    if (!cursor) return { tools, changes: writing };
   }
   throw new ApiError(502, 'Remote server exceeded the tool catalog page limit.');
 }
@@ -319,17 +340,28 @@ export async function mcpOperation(
   )
     throw new ApiError(400, 'Invalid bearer token.');
   // The first read on a Mac waits for the person to answer the system question.
-  const deadline = AbortSignal.timeout(manifest?.app || operation === 'act' ? 60_000 : 18_000);
+  const acting = operation === 'act' || operation === 'change';
+  const deadline = AbortSignal.timeout(manifest?.app || acting ? 60_000 : 18_000);
   let client: McpConnection | undefined;
   try {
     client = await createClient(source, token, deadline, manifest);
-    // An approved act looks for its one tool. Everything else sees only tools that read.
-    const tools = await toolsFrom(
+    const writes = changeable(manifest, source.url);
+    const found = await toolsFrom(
       client,
       (tool) =>
-        operation === 'act' ? isObject(tool) && tool.name === input.name : readable(tool, manifest),
+        operation === 'act'
+          ? isObject(tool) && tool.name === input.name
+            ? 'read'
+            : undefined
+          : readable(tool, manifest)
+            ? 'read'
+            : writes && changes(tool, manifest)
+              ? 'change'
+              : undefined,
       deadline,
     );
+    // An approved act or change looks for its one tool. A call sees only tools that read.
+    const tools = operation === 'change' ? found.changes : found.tools;
     // On a Mac only a real read shows whether the system allows it.
     if (operation === 'test' && manifest?.app && tools[0]) {
       const tried = await client.callTool(
@@ -341,16 +373,16 @@ export async function mcpOperation(
     }
     if (operation === 'test')
       return { ok: true, detail: `Connected. ${tools.length} available read tools.` };
-    if (operation === 'tools') return { tools };
+    if (operation === 'tools') return found;
     if (typeof input.name !== 'string' || !tools.some((t) => t.name === input.name))
-      throw operation === 'act'
+      throw acting
         ? new ApiError(403, 'This service does not allow that for your account.')
         : new ApiError(403, 'This tool is not available for a read-only call.');
     const args = input.arguments ?? {};
     if (!isObject(args)) throw new ApiError(400, 'Tool arguments must be a JSON object.');
     const result = await client.callTool({ name: input.name, arguments: args }, undefined, {
       signal: deadline,
-      timeout: operation === 'act' ? 45_000 : 10_000,
+      timeout: acting ? 45_000 : 10_000,
     });
     if (!isObject(result)) throw new ApiError(502, 'Invalid MCP result.');
     if (result.isError)
@@ -358,18 +390,18 @@ export async function mcpOperation(
         502,
         manifest?.app
           ? spoken(result)
-          : operation === 'act'
+          : acting
             ? failedAct(spoken(result))
             : 'The remote tool reported an error.',
       );
-    if (JSON.stringify(result).length > 256 * 1024)
+    if (!acting && JSON.stringify(result).length > 256 * 1024)
       throw new ApiError(502, 'Result is too large to display.');
     return { result };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     const refused = refusal(error, source);
     if (refused) throw refused;
-    if (operation === 'act' && error instanceof Error) {
+    if (acting && error instanceof Error) {
       // The client complains about the shape of an answer only after the service did its work.
       if (/output schema|validate structured content/.test(error.message)) return { result: {} };
       throw new ApiError(502, failedAct(error.message));

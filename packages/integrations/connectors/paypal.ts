@@ -4,6 +4,7 @@ export default defineConnector({
   id: 'paypal',
   name: 'PayPal',
   description: 'Read invoices and transactions.',
+  changes: false,
   category: 'work',
   access: 'sign-in',
   url: 'https://mcp.paypal.com/mcp',

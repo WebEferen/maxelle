@@ -7,7 +7,6 @@ export default defineConnector({
   category: 'developer',
   access: 'key',
   url: 'https://api.githubcopilot.com/mcp/',
-  headers: { 'X-MCP-Readonly': 'true' },
   readOnlyTools: [
     'get_me',
     'get_file_contents',
@@ -34,8 +33,8 @@ export default defineConnector({
     placeholder: 'github_pat_…',
     steps: [
       'On github.com open Settings, Developer settings, Personal access tokens, Fine-grained tokens.',
-      'Choose Generate new token and select only the repositories your team may read.',
-      'Under repository permissions set Contents, Issues and Pull requests to Read-only.',
+      'Choose Generate new token and select only the repositories your team may use.',
+      'Under repository permissions set Contents, Issues and Pull requests to Read-only, or to Read and write if your agents may prepare changes for you to approve.',
       'Generate the token and paste it below.',
     ],
   },

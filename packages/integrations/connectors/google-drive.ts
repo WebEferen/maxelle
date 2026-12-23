@@ -5,6 +5,7 @@ export default defineConnector({
   id: 'google-drive',
   name: 'Google Drive',
   description: 'Find and read your files.',
+  changes: false,
   category: 'everyday',
   access: googleAccess(),
   url: 'https://drivemcp.googleapis.com/mcp/v1',

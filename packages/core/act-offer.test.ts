@@ -52,3 +52,29 @@ test('an approved act starts once, survives saving and reaches the audit', () =>
   assert.match(audit?.at(-1)?.text ?? '', /^Sent a mail to ana@example\.com/);
   assert.match(core.actNote(sent.rooms[0].messages[0].act), /was sent/);
 });
+
+test('a change comes only from the tools, and is shown and kept whole', () => {
+  const args = { teamId: 'Web', labels: ['bug', 'ui'], links: [{ url: 'https://a.example' }] };
+  const change = {
+    service: 'linear',
+    kind: 'change',
+    tool: 'save_issue',
+    title: 'Save issue',
+    args,
+  };
+  const linear = { id: 'linear', name: 'Linear', verbs: ['change'] } as const;
+  assert.equal(core.extractAct(block(change), [linear]).act, undefined);
+  const offer = core.decodeOffer({ ...change, serviceName: 'Linear', verbs: ['change'] });
+  assert.ok(offer?.kind === 'change');
+  // What nobody called safe is treated as something that cannot be undone.
+  assert.equal(offer.risky, true);
+  assert.deepEqual(offer.args, args);
+  assert.deepEqual(
+    core.changeLines(offer).map(({ label }) => label),
+    ['Team id', 'Labels', 'Links'],
+  );
+  assert.match(core.changeLines(offer)[2].value, /https:\/\/a\.example/);
+  const large = { ...change, args: { text: 'x'.repeat(20_001) } };
+  const cut = core.decodeOffer({ ...large, serviceName: 'Linear', verbs: ['change'] });
+  assert.equal(cut, undefined);
+});
