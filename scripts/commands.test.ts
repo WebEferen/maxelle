@@ -54,3 +54,8 @@ test('every command of the UI is registered, listed and allowed for its window',
     }
   }
 });
+
+// Tauri gives a style element a nonce, and then the window ignores every style attribute.
+test('the page of the app has no style element', async () => {
+  assert.doesNotMatch(await read('ui/index.html'), /<style/);
+});
