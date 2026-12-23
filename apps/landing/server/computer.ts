@@ -31,6 +31,7 @@ export interface ComputerState {
 /** A session ends this long after the last sign of use, so a lost client costs little. */
 export const idleMs = 10 * 60_000;
 const leastSeconds = 60;
+const leastExtension = 30_000;
 const keptMs = 62 * 24 * 60 * 60_000;
 
 const mac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
@@ -148,7 +149,8 @@ export async function computer(
         await end(sql, live.id, now());
         return { state: answer('off', used), stop: true };
       }
-      if (body.using !== true || !live.url || deadline <= live.deadline)
+      // The sandbox's time is added to, not set. Two callers at once would add it twice.
+      if (body.using !== true || !live.url || deadline - live.deadline < leastExtension)
         return { state: answer(live.url ? 'on' : 'starting', used) };
       await sql.query('update maxelle.computer_sessions set deadline = $2 where id = $1', [
         live.id,

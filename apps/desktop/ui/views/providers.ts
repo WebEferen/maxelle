@@ -6,6 +6,7 @@ import { act, plural } from './activity.js';
 import { reachedLine } from './limits.js';
 import { shortName } from './model-list.js';
 import {
+  offeredIds,
   providerIds,
   providerNames,
   providerPayers,
@@ -28,6 +29,7 @@ const listed = (id: string, state: ChooserState) => {
 export function connected(id: string, state: ChooserState): boolean {
   if (isAccountProvider(id)) return state.statuses?.[id].state === 'signed-in';
   if (takesKey(id)) return savedKey(id, state);
+  if (id === 'maxelle') return !!state.maxelle;
   return listed(id, state).length > 0;
 }
 
@@ -104,6 +106,7 @@ function parts(id: string, state: ChooserState): { line: string; action?: string
           line: offer,
           action: act('provider-key', 'Add key', { id, aria: 'Add key: ' + who(id) }),
         };
+  if (id === 'maxelle') return { line: offer };
   if (connected(id, state)) return { line: plural(listed(id, state).length, 'model') };
   if (!state.localAsked)
     return {
@@ -140,7 +143,7 @@ export const addList = (state: ChooserState): string =>
   (state.native ? '' : '<p class="set-hint">Signing in and keys need the desktop app.</p>') +
   rows(
     'Providers to add',
-    providerIds.filter((id) => !connected(id, state)),
+    offeredIds(state).filter((id) => !connected(id, state)),
     state,
   );
 
@@ -169,9 +172,12 @@ function defaultRow(saved: Choice, state: ChooserState): string {
   const ready = defaultReady(saved, state);
   const model = listed(saved.provider, state).find(({ id }) => id === saved.model);
   const current = `${nameOf(saved.provider)} · ${model ? shortName(model) : saved.model}`;
-  const missing = connected(saved.provider, state)
-    ? `${saved.model} is not downloaded on this computer. Choose another model.`
-    : `${who(saved.provider)} is not connected. Choose another model, or connect it again.`;
+  const missing =
+    saved.provider === 'maxelle'
+      ? 'Maxelle models are not available to this account now. Choose another model.'
+      : connected(saved.provider, state)
+        ? `${saved.model} is not downloaded on this computer. Choose another model.`
+        : `${who(saved.provider)} is not connected. Choose another model, or connect it again.`;
   const privacy =
     saved.provider === 'ollama' ? 'Nothing leaves this computer.' : sharing[saved.provider];
   // Another provider on its way in does not take over from a default that works.
@@ -206,7 +212,7 @@ export function providersView(saved: Choice, state: ChooserState): string {
     defaultRow(saved, state) +
     '<h3>Accounts and keys</h3>' +
     rows('Accounts and keys', shown, state, ' row-compact') +
-    (shown.length < providerIds.length
+    (shown.length < offeredIds(state).length
       ? act('provider-add', 'Add provider', { className: 'row-add', pictogram: 'plus' })
       : '')
   );

@@ -120,6 +120,7 @@ async function world({ live = false } = {}) {
     testers: new Set(['ann']),
     automaticTax: false,
     webhookSecret: secret,
+    now: () => (periodEnd - 3600) * 1000,
     people: () => ({
       read: (user) => Promise.resolve(structuredClone(people.get(user) ?? {})),
       write: (user, plan, hand) => {
