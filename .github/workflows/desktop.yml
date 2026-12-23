@@ -92,6 +92,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
           npm run build:web
+          npm run compile
       - name: Keep the speech models between builds
         uses: actions/cache@v4
         with:
