@@ -31,6 +31,32 @@ const SCHEMA: &str = "
     PRAGMA user_version=1;
 ";
 
+/// Added without a new version, so an older app still opens the database.
+const MEETINGS: &str = "
+    CREATE TABLE IF NOT EXISTS meeting_lines (
+        meeting TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        at_ms INTEGER NOT NULL,
+        end_ms INTEGER NOT NULL,
+        side TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (meeting, seq)
+    );
+";
+/// How many lines of a transcript one call gives.
+const PAGE: usize = 500;
+
+/// One stretch of speech in a meeting, as text. The sound it came from is not kept anywhere.
+#[derive(Serialize)]
+pub struct MeetingLine {
+    pub seq: i64,
+    /// Milliseconds since the meeting started.
+    pub at: i64,
+    pub end: i64,
+    pub side: String,
+    pub text: String,
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let mut connection = Connection::open(path)?;
@@ -46,6 +72,7 @@ impl Store {
                 )
             }
         }
+        migration.execute_batch(MEETINGS)?;
         migration.commit()?;
         Ok(Self(Mutex::new(connection)))
     }
@@ -106,6 +133,47 @@ impl Store {
         Ok(Saved { revision })
     }
 
+    pub fn add_meeting_line(&self, meeting: &str, line: &MeetingLine) -> Result<(), String> {
+        self.connection()?
+            .execute(
+                "INSERT INTO meeting_lines (meeting, seq, at_ms, end_ms, side, text)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![meeting, line.seq, line.at, line.end, line.side, line.text],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// The lines after the given number, oldest first, a page at a time.
+    pub fn meeting_lines(&self, meeting: &str, after: i64) -> Result<Vec<MeetingLine>, String> {
+        let connection = self.connection()?;
+        let mut query = connection
+            .prepare(
+                "SELECT seq, at_ms, end_ms, side, text FROM meeting_lines
+                 WHERE meeting=?1 AND seq>?2 ORDER BY seq LIMIT ?3",
+            )
+            .map_err(db_error)?;
+        let rows = query
+            .query_map(params![meeting, after, PAGE as i64], |row| {
+                Ok(MeetingLine {
+                    seq: row.get(0)?,
+                    at: row.get(1)?,
+                    end: row.get(2)?,
+                    side: row.get(3)?,
+                    text: row.get(4)?,
+                })
+            })
+            .map_err(db_error)?;
+        rows.collect::<Result<_, _>>().map_err(db_error)
+    }
+
+    pub fn forget_meeting(&self, meeting: &str) -> Result<(), String> {
+        self.connection()?
+            .execute("DELETE FROM meeting_lines WHERE meeting=?1", [meeting])
+            .map_err(db_error)?;
+        Ok(())
+    }
+
     pub fn deliver<F>(&self, id: &str, show: F) -> Result<bool, String>
     where
         F: FnOnce() -> Result<(), String>,
@@ -153,6 +221,28 @@ mod tests {
         assert_eq!(store.save(1, json!({"tasks": [1]})).unwrap().revision, 2);
         assert_eq!(store.save(1, json!({})).err().unwrap(), "revision_conflict");
         assert_eq!(store.load().unwrap().workspace, Some(json!({"tasks": [1]})));
+    }
+
+    #[test]
+    fn a_transcript_grows_is_read_in_order_and_can_be_forgotten() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let line = |seq| MeetingLine {
+            seq,
+            at: seq * 1000,
+            end: seq * 1000 + 500,
+            side: "others".into(),
+            text: format!("Line {seq}'; DROP TABLE workspace; --"),
+        };
+        for seq in [1, 2, 3] {
+            store.add_meeting_line("m", &line(seq)).unwrap();
+        }
+        store.add_meeting_line("other", &line(1)).unwrap();
+        let after = store.meeting_lines("m", 1).unwrap();
+        assert_eq!(after.iter().map(|l| l.seq).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(after[0].text, line(2).text);
+        store.forget_meeting("m").unwrap();
+        assert!(store.meeting_lines("m", 0).unwrap().is_empty());
+        assert_eq!(store.meeting_lines("other", 0).unwrap().len(), 1);
     }
 
     #[test]

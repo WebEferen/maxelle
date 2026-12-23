@@ -33,6 +33,8 @@ tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-pn
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 core-foundation = "0.10"
+# Already built for cpal. The meeting capture calls Core Audio with it.
+coreaudio-sys = "0.2"
 core-graphics = { version = "0.25", features = ["highsierra"] }
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSEvent", "NSGraphicsContext", "NSImage", "NSImageRep", "NSResponder", "NSRunningApplication", "NSView", "NSWindow", "NSWorkspace", "libc", "objc2-core-foundation"] }

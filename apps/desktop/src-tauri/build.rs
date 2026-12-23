@@ -39,6 +39,13 @@ fn main() {
         "web_view_do",
         "web_view_picture",
         "web_view_forget",
+        "meeting_start",
+        "meeting_pause",
+        "meeting_resume",
+        "meeting_stop",
+        "meeting_state",
+        "meeting_lines",
+        "meeting_forget",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("cannot build Maxelle's desktop manifest");

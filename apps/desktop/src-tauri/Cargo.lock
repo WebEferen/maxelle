@@ -2345,6 +2345,7 @@ dependencies = [
  "block2",
  "core-foundation 0.10.1",
  "core-graphics",
+ "coreaudio-sys",
  "cpal",
  "getrandom 0.3.4",
  "keyring",

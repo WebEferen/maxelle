@@ -501,13 +501,15 @@ pub async fn wake_hearing(app: AppHandle) {
     let _ = send(app, Method::POST, "/v1/voice/wake".into(), Some(body), None).await;
 }
 
+pub const NO_SPEECH: &str = "No speech was detected.";
+
 /// Recordings come from the host only, so the renderer has no route to this.
 pub async fn hear(app: AppHandle, wav: Vec<u8>, language: &str) -> Result<String, String> {
     let body = serde_json::json!({ "audio": STANDARD.encode(wav), "language": language });
     let reply = send(app, Method::POST, HEAR.into(), Some(body), None).await?;
     match reply["text"].as_str().map(str::trim) {
         Some(text) if !text.is_empty() => Ok(text.to_owned()),
-        _ => Err("No speech was detected.".into()),
+        _ => Err(NO_SPEECH.into()),
     }
 }
 

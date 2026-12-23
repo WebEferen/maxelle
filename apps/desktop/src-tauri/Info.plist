@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Maxelle uses the microphone when you dictate a message or start a voice call.</string>
+	<string>Maxelle uses the microphone when you dictate a message, start a voice call or take notes of a meeting.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Maxelle listens to the sound of this computer only while you take notes of a meeting, to write down what the others say. The sound is not saved.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Maxelle turns your dictation and voice calls into text on this Mac.</string>
 	<key>NSAppleEventsUsageDescription</key>

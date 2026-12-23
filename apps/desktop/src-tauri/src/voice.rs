@@ -74,25 +74,30 @@ impl Clip {
     }
 
     fn wav(&self) -> Vec<u8> {
-        let data_len = (self.samples.len() * 2) as u32;
-        let mut out = Vec::with_capacity(data_len as usize + 44);
-        out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&(36 + data_len).to_le_bytes());
-        out.extend_from_slice(b"WAVEfmt ");
-        out.extend_from_slice(&16_u32.to_le_bytes());
-        out.extend_from_slice(&1_u16.to_le_bytes()); // PCM
-        out.extend_from_slice(&1_u16.to_le_bytes()); // mono
-        out.extend_from_slice(&self.rate.to_le_bytes());
-        out.extend_from_slice(&(self.rate * 2).to_le_bytes());
-        out.extend_from_slice(&2_u16.to_le_bytes());
-        out.extend_from_slice(&16_u16.to_le_bytes());
-        out.extend_from_slice(b"data");
-        out.extend_from_slice(&data_len.to_le_bytes());
-        for sample in &self.samples {
-            out.extend_from_slice(&sample.to_le_bytes());
-        }
-        out
+        wav(&self.samples, self.rate)
     }
+}
+
+/// A mono 16 bit WAV file in memory.
+pub(crate) fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
+    let data_len = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(data_len as usize + 44);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1_u16.to_le_bytes()); // mono
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2_u16.to_le_bytes());
+    out.extend_from_slice(&16_u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        out.extend_from_slice(&sample.to_le_bytes());
+    }
+    out
 }
 
 fn downmix<T: Copy>(
@@ -437,7 +442,7 @@ async fn upload(clip: Arc<Clip>, key: String) -> Result<String, String> {
 }
 
 /// The languages of the bundled model, Parakeet Redux.
-fn bundled(language: &str) -> bool {
+pub(crate) fn bundled(language: &str) -> bool {
     let base = language.split(['-', '_']).next().unwrap_or_default();
     [
         "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv",

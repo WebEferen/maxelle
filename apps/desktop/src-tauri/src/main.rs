@@ -4,6 +4,7 @@ mod banner;
 mod control;
 mod focus;
 mod links;
+mod meeting;
 mod notifications;
 mod permissions;
 mod provider;
@@ -81,6 +82,7 @@ fn main() {
             app.manage(updates::Updates::default());
             app.manage(banner::Banner::default());
             app.manage(focus::Focus::default());
+            app.manage(meeting::Meetings::default());
             app.manage(runtime::IntegrationRuntime::new()?);
             runtime::IntegrationRuntime::resume_if_configured(app.handle().clone(), &directory);
             focus::tray(app.handle());
@@ -126,6 +128,13 @@ fn main() {
             web_view::web_view_do,
             web_view::web_view_picture,
             web_view::web_view_forget,
+            meeting::meeting_start,
+            meeting::meeting_pause,
+            meeting::meeting_resume,
+            meeting::meeting_stop,
+            meeting::meeting_state,
+            meeting::meeting_lines,
+            meeting::meeting_forget,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")
@@ -136,6 +145,7 @@ fn main() {
                     label, event: tauri::WindowEvent::Destroyed, ..
                 } if label == "main");
             if closing {
+                meeting::shut(app);
                 banner::close(app);
                 focus::close(app);
                 web_view::shut();

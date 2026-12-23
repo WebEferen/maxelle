@@ -189,6 +189,7 @@ fn open(app: &AppHandle) -> tauri::Result<()> {
             "helper-conversation" => {
                 std::thread::spawn(move || focus_act(app, "conversation".into(), None));
             }
+            "helper-meeting-stop" => crate::meeting::stop(&app),
             "helper-quit" => app.exit(0),
             _ => {}
         }
@@ -361,6 +362,12 @@ pub fn focus_menu(window: WebviewWindow, conversation: bool) -> Result<(), Strin
                 &item("helper-quit", "Quit Maxelle", true)?,
             ],
         )?;
+        if crate::meeting::recording(window.app_handle()) {
+            menu.insert(
+                &item("helper-meeting-stop", "Stop recording the meeting", true)?,
+                2,
+            )?;
+        }
         menu.popup(window.as_ref().window())
     };
     show().map_err(|_| "Could not open the menu.".into())
@@ -416,6 +423,14 @@ pub fn window_event(app: &AppHandle, event: &tauri::RunEvent) {
     let _ = (app, event);
 }
 
+/// The mark in the tray for the whole time a meeting is recorded.
+pub fn meeting(app: &AppHandle, on: bool) {
+    #[cfg(any(target_os = "macos", windows))]
+    menu::meeting(app, on);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, on);
+}
+
 pub fn tray(app: &AppHandle) {
     #[cfg(any(target_os = "macos", windows))]
     if let Err(problem) = menu::build(app) {
@@ -434,6 +449,21 @@ mod menu {
 
     pub const ID: &str = "maxelle";
     struct Mark(CheckMenuItem<Wry>);
+    struct Recording(MenuItem<Wry>);
+
+    pub fn meeting(app: &AppHandle, on: bool) {
+        if let Some(stop) = app.try_state::<Recording>() {
+            let _ = stop.0.set_enabled(on);
+        }
+        if let Some(tray) = app.tray_by_id(ID) {
+            let _ = tray.set_title(Some(if on { "●" } else { "" }));
+            let _ = tray.set_tooltip(Some(if on {
+                "Maxelle is recording a meeting"
+            } else {
+                "Maxelle"
+            }));
+        }
+    }
 
     pub fn mark(app: &AppHandle, on: bool) {
         if let Some(mark) = app.try_state::<Mark>() {
@@ -451,16 +481,25 @@ mod menu {
 
     pub fn build(app: &AppHandle) -> tauri::Result<()> {
         let focus = CheckMenuItem::with_id(app, "focus", "Focus mode", true, false, None::<&str>)?;
+        let stop = MenuItem::with_id(
+            app,
+            "meeting-stop",
+            "Stop recording the meeting",
+            false,
+            None::<&str>,
+        )?;
         let menu = Menu::with_items(
             app,
             &[
                 &MenuItem::with_id(app, "open", "Open Maxelle", true, None::<&str>)?,
                 &focus,
+                &stop,
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, "quit", "Quit Maxelle", true, None::<&str>)?,
             ],
         )?;
         app.manage(Mark(focus));
+        app.manage(Recording(stop));
         let icon = if cfg!(target_os = "macos") {
             Some(tauri::image::Image::from_bytes(include_bytes!(
                 "../icons/tray.png"
@@ -479,6 +518,7 @@ mod menu {
                     let app = app.clone();
                     std::thread::spawn(move || set(&app, !is_on(&app)));
                 }
+                "meeting-stop" => crate::meeting::stop(app),
                 "quit" => app.exit(0),
                 _ => {}
             })

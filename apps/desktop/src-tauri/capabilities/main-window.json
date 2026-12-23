@@ -34,6 +34,13 @@
     "allow-web-view-do",
     "allow-web-view-picture",
     "allow-web-view-forget",
+    "allow-meeting-start",
+    "allow-meeting-pause",
+    "allow-meeting-resume",
+    "allow-meeting-stop",
+    "allow-meeting-state",
+    "allow-meeting-lines",
+    "allow-meeting-forget",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]
