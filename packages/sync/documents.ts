@@ -54,6 +54,8 @@ interface Meta {
   n: number;
   /** The versions before, the parent first. */
   history: string[];
+  /** Marks of what the content was before, the last one first. */
+  past: string[];
   title: string;
   name: string;
   size: number;
@@ -89,6 +91,8 @@ export interface DocumentResult {
   sent: Record<string, KnownDocument>;
   /** Deletions that need not be named again. */
   deleted: string[];
+  /** Acts named in `edited` that need not be named again. */
+  edited: string[];
   /** Synced before, and now neither listed nor named as deleted. Nothing was done with them. */
   missing: string[];
   /** Deletions held back until the person says yes: named here, or arrived from elsewhere. */
@@ -100,6 +104,10 @@ export interface DocumentResult {
 }
 
 export const historyKept = 32;
+const markOf = (hash: string) => hash.slice(0, 32);
+/** Whether the content here is one the version has left behind. */
+const older = (meta: { hash: string; past: string[] }, hash: string) =>
+  hash !== meta.hash && meta.past.includes(markOf(hash));
 /** Uploads and downloads of one pass. They run one at a time. */
 export const transfersPerPass = 20;
 const attempts = 3;
@@ -130,6 +138,7 @@ function metaOf(value: unknown): Meta {
     !/^[a-zA-Z0-9._-]{1,128}$/.test(meta.id) ||
     !Number.isSafeInteger(meta.n) ||
     !Array.isArray(meta.history) ||
+    !Array.isArray(meta.past) ||
     typeof meta.title !== 'string' ||
     typeof meta.name !== 'string' ||
     !Number.isSafeInteger(meta.size) ||
@@ -175,6 +184,8 @@ export async function syncDocuments(
   {
     device,
     deleted = [],
+    edited = [],
+    fetch: fetchAgain = [],
     answers = {},
     now = () => new Date(),
     wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
@@ -182,6 +193,13 @@ export async function syncDocuments(
     device: string;
     /** Documents the person deleted on this device, until a result names them. */
     deleted?: readonly string[];
+    /**
+     * Documents whose content the person made or brought back in the app. Without that, content the
+     * service already left behind is an old copy and never a new edit.
+     */
+    edited?: readonly string[];
+    /** Missing documents to fetch again. */
+    fetch?: readonly string[];
     /** To a `confirm` of an earlier pass. `keep` sends a document deleted elsewhere up again. */
     answers?: { remove?: readonly string[]; keep?: readonly string[] };
     now?: () => Date;
@@ -200,6 +218,9 @@ export async function syncDocuments(
   const approved = new Set(answers.remove);
   const kept = new Set(answers.keep);
   const confirmed = new Set<string>();
+  const meant = new Set(edited);
+  const wanted = new Set(fetchAgain);
+  const acted = new Set<string>();
   const missing = new Set<string>();
   /** Deletions of this pass that nobody was asked about, and those waiting for an answer. */
   const gone = { here: new Set<string>(), elsewhere: new Set<string>() };
@@ -209,7 +230,8 @@ export async function syncDocuments(
   const live = (entry: KnownDocument | undefined) => (entry && !entry.gone ? entry : undefined);
   /** The content both sides had before one of them deleted it. An edit beats a deletion. */
   const unedited = (local: LocalDocument, theirs: KnownDocument) =>
-    local.hash === (live(state.known[local.id])?.hash ?? theirs.hash);
+    local.hash === (live(state.known[local.id])?.hash ?? theirs.hash) ||
+    (!meant.has(local.id) && older(theirs, local.hash));
   let used = 0;
   let space = 0;
   let transfers = 0;
@@ -238,10 +260,14 @@ export async function syncDocuments(
     }
   }
 
-  const nextAfter = (base: KnownDocument | undefined) => ({
-    n: (base?.n ?? 0) + 1,
-    history: base ? [base.version, ...base.history].slice(0, historyKept) : [],
-  });
+  const nextAfter = (base: KnownDocument | undefined, hash: string) => {
+    const before = base && base.hash !== hash ? [markOf(base.hash), ...base.past] : base?.past;
+    return {
+      n: (base?.n ?? 0) + 1,
+      history: base ? [base.version, ...base.history].slice(0, historyKept) : [],
+      past: (before ?? []).filter((mark) => mark !== markOf(hash)).slice(0, historyKept),
+    };
+  };
 
   /** Commits a sealed version. */
   async function commit(
@@ -282,7 +308,7 @@ export async function syncDocuments(
     delete meta.own;
     return commit(
       await keys.name('document:' + base.id),
-      { ...meta, ...nextAfter(base), gone },
+      { ...meta, ...nextAfter(base, meta.hash), gone },
       randomId(),
       parent,
       null,
@@ -333,7 +359,7 @@ export async function syncDocuments(
     }
     return commit(
       remote,
-      { id, ...nextAfter(base), title, name, size, hash, content },
+      { id, ...nextAfter(base, hash), title, name, size, hash, content },
       randomId(),
       base?.version ?? null,
       held === undefined ? content : null,
@@ -424,11 +450,32 @@ export async function syncDocuments(
       return true;
     }
     if (mine) {
+      if (wanted.has(id) && !theirs?.gone) return take(theirs ?? mine);
       missing.add(id);
       return !theirs;
     }
     if (theirs && !theirs.gone) return take(theirs);
     if (theirs) state.known[id] = theirs;
+    return true;
+  }
+
+  /** Changed in two places: `head` takes the id and what is here goes on as a copy. */
+  async function keepBoth(local: LocalDocument, head: KnownDocument): Promise<boolean> {
+    const { id } = local;
+    const key = await fetchContent(head);
+    if (key === undefined) return false;
+    const copy = (await keys.name(`copy:${id}:${local.hash}`)).slice(0, 36);
+    const titled = clashTitle(local.title);
+    changedHere.add(id).add(copy);
+    await store.copy(id, { id: copy, title: titled });
+    await store.write(
+      { id, title: head.title, name: head.name, size: head.size, hash: head.hash },
+      key,
+    );
+    state.known[id] = head;
+    conflicts.push({ id, copy });
+    const sent = state.known[copy];
+    if (!sent || sent.gone) await push({ ...local, id: copy, title: titled }, sent);
     return true;
   }
 
@@ -456,7 +503,18 @@ export async function syncDocuments(
       local.name !== known.name;
     if (!theirs) {
       if (known?.gone === 'withdrawn' && !known.own) return true;
-      return changed ? push(local, known) : true;
+      if (!changed) return true;
+      if (known?.gone === 'deleted' && !meant.has(id)) {
+        // An old copy of a deleted document came back. It goes where deleted ones wait.
+        if (local.hash === known.hash || older(known, local.hash)) {
+          if (held.elsewhere.has(id)) return false;
+          changedHere.add(id);
+          await store.remove(id);
+          return true;
+        }
+      } else if (known && !known.gone && !meant.has(id) && older(known, local.hash))
+        return keepBoth(local, known);
+      return push(local, known);
     }
     if (theirs.gone) {
       if (theirs.gone === 'deleted') {
@@ -485,23 +543,11 @@ export async function syncDocuments(
       if (!(await take(theirs, title, name))) return false;
       return renamed ? push({ ...local, ...theirs, title, name }, theirs) : true;
     }
-    if (agreed && theirs.hash === agreed.hash) return push({ ...local, title, name }, theirs);
-    // Changed in two places. The service has the earlier one, so this one becomes a copy.
-    const key = await fetchContent(theirs);
-    if (key === undefined) return false;
-    const copy = (await keys.name(`copy:${id}:${local.hash}`)).slice(0, 36);
-    const titled = clashTitle(local.title);
-    changedHere.add(id).add(copy);
-    await store.copy(id, { id: copy, title: titled });
-    await store.write(
-      { id, title: theirs.title, name: theirs.name, size: theirs.size, hash: theirs.hash },
-      key,
-    );
-    state.known[id] = theirs;
-    conflicts.push({ id, copy });
-    const sent = state.known[copy];
-    if (!sent || sent.gone) await push({ ...local, id: copy, title: titled }, sent);
-    return true;
+    const returned = !meant.has(id) && older(theirs, local.hash);
+    if (agreed && theirs.hash === agreed.hash && !returned)
+      return push({ ...local, title, name }, theirs);
+    // The service has the earlier change, or this one went back to what was left behind.
+    return keepBoth(local, theirs);
   }
 
   for (let round = 0; round < rounds; round++) {
@@ -581,6 +627,7 @@ export async function syncDocuments(
       let settled = false;
       try {
         settled = await settle(id, local.get(id), dropped.has(id), change?.theirs);
+        if (settled && meant.has(id)) acted.add(id);
       } catch (error) {
         if (fatal(error)) throw error;
         if (error instanceof Moved) again = true;
@@ -600,6 +647,7 @@ export async function syncDocuments(
       [...committed].filter((id) => !changedHere.has(id)).map((id) => [id, state.known[id]!]),
     ),
     deleted: [...confirmed],
+    edited: [...acted],
     missing: [...missing],
     confirm: { here: [...held.here], elsewhere: [...held.elsewhere] },
     used,

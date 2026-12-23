@@ -584,6 +584,8 @@ export function createAccount({
         const answers = isObject(body.answers) ? body.answers : {};
         const named = {
           deleted: namedIds(body.deleted),
+          edited: namedIds(body.edited),
+          fetch: namedIds(body.fetch),
           answers: { remove: namedIds(answers.remove), keep: namedIds(answers.keep) },
         };
         await clearDownloads(files).catch(() => {});

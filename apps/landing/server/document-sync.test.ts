@@ -32,6 +32,8 @@ class Device {
   docs = new Map<string, Held>();
   /** Deletions the app has named and no pass has confirmed. */
   deleted = new Set<string>();
+  edited = new Set<string>();
+  fetch: string[] = [];
   parts = new Map<string, Bytes>();
   /** Calls that fail, by how often. */
   broken = { put: 0, get: 0, cutAt: 0, answer: 0 };
@@ -48,6 +50,11 @@ class Device {
   text(id: string) {
     const held = this.docs.get(id);
     return held && Buffer.from(held.data).toString();
+  }
+  /** A change the person makes in the app, which names it. */
+  edit(id: string, text: string) {
+    this.add(id, text, this.docs.get(id)?.title);
+    this.edited.add(id);
   }
   add(id: string, text: string | Bytes, title = id) {
     const data = typeof text === 'string' ? bytes(text) : text;
@@ -132,12 +139,15 @@ class Device {
     const result = await syncDocuments(this.state, this.keys, this.store, this.transport, {
       device: 'Laptop',
       deleted: [...this.deleted],
+      edited: [...this.edited],
+      fetch: this.fetch,
       ...(answers ? { answers } : {}),
       now: () => new Date('2026-12-23T10:00:00Z'),
       wait: async () => {},
     });
     this.state = result.state;
     for (const id of result.deleted) this.deleted.delete(id);
+    for (const id of result.edited) this.edited.delete(id);
     return result;
   }
 }
@@ -514,8 +524,86 @@ test('a document brought back after a removal from elsewhere goes up again', asy
   await desk.sync();
   assert.equal(desk.docs.size, 0);
   desk.docs.set('a', recent);
+  desk.edited.add('a');
   await desk.sync();
   await laptop.sync();
   assert.equal(laptop.text('a'), 'text');
   assert.equal(objects(w).length, 1);
+});
+
+test('an old copy that comes back is kept beside the newer one, never over it', async () => {
+  const { w, laptop, desk } = await setup();
+  laptop.add('a', 'first');
+  await laptop.sync();
+  const backup = new Map(laptop.docs);
+  laptop.add('a', 'second');
+  await laptop.sync();
+  await desk.sync();
+  laptop.docs = new Map(backup);
+  const result = await laptop.sync();
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(laptop.text('a'), 'second');
+  assert.equal(laptop.text(result.conflicts[0]!.copy), 'first');
+  await desk.sync();
+  assert.equal(desk.text('a'), 'second');
+  assert.equal(objects(w).length, 2);
+});
+
+test('an old copy stays beside also when the newer one has not arrived here', async () => {
+  const { laptop, desk } = await setup();
+  laptop.add('a', 'first');
+  await laptop.sync();
+  await desk.sync();
+  desk.add('a', 'second');
+  await desk.sync();
+  desk.add('a', 'third');
+  await desk.sync();
+  await laptop.sync();
+  // A backup of the first version is put back while the desk has moved on.
+  laptop.add('a', 'second');
+  desk.add('a', 'fourth');
+  await desk.sync();
+  const result = await laptop.sync();
+  assert.equal(laptop.text('a'), 'fourth');
+  assert.equal(laptop.text(result.conflicts[0]!.copy), 'second');
+});
+
+test('going back to an old version on purpose goes to every device', async () => {
+  const { laptop, desk } = await setup();
+  laptop.add('a', 'first');
+  await laptop.sync();
+  laptop.add('a', 'second');
+  await laptop.sync();
+  await desk.sync();
+  laptop.edit('a', 'first');
+  assert.deepEqual((await laptop.sync()).conflicts, []);
+  assert.equal(laptop.edited.size, 0);
+  await desk.sync();
+  assert.equal(desk.text('a'), 'first');
+});
+
+test('a backup does not bring a deleted document back to the others', async () => {
+  const { w, laptop, desk } = await setup();
+  laptop.add('a', 'text');
+  await laptop.sync();
+  await desk.sync();
+  const backup = new Map(laptop.docs);
+  laptop.delete('a');
+  await laptop.sync();
+  laptop.docs = new Map(backup);
+  laptop.deleted.clear();
+  await laptop.sync();
+  assert.equal(laptop.docs.size, 0);
+  assert.equal(objects(w).length, 0);
+});
+
+test('a missing document is fetched again when asked', async () => {
+  const { laptop } = await setup();
+  laptop.add('a', 'text');
+  await laptop.sync();
+  laptop.docs.clear();
+  assert.deepEqual((await laptop.sync()).missing, ['a']);
+  laptop.fetch = ['a'];
+  assert.deepEqual((await laptop.sync()).missing, []);
+  assert.equal(laptop.text('a'), 'text');
 });

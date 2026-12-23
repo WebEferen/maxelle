@@ -138,7 +138,7 @@ The bytes are in a private Storage bucket under random names. `api/documents.ts`
 
 A document missing from the list the app sends is never taken as deleted: the app names what the person deleted, until a pass confirms it. More than 5 deletions in one pass, and more than a quarter of all, wait for a yes, on both sides. A removal that arrives tells the app to keep the document for 30 days. Files made for an answer the app never kept are removed on the next pass, except those it says it holds.
 
-A change in two places keeps both: the later one becomes a copy. An edit beats a deletion. A document marked `stays` never goes up, and one synced before is withdrawn, which leaves the copies on other devices.
+Content the service already left behind, as after a restored backup, is never taken as a new edit unless the app names it: both are kept. A missing document can be fetched again. A change in two places keeps both: the later one becomes a copy. An edit beats a deletion. A document marked `stays` never goes up, and one synced before is withdrawn, which leaves the copies on other devices.
 
 ## Accounts and the server database
 
