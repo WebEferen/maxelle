@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { localAddress, plainOutput, runOnce, supervise, tail } from './processes.js';
@@ -75,6 +75,30 @@ setInterval(() => {}, 1000);`,
   const found = ids(text);
   parent.kill('SIGKILL');
   await until(() => !found.some(alive));
+});
+
+test('a program that is only starting does not outlive a stop', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'mx-late-'));
+  t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10 }));
+  await writeFile(
+    join(folder, 'leaf.cjs'),
+    "require('fs').writeFileSync('pid-' + process.pid, ''); setInterval(() => {}, 1000);",
+  );
+  // Through a shell, as npm starts the scripts of a project.
+  const starter = "require('child_process').spawn('node leaf.cjs', { shell: true });";
+  const env = {
+    PATH: dirname(process.execPath) + delimiter + (process.env.PATH ?? ''),
+    ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+  };
+  for (const ms of [60, 120, 180, 260, 400]) {
+    const child = supervise({ ...spec(starter), cwd: folder, env }, () => {});
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    child.stop();
+    await child.exited;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const left = (await readdir(folder)).flatMap((name) => /^pid-(\d+)$/.exec(name)?.[1] ?? []);
+  assert.deepEqual(left.map(Number).filter(alive), []);
 });
 
 test('output is bounded and plain', async () => {
