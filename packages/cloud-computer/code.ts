@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import agent from './desktop/code-agent.mjs';
-import { home } from './install.js';
+import { home, person } from './install.js';
 import type { CodeHost } from './server.js';
 
 export const coder = 'maxelle-code';
@@ -23,7 +23,10 @@ const sudo = (...args: string[]) =>
  * `offline` adds a network namespace with nothing in it but its own loopback.
  */
 export function agentCommand(offline: boolean, node = process.execPath): string[] {
-  const walls = 'mount -t tmpfs tmpfs /tmp' + (offline ? ' && ip link set lo up' : '');
+  // Also empty to commands: the program with the browser's folder, and the desktop's files.
+  const hidden = `for d in ${home} /home/${person}; do [ ! -d $d ] || mount -t tmpfs tmpfs $d || exit; done`;
+  const walls =
+    `mount -t tmpfs tmpfs /tmp && { ${hidden}; }` + (offline ? ' && ip link set lo up' : '');
   const drop = `setpriv --reuid=${coder} --regid=${coder} --init-groups --reset-env`;
   return [
     'unshare',
