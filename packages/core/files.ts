@@ -96,7 +96,7 @@ export const fileInstruction = [
   ' {"op":"layout","page":1,"layout":"title","title":"Spring plan","subtitle":"What we ship"},',
   ' {"op":"add-page","layout":"bullets","title":"Goals","bullets":["Ship in May","Two new markets"],"notes":"Say why May."}]',
   '~~~~',
-  `Themes: ${Object.keys(themes).join(', ')}. Layouts: ${Object.keys(layouts).join(', ')}, with the fields title, subtitle, text, bullets, left and right. A free item is {"op":"add","page":1,"item":{...}} with "type" text or shape, x, y, width, height, then "text" and "role" (title, heading, body) or "shape" (rect, ellipse, line, arrow) and "fill". Slides are 1280 by 720, a canvas frame is 1440 by 1024.`,
+  `Themes: ${Object.keys(themes).join(', ')}. Layouts: ${Object.keys(layouts).join(', ')}, with the fields title, subtitle, text, bullets, left, right, number (the big figure), rows (lists of cells, the first one the header), and for a chart: chart (bar or line), labels, series [{"name","values"}]. A free item is {"op":"add","page":1,"item":{...}} with "type" text or shape, x, y, width, height, then "text" and "role" (title, heading, body) or "shape" (rect, ellipse, line, arrow) and "fill". Slides are 1280 by 720, a canvas frame is 1440 by 1024.`,
 ].join('\n');
 
 export interface FileInProgress {

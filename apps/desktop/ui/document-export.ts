@@ -1,6 +1,7 @@
 /** A document as a file other programs open. */
 import type { KindId } from './kinds.js';
 import type { AnyWriter } from './kinds.js';
+import type { ExportFormat } from './scene/export.js';
 
 export interface ExportChoice {
   id: string;
@@ -13,7 +14,12 @@ export function exportChoices(kind: KindId, name: string): ExportChoice[] {
   if (kind === 'slides')
     return [{ id: 'pptx', label: 'PowerPoint' }, pdf, { id: 'png', label: 'PNG pictures' }];
   if (kind === 'canvas')
-    return [pdf, { id: 'png', label: 'PNG pictures' }, { id: 'svg', label: 'SVG drawing' }];
+    return [
+      pdf,
+      { id: 'png', label: 'PNG pictures' },
+      { id: 'svg', label: 'SVG drawing' },
+      { id: 'svg-small', label: 'Small SVG without fonts' },
+    ];
   if (kind === 'text') return [file(/\.txt$/i.test(name) ? 'Text file' : 'Markdown file'), pdf];
   if (kind === 'web') return [file('HTML file')];
   return [file(kind === 'sheet' ? 'Excel file' : 'Word file')];
@@ -31,7 +37,7 @@ export async function exportDocument(
       .trim() || 'Document';
   if (writer.kind === 'scene' && format !== 'file') {
     const { exportScene } = await import('./scene/export.js');
-    const files = await exportScene(writer.scene, format as 'pptx' | 'pdf' | 'png' | 'svg', {
+    const files = await exportScene(writer.scene, format as ExportFormat, {
       title: stem,
       image,
     });
