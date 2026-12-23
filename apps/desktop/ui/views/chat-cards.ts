@@ -36,18 +36,21 @@ export function fromLine({ from }: Message, titles: ChatTitles): string {
 export function readChips({ read }: Message, titles: ChatTitles): string {
   if (!read) return '';
   const chips = read.chats
-    .map(({ roomId, title, code }) => {
+    .map(({ roomId, title, code, messageId }) => {
       const now = titles.get(roomId);
       return controlButton({
         className: 'msg-source',
         icon: icon(code ? 'code' : 'chats'),
         label: now ?? title + (code ? '' : ' (deleted)'),
         disabled: now === undefined,
-        attrs: { 'data-action': 'hash-open', 'data-id': (code ? 'code:' : 'chat:') + roomId },
+        attrs: {
+          'data-action': 'hash-open',
+          'data-id': (code ? 'code:' : 'chat:') + roomId + (messageId ? ':' + messageId : ''),
+        },
       });
     })
     .join('');
-  return chips + (read.cut ? '<small class="msg-cut">Not everything fit</small>' : '');
+  return chips + (read.cut ? '<small class="msg-cut">Only parts were read</small>' : '');
 }
 
 /** Who can answer in the other chat: a member other than the one that wrote. */

@@ -1839,11 +1839,16 @@ async function requestReply(
         : undefined;
     const turn = prompt ? undefined : core.personTurn(room);
     const arrived = !prompt && core.arrivedHere(room);
-    const held =
+    const heldNow = () =>
       turn && !mayShare.get(turn.id) && leavesHere(agentId) ? heldChats(roomId, turn) : [];
-    const given = core
-      .chatsToRead(store.current, roomId, turn?.mentions ?? [])
-      .filter((entry) => !held.some((kept) => kept.id === entry.id));
+    const givenNow = () => {
+      const held = heldNow();
+      return core
+        .chatsToRead(store.current, roomId, turn?.mentions ?? [])
+        .filter((entry) => !held.some((kept) => kept.id === entry.id));
+    };
+    const held = heldNow();
+    const given = givenNow();
     const told = new Map<string, readonly core.MeetingLine[]>();
     for (const entry of given) {
       const past = core.meetingOfRoom(store.current, entry.id);
@@ -1868,6 +1873,8 @@ async function requestReply(
       heard: told,
       withheld: held.length + kept.length,
       tasks: reports,
+      question: turn?.text ?? '',
+      ...(leavesHere(agentId) ? {} : { limit: core.chatLimits.localTotal }),
     });
     const targets =
       from === 'phone' ? [] : core.postTargets(store.current, roomId, turn?.mentions ?? []);
@@ -1902,6 +1909,8 @@ async function requestReply(
           marker: core.newId().slice(0, 8),
           load: readParts,
           named: turn?.mentions?.flatMap(({ kind, id }) => (kind === 'document' ? [id] : [])) ?? [],
+          chats:
+            reading && core.chatSource({ state: () => store.current, rooms: givenNow, reading }),
         });
     const shared = reader && (await reader.prepare()) ? reader : undefined;
     // Read once: the numbers in it must stay the same while the agent asks for more.
@@ -2726,8 +2735,15 @@ async function recallAction(action: string, id: string) {
 async function chatAction(action: string, id: string) {
   const { roomId } = ui;
   if (action === 'hash-open') {
-    const [kind = '', target = ''] = id.split(':');
-    if (kind === 'chat') return openRoom(target);
+    const [kind = '', target = '', messageId = ''] = id.split(':');
+    if (kind === 'chat') {
+      openRoom(target, messageId);
+      if (messageId)
+        app
+          .querySelector(`[data-message="${CSS.escape(messageId)}"]`)
+          ?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (kind === 'document') return openDocument(target);
     if (kind === 'code') return codeTab?.shown ? codeTab.open(target) : void go('settings');
     collapsedGroups.delete(target);
