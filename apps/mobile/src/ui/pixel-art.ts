@@ -1,17 +1,17 @@
-import { cycle, fragment, gridTargets, phaseAt, vertex } from '../../../desktop/ui/home-art';
+import { fragment, gridTargets, vertex } from '../../../desktop/ui/home-art';
 import { dots } from './maxelle-dots';
 
 const gap = 9;
 
 /**
  * The desktop's Home animation on a surface of this size, in points: the shape in the middle, the
- * grid over the whole area. Gives a function that draws the frame for a moment in seconds.
+ * grid over the whole area. Gives a function that draws it, where 0 is the shape and 1 the grid.
  */
 export function pixelArt(
   gl: WebGLRenderingContext,
   width: number,
   height: number,
-): ((seconds: number) => void) | undefined {
+): ((phase: number) => void) | undefined {
   const program = gl.createProgram();
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertex],
@@ -63,10 +63,10 @@ export function pixelArt(
   gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
   gl.uniform2f(gl.getUniformLocation(program, 'area'), width, height);
   gl.uniform1f(gl.getUniformLocation(program, 'scale'), gl.drawingBufferWidth / width);
-  const phase = gl.getUniformLocation(program, 'phase');
+  const at = gl.getUniformLocation(program, 'phase');
 
-  return (seconds) => {
-    gl.uniform1f(phase, phaseAt(seconds % cycle));
+  return (phase) => {
+    gl.uniform1f(at, phase);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.POINTS, 0, points.length);

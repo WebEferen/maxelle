@@ -1,21 +1,14 @@
 import { Stack } from 'expo-router/stack';
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ServicesProvider, useStore } from '../services/context';
 import type { Services } from '../services/services';
 import { Button, Empty } from './controls';
+import { Opening } from './opening';
+import { useReducedMotion } from './reduced-motion';
 import { colors } from './theme';
 
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
-    const change = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => change.remove();
-  }, []);
-  return reduced;
-}
+export { useReducedMotion };
 
 /** Nothing shows before the data on this phone is open, and a failure to open it says so. */
 export function Gate({
@@ -38,9 +31,12 @@ export function Gate({
     );
   if (!ready || status === 'loading')
     return (
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.background }}>
-        <ActivityIndicator color={colors.ink} accessibilityLabel="Opening Maxelle" />
-      </View>
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Opening Maxelle"
+        style={{ flex: 1, backgroundColor: colors.background }}
+      />
     );
   return children;
 }
@@ -59,6 +55,7 @@ export function Frame({ services, ready }: { services: Services; ready: boolean 
             }}
           />
         </Gate>
+        <Opening ready={ready} />
       </ServicesProvider>
     </GestureHandlerRootView>
   );
