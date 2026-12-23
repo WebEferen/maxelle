@@ -1,3 +1,4 @@
+import { markDock } from './navigation.js';
 import type { Notice } from './notices.js';
 import * as core from '@maxelle/core';
 import type { Message, Room, Workspace } from '@maxelle/core';
@@ -46,11 +47,11 @@ function syncBadge(ctx: ThreadContext) {
 }
 
 function syncUnreadDot(state: Workspace) {
-  const link = document.querySelector('.dock-link[data-id="chats"]');
-  if (!link) return;
-  const unread = state.rooms.some((room) => !room.muted && core.unreadCount(room) > 0);
-  link.toggleAttribute('data-unread', unread);
-  link.setAttribute('aria-label', unread ? 'Conversations, unread replies' : 'Conversations');
+  const unread = state.rooms.filter((room) => !room.muted && core.unreadCount(room) > 0);
+  const papers = unread.filter((room) => core.ofDocument(state, room.id)).length;
+  const talks = unread.length - papers;
+  markDock('chats', !!talks, talks ? 'Conversations, unread replies' : 'Conversations');
+  markDock('documents', !!papers, papers ? 'Documents, unread replies' : 'Documents');
 }
 
 function markVisibleRoomRead(ctx: ThreadContext) {
@@ -107,7 +108,7 @@ function announce(ctx: ThreadContext, room: Room, message: Message) {
 export function threadsCommitted(ctx: ThreadContext, before: Workspace, after: Workspace) {
   const unseen = newReplies(before, after).filter(({ room }) => !inView(ctx, room.id));
   for (const { room, message } of unseen) if (!room.muted) announce(ctx, room, message);
-  if (unseen.length && ctx.ui.page === 'chats') ctx.render();
+  if (unseen.length && (ctx.ui.page === 'chats' || ctx.ui.page === 'documents')) ctx.render();
   syncUnreadDot(after);
   syncBadge(ctx);
   markVisibleRoomRead(ctx);

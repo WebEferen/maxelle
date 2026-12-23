@@ -1,5 +1,6 @@
 import { decodeFile, fileKind, type MessageFile } from './files.js';
-import type { Workspace } from './types.js';
+import { meetingOfRoom } from './meetings.js';
+import type { Room, Workspace } from './types.js';
 
 export interface DocumentVersion {
   file: MessageFile;
@@ -130,6 +131,22 @@ export const documentOfRoom = (state: Workspace, roomId: string): WorkDocument |
     .reduce<
       WorkDocument | undefined
     >((last, next) => (last && newestVersion(last).at > newestVersion(next).at ? last : next), undefined);
+
+/**
+ * A conversation that belongs to a document and is reached through it. One where the file of the
+ * document was written or opened stays an ordinary conversation, and so does a meeting.
+ */
+export function ofDocument(state: Workspace, roomId: string): boolean {
+  const own = state.documents?.filter((document) => document.roomId === roomId) ?? [];
+  if (!own.length || meetingOfRoom(state, roomId)) return false;
+  const messages = state.rooms.find((room) => room.id === roomId)?.messages ?? [];
+  const attached = new Set(messages.flatMap(({ files = [] }) => files.map((file) => file.id)));
+  return own.some((document) => !attached.has(document.versions[0]!.file.id));
+}
+
+/** The conversations that lists of conversations show. */
+export const listedRooms = (state: Workspace): Room[] =>
+  state.documents?.length ? state.rooms.filter((room) => !ofDocument(state, room.id)) : state.rooms;
 
 /** Word files an agent wrote in a conversation become documents, or versions of the ones there. */
 export function keepWritten(

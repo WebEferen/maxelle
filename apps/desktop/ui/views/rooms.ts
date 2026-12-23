@@ -19,6 +19,8 @@ import {
   type Room,
   type RoomGroup,
   type Workspace,
+  listedRooms,
+  ofDocument,
 } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
@@ -214,6 +216,7 @@ export function roomList(
   search = '',
   limit = part,
 ) {
+  s = { ...s, rooms: listedRooms(s) };
   const searchable = s.rooms.length > searchAfter;
   const query = searchable ? search.trim().toLocaleLowerCase() : '';
   const rooms = s.rooms
@@ -529,7 +532,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     ' or save a note to revisit later.</p></div>';
   return (
     '<section class="page studio-page conversation-room"><header class="chat-head">' +
-    iconButton('go', 'chats', 'Back to conversations', 'left') +
+    (ofDocument(s, room.id)
+      ? iconButton('go', 'documents', 'Back to documents', 'left')
+      : iconButton('go', 'chats', 'Back to conversations', 'left')) +
     '<h1 title="' +
     e(room.title) +
     '">' +
