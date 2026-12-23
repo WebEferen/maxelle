@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "jose": "6.3.1",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "stripe": "23.4.0"
   }
 }

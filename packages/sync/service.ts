@@ -44,6 +44,25 @@ create table if not exists parcels (
   primary key (user_id, id)
 );
 create index if not exists parcels_by_age on parcels (created_at);
+-- What was bought outlives the synced copy, so none of these cascade from accounts.
+create table if not exists customers (
+  user_id text primary key,
+  stripe_id text not null unique
+);
+create table if not exists billing_events (
+  id text primary key,
+  at timestamptz not null default now()
+);
+create table if not exists credits (
+  user_id text not null,
+  source text not null unique,
+  amount bigint not null,
+  kind text not null,
+  ref text,
+  at timestamptz not null default now()
+);
+create index if not exists credits_by_user on credits (user_id);
+create index if not exists credits_by_ref on credits (ref);
 `;
 
 export class ServiceError extends Error {

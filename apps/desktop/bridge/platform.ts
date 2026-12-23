@@ -9,7 +9,13 @@ import {
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
-import { planOf, type Plan } from '../../../packages/sync/plan.js';
+import {
+  planOf,
+  type Plan,
+  billingOf,
+  type Billing,
+  type PaidPlan,
+} from '../../../packages/sync/plan.js';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -225,10 +231,16 @@ export interface CloudAccount {
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
   plan: Plan;
+  billing?: Billing;
   /** This computer, as synced automations know it. */
   device?: Device;
 }
 export type CloudStep = 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off';
+export type BillingStep = 'checkout' | 'credits' | 'portal';
+function billingPart(value: unknown): { billing?: Billing } {
+  const billing = billingOf(value);
+  return billing ? { billing } : {};
+}
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
   const { state, label, error, keys, device } = value;
@@ -240,6 +252,7 @@ function cloudAccount(value: unknown): CloudAccount {
     error: String(error ?? ''),
     keys: keys !== false,
     plan: planOf(value.plan),
+    ...billingPart(value.billing),
     ...(record(device) ? { device: { id: String(device.id), name: String(device.name) } } : {}),
   };
 }
@@ -247,21 +260,29 @@ export const cloudStatus = async (): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('GET', '/v1/account'));
 export const cloudStep = async (step: CloudStep): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
+/** Opens a page of Stripe in the system browser. */
+export const cloudBilling = async (step: BillingStep, plan?: PaidPlan): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/' + step, plan ? { plan } : {}));
 export const cloudEnterCode = async (code: string): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/code', { code }));
 export async function cloudCode(): Promise<string> {
   const value = await integrationRequest('POST', '/v1/account/reveal');
   return record(value) && typeof value.code === 'string' ? value.code : '';
 }
-export async function cloudSync(
-  workspace: Workspace,
-): Promise<{ ticket: string; workspace?: Workspace; keysChanged: boolean; plan: Plan }> {
+export async function cloudSync(workspace: Workspace): Promise<{
+  ticket: string;
+  workspace?: Workspace;
+  keysChanged: boolean;
+  plan: Plan;
+  billing?: Billing;
+}> {
   const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
   if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
   return {
     ticket: value.ticket,
     keysChanged: value.keysChanged === true,
     plan: planOf(value.plan),
+    ...billingPart(value.billing),
     ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
   };
 }

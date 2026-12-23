@@ -32,6 +32,9 @@ async function world() {
   let count = 0;
   let lifetime = 86_400;
   let plan: unknown;
+  let billing: unknown;
+  let page = 'https://checkout.stripe.com/c/1';
+  const bought: unknown[] = [];
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
@@ -63,10 +66,18 @@ async function world() {
     try {
       if (url.pathname === '/api/sync')
         return Response.json(await synchronizeAccount(sql, user, JSON.parse(String(init?.body))));
+      if (url.pathname === '/api/billing') {
+        bought.push(JSON.parse(String(init?.body)));
+        return Response.json({ url: page });
+      }
       return Response.json(
         init?.method === 'DELETE'
           ? await removeAccount(sql, user)
-          : { ...(await accountExists(sql, user)), ...(plan ? { plan } : {}) },
+          : {
+              ...(await accountExists(sql, user)),
+              ...(plan ? { plan } : {}),
+              ...(billing ? { billing } : {}),
+            },
       );
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
@@ -79,6 +90,9 @@ async function world() {
     live,
     expireSoon: () => (lifetime = 1),
     sell: (next: unknown) => (plan = next),
+    bill: (next: unknown) => (billing = next),
+    pageIs: (next: string) => (page = next),
+    bought,
   };
 }
 
@@ -99,6 +113,7 @@ function device(request: typeof fetch, durable = true) {
   });
   return {
     account,
+    opened: () => page?.href,
     secrets,
     workspace: createWorkspace(),
     async signIn(user: string) {
@@ -195,6 +210,52 @@ test('the plan arrives with a sync, is not asked for every time, and leaves with
   assert.equal(asked(), before);
   await laptop.account.act('leave', {});
   assert.equal(laptop.account.status().plan, 'basic');
+});
+
+test('only a payment page of Stripe opens, and the plan is looked up right after it', async () => {
+  const { request, sell, bill, pageIs, bought } = await world();
+  const laptop = device(request);
+  bill({ open: true, subscribed: false, credits: 0 });
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.deepEqual(laptop.account.status().billing, {
+    open: true,
+    subscribed: false,
+    credits: 0,
+  });
+  for (const unsafe of [
+    'http://checkout.stripe.com/c/1',
+    'https://checkout.stripe.com.example.com/c/1',
+    'https://user@checkout.stripe.com/c/1',
+    'https://checkout.stripe.com:8443/c/1',
+    'https://stripe.com/c/1',
+    'javascript:alert(1)',
+    'not a page',
+  ]) {
+    pageIs(unsafe);
+    const before = laptop.opened();
+    await assert.rejects(laptop.account.act('checkout', { plan: 'premium' }), { status: 502 });
+    assert.equal(laptop.opened(), before, unsafe);
+  }
+  await assert.rejects(laptop.account.act('checkout', { plan: 'basic' }), { status: 400 });
+  bought.length = 0;
+  pageIs('https://billing.stripe.com/p/1');
+  await laptop.account.act('portal', {});
+  assert.equal(laptop.opened(), 'https://billing.stripe.com/p/1');
+  pageIs('https://checkout.stripe.com/c/1');
+  await laptop.account.act('credits', {});
+  await laptop.account.act('checkout', { plan: 'ultimate' });
+  assert.equal(laptop.opened(), 'https://checkout.stripe.com/c/1');
+  assert.deepEqual(bought, [
+    { step: 'portal' },
+    { step: 'credits' },
+    { step: 'checkout', plan: 'ultimate' },
+  ]);
+  sell('ultimate');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'ultimate');
+  await laptop.account.act('leave', {});
+  assert.equal(laptop.account.status().billing, undefined);
 });
 
 test('the window waits until the sign-in is complete', async () => {

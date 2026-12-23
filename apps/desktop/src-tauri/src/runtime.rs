@@ -305,7 +305,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ) => Some(Method::POST),
         (
             "POST",
-            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase" | "keys-on" | "keys-off"],
+            ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase" | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
         ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
@@ -697,6 +697,9 @@ mod tests {
             ("POST", "/v1/account/sync"),
             ("POST", "/v1/account/file"),
             ("POST", "/v1/account/erase"),
+            ("POST", "/v1/account/checkout"),
+            ("POST", "/v1/account/credits"),
+            ("POST", "/v1/account/portal"),
             ("POST", "/v1/files"),
             ("GET", "/v1/files/a-1"),
             ("GET", "/v1/files/a-1/look"),
@@ -709,6 +712,8 @@ mod tests {
             ("GET", "/v1/assist"),
             ("GET", "/v1/account/reveal"),
             ("POST", "/v1/account/token"),
+            ("GET", "/v1/account/checkout"),
+            ("POST", "/v1/account/billing"),
             ("GET", "/v1/control"),
             ("GET", "/v1/files"),
             ("GET", "/v1/files/../a"),

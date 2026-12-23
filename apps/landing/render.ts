@@ -283,6 +283,15 @@ export const renderMissing = (): string =>
     '<h1>Nothing here.</h1><p>This page does not exist, or has moved.</p><p><a class="jx-button jx-button--primary pill" href="/">Back to Maxelle</a></p>',
   );
 
+/** Where Stripe sends people back to. The same page whether they paid or not. */
+export const renderBilling = (): string =>
+  plainPage(
+    'Back to Maxelle',
+    '',
+    '',
+    '<h1>Go back to Maxelle.</h1><p>You can close this page. If you paid or changed your plan, the app shows it in a moment.</p>',
+  );
+
 /** The small files search engines and assistants look for. */
 export function siteFiles(released: boolean, today: string): Record<string, string> {
   const paths = [
