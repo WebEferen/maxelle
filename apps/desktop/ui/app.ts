@@ -114,6 +114,7 @@ import type { HelpKind, Level } from '@maxelle/emotion';
 import {
   activityAction,
   activityRendered,
+  settingsScrolled,
   mindShown,
   mindView,
   activitySubmit,
@@ -3515,6 +3516,7 @@ document.addEventListener('focusout', (ev) => {
 });
 let menuPlaces = 0;
 const placesNow = () => menuRoom(innerWidth, innerHeight, !!updateButton(updates.state));
+window.addEventListener('scroll', settingsScrolled, { passive: true });
 window.addEventListener('resize', () => {
   if (placesNow() === menuPlaces) return;
   moreOpen = false;
