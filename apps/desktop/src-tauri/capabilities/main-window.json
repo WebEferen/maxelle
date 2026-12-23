@@ -35,6 +35,7 @@
     "allow-web-view-do",
     "allow-web-view-picture",
     "allow-web-view-forget",
+    "allow-web-preview",
     "allow-meeting-start",
     "allow-meeting-pause",
     "allow-meeting-resume",

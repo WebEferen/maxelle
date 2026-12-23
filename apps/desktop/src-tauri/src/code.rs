@@ -6,27 +6,44 @@ use tauri::AppHandle;
 pub fn fields(step: &str) -> Option<&'static [&'static str]> {
     Some(match step {
         "state" | "close" => &[],
+        "run" => &["project", "script"],
         // On macOS a folder comes only from the system dialog, through `code_add_folder`.
         "add" if !cfg!(target_os = "macos") => &["path"],
-        "remove" | "scripts" | "forget-rules" => &["project"],
+        "remove" | "scripts" | "forget-rules" | "project" => &["project"],
+        "project-settings" => &["project", "agent", "instructions"],
         "allow-provider" => &["project", "provider"],
-        "start" => &[
+        "send" => &[
             "project",
-            "goal",
+            "chat",
+            "task",
+            "text",
+            "files",
             "done",
             "check",
+            "rounds",
+            "minutes",
             "provider",
             "model",
             "effort",
             "agent",
+            "agentName",
             "instructions",
-            "rounds",
-            "minutes",
         ],
-        "continue" => &["task", "note", "provider", "model", "effort"],
-        "task" | "stop" | "finish" | "remove-task" => &["task"],
-        "answer" => &["task", "ask", "answer"],
-        "diff" | "file" | "accept" | "undo" | "discard" => &["task", "path"],
+        "continue" => &[
+            "chat",
+            "provider",
+            "model",
+            "effort",
+            "agent",
+            "agentName",
+            "instructions",
+        ],
+        "chat" | "draft" | "stop" | "remove-chat" | "tree" => &["chat"],
+        "answer" => &["chat", "ask", "answer"],
+        "diff" | "file" | "accept" | "undo" | "discard" => &["chat", "path"],
+        "task-add" => &["project", "title", "details"],
+        "task-edit" => &["task", "title", "details", "done"],
+        "task-remove" => &["task"],
         "stop-process" | "restart-process" => &["process"],
         _ => return None,
     })
@@ -40,7 +57,7 @@ pub fn validate<'a>(step: &str, body: &'a Value) -> Result<Option<&'a str>, Stri
     }
     // These two ask a model, so the key of its provider joins here.
     match step {
-        "start" | "continue" => body["provider"]
+        "send" | "continue" => body["provider"]
             .as_str()
             .map(Some)
             .ok_or_else(|| "Select a model provider.".into()),
@@ -96,16 +113,12 @@ mod tests {
     fn only_known_steps_and_fields_pass() {
         let ok = |step: &str, body: Value| validate(step, &body).map(|_| ());
         assert!(ok("state", serde_json::json!({})).is_ok());
-        assert!(ok("diff", serde_json::json!({"task":"t","path":"a"})).is_ok());
+        assert!(ok("diff", serde_json::json!({"chat":"c","path":"a"})).is_ok());
         assert_eq!(
-            validate(
-                "start",
-                &serde_json::json!({"provider":"ollama","goal":"x"})
-            )
-            .unwrap(),
+            validate("send", &serde_json::json!({"provider":"ollama","text":"x"})).unwrap(),
             Some("ollama")
         );
-        for step in ["start", "continue"] {
+        for step in ["send", "continue"] {
             for extra in ["apiKey", "messages", "dir", "sandbox"] {
                 let mut body = serde_json::json!({"provider":"openai"});
                 body[extra] = Value::String("renderer-supplied".into());
@@ -114,7 +127,8 @@ mod tests {
             assert!(ok(step, serde_json::json!({})).is_err());
         }
         assert!(ok("state", serde_json::json!({"path":"/"})).is_err());
-        assert!(ok("run", serde_json::json!({})).is_err());
+        assert!(ok("exec", serde_json::json!({})).is_err());
+        assert!(ok("run", serde_json::json!({"command":"rm"})).is_err());
         assert_eq!(fields("add").is_some(), !cfg!(target_os = "macos"));
     }
 }

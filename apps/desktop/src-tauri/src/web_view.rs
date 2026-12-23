@@ -19,6 +19,8 @@ const ASIDE: (f64, f64) = (-20_000.0, 100.0);
 /// Wide enough for the layout pages have on a computer.
 const FIRST_SIZE: (f64, f64) = (1100.0, 760.0);
 const MOST_TABS: usize = 12;
+/// Never a tab, so no agent and no other part of the browser reaches it.
+const PREVIEW: u32 = u32::MAX;
 const NO_PAGE: &str = "No page is open yet. Open an address first.";
 
 type Reply = Box<dyn FnOnce(Result<Value, String>) + Send>;
@@ -43,6 +45,9 @@ struct Browser {
     area: Option<Area>,
     size: Option<(f64, f64)>,
     context: Option<WebContext>,
+    /// The page of a project that runs on this computer, shown beside its chat.
+    preview: Option<Tab>,
+    preview_area: Option<Area>,
 }
 
 impl Browser {
@@ -70,12 +75,33 @@ impl Browser {
             };
             let _ = tab.view.set_bounds(bounds);
         }
+        if let Some(tab) = &self.preview {
+            let bounds = match &self.preview_area {
+                Some(area) => rect(
+                    area.x,
+                    area.y + system::title_bar(&tab.view),
+                    area.width,
+                    area.height,
+                ),
+                None => rect(ASIDE.0, ASIDE.1, width, height),
+            };
+            let _ = tab.view.set_bounds(bounds);
+        }
     }
 
     fn add(&mut self, app: &AppHandle, url: &str) -> Result<u32, String> {
         if self.tabs.len() >= MOST_TABS {
             return Err("Too many tabs are open. Close one first.".into());
         }
+        let id = self.last + 1;
+        let tab = self.make(app, url, id)?;
+        self.last = id;
+        self.tabs.push(tab);
+        Ok(id)
+    }
+
+    /// The preview stays on this computer and opens no windows of its own.
+    fn make(&mut self, app: &AppHandle, url: &str, id: u32) -> Result<Tab, String> {
         let window = app
             .get_webview_window("main")
             .ok_or("The window is closed.")?;
@@ -90,7 +116,6 @@ impl Browser {
             .context
             .as_mut()
             .ok_or("The page could not be shown.")?;
-        let id = self.last + 1;
         let pages = Rc::new(Cell::new(0));
         let loading = Rc::new(Cell::new(true));
         let title = Rc::new(RefCell::new(String::new()));
@@ -104,11 +129,17 @@ impl Browser {
             .with_focused(false)
             .with_accept_first_mouse(true)
             .with_back_forward_navigation_gestures(true)
-            .with_navigation_handler(|url| followed(&url))
+            .with_navigation_handler(move |url| {
+                if id == PREVIEW {
+                    previewed(&url)
+                } else {
+                    followed(&url)
+                }
+            })
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_download_started_handler(|_, _| false)
             .with_new_window_req_handler(move |url, _| {
-                if web_address(&url) {
+                if id != PREVIEW && web_address(&url) {
                     let app = popups.clone();
                     let _ = popups.run_on_main_thread(move || {
                         BROWSER.with_borrow_mut(|browser| browser.follow(&app, id, &url));
@@ -128,15 +159,13 @@ impl Browser {
             .build_as_child(&window)
             .map_err(|_| "The page could not be shown.")?;
         system::created(&view);
-        self.last = id;
-        self.tabs.push(Tab {
+        Ok(Tab {
             id,
             view,
             pages,
             loading,
             title,
-        });
-        Ok(id)
+        })
     }
 
     /// A page asked for a window of its own. It becomes a tab, for whoever was on that page.
@@ -236,6 +265,32 @@ fn followed(url: &str) -> bool {
     ["https:", "http:", "about:", "blob:", "data:"]
         .iter()
         .any(|scheme| url.starts_with(scheme))
+}
+
+/// An address of this computer, and not of the app itself or of a local model.
+fn loopback(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let (name, port) = match host.strip_prefix("[::1]") {
+        Some(rest) => ("[::1]", rest),
+        None => host.split_at(host.find(':').unwrap_or(host.len())),
+    };
+    let port = match port.strip_prefix(':') {
+        Some(number) => number.parse::<u16>().ok(),
+        None => port.is_empty().then_some(80),
+    };
+    matches!(name, "localhost" | "127.0.0.1" | "[::1]")
+        && port.is_some_and(|port| port != 47831 && port != 11434)
+        && web_address(&url.replacen("[::1]", "localhost", 1))
+}
+
+fn previewed(url: &str) -> bool {
+    loopback(url) || url.starts_with("about:") || url.starts_with("blob:")
 }
 
 fn checked(url: &str) -> Result<(), String> {
@@ -352,6 +407,39 @@ pub fn web_view_do(app: AppHandle, action: String, tab: u32, url: String) -> Res
     })
 }
 
+/// Shows a page of this computer at `area`, or keeps it aside without one.
+#[tauri::command]
+pub fn web_preview(
+    app: AppHandle,
+    action: String,
+    url: String,
+    area: Option<Area>,
+) -> Result<Value, String> {
+    BROWSER.with_borrow_mut(|browser| {
+        if action == "close" {
+            browser.preview = None;
+            browser.preview_area = None;
+            return Ok(Value::Null);
+        }
+        if !url.is_empty() && !loopback(&url) {
+            return Err("The preview shows only pages on this computer.".into());
+        }
+        match (&browser.preview, url.is_empty()) {
+            (None, false) => browser.preview = Some(browser.make(&app, &url, PREVIEW)?),
+            (Some(tab), false) if action == "go" => {
+                tab.view.load_url(&url).map_err(|error| error.to_string())?;
+            }
+            (Some(tab), _) if action == "reload" => {
+                tab.view.reload().map_err(|error| error.to_string())?;
+            }
+            _ => {}
+        }
+        browser.preview_area = area.filter(|area| area.width >= 80.0 && area.height >= 80.0);
+        browser.lay_out();
+        Ok(json!({ "url": browser.preview.as_ref().and_then(|tab| tab.view.url().ok()) }))
+    })
+}
+
 /// The tab on the screen as a small picture, for the bubble and while something covers the page.
 #[tauri::command]
 pub async fn web_view_picture(app: AppHandle, width: f64) -> Result<Value, String> {
@@ -380,6 +468,7 @@ pub async fn web_view_picture(app: AppHandle, width: f64) -> Result<Value, Strin
 pub fn web_view_forget(app: AppHandle) -> Result<(), String> {
     BROWSER.with_borrow_mut(|browser| {
         browser.tabs.clear();
+        browser.preview = None;
         browser.agent = None;
         let id = browser.add(&app, "about:blank")?;
         let cleared = browser
@@ -395,7 +484,10 @@ pub fn web_view_forget(app: AppHandle) -> Result<(), String> {
 
 /// The views go before the window they are part of.
 pub fn shut() {
-    BROWSER.with_borrow_mut(|browser| browser.tabs.clear());
+    BROWSER.with_borrow_mut(|browser| {
+        browser.tabs.clear();
+        browser.preview = None;
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -739,7 +831,34 @@ mod system {
 
 #[cfg(test)]
 mod tests {
-    use super::followed;
+    use super::{followed, loopback, previewed};
+
+    #[test]
+    fn the_preview_stays_on_this_computer() {
+        for url in [
+            "http://localhost:5173",
+            "http://127.0.0.1:8080/a?b=1",
+            "https://[::1]:3000/",
+            "http://localhost",
+        ] {
+            assert!(loopback(url), "{url}");
+        }
+        for url in [
+            "https://example.com",
+            "http://localhost.example.com",
+            "http://localhost@example.com",
+            "http://127.0.0.1.example.com:80",
+            "http://localhost:47831/v1/code/state",
+            "http://127.0.0.1:11434",
+            "http://192.168.0.1",
+            "tauri://localhost",
+            "ipc://localhost/load_workspace",
+            "file:///etc/passwd",
+            "data:text/html,x",
+        ] {
+            assert!(!previewed(url), "{url}");
+        }
+    }
 
     #[test]
     fn a_page_cannot_lead_out_of_the_web() {

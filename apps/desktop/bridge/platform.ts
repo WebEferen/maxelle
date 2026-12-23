@@ -778,6 +778,15 @@ export async function webViewState(): Promise<WebViewState> {
 }
 export const webViewPlace = (area: WebArea | null): Promise<void> =>
   callVoid('web_view_place', { area });
+/** A page of this computer in a view of its own, which has no way into the app. */
+export async function webPreview(
+  action: 'show' | 'go' | 'reload' | 'close',
+  url: string,
+  area: WebArea | null,
+): Promise<string> {
+  const value = await call('web_preview', { action, url, area });
+  return record(value) && typeof value.url === 'string' ? value.url : '';
+}
 export const webViewDo = (action: string, tab: number, url: string): Promise<void> =>
   callVoid('web_view_do', { action, tab, url });
 /** JPEG, base64. */
