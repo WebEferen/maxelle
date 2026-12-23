@@ -5,7 +5,7 @@ import { slashChoices, type ChatConnector } from './slash-text.js';
 
 const fresh = 60_000;
 /** Tools are asked for when "/" is first typed, and again after a minute. */
-export function createSlash(changed: () => void) {
+export function createSlash(changed: () => void, hasCloud: () => boolean) {
   let connectors: ChatConnector[] = [];
   let loaded = -Infinity;
   document.addEventListener('maxelle:integrations', () => (loaded = -Infinity));
@@ -17,6 +17,6 @@ export function createSlash(changed: () => void) {
         changed();
       }).catch(() => (loaded = -Infinity));
     }
-    return slashChoices(connectors, query);
+    return slashChoices(connectors, query, hasCloud());
   };
 }

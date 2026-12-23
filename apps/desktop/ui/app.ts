@@ -257,7 +257,7 @@ const motion = createMotion();
 const announce = (text: string) => {
   requiredElement<HTMLElement>('#announce').textContent = text;
 };
-const slash = createSlash((): void => mentions.refresh());
+const slash = createSlash((): void => mentions.refresh(), hasCloudComputer);
 const mentions = createMentions({
   agents: () => store.current.agents,
   commands: slash,

@@ -20,6 +20,7 @@ test('browser and computer come first, then integrations, their tools and the bu
     all.slice(0, 5).map((choice) => choice.title),
     ['Use the browser', 'Use this computer', 'Docs', 'search_pages', 'Model and context'],
   );
+  assert.equal(slashChoices([docs], '', true)[2].insert, 'Use the cloud computer: ');
   assert.equal(slashChoices([docs], 'search pages').length, 1);
   assert.equal(slashChoices([docs], 'search_pages')[0].insert, 'Use Docs search_pages: ');
   assert.ok(slashChoices([], '').some((choice) => choice.command === 'open-integrations'));

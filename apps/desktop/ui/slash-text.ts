@@ -16,6 +16,7 @@ export interface ChatConnector {
 const surfaces = [
   ['browser', 'Use the browser', 'Find or do something on a website'],
   ['computer', 'Use this computer', 'Do something in your apps'],
+  ['cloud', 'Use the cloud computer', 'Do something there while you work here'],
 ] as const;
 
 const actions: (Omit<Choice, 'art'> & { words: string })[] = [
@@ -26,13 +27,18 @@ const actions: (Omit<Choice, 'art'> & { words: string })[] = [
 ].map((item) => ({ ...item, words: item.title }));
 
 /** Control first, then integrations, then their tools, then what the "+" menu offers. */
-export function slashChoices(connectors: readonly ChatConnector[], query: string): Choice[] {
+export function slashChoices(
+  connectors: readonly ChatConnector[],
+  query: string,
+  hasCloud = false,
+): Choice[] {
   const wanted = query.toLocaleLowerCase();
   const fits = (...texts: string[]) =>
     texts.some((text) => text.toLocaleLowerCase().includes(wanted));
   const found: Choice[] = [];
   for (const [art, title, detail] of surfaces)
-    if (fits(title)) found.push({ title, detail, insert: title + ': ', art: icon(art) });
+    if (fits(title) && (art !== 'cloud' || hasCloud))
+      found.push({ title, detail, insert: title + ': ', art: icon(art) });
   for (const { name, problem } of connectors)
     if (fits(name))
       found.push({
