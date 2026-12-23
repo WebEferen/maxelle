@@ -16,6 +16,7 @@ import {
   type Vault as ApiKeys,
 } from '../sync/engine.js';
 import { planOf, type Plan } from '../sync/plan.js';
+import { sendParcel } from '../sync/parcel.js';
 import { createCode, openKeys } from '../sync/seal.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -81,6 +82,7 @@ export function createAccount({
   vault,
   durable,
   callback,
+  files,
   openPage = openInBrowser,
   request = fetch,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & { status(): AccountState } {
@@ -372,6 +374,15 @@ export function createAccount({
         await planAlerts(workspace).catch(() => {});
       }
       return { ok: true };
+    },
+    /** Leaves one file for the phone, sealed, so the service cannot read it. */
+    async file(body) {
+      const code = read<string>('code');
+      if (!code || !files) throw new ApiError(409, 'Syncing is off.');
+      const id = String(body.id ?? '');
+      const { data } = (await files.read(id)) as { data: string };
+      const post = (request: object) => call('POST', '/api/files', request);
+      return { parts: await sendParcel(await openKeys(code), post, id, data) };
     },
     'keys-on'() {
       drop('keys');

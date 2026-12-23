@@ -36,6 +36,14 @@ create table if not exists alerts (
   primary key (user_id, id)
 );
 create index if not exists alerts_by_due on alerts (due);
+create table if not exists parcels (
+  user_id text not null references accounts on delete cascade,
+  id text not null,
+  sealed text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+create index if not exists parcels_by_age on parcels (created_at);
 `;
 
 export class ServiceError extends Error {
@@ -55,6 +63,9 @@ export const limits = {
   alerts: 200,
   alert: 3000,
   devices: 10,
+  /** One sealed part of a file on its way, and all of them together. */
+  part: 3_600_000,
+  parcels: 40_000_000,
 } as const;
 
 const refuse = (): never => {
@@ -298,6 +309,46 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
 export async function accountExists(sql: Sql, user: string): Promise<{ exists: boolean }> {
   const { rows } = await sql.query('select 1 from accounts where user_id = $1', [user]);
   return { exists: rows.length > 0 };
+}
+
+/** Files on their way from one device to another. What nobody took within an hour is deleted. */
+export function handParcel(sql: Sql, user: string, input: unknown): Promise<object> {
+  const body = object(input);
+  const proof = token(body.proof);
+  return inTransaction(sql, async () => {
+    await account(sql, user, proof, false);
+    await sql.query("delete from parcels where created_at < now() - interval '1 hour'");
+    if (body.take !== undefined) {
+      const { rows } = await sql.query(
+        'select sealed from parcels where user_id = $1 and id = $2',
+        [user, token(body.take)],
+      );
+      return { sealed: rows[0]?.sealed ?? null };
+    }
+    if (body.drop !== undefined) {
+      if (!Array.isArray(body.drop) || body.drop.length > 20) return refuse();
+      await sql.query('delete from parcels where user_id = $1 and id = any($2::text[])', [
+        user,
+        body.drop.map((id) => token(id)),
+      ]);
+      return { dropped: true };
+    }
+    const { id, sealed } = object(body.put);
+    const name = token(id);
+    const part = token(sealed, limits.part);
+    const { rows } = await sql.query(
+      'select coalesce(sum(length(sealed)), 0) as size from parcels where user_id = $1 and id <> $2',
+      [user, name],
+    );
+    if (Number(rows[0]!.size) + part.length > limits.parcels)
+      throw new ServiceError(413, 'Too many files are on their way. Try again in an hour.');
+    await sql.query(
+      `insert into parcels (user_id, id, sealed) values ($1, $2, $3)
+       on conflict (user_id, id) do update set sealed = excluded.sealed, created_at = now()`,
+      [user, name, part],
+    );
+    return { kept: true };
+  });
 }
 
 export async function removeAccount(sql: Sql, user: string): Promise<{ removed: true }> {

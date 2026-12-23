@@ -25,10 +25,13 @@ import {
 } from '@maxelle/core';
 import { freshState, synchronize, type SyncRequest } from './engine.js';
 import { mergeRecord } from './records.js';
+import { sendParcel, takeParcel } from './parcel.js';
 import { pairCode, pairText } from './pair.js';
 import { createCode, openKeys, type Keys } from './seal.js';
 import {
   dispatchAlerts,
+  handParcel,
+  limits,
   planAlerts,
   removeAccount,
   saveDevice,
@@ -504,5 +507,41 @@ test('a phone sees what the computer knows, and its wish reaches the computer', 
   await mac.sync();
   await phone.sync();
   assert.deepEqual(phone.workspace.mindAsks, []);
+  await db.close();
+});
+
+test('a file travels sealed in parts, only for the same person and code, and is cleared', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  await new Device(sql, keys).sync();
+  const post = (body: object) => handParcel(sql, 'user_1', JSON.parse(JSON.stringify(body)));
+  const data = Buffer.alloc(4_000_000, 'plan').toString('base64');
+  const parts = await sendParcel(keys, post, 'f', data);
+  assert.equal(parts, 3);
+  const { rows } = await db.query<{ id: string; sealed: string }>('select id, sealed from parcels');
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every(({ sealed }) => sealed.length <= limits.part && !sealed.includes('cGxhb')));
+  assert.equal(await takeParcel(keys, post, 'f', 2), undefined);
+  const stranger = await openKeys(await createCode());
+  await assert.rejects(takeParcel(stranger, post, 'f', 3), /different sync code/);
+  assert.equal(await takeParcel(keys, post, 'f', 3), data);
+  assert.equal((await db.query('select 1 from parcels')).rows.length, 0);
+  await sendParcel(keys, post, 'f', 'QUJD');
+  await db.query("update parcels set created_at = now() - interval '2 hours'");
+  assert.equal(await takeParcel(keys, post, 'f', 1), undefined);
+  await db.close();
+});
+
+test('files on their way have a limit', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  await new Device(sql, keys).sync();
+  await db.query(
+    "insert into parcels (user_id, id, sealed) values ('user_1', 'x', repeat('a', 40000000))",
+  );
+  await assert.rejects(
+    sendParcel(keys, (body) => handParcel(sql, 'user_1', body), 'f', 'QUJD'),
+    /Too many files/,
+  );
   await db.close();
 });

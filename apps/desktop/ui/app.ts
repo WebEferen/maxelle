@@ -23,6 +23,7 @@ import {
   cloudEnterCode,
   cloudKeep,
   cloudStatus,
+  cloudSendFile,
   cloudStep,
   cloudSync,
   updateCheck,
@@ -298,6 +299,7 @@ const cloud = new CloudSync({
   lively: () => Date.now() - answeredAt < 10 * 60_000,
   synced: () =>
     void tendMind()
+      .then(sendFiles)
       .then(answerAsks)
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
@@ -1388,6 +1390,34 @@ async function tendMind() {
     assistant.refresh(true);
     await cloud.run(false);
   }
+}
+/** Files that another computer holds. This one stays silent about them. */
+const elsewhere = new Set<string>();
+/** Leaves files the phone asked for, sealed. */
+async function sendFiles() {
+  const device = cloud.view.device;
+  if (!native || !device || store.conflicted) return;
+  const wanted = core.wantedFiles(store.current).filter((id) => !elsewhere.has(id));
+  let sent = false;
+  for (const id of wanted) {
+    let result: { parts: number } | { error: string };
+    try {
+      result = { parts: await cloudSendFile(id) };
+    } catch (err) {
+      if (/not on this computer/.test(messageText(err))) {
+        elsewhere.add(id);
+        continue;
+      }
+      result = { error: messageText(err) };
+    }
+    answeredAt = Date.now();
+    sent = true;
+    await store.update(
+      (state) => core.answerFile(state, id, device, result),
+      () => {},
+    );
+  }
+  if (sent) await cloud.run(false);
 }
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);

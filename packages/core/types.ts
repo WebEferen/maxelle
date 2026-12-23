@@ -1,3 +1,4 @@
+import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
 import type { MindAsk } from './mind-share.js';
 import type { MessageConnect } from './connect-offer.js';
@@ -130,6 +131,8 @@ export interface Workspace {
   /** What each computer knows about the person, for devices that learn nothing themselves. */
   minds?: MindSnapshot[];
   mindAsks?: MindAsk[];
+  /** Files other devices want from the computer that holds them. */
+  fileAsks?: FileAsk[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
 /** A computer of the person. */
