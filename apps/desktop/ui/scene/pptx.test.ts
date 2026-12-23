@@ -184,3 +184,34 @@ test('a file that is not a presentation is refused, and entities stay text', asy
   const doc = parseXml('<!DOCTYPE x [<!ENTITY e "boom">]><a t="&amp;&e;">&e;<b/></a>');
   assert.equal(doc.children.at(-1)!.name, 'a');
 });
+
+test('styles and links of words go to pptx and come back', async () => {
+  const scene = applySceneOps(blankScene('slides', 'light'), [
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'text',
+        text: 'Plain **bold** *slanted* [red]{color=#ff0000 size=40} [site](https://a.example/?a=1&b=2)',
+        x: 100,
+        y: 100,
+        width: 900,
+        height: 120,
+      },
+    },
+  ]).scene;
+  const data = pptxBytes(scene, new Map());
+  const files = unzipSync(data);
+  assert.match(
+    strFromU8(files['ppt/slides/_rels/slide1.xml.rels']!),
+    /Target="https:\/\/a\.example\/\?a=1&#38;b=2" TargetMode="External"/,
+  );
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const [was] = scene.pages[0]!.items as TextItem[];
+  const [now] = back.pages[0]!.items as TextItem[];
+  assert.equal(now!.text, was!.text);
+  const near = (runs: TextItem['runs']) =>
+    runs!.map((run) => ({ ...run, ...(run.size ? { size: Math.round(run.size) } : {}) }));
+  assert.deepEqual(near(now!.runs), near(was!.runs));
+});

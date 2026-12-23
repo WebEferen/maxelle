@@ -208,10 +208,11 @@ circle.scn-handle {
   margin: 0;
   overflow: hidden;
   border: 0;
-  resize: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   outline: 1.5px solid #4c8dff;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .scn-side {
   display: flex;

@@ -1,6 +1,7 @@
 // What the side panel shows: the settings of the selection and the list of items.
 import {
   alignments,
+  allHave,
   colorTokens,
   fonts,
   framePresets,
@@ -9,6 +10,7 @@ import {
   type Item,
   type Page,
   type Scene,
+  type TextItem,
 } from '@maxelle/core';
 import { escapeText } from '@maxelle/design-system';
 
@@ -165,6 +167,33 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
         act('delete', 'Delete', drawn('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13')),
       'Arrange',
     )
+  );
+}
+
+/** What the panel offers while words are being written. */
+export function wordsView(scene: Scene, item: TextItem, [a, b]: [number, number]): string {
+  const [from, to] = a === b ? [0, item.text.length] : [a, b];
+  const word = (key: string, label: string, inner: string, extra = '') =>
+    `<button type="button" class="scn-tool" data-word="${key}" aria-label="${label}" title="${label}" ${extra}>${inner}</button>`;
+  return (
+    '<h2>Selected words</h2><div class="scn-row" role="group" aria-label="Style of the words">' +
+    word('bold', 'Bold', '<b>B</b>', `aria-pressed="${allHave(item, from, to, 'bold')}"`) +
+    word('italic', 'Italic', '<em>I</em>', `aria-pressed="${allHave(item, from, to, 'italic')}"`) +
+    '</div><fieldset class="scn-colors"><legend>Colour</legend>' +
+    colorTokens
+      .filter((name) => name !== 'on-accent')
+      .map(
+        (name) =>
+          `<button type="button" class="scn-swatch" data-word="color" data-color="${name}" aria-label="Colour: ${name}" title="${name}" style="--swatch:${resolveColor(name, scene.theme)}"></button>`,
+      )
+      .join('') +
+    `<input type="color" data-words="color" aria-label="Own colour" value="${resolveColor(item.color, scene.theme)}"></fieldset>` +
+    `<label class="scn-number"><span>Size</span><input type="number" data-words="size" min="4" max="800" value="${item.size}" aria-label="Size of the words"></label>` +
+    `<label class="scn-pick"><span>Link</span><input class="jx-input" data-words="link" type="url" placeholder="https://" maxlength="2000" value="${escapeText(item.runs?.find((run) => run.link && run.start < to && run.end > from)?.link ?? '')}"></label>` +
+    '<div class="scn-row" role="group" aria-label="Link">' +
+    word('link', 'Add link', 'Add link') +
+    word('unlink', 'Remove link', 'Remove link') +
+    '</div>'
   );
 }
 

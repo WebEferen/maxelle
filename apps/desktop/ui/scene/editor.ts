@@ -3,6 +3,14 @@ import {
   addItems,
   addPage,
   align,
+  allHave,
+  linesHeight,
+  safeLink,
+  sceneLimits,
+  spliceRuns,
+  styleRuns,
+  withoutStyle,
+  type RunStyle,
   around,
   blankPage,
   bounds,
@@ -33,7 +41,6 @@ import {
   themes,
   turn,
   wrapText,
-  fonts,
   xml,
   type Alignment,
   type Box,
@@ -50,7 +57,8 @@ import {
 } from '@maxelle/core';
 import { dataUrl, loadSceneFonts, measureText } from './fonts.js';
 import { openMenu, type Choice } from './menu.js';
-import { drawn, itemLabel, layersView, propertiesView } from './panel.js';
+import { readRange, readText, selectRange, showText } from './rich.js';
+import { drawn, itemLabel, layersView, propertiesView, wordsView } from './panel.js';
 import { present } from './present.js';
 
 export interface SceneOptions {
@@ -134,7 +142,10 @@ class SceneEditor implements SceneHandle {
   #thumbs = new WeakMap<Page, string>();
   #clip: Item[] = [];
   #pasted = 0;
-  #editing: { id: string; before: string; made: boolean } | undefined;
+  /** The text being written: as it was, and as it is now with its styles. */
+  #editing:
+    | { id: string; before: TextItem; draft: TextItem; made: boolean; range: [number, number] }
+    | undefined;
   #space = false;
   #frame = 0;
   #pointer: PointerEvent | undefined;
@@ -143,7 +154,7 @@ class SceneEditor implements SceneHandle {
   readonly #stage: HTMLElement;
   readonly #world: SVGGElement;
   readonly #over: SVGSVGElement;
-  readonly #type: HTMLTextAreaElement;
+  readonly #type: HTMLElement;
   readonly #props: HTMLElement;
   readonly #layers: HTMLElement;
   readonly #strip: HTMLElement;
@@ -222,7 +233,7 @@ class SceneEditor implements SceneHandle {
       '</nav>' +
       `<div class="scn-stage" tabindex="0" role="group" aria-describedby="scn-help">` +
       '<svg class="scn-view" aria-hidden="true"><g></g></svg><svg class="scn-over" aria-hidden="true"></svg>' +
-      '<textarea class="scn-type" hidden aria-label="Text of the item" spellcheck="true"></textarea>' +
+      '<div class="scn-type" hidden contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Text of the item" spellcheck="true"></div>' +
       '<p class="sr-only" id="scn-help">Tab moves through items, arrows move them, Enter edits text, Delete removes. The list of items beside this area does the same.</p></div>' +
       '<aside class="scn-side" aria-label="Settings"><div class="scn-props"></div><h2 id="scn-items">Items</h2><ul class="scn-layers" role="listbox" aria-multiselectable="true" aria-labelledby="scn-items"></ul></aside>' +
       '</div>' +
@@ -237,7 +248,7 @@ class SceneEditor implements SceneHandle {
     this.#stage = find('.scn-stage');
     this.#world = root.querySelector<SVGGElement>('.scn-view g')!;
     this.#over = root.querySelector<SVGSVGElement>('.scn-over')!;
-    this.#type = find<HTMLTextAreaElement>('.scn-type');
+    this.#type = find('.scn-type');
     this.#props = find('.scn-props');
     this.#layers = find('.scn-layers');
     this.#strip = find('.scn-pages ol');
@@ -257,6 +268,13 @@ class SceneEditor implements SceneHandle {
       this.#render();
     });
   }
+
+  readonly #selectionMoved = () => {
+    const range = this.#editing && readRange(this.#type);
+    if (!range) return;
+    this.#editing!.range = range;
+    this.#pressed();
+  };
 
   get(): Scene {
     return this.#scene;
@@ -301,6 +319,7 @@ class SceneEditor implements SceneHandle {
     this.#finishText();
     this.#endShow?.();
     this.#observer.disconnect();
+    document.removeEventListener('selectionchange', this.#selectionMoved);
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#later);
     this.#root.remove();
@@ -653,9 +672,12 @@ class SceneEditor implements SceneHandle {
     const layer = active?.dataset.layer;
     const field = active && this.#props.contains(active) ? selectorOf(active) : '';
     const page = this.#page;
+    const editing = this.#editing;
     this.#props.innerHTML = this.#options.readOnly
       ? ''
-      : propertiesView(this.#scene, page, this.#items);
+      : editing
+        ? wordsView(this.#scene, editing.draft, editing.range)
+        : propertiesView(this.#scene, page, this.#items);
     const front =
       layer && this.#selected.size === 0
         ? layer
@@ -859,31 +881,38 @@ class SceneEditor implements SceneHandle {
   #write(id: string, made = false): void {
     const item = this.#page.items.find((entry) => entry.id === id);
     if (this.#options.readOnly || item?.type !== 'text') return;
-    this.#editing = { id, before: item.text, made };
-    this.#type.value = item.text;
+    const range: [number, number] = [0, item.text.length];
+    this.#editing = { id, before: item, draft: item, made, range };
     this.#type.hidden = false;
     this.#nodes.get(id)?.setAttribute('visibility', 'hidden');
     this.#selected = new Set([id]);
     this.#panel();
     this.#overlay();
+    this.#typed();
+  }
+  /** Draws the words again, with the selection where it was. */
+  #typed(focus = true): void {
+    const editing = this.#editing;
+    if (!editing) return;
     this.#placeText();
+    showText(this.#type, editing.draft, this.#scene.theme, this.#zoom);
+    if (!focus) return;
     this.#type.focus();
-    this.#type.select();
+    selectRange(this.#type, ...editing.range);
   }
   #placeText(): void {
-    if (!this.#editing) return;
+    const editing = this.#editing;
+    if (!editing) return;
     const page = this.#page;
-    const found = page.items.find((entry) => entry.id === this.#editing!.id);
-    if (found?.type !== 'text') return;
-    const item = { ...found, text: this.#type.value };
+    const item = editing.draft;
     const zoom = this.#zoom;
-    const height = Math.max(item.height, textHeight(item, measureText));
-    const centre = this.#screen(page, item.x + item.width / 2, item.y + item.height / 2);
+    const lines = wrapText(item, measureText);
+    const tall = linesHeight(item, lines);
     const pad = textPadding(item);
-    const lines = wrapText(item, measureText).length * item.size * item.lineHeight;
-    const spare = Math.max(0, height - 2 * pad - lines);
+    const height = Math.max(item.height, Math.ceil(tall + 2 * pad));
+    const centre = this.#screen(page, item.x + item.width / 2, item.y + item.height / 2);
+    const spare = Math.max(0, height - 2 * pad - tall);
     const top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
-    const face = fonts[item.font];
     Object.assign(this.#type.style, {
       left: `${centre.x - (item.width * zoom) / 2}px`,
       top: `${centre.y - (item.height * zoom) / 2}px`,
@@ -892,49 +921,124 @@ class SceneEditor implements SceneHandle {
       transform: `rotate(${item.rotation}deg)`,
       transformOrigin: `${(item.width * zoom) / 2}px ${(item.height * zoom) / 2}px`,
       padding: `${top * zoom}px ${pad * zoom}px 0 ${(pad + (item.bullets ? bulletIndent(item.size) : 0)) * zoom}px`,
-      fontFamily: `'${face.family}', '${face.office}', ${face.fallback}`,
       fontSize: `${item.size * zoom}px`,
-      fontWeight: item.bold ? 'bold' : 'normal',
-      fontStyle: item.italic ? 'italic' : 'normal',
       lineHeight: String(item.lineHeight),
       textAlign: item.align,
-      color: resolveColor(item.color, this.#scene.theme),
+      caretColor: resolveColor(item.color, this.#scene.theme),
       background: resolveColor(
         item.fill === 'none' ? page.background : item.fill,
         this.#scene.theme,
       ),
     });
   }
+  /** The words changed. The styles move with them. */
+  #input(value: string, caret?: number): void {
+    const editing = this.#editing;
+    if (!editing) return;
+    const { draft } = editing;
+    const text = value.slice(0, sceneLimits.text);
+    const runs = spliceRuns(draft.text, text, draft.runs);
+    const next: TextItem = { ...draft, text, runs };
+    if (!runs.length) delete next.runs;
+    editing.draft = next;
+    const range =
+      caret === undefined ? readRange(this.#type) : ([caret, caret] as [number, number]);
+    if (range) editing.range = range;
+    // Styled words are drawn again, so they never differ from what will be kept.
+    if (caret !== undefined || draft.runs?.length) this.#typed();
+    else this.#placeText();
+  }
+  /** Gives the selected words a style, or all of them when none are selected. */
+  #style(key: keyof RunStyle, value: RunStyle[keyof RunStyle] | 'toggle'): void {
+    const editing = this.#editing;
+    if (!editing) return;
+    const { draft, range } = editing;
+    const [from, to] = range[0] === range[1] ? [0, draft.text.length] : range;
+    let set = value;
+    if (value === 'toggle') set = !allHave(draft, from, to, key as 'bold' | 'italic');
+    // A value equal to that of the whole item needs no run.
+    if (key !== 'link' && set === draft[key]) set = undefined;
+    const runs = styleRuns(draft.runs, from, to, { [key]: set }, draft.text.length);
+    const next: TextItem = { ...draft, runs };
+    if (!runs.length) delete next.runs;
+    editing.draft = next;
+    // Selecting inside the words takes the focus, so that happens only when they had it.
+    this.#typed(document.activeElement === this.#type);
+    this.#pressed();
+  }
+  #pressed(): void {
+    const editing = this.#editing;
+    if (!editing) return;
+    const [a, b] = editing.range;
+    const [from, to] = a === b ? [0, editing.draft.text.length] : [a, b];
+    for (const key of ['bold', 'italic'] as const)
+      this.#props
+        .querySelector(`[data-word="${key}"]`)
+        ?.setAttribute('aria-pressed', String(allHave(editing.draft, from, to, key)));
+  }
   #finishText(): void {
     const editing = this.#editing;
     if (!editing) return;
     this.#editing = undefined;
-    const value = this.#type.value;
     this.#type.hidden = true;
+    // A selection left behind would take the copy and paste meant for the items.
+    getSelection()?.removeAllRanges();
+    this.#type.innerHTML = '';
     this.#nodes.get(editing.id)?.removeAttribute('visibility');
     const page = this.#page;
     const item = page.items.find((entry) => entry.id === editing.id);
     if (item?.type !== 'text') return;
-    if (!value.trim() && item.fill === 'none') {
+    const { text, runs } = editing.draft;
+    if (!text.trim() && item.fill === 'none') {
       this.#selected.delete(item.id);
       this.#commit(removeItems(this.#scene, page.id, new Set([item.id])));
-    } else if (value !== editing.before) {
-      const next = { ...item, text: value };
+    } else if (
+      text !== editing.before.text ||
+      JSON.stringify(runs) !== JSON.stringify(editing.before.runs)
+    ) {
+      const next: TextItem = { ...item, text, runs: runs ?? [] };
       const height = Math.max(item.height, textHeight(next, measureText));
-      this.#commit(
-        changeItems(this.#scene, page.id, new Map([[item.id, { text: value, height }]])),
-      );
-    } else this.#overlay();
+      const patch = { text, runs: next.runs!, height };
+      this.#commit(changeItems(this.#scene, page.id, new Map([[item.id, patch]])));
+    } else {
+      this.#panel();
+      this.#overlay();
+    }
   }
 
   #listen(): void {
     const root = this.#root;
     root.addEventListener('click', (event) => this.#click(event));
     root.addEventListener('change', (event) => this.#field(event.target as HTMLInputElement));
+    // Pressing a button of the panel must not take the caret out of the words.
+    this.#props.addEventListener('mousedown', (event) => {
+      if (this.#editing && (event.target as Element).closest('button')) event.preventDefault();
+    });
+    document.addEventListener('selectionchange', this.#selectionMoved);
+    // Looked at a moment later: while focus moves, WebKit does not always say where to.
+    const leave = () =>
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (this.#type.contains(at) || this.#props.contains(at)) return;
+        this.#finishText();
+      });
+    this.#type.addEventListener('focusout', leave);
+    this.#props.addEventListener('focusout', () => {
+      if (this.#editing) leave();
+    });
+    this.#type.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || command(event) || event.isComposing) return;
+      event.preventDefault();
+      const range = readRange(this.#type);
+      if (!range) return;
+      const { text } = this.#editing!.draft;
+      this.#input(text.slice(0, range[0]) + '\n' + text.slice(range[1]), range[0] + 1);
+    });
     root.addEventListener('input', (event) => {
       const target = event.target;
-      if (target === this.#type) this.#placeText();
-      else if (target === this.#notes)
+      if (target === this.#type) {
+        if (!(event as InputEvent).isComposing) this.#input(readText(this.#type));
+      } else if (target === this.#notes)
         this.#commit(changePage(this.#scene, this.#pageId, { notes: this.#notes!.value }), 'notes');
       else if (target instanceof HTMLInputElement && target.type === 'color') this.#field(target);
     });
@@ -942,7 +1046,7 @@ class SceneEditor implements SceneHandle {
     root.addEventListener('keyup', (event) => {
       if (event.key === ' ') this.#space = false;
     });
-    this.#type.addEventListener('blur', () => this.#finishText());
+    this.#type.addEventListener('compositionend', () => this.#input(readText(this.#type)));
 
     const stage = this.#stage;
     stage.addEventListener('pointerdown', (event) => this.#down(event));
@@ -1030,11 +1134,16 @@ class SceneEditor implements SceneHandle {
 
   #click(event: MouseEvent): void {
     const target = (event.target as Element).closest<HTMLElement>(
-      '[data-act],[data-menu],[data-go],[data-layer],[data-value]',
+      '[data-act],[data-menu],[data-go],[data-layer],[data-value],[data-word]',
     );
     if (!target || !this.#root.contains(target)) return;
-    const { act, menu, go, layer, value, field } = target.dataset;
-    if (go) this.#go(go);
+    const { act, menu, go, layer, value, field, word } = target.dataset;
+    if (word) {
+      if (word === 'color') this.#style('color', target.dataset.color);
+      else if (word === 'unlink') this.#style('link', undefined);
+      else if (word === 'link') this.#linkWords();
+      else this.#style(word as 'bold' | 'italic', 'toggle');
+    } else if (go) this.#go(go);
     else if (layer) {
       this.#finishText();
       const next = event.shiftKey || command(event) ? new Set(this.#selected) : new Set<string>();
@@ -1126,6 +1235,8 @@ class SceneEditor implements SceneHandle {
     if (typeof read === 'number' && (!value.trim() || !Number.isFinite(read))) return;
     const patch = (item: Item): ItemPatch => {
       const next = { [field]: field === 'opacity' ? (read as number) / 100 : read } as ItemPatch;
+      // A style of the whole text takes over from its parts.
+      if (item.type === 'text' && item.runs) next.runs = withoutStyle(item.runs, [field]);
       // Words that no longer fit make their box taller.
       if (
         item.type === 'text' &&
@@ -1139,7 +1250,21 @@ class SceneEditor implements SceneHandle {
     };
     this.#patch(patch, tag);
   }
+  #linkWords(): void {
+    const input = this.#props.querySelector<HTMLInputElement>('[data-words="link"]');
+    const value = input?.value.trim() ?? '';
+    const link = safeLink(/^[a-z]+:/i.test(value) ? value : value && `https://${value}`);
+    if (link) this.#style('link', link);
+    else this.#say('A link begins with https:// or mailto:');
+  }
   #field(input: HTMLInputElement): void {
+    const words = input.dataset.words;
+    if (words === 'color') return this.#style('color', input.value);
+    if (words === 'size') {
+      if (Number(input.value) >= 4) this.#style('size', Math.min(800, Number(input.value)));
+      return;
+    }
+    if (words === 'link') return;
     const field = input.dataset.field;
     if (field) this.#set(field, input.value, input.type === 'color' ? field : '');
   }
@@ -1150,9 +1275,21 @@ class SceneEditor implements SceneHandle {
       event.preventDefault();
       event.stopPropagation();
     };
+    if (this.#editing && target.dataset.words === 'link' && event.key === 'Enter') {
+      stop();
+      this.#linkWords();
+      return;
+    }
     if (target === this.#type) {
       event.stopPropagation();
-      if (event.key === 'Escape' || (event.key === 'Enter' && command(event))) {
+      const shortcut = command(event) ? event.key.toLowerCase() : '';
+      if (shortcut === 'b' || shortcut === 'i') {
+        stop();
+        this.#style(shortcut === 'b' ? 'bold' : 'italic', 'toggle');
+      } else if (shortcut === 'k') {
+        stop();
+        this.#props.querySelector<HTMLInputElement>('[data-words="link"]')?.focus();
+      } else if (event.key === 'Escape' || (event.key === 'Enter' && command(event))) {
         stop();
         this.#finishText();
         this.#stage.focus();
@@ -1304,7 +1441,7 @@ class SceneEditor implements SceneHandle {
   }
 
   #down(event: PointerEvent): void {
-    if (event.target === this.#type) return;
+    if (this.#type.contains(event.target as Node)) return;
     this.#finishText();
     if (event.button === 2) return;
     const from = this.#point(event);
@@ -1629,6 +1766,7 @@ function tips(item: Item): [Point, Point] {
   ];
 }
 const typing = (target: EventTarget | null): boolean =>
+  (target instanceof HTMLElement && !!target.closest('[contenteditable]')) ||
   target instanceof HTMLInputElement ||
   target instanceof HTMLTextAreaElement ||
   target instanceof HTMLSelectElement;

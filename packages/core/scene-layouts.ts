@@ -8,6 +8,7 @@ import {
   type TextRole,
   type ThemeName,
 } from './scene.js';
+import { parseMarks } from './scene-runs.js';
 import { fitText, roughMeasure, textHeight, type Measure } from './scene-text.js';
 
 export const layouts = {
@@ -86,7 +87,13 @@ export function layoutItems(
       height: box.height,
       ...extra,
     });
-    items.push(fitText(item, measure));
+    const marked = parseMarks(item.text);
+    items.push(
+      fitText(
+        { ...item, text: marked.text, ...(marked.runs.length ? { runs: marked.runs } : {}) },
+        measure,
+      ),
+    );
   };
   /** Right under the words of the text before, whose box is drawn in around them. */
   const follow = (gap: number, height: number) => {

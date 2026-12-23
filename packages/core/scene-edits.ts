@@ -39,6 +39,7 @@ import {
   type LayoutContent,
   type LayoutName,
 } from './scene-layouts.js';
+import { parseMarks, toMarks, withoutStyle } from './scene-runs.js';
 import { fitText, roughMeasure, type Measure } from './scene-text.js';
 
 export const maxSceneShown = 60_000;
@@ -91,6 +92,7 @@ export function sceneInstruction(title: string, kind: SceneKind): string {
     ']',
     '~~~~',
     `Operations: layout (replaces what is on a ${page}), add-page (optional "after": number, "id": your own name for it), remove-page, move-page ("page", "to"), page ("page", "set": name, notes, background), add ("page", "item"), change ("id", "set"), remove ("id"), order ("id", "to": front or back), align ("ids", "to": ${alignments.join(', ')}), arrange ("ids", "as": row, column or grid, "gap", "columns"), theme ("name": ${Object.keys(themes).join(', ')}).`,
+    'Inside any text: **bold**, *italic*, [words](https://address) and [words]{accent size=40} for a colour and a size. A backslash keeps a sign as it is.',
     `Layouts: ${Object.keys(layouts).join(', ')}. Their fields: title, subtitle, text, bullets (list of strings), left, right. Use layouts whenever they fit: they align things and size the text so it fits.`,
     `An item is {"type":"text"|"shape"|"image","x","y","width","height",...}. Text: "text", "role" (${Object.keys(typeScale).join(', ')}), "align", "color", "fill", "bold", "bullets". Shape: "shape" (rect, ellipse, line, arrow), "fill", "stroke", "strokeWidth", "radius". Colors are ${colorTokens.join(', ')}, none or #rrggbb. Prefer the named colors, they follow the theme. Without x and y an item goes below what is there. An image can only be one that is already in the ${what}.`,
     `${page[0]!.toUpperCase() + page.slice(1)} numbers and ids mean the ${what} as you were shown it, also after your own earlier operations. Keep text short, leave margins and do not overlap things. Change only what was asked. The user sees every change at once and can undo it, so answer in one or two sentences about what you did. When the user only asks a question, answer without a block.`,
@@ -108,7 +110,7 @@ export function sceneText(scene: Scene, marker: string): string {
       ...page.items.map((item) => {
         const about =
           item.type === 'text'
-            ? `text size ${item.size} ${JSON.stringify(item.text.slice(0, 2000))}`
+            ? `text size ${item.size} ${JSON.stringify(toMarks(item.text, item.runs).slice(0, 2000))}`
             : item.type === 'shape'
               ? `${item.shape} fill ${item.fill}`
               : `image ${item.file}`;
@@ -200,9 +202,11 @@ export function applySceneOps(
     if (raw.type === 'text') {
       if (typeof raw.text !== 'string') return undefined;
       const role = (Object.hasOwn(typeScale, String(raw.role)) ? raw.role : 'body') as TextRole;
+      const marked = parseMarks(raw.text);
       base = {
         ...roleText(role, scene.theme, scale, { id, text: raw.text, x, y, width, height }),
         ...raw,
+        ...marked,
         x,
         y,
         width,
@@ -234,7 +238,10 @@ export function applySceneOps(
       const notes = str(op.notes, sceneLimits.notes);
       const page: Page = {
         ...blank,
-        name: str(op.name, sceneLimits.name) || str(op.title, sceneLimits.name) || blank.name,
+        name:
+          str(op.name, sceneLimits.name) ||
+          parseMarks(str(op.title, sceneLimits.name) ?? '').text ||
+          blank.name,
         background: decodeColor(op.background, 'background'),
         ...(notes ? { notes } : {}),
         ...(scene.kind === 'canvas' ? { x: freeFrameX(scene) } : {}),
@@ -309,9 +316,18 @@ export function applySceneOps(
           set.size ??= Math.round(
             typeScale[set.role as TextRole] * Math.min(page.width / 1280, page.height / 720),
           );
+        if (item.type === 'text') {
+          if (typeof set.text === 'string') Object.assign(set, parseMarks(set.text));
+          // A style given to the whole text takes over from its parts.
+          else if (item.runs) set.runs = withoutStyle(item.runs, Object.keys(set));
+        }
         const next = decodeItem({ ...item, ...set }, item.id);
         if (!next) skip('the change is not valid');
-        else scene = changeItems(scene, page.id, new Map([[item.id, fitted(next) as ItemPatch]]));
+        else {
+          // A patch must name the runs, or the old ones would stay.
+          const patch = { ...(next.type === 'text' ? { runs: [] } : {}), ...fitted(next) };
+          scene = changeItems(scene, page.id, new Map([[item.id, patch as ItemPatch]]));
+        }
       }
     } else if (op.op === 'align' || op.op === 'arrange') {
       const found = (Array.isArray(op.ids) ? op.ids.slice(0, 200) : []).flatMap(

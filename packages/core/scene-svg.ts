@@ -1,6 +1,6 @@
 /** A page as SVG, used by the editor, the cards and the exports alike. */
 import { resolveColor, type FontName, type Item, type Page, type ThemeName } from './scene.js';
-import { bulletIndent, textPadding, wrapText, type Measure } from './scene-text.js';
+import { bulletIndent, linesHeight, textPadding, wrapText, type Measure } from './scene-text.js';
 
 export interface FontFace {
   /** The name the app loads the files under. */
@@ -51,10 +51,12 @@ export interface SvgOptions {
   measure: Measure;
   /** Data URLs of the images, by file id. */
   images?: ReadonlyMap<string, string>;
+  /** Links that can be followed, for files that leave the app. */
+  links?: boolean;
 }
 
 /** What an item draws, with its own left top corner at zero. */
-export function itemBody(item: Item, { theme, measure, images }: SvgOptions): string {
+export function itemBody(item: Item, { theme, measure, images, links }: SvgOptions): string {
   const color = (value: string) => resolveColor(value, theme);
   const { width: w, height: h } = item;
   if (item.type === 'image') {
@@ -85,9 +87,8 @@ export function itemBody(item: Item, { theme, measure, images }: SvgOptions): st
   const pad = textPadding(item);
   const indent = item.bullets ? bulletIndent(item.size) : 0;
   const lines = wrapText(item, measure);
-  const step = item.size * item.lineHeight;
-  const spare = h - 2 * pad - lines.length * step;
-  const top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
+  const spare = h - 2 * pad - linesHeight(item, lines);
+  let top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
   const face = fonts[item.font];
   const room = w - 2 * pad - indent;
   const body =
@@ -95,14 +96,29 @@ export function itemBody(item: Item, { theme, measure, images }: SvgOptions): st
       ? ''
       : `<rect width="${n(w)}" height="${n(h)}" rx="${n(Math.min(item.size * 0.35, h / 2))}" fill="${color(item.fill)}"/>`;
   let words = '';
-  lines.forEach((line, index) => {
-    const y = n(top + index * step + (step - item.size) / 2 + item.size * 0.8);
+  for (const line of lines) {
+    const step = line.size * item.lineHeight;
+    const y = n(top + (step - line.size) / 2 + line.size * 0.8);
+    top += step;
     const share = item.align === 'center' ? 0.5 : item.align === 'right' ? 1 : 0;
-    const x = n(pad + indent + (room - line.width) * share);
+    const x = pad + indent + (room - line.width) * share;
     if (line.bullet)
       words += `<text x="${n(x - indent + item.size * 0.15)}" y="${y}">\u2022</text>`;
-    if (line.text) words += `<text x="${x}" y="${y}">${xml(line.text)}</text>`;
-  });
+    for (const span of line.spans) {
+      if (!span.text) continue;
+      const own =
+        (span.size === item.size ? '' : ` font-size="${n(span.size)}"`) +
+        (span.bold === item.bold ? '' : ` font-weight="${span.bold ? 'bold' : 'normal'}"`) +
+        (span.italic === item.italic ? '' : ` font-style="${span.italic ? 'italic' : 'normal'}"`) +
+        (span.color === item.color ? '' : ` fill="${color(span.color)}"`);
+      let drawn = `<text x="${n(x + span.x)}" y="${y}"${own}>${xml(span.text)}</text>`;
+      if (span.link) {
+        drawn += `<rect x="${n(x + span.x)}" y="${n(y + span.size * 0.1)}" width="${n(span.width)}" height="${n(Math.max(1, span.size * 0.06))}" fill="${color(span.color)}"/>`;
+        if (links) drawn = `<a href="${xml(span.link)}">${drawn}</a>`;
+      }
+      words += drawn;
+    }
+  }
   return (
     body +
     `<g font-family="'${face.family}', '${face.office}', ${face.fallback}" font-size="${n(item.size)}" font-weight="${item.bold ? 'bold' : 'normal'}" font-style="${item.italic ? 'italic' : 'normal'}" fill="${color(item.color)}" xml:space="preserve" style="white-space:pre">${words}</g>`

@@ -6,6 +6,7 @@ import {
   type FontName,
   type Item,
   type Page,
+  type Run,
   type Scene,
 } from '@maxelle/core';
 
@@ -125,6 +126,7 @@ export async function importPptx(
           {
             type: attrs.Type?.slice(attrs.Type.lastIndexOf('/') + 1) ?? '',
             part: attrs.TargetMode === 'External' ? '' : path.join('/'),
+            address: attrs.TargetMode === 'External' ? (attrs.Target ?? '') : '',
           },
         ];
       }),
@@ -282,6 +284,7 @@ export async function importPptx(
         holder: Element | undefined;
         from: Element[];
         opacity: number | undefined;
+        links: ReturnType<typeof relationsOf>;
       },
     ): void => {
       const { holder } = extra;
@@ -298,30 +301,21 @@ export async function importPptx(
         styles,
       ];
       const paragraphs = all(body, 'p');
-      const lines = paragraphs.map((paragraph) =>
-        paragraph.children
-          .map((child) =>
-            child.name === 'br'
-              ? '\n'
-              : child.name === 'r' || child.name === 'fld'
-                ? (one(child, 't')?.text ?? '')
-                : '',
-          )
-          .join(''),
-      );
-      if (!lines.join('').trim()) return;
-      const runs = paragraphs.flatMap((p) => all(p, 'r'));
-      const looks = new Set(
-        runs.map((run) =>
-          JSON.stringify([
-            one(run, 'rPr')?.attrs.b,
-            one(run, 'rPr')?.attrs.i,
-            one(run, 'rPr')?.attrs.sz,
-            one(run, 'rPr', 'solidFill'),
-          ]),
+      const pieces = paragraphs.flatMap((paragraph, index) => [
+        ...(index ? [{ words: '\n', about: undefined }] : []),
+        ...paragraph.children.flatMap((child) =>
+          child.name === 'br'
+            ? [{ words: '\n', about: undefined }]
+            : child.name === 'r' || child.name === 'fld'
+              ? [{ words: one(child, 't')?.text ?? '', about: one(child, 'rPr') }]
+              : [],
         ),
-      );
-      if (looks.size > 1) lose('mixed styles inside one text box (the first one is used)');
+      ]);
+      const whole = pieces.map(({ words }) => words).join('');
+      if (!whole.trim()) return;
+      const runs = paragraphs.flatMap((p) => all(p, 'r'));
+      if (new Set(runs.map((r) => one(r, 'rPr', 'latin')?.attrs.typeface)).size > 1)
+        lose('mixed fonts inside one text box (the first one is used)');
       const run = one(runs[0], 'rPr');
       const paragraph = one(
         paragraphs.find((p) => one(p, 'r')),
@@ -371,6 +365,31 @@ export async function importPptx(
               inset('bIns', 45_720),
             ]
           : [0, 0, 0, 0];
+      const level = (name: string) =>
+        levels.map((each) => one(each, 'defRPr')?.attrs[name]).find((value) => value !== undefined);
+      const usual = {
+        bold: attr('b') === '1',
+        italic: attr('i') === '1',
+        color: runColor ?? ink,
+        size: sz * shrink * points,
+      };
+      let offset = 0;
+      const spansOf: Run[] = pieces.map(({ words, about }) => {
+        const piece: Run = { start: offset, end: (offset += words.length) };
+        if (!about && words === '\n') return piece;
+        const bold = (about?.attrs.b ?? level('b')) === '1';
+        const italic = (about?.attrs.i ?? level('i')) === '1';
+        const size = (Number(about?.attrs.sz ?? level('sz') ?? sz * 100) / 100) * shrink * points;
+        const painted = color(one(about, 'solidFill')) ?? usual.color;
+        const id = one(about, 'hlinkClick')?.attrs['r:id'];
+        const link = id ? extra.links.get(id)?.address : undefined;
+        if (bold !== usual.bold) piece.bold = bold;
+        if (italic !== usual.italic) piece.italic = italic;
+        if (Math.abs(size - usual.size) > 0.1) piece.size = size;
+        if (painted !== usual.color) piece.color = painted;
+        if (link) piece.link = link;
+        return piece;
+      });
       found.push({
         type: 'text',
         x: box.x + left,
@@ -379,16 +398,14 @@ export async function importPptx(
         height: Math.max(1, box.height - top - bottom),
         ...(extra.opacity === undefined ? {} : { opacity: extra.opacity }),
         rotation: extra.rotation,
-        text: lines.join('\n'),
-        size: sz * shrink * points,
+        text: whole,
+        runs: spansOf,
+        ...usual,
         font: family(
           one(run, 'latin')?.attrs.typeface ??
             levels.map((level) => one(level, 'defRPr', 'latin')?.attrs.typeface).find(Boolean),
           title,
         ),
-        bold: attr('b') === '1',
-        italic: attr('i') === '1',
-        color: runColor ?? ink,
         fill: extra.fill,
         align: align === 'ctr' ? 'center' : align === 'r' ? 'right' : 'left',
         valign: anchor === 'ctr' ? 'middle' : anchor === 'b' ? 'bottom' : 'top',
@@ -461,6 +478,7 @@ export async function importPptx(
               fill: wordsFill ? background : 'none',
               holder,
               from,
+              links,
             });
         } else if (connector) {
           const xfrm = one(properties, 'xfrm');

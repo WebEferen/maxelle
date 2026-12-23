@@ -1,4 +1,5 @@
 /** The data of presentations and canvases, and the pure operations on it. */
+import { decodeRuns, type Run } from './scene-runs.js';
 
 export type SceneKind = 'slides' | 'canvas';
 export type ThemeName = 'dark' | 'light' | 'bold';
@@ -41,6 +42,8 @@ export interface TextItem extends Placed {
   valign: 'top' | 'middle' | 'bottom';
   lineHeight: number;
   bullets: boolean;
+  /** Styles of parts of the text. */
+  runs?: Run[];
 }
 export interface ShapeItem extends Placed {
   type: 'shape';
@@ -228,10 +231,15 @@ export function decodeItem(value: unknown, id?: string): Item | undefined {
   if (opacity < 1) placed.opacity = opacity;
   if (from.type === 'text') {
     if (typeof from.text !== 'string') return undefined;
+    const words = text(from.text, sceneLimits.text);
+    const runs = decodeRuns(from.runs, words.length, (value) =>
+      value === undefined ? undefined : decodeColor(value, '') || undefined,
+    );
     return {
       ...placed,
       type: 'text',
-      text: text(from.text, sceneLimits.text),
+      text: words,
+      ...(runs.length ? { runs } : {}),
       font: one(from.font, ['sans', 'display', 'serif', 'mono'], 'sans'),
       size: number(from.size, typeScale.body, 4, 800),
       color: decodeColor(from.color, 'ink'),

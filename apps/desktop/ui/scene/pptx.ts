@@ -5,6 +5,7 @@ import {
   fonts,
   resolveColor,
   textPadding,
+  textSpans,
   themes,
   turn,
   xml,
@@ -75,7 +76,13 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
     return `<a:xfrm${flips}><a:off x="${x}" y="${y}"/><a:ext cx="${at(Math.abs(half.x) * 2 * fit.scale)}" cy="${at(Math.abs(half.y) * 2 * fit.scale)}"/></a:xfrm>`;
   };
 
-  function shape(item: Item, id: number, fit: Fit, links: Map<string, string>): string {
+  function shape(
+    item: Item,
+    id: number,
+    fit: Fit,
+    links: Map<string, string>,
+    addresses: Map<string, string>,
+  ): string {
     const name = xml(item.name ?? `${item.type} ${id}`);
     const opacity = item.opacity ?? 1;
     if (item.type === 'image') {
@@ -116,16 +123,29 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
     const size = item.size * fit.scale;
     const pad = Math.round(textPadding(item) * fit.scale * emu);
     const indent = Math.round(bulletIndent(size) * emu);
-    const run = `lang="en-US" sz="${Math.max(100, Math.round(size * 75))}" b="${+item.bold}" i="${+item.italic}" dirty="0"`;
     const face = `<a:latin typeface="${fonts[item.font].office}"/>`;
+    const points = (value: number) => Math.max(100, Math.round(value * fit.scale * 75));
+    let at = 0;
     const paragraphs = item.text
       .split('\n')
       .map((line) => {
+        const spans = textSpans(item, at, at + line.length);
+        at += line.length + 1;
         const bullet = item.bullets && !!line;
-        const properties = `<a:pPr algn="${{ left: 'l', center: 'ctr', right: 'r' }[item.align]}"${bullet ? ` marL="${indent}" indent="${-indent}"` : ''}><a:lnSpc><a:spcPts val="${Math.round(size * item.lineHeight * 75)}"/></a:lnSpc>${bullet ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>' : '<a:buNone/>'}</a:pPr>`;
-        return line
-          ? `<a:p>${properties}<a:r><a:rPr ${run}>${color(item.color, opacity)}${face}</a:rPr><a:t>${xml(line)}</a:t></a:r></a:p>`
-          : `<a:p>${properties}<a:endParaRPr ${run}>${face}</a:endParaRPr></a:p>`;
+        const tallest = spans.length ? Math.max(...spans.map((span) => span.size)) : item.size;
+        const properties = `<a:pPr algn="${{ left: 'l', center: 'ctr', right: 'r' }[item.align]}"${bullet ? ` marL="${indent}" indent="${-indent}"` : ''}><a:lnSpc><a:spcPts val="${Math.round(tallest * fit.scale * item.lineHeight * 75)}"/></a:lnSpc>${bullet ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>' : '<a:buNone/>'}</a:pPr>`;
+        if (!line)
+          return `<a:p>${properties}<a:endParaRPr lang="en-US" sz="${points(item.size)}" b="${+item.bold}" i="${+item.italic}" dirty="0">${face}</a:endParaRPr></a:p>`;
+        const runs = spans.map((span) => {
+          let link = '';
+          if (span.link) {
+            const known = addresses.get(span.link) ?? `rId${addresses.size + 100}`;
+            addresses.set(span.link, known);
+            link = `<a:hlinkClick r:id="${known}"/>`;
+          }
+          return `<a:r><a:rPr lang="en-US" sz="${points(span.size)}" b="${+span.bold}" i="${+span.italic}"${span.link ? ' u="sng"' : ''} dirty="0">${color(span.color, opacity)}${face}${link}</a:rPr><a:t>${xml(span.text)}</a:t></a:r>`;
+        });
+        return `<a:p>${properties}${runs.join('')}</a:p>`;
       })
       .join('');
     return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${transform(item, fit)}<a:prstGeom prst="${item.fill === 'none' ? 'rect' : 'roundRect'}"><a:avLst/></a:prstGeom>${color(item.fill, opacity)}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${pad}" tIns="${pad}" rIns="${pad}" bIns="${pad}" anchor="${{ top: 't', middle: 'ctr', bottom: 'b' }[item.valign]}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
@@ -141,7 +161,10 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
       y: (first.height - page.height * scale) / 2,
     };
     const links = new Map<string, string>();
-    const shapes = page.items.map((item, at) => shape(item, at + 2, fit, links)).join('');
+    const addresses = new Map<string, string>();
+    const shapes = page.items
+      .map((item, at) => shape(item, at + 2, fit, links, addresses))
+      .join('');
     put(
       `ppt/slides/slide${number}.xml`,
       `${head}<p:sld ${names}><p:cSld name="${xml(page.name)}"><p:bg><p:bgPr>${color(page.background)}<a:effectLst/></p:bgPr></p:bg>${tree(shapes)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
@@ -153,9 +176,15 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
         ([part, id]) => `<Relationship Id="${id}" Type="${rel}/image" Target="../media/${part}"/>`,
       )
       .join('');
+    const webLinks = [...addresses]
+      .map(
+        ([address, id]) =>
+          `<Relationship Id="${id}" Type="${rel}/hyperlink" Target="${xml(address)}" TargetMode="External"/>`,
+      )
+      .join('');
     put(
       `ppt/slides/_rels/slide${number}.xml.rels`,
-      relations(list).replace('</Relationships>', pictureLinks + '</Relationships>'),
+      relations(list).replace('</Relationships>', pictureLinks + webLinks + '</Relationships>'),
     );
     type(`ppt/slides/slide${number}.xml`, 'presentationml.slide');
     if (!page.notes) return;
