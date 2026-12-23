@@ -144,7 +144,7 @@ function dotsOf(url: string): Promise<Dot[]> {
 }
 
 /** Keeps one canvas for the whole session. A redraw moves it into the new markup. */
-export function createHomeArt() {
+export function createHomeArt(phaseOf: (seconds: number) => number = phaseAt) {
   const still = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canvas = document.createElement('canvas');
   canvas.className = 'art-dots';
@@ -228,7 +228,7 @@ export function createHomeArt() {
   function draw() {
     cancelAnimationFrame(frame);
     if (!gl || !program || !canvas.isConnected) return;
-    const phase = phaseAt(performance.now() / 1000 - began);
+    const phase = phaseOf(performance.now() / 1000 - began);
     if (phase !== drawn) {
       drawn = phase;
       gl.uniform1f(gl.getUniformLocation(program, 'phase'), phase);

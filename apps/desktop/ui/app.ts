@@ -68,6 +68,7 @@ import { findIdea } from './automation-ideas.js';
 import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
+import { openingSplash } from './splash.js';
 import { createMindArt } from './mind-art.js';
 import { applyMindRequest } from './mind-requests.js';
 import { createMentions } from './mentions.js';
@@ -2386,6 +2387,7 @@ window.addEventListener('pagehide', () => voiceEscape());
 window.addEventListener('storage', (ev) => {
   if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
 });
+const opened = openingSplash(document.querySelector('#splash'));
 async function init() {
   await store.load();
   installControls(document);
@@ -2407,6 +2409,7 @@ async function init() {
     }
   }
   render();
+  opened();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
   if (native) {
@@ -2446,6 +2449,7 @@ async function init() {
   }, 30000);
 }
 init().catch((err) => {
+  opened();
   app.innerHTML =
     '<main class="setup"><div class="card"><h1>Could not open your workspace</h1><p>' +
     e(messageText(err)) +
