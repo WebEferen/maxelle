@@ -4,31 +4,30 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, open, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  open,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { deletedUntil, type DocumentChange, type SyncedDocument } from '../core/documents.js';
 import type { MessageFile } from '../core/files.js';
 import { isObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
+import { bundleHead, bundleMagic, isBundle, readBundle } from '../sync/bundle.js';
+import { documentBytes } from '../sync/chunks.js';
 import { cloud } from '../sync/cloud.js';
 import type { DocumentStore, DocumentTransport } from '../sync/documents.js';
 import type { Files } from './files.js';
 
 export type DocumentFiles = Pick<Files, 'locate' | 'scratch' | 'adopt'>;
-export interface SyncedDocument {
-  id: string;
-  title: string;
-  /** The newest version. */
-  file: { id: string; name: string };
-  stays?: boolean;
-}
-export type DocumentChange =
-  | { kind: 'write'; id: string; title: string; file: MessageFile }
-  | { kind: 'rename'; id: string; title: string }
-  /** Deleted on another device. The app keeps it, and its files, until `keepUntil`. */
-  | { kind: 'remove'; id: string; keepUntil: string };
 
 const day = 24 * 60 * 60_000;
-const recentlyDeletedDays = 30;
 const moveMs = 10 * 60_000;
 
 const invalid = () => new ApiError(400, 'The documents could not be read.');
@@ -49,7 +48,9 @@ export function namedIds(value: unknown, most = 10_000): string[] {
 export function syncedDocuments(value: unknown): SyncedDocument[] {
   if (!Array.isArray(value) || value.length > 1000) throw invalid();
   return value.map((entry: unknown) => {
-    const { id, title, file, stays } = isObject(entry) ? entry : {};
+    const { id, title, file, stays, images, access, anonymised, source } = isObject(entry)
+      ? entry
+      : {};
     if (
       !isId(id) ||
       typeof title !== 'string' ||
@@ -64,6 +65,12 @@ export function syncedDocuments(value: unknown): SyncedDocument[] {
       file: { id: file.id, name: file.name },
       // Anything unclear stays here.
       ...(stays === undefined || stays === false ? {} : { stays: true }),
+      ...(images === undefined ? {} : { images: namedIds(images, 200) }),
+      ...(access === undefined
+        ? {}
+        : { access: access === 'all' ? ('all' as const) : namedIds(access, 100) }),
+      ...(anonymised === true ? { anonymised } : {}),
+      ...(typeof source === 'string' && isId(source) ? { source } : {}),
     };
   });
 }
@@ -103,45 +110,114 @@ export function documentStore(
   const changes: DocumentChange[] = [];
   /** A file never changes under its id, so it is read through once. */
   const hashes = new Map<string, string>();
+  /** Where the content of each listed document is. */
+  const contents = new Map<string, string>();
+  const bundles = new Set<string>();
 
-  async function hashOf(id: string, path: string): Promise<string> {
-    let hash = hashes.get(id);
-    if (hash === undefined) {
-      const digest = createHash('sha256');
-      for await (const chunk of createReadStream(path)) digest.update(chunk as Buffer);
-      hashes.set(id, (hash = digest.digest('hex')));
+  async function hashOf(path: string): Promise<string> {
+    const digest = createHash('sha256');
+    for await (const chunk of createReadStream(path)) digest.update(chunk as Buffer);
+    return digest.digest('hex');
+  }
+  /** The bytes that travel for a document, as they are on the disk. */
+  async function content(document: SyncedDocument) {
+    const { id, file, images = [], access, anonymised, source } = document;
+    const main = await files.locate(file.id);
+    const { size } = await stat(main.path);
+    if (!images.length && !access && !anonymised && !source) {
+      let hash = hashes.get(file.id);
+      if (hash === undefined) hashes.set(file.id, (hash = await hashOf(main.path)));
+      return { name: main.name, path: main.path, size, hash };
     }
-    return hash;
+    const pictures = await Promise.all(
+      images.map(async (picture) => {
+        const found = await files.locate(picture);
+        return { ...found, id: picture, size: (await stat(found.path)).size };
+      }),
+    );
+    const path = await files.scratch('bundle.' + id);
+    bundles.add(path);
+    await writeFile(
+      path,
+      bundleHead({
+        ...(access ? { access } : {}),
+        ...(anonymised ? { anonymised } : {}),
+        ...(source ? { source } : {}),
+        main: size,
+        images: pictures.map(({ id, name, size }) => ({ id, name, size })),
+      }),
+      { mode: 0o600 },
+    );
+    for (const part of [main, ...pictures])
+      for await (const chunk of createReadStream(part.path))
+        await appendFile(path, chunk as Buffer);
+    return { name: main.name, path, size: (await stat(path)).size, hash: await hashOf(path) };
   }
   async function adopt(name: string, path: string): Promise<MessageFile> {
     const file = await files.adopt(name, path);
     making(file.id);
     return file;
   }
-  function put(id: string, title: string, file: MessageFile): void {
+  /** Makes the files of what arrived: the document, and the pictures not here yet. */
+  async function unpack(name: string, key: string) {
+    const path = await files.scratch(key);
+    const handle = await open(path);
+    const start = new Uint8Array(bundleMagic.length);
+    await handle.read(start, 0, start.length, 0).finally(() => handle.close());
+    if (!isBundle(start)) return { file: await adopt(name, path) };
+    if ((await stat(path)).size > documentBytes) throw invalid();
+    const { main, images, ...about } = readBundle(await readFile(path))!;
+    for (const picture of images) {
+      if (
+        await files.locate(picture.id).then(
+          () => true,
+          () => false,
+        )
+      )
+        continue;
+      const arriving = await files.scratch('picture.' + picture.id);
+      await writeFile(arriving, picture.data, { mode: 0o600 });
+      making((await files.adopt(picture.name, arriving, picture.id)).id);
+    }
+    const arriving = await files.scratch('main.' + key);
+    await writeFile(arriving, main, { mode: 0o600 });
+    const file = await adopt(name, arriving);
+    await rm(path, { force: true });
+    return { file, ...about, ...(images.length ? { images: images.map(({ id }) => id) } : {}) };
+  }
+  function put(id: string, title: string, held: Omit<SyncedDocument, 'id' | 'title'>): void {
     const stays = current.get(id)?.stays;
-    current.set(id, { id, title, file, ...(stays ? { stays } : {}) });
-    changes.push({ kind: 'write', id, title, file });
+    const { file, images, access, anonymised, source } = held;
+    const extras = {
+      ...(images ? { images } : {}),
+      ...(access ? { access } : {}),
+      ...(anonymised ? { anonymised } : {}),
+      ...(source ? { source } : {}),
+    };
+    current.set(id, { id, title, file, ...extras, ...(stays ? { stays } : {}) });
+    changes.push({ kind: 'write', id, title, file: file as MessageFile, ...extras });
   }
 
   const store: DocumentStore = {
     async list() {
-      return Promise.all(
-        [...current.values()].map(async ({ id, title, file, stays }) => {
-          const held = { id, title, ...(stays ? { stays } : {}) };
-          try {
-            const { name, path } = await files.locate(file.id);
-            const { size } = await stat(path);
-            return { ...held, name, size, hash: await hashOf(file.id, path) };
-          } catch {
-            // A file that is missing is not a document that was deleted.
-            return { ...held, name: file.name, size: 0, hash: '', unreadable: true };
-          }
-        }),
-      );
+      const listed = [];
+      // One at a time, so a long list does not hold many bundles at once.
+      for (const document of current.values()) {
+        const { id, title, file, stays } = document;
+        const held = { id, title, ...(stays ? { stays } : {}) };
+        try {
+          const { name, path, size, hash } = await content(document);
+          contents.set(id, path);
+          listed.push({ ...held, name, size, hash });
+        } catch {
+          // A file that is missing is not a document that was deleted.
+          listed.push({ ...held, name: file.name, size: 0, hash: '', unreadable: true });
+        }
+      }
+      return listed;
     },
     async read(id, offset, length) {
-      const handle = await open((await files.locate(current.get(id)!.file.id)).path);
+      const handle = await open(contents.get(id) ?? (await content(current.get(id)!)).path);
       try {
         const buffer = new Uint8Array(length);
         const { bytesRead } = await handle.read(buffer, 0, length, offset);
@@ -166,11 +242,14 @@ export function documentStore(
       };
     },
     async write({ id, title, name }, key) {
-      put(id, title, await adopt(name, await files.scratch(key)));
+      put(id, title, await unpack(name, key));
+      contents.delete(id);
     },
     async copy(from, { id, title }) {
       if (current.has(id)) return;
-      put(id, title, current.get(from)!.file as MessageFile);
+      put(id, title, current.get(from)!);
+      const path = contents.get(from);
+      if (path) contents.set(id, path);
     },
     async rename(id, title, name) {
       const held = current.get(id)!;
@@ -178,18 +257,22 @@ export function documentStore(
       if (found.name !== name) {
         const path = await files.scratch('rename.' + held.file.id);
         await writeFile(path, createReadStream(found.path), { mode: 0o600 });
-        return put(id, title, await adopt(name, path));
+        contents.delete(id);
+        return put(id, title, { ...held, file: await adopt(name, path) });
       }
       current.set(id, { ...held, title });
       changes.push({ kind: 'rename', id, title });
     },
     async remove(id) {
       current.delete(id);
-      const keepUntil = new Date(Date.now() + recentlyDeletedDays * day).toISOString();
-      changes.push({ kind: 'remove', id, keepUntil });
+      changes.push({ kind: 'remove', id, keepUntil: deletedUntil() });
     },
   };
-  return { store, changes };
+  /** The bundles are copies made for this pass only. */
+  const clean = async () => {
+    for (const path of bundles) await rm(path, { force: true });
+  };
+  return { store, changes, clean };
 }
 
 /** A signed address is followed only to the storage of Maxelle. */

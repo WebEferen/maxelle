@@ -577,7 +577,7 @@ export function createAccount({
         await removeUnkept(files, read<string[]>('arriving') ?? [], holds);
         drop('arriving');
         const made: string[] = [];
-        const { store, changes } = documentStore(files, listed, (id) => {
+        const { store, changes, clean } = documentStore(files, listed, (id) => {
           made.push(id);
           write('arriving', made);
         });
@@ -597,7 +597,7 @@ export function createAccount({
           store,
           documentTransport(post, request),
           { device: device()?.name ?? 'Computer', ...named },
-        );
+        ).finally(clean);
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
         // What went up is true already. The rest waits until the app has applied it.
         write('documents', {

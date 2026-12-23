@@ -125,6 +125,141 @@ export function saveVersion(
   });
 }
 
+/** What the sync needs to know about a document of this computer. */
+export interface SyncedDocument {
+  id: string;
+  title: string;
+  /** The newest version. */
+  file: { id: string; name: string };
+  stays?: boolean;
+  images?: string[];
+  access?: 'all' | string[];
+  anonymised?: true;
+  source?: string;
+}
+export type DocumentChange =
+  | {
+      kind: 'write';
+      id: string;
+      title: string;
+      file: MessageFile;
+      images?: string[];
+      access?: 'all' | string[];
+      anonymised?: true;
+      source?: string;
+    }
+  | { kind: 'rename'; id: string; title: string }
+  /** Deleted on another device. */
+  | { kind: 'remove'; id: string; keepUntil: string };
+
+function synced(state: Workspace, document: WorkDocument): SyncedDocument {
+  const { id, title, images, access, anonymised, source } = document;
+  const { id: fileId, name } = newestVersion(document).file;
+  return {
+    id,
+    title,
+    file: { id: fileId, name },
+    ...(staysBecause(state, document) ? { stays: true } : {}),
+    ...(images?.length ? { images: [...images].sort() } : {}),
+    ...(access ? { access: access === 'all' ? access : [...access].sort() } : {}),
+    ...(anonymised ? { anonymised } : {}),
+    ...(source ? { source } : {}),
+  };
+}
+export const documentsToSync = (state: Workspace): SyncedDocument[] =>
+  (state.documents ?? []).map((document) => synced(state, document));
+
+/** Changes when anything that travels with the document does. */
+export const documentMark = ({ stays: _, ...document }: SyncedDocument): string =>
+  JSON.stringify(document);
+
+/** Nothing that arrived may replace what was changed here since the pass read it. */
+export function canApplyChanges(
+  state: Workspace,
+  changes: readonly DocumentChange[],
+  sent: readonly SyncedDocument[],
+): boolean {
+  const before = new Map(sent.map((document) => [document.id, documentMark(document)]));
+  const now = new Map(
+    documentsToSync(state).map((document) => [document.id, documentMark(document)]),
+  );
+  return changes.every(({ id }) => before.get(id) === now.get(id));
+}
+
+export function applyDocumentChanges(
+  state: Workspace,
+  changes: readonly DocumentChange[],
+  now = new Date(),
+): Workspace {
+  return changes.reduce((next, entry) => {
+    const { id } = entry;
+    if (entry.kind === 'remove')
+      return trashDocument(next, id, { until: entry.keepUntil, mine: false });
+    if (entry.kind === 'rename') return renameDocument(next, id, entry.title);
+    const waiting = next.deletedDocuments?.find((found) => found.document.id === id);
+    const known = next.documents?.find((found) => found.id === id) ?? waiting?.document;
+    const version = { file: entry.file, at: now.toISOString(), by: '' };
+    const versions = !known
+      ? [version]
+      : newestVersion(known).file.id === entry.file.id
+        ? known.versions
+        : [
+            known.versions[0]!,
+            ...known.versions.slice(1).slice(-(documentLimits.versions - 2)),
+            version,
+          ];
+    const images = [...new Set([...(known?.images ?? []), ...(entry.images ?? [])])];
+    // The original of an arriving anonymised copy is on another device when nothing says which.
+    const source = entry.source ?? known?.source ?? (entry.anonymised && !known ? '' : undefined);
+    const held: WorkDocument = {
+      ...(known ?? {
+        id,
+        title: '',
+        roomId: '',
+        createdAt: now.toISOString(),
+        versions,
+      }),
+    };
+    delete held.access;
+    const document: WorkDocument = {
+      ...held,
+      title: titleOf(entry.title),
+      versions,
+      ...(entry.access ? { access: entry.access } : {}),
+      ...(entry.anonymised ? { anonymised: true } : {}),
+      ...(source === undefined ? {} : { source }),
+      ...(images.length ? { images } : {}),
+    };
+    const documents = next.documents ?? [];
+    return {
+      ...(waiting ? untrashed(next, id) : next),
+      documents: documents.some((found) => found.id === id)
+        ? documents.map((found) => (found.id === id ? document : found))
+        : [...documents, document],
+    };
+  }, state);
+}
+
+/** Drops the acts a pass took care of, unless the document changed again meanwhile. */
+export function forgetActs(
+  state: Workspace,
+  done: { deleted: readonly string[]; edited: readonly string[] },
+  sent: readonly SyncedDocument[],
+): Workspace {
+  const { deleted = [], edited = [] } = state.documentSync ?? {};
+  const before = new Map(sent.map((document) => [document.id, documentMark(document)]));
+  const now = new Map(
+    documentsToSync(state).map((document) => [document.id, documentMark(document)]),
+  );
+  const next = {
+    deleted: deleted.filter((id) => !done.deleted.includes(id) || now.has(id)),
+    edited: edited.filter((id) => !done.edited.includes(id) || before.get(id) !== now.get(id)),
+  };
+  return next.deleted.length === deleted.length && next.edited.length === edited.length
+    ? state
+    : { ...state, documentSync: next };
+}
+
 export const renameDocument = (state: Workspace, id: string, title: string): Workspace =>
   change(state, id, (document) => ({ ...document, title: titleOf(title) }));
 
@@ -133,13 +268,13 @@ export const setDocumentAccess = (
   id: string,
   access: WorkDocument['access'],
 ): Workspace =>
-  change(state, id, ({ access: _, ...document }) => ({
+  change(named(state, { edited: id }), id, ({ access: _, ...document }) => ({
     ...document,
     ...(access ? { access } : {}),
   }));
 
 export const markAnonymised = (state: Workspace, id: string, source?: string): Workspace =>
-  change(state, id, (document) => ({
+  change(named(state, { edited: id }), id, (document) => ({
     ...document,
     anonymised: true,
     ...(source === undefined ? {} : { source }),
@@ -166,8 +301,9 @@ export function staysBecause(
     ...(state.deletedDocuments ?? []).map((entry) => entry.document),
   ];
   if (document.stays === 'real' || document.title.includes('(real data)')) return 'real';
-  if (document.stays === 'original' || all.some(({ source }) => source === document.id))
-    return 'original';
+  // A copy of a copy does not hold the earlier copy back: only what has the real values stays.
+  const hidden = all.some(({ source }) => source === document.id) && !document.anonymised;
+  if (document.stays === 'original' || hidden) return 'original';
   if (document.stays) return document.stays === 'shared' ? undefined : document.stays;
   if (document.anonymised) return undefined;
   const unlinked = all.filter((copy) => copy.anonymised && copy.source === undefined);
@@ -181,7 +317,7 @@ export function staysBecause(
 }
 
 export function addImage(state: Workspace, id: string, fileId: string): Workspace {
-  return change(state, id, (document) => {
+  return change(named(state, { edited: id }), id, (document) => {
     const images = document.images ?? [];
     if (images.length >= documentLimits.images)
       throw new Error(`A document keeps up to ${documentLimits.images} pictures.`);

@@ -10,7 +10,7 @@ import { cloud } from '../../../packages/sync/cloud.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
 import { fakeAuth } from '../../../packages/sync/testing.js';
 import { createAccount } from '../../../packages/runtime/account.js';
-import type { DocumentChange } from '../../../packages/runtime/documents.js';
+import type { DocumentChange } from '../../../packages/core/documents.js';
 import { createFiles } from '../../../packages/runtime/files.js';
 import type { Vault } from '../../../packages/integrations/vault.js';
 import { documents } from './documents.js';
@@ -154,4 +154,38 @@ test('two computers exchange documents through real requests and files', async (
   const [gone] = removed.changes;
   assert.ok(gone?.kind === 'remove');
   assert.ok(Date.parse(gone.keepUntil) > Date.now() + 29 * 24 * 60 * 60_000);
+
+  // Pictures, readers and the link to the original travel with a document.
+  const picture = await laptop.files.save({
+    name: 'photo.png',
+    data: Buffer.from('not really a picture').toString('base64'),
+  });
+  const deck = {
+    id: 'deck',
+    title: 'Deck',
+    file,
+    images: [picture.id],
+    access: 'all',
+    anonymised: true,
+    source: 'doc',
+  };
+  await laptop.step('documents', { documents: [deck] });
+  const arrived = await desk.step('documents', { documents: [] });
+  const [made] = arrived.changes;
+  assert.ok(made?.kind === 'write');
+  assert.deepEqual(
+    [made.images, made.access, made.anonymised, made.source],
+    [[picture.id], 'all', true, 'doc'],
+  );
+  assert.equal((await desk.files.read(made.file.id)).data, data);
+  assert.equal(
+    Buffer.from((await desk.files.read(picture.id)).data, 'base64').toString(),
+    'not really a picture',
+  );
+  await desk.step('documents-keep', { ticket: arrived.ticket });
+  const before = [...w.store.files.keys()];
+  const settled = await desk.step('documents', { documents: [{ ...deck, file: made.file }] });
+  assert.deepEqual([settled.changes, settled.problems], [[], []]);
+  assert.deepEqual([...w.store.files.keys()], before);
+  assert.deepEqual(await readdir(join(root, 'desk', '.arriving')), []);
 });

@@ -43,8 +43,8 @@ export interface Files {
   locate(id: string): Promise<{ name: string; path: string }>;
   /** A place for a file that is still arriving. */
   scratch(key: string): Promise<string>;
-  /** Makes a file that arrived one of the files. */
-  adopt(name: string, path: string): Promise<MessageFile>;
+  /** Makes a file that arrived one of the files. A picture keeps the id its document names. */
+  adopt(name: string, path: string, id?: string): Promise<MessageFile>;
 }
 
 /** Files people add to conversations and files agents make, one folder each. */
@@ -71,11 +71,10 @@ export function createFiles(root: string, start: Run = run, platform = process.p
       await mkdir(join(root, '.arriving'), { recursive: true, mode: 0o700 });
       return join(root, '.arriving', key);
     },
-    async adopt(given, path) {
+    async adopt(given, path, id = randomUUID()) {
       const name = fileName(given);
       if (!name || !fileKind(name)) throw new ApiError(400, 'This kind of file is not supported.');
       const { size } = await stat(path);
-      const id = randomUUID();
       const place = folder(id);
       await mkdir(place, { recursive: true, mode: 0o700 });
       await chmod(path, 0o600);

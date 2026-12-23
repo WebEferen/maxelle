@@ -24,6 +24,12 @@ import {
   setStays,
   staysBecause,
   trashDocument,
+  applyDocumentChanges,
+  canApplyChanges,
+  documentsToSync,
+  forgetActs,
+  renameDocument,
+  setDocumentAccess,
 } from './index.js';
 
 const file = (n: number) => ({
@@ -252,4 +258,34 @@ test('the empty conversation of a document goes only when the document goes for 
     state.rooms.some((entry) => entry.id === 'r'),
     false,
   );
+});
+
+test('arrived changes are applied only where nothing was touched since they were read', () => {
+  const state = withDocument('b', 'Old', withDocument('a'));
+  const sent = documentsToSync(state);
+  const file = { id: fileIdOf('c'), name: 'a.md', size: 2 };
+  const changes = [
+    { kind: 'write', id: 'a', title: 'New', file, access: 'all' },
+    { kind: 'write', id: 'c', title: 'Came', file, anonymised: true },
+    { kind: 'remove', id: 'b', keepUntil: new Date().toISOString() },
+  ] as const;
+  assert.equal(canApplyChanges(state, changes, sent), true);
+  assert.equal(canApplyChanges(renameDocument(state, 'a', 'Mine'), changes, sent), false);
+  assert.equal(canApplyChanges(withDocument('c', 'Here', state), changes, sent), false);
+
+  const next = applyDocumentChanges(state, changes);
+  const [a, c] = next.documents!;
+  assert.deepEqual([a!.title, a!.versions.length, a!.access], ['New', 2, 'all']);
+  assert.deepEqual([c!.id, c!.source], ['c', '']);
+  assert.equal(next.deletedDocuments![0]!.document.id, 'b');
+  assert.equal(next.documentSync, undefined);
+});
+
+test('an act stays named when the document changed while the pass ran', () => {
+  const restored = restoreDocument(trashDocument(withDocument('a'), 'a'), 'a');
+  const sent = documentsToSync(restored);
+  const done = { deleted: [], edited: ['a'] };
+  assert.deepEqual(forgetActs(restored, done, sent).documentSync!.edited, []);
+  const changed = setDocumentAccess(restored, 'a', 'all');
+  assert.deepEqual(forgetActs(changed, done, sent).documentSync!.edited, ['a']);
 });
