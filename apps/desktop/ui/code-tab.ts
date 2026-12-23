@@ -15,6 +15,7 @@ import { GrowingReply } from './growing-reply.js';
 import { CodePane } from './code-pane.js';
 import { modelLine } from './model-line.js';
 import { ThreadFollow } from './thread-follow.js';
+import { escapeText } from './view-helpers.js';
 import * as view from './views/code.js';
 import { providerNames } from './views/models.js';
 
@@ -75,6 +76,8 @@ export class CodeTab {
   #project = '';
   /** A chat, `new` or `overview`. */
   #open = 'overview';
+  /** In a narrow window the column of the project is a page of its own. */
+  #column = false;
   #chat: CodeChat | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #parts = new Map<string, string>();
@@ -307,11 +310,11 @@ export class CodeTab {
         ? `<div class="code-scroll">${part('overview', '')}</div>`
         : `<div class="chat-thread" id="code-thread" role="log" aria-label="Messages">${part('thread', 'code-thread-inner')}</div>${part('compose', 'code-compose')}`;
     const side = this.#pane.open(this.#open);
-    return `<section class="code-work" data-key="page:code:${project.id}" data-open="${this.#open === 'overview' ? 'overview' : 'chat'}"${side ? ` data-pane style="--code-pane:${this.#pane.size}px"` : ''}>
+    return `<section class="code-work" data-key="page:code:${project.id}" data-open="${this.#open === 'overview' ? 'overview' : 'chat'}"${this.#column ? ' data-column' : ''}${side ? ` data-pane style="--code-pane:${this.#pane.size}px"` : ''}>
       <nav aria-label="Project">${part('column', 'code-column')}</nav>
       <div class="code-main"><header class="code-head">${part('head', 'code-head-inner')}</header>${main}</div>${
         side
-          ? `<div class="code-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the side pane" aria-valuemin="340" aria-valuemax="1000" aria-valuenow="${this.#pane.size}"></div><aside class="code-pane" aria-label="Changes, preview, files and processes">${part('pane', 'code-pane-inner')}</aside>`
+          ? `<div class="code-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the side pane" aria-valuemin="340" aria-valuemax="1000" aria-valuenow="${this.#pane.size}"></div><aside class="code-pane" aria-label="Changes, preview, files and processes"><h1 class="code-head-project code-pane-project">${escapeText(project.name)}</h1>${part('pane', 'code-pane-inner')}</aside>`
           : ''
       }</section>`;
   }
@@ -380,6 +383,8 @@ export class CodeTab {
       if (unnumbered(html) === unnumbered(this.#parts.get(name)!)) continue;
       const box = root.querySelector<HTMLElement>(`[data-code-part="${name}"]`);
       if (!box) return this.#context.render();
+      // Drawn again, an open menu would close under the pointer. The next look catches up.
+      if (box.querySelector('[data-jx-trigger][aria-expanded="true"]')) continue;
       this.#parts.set(name, html);
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && box.contains(active) ? active : null;
@@ -507,6 +512,7 @@ export class CodeTab {
   #show(project: string, open: string): void {
     this.#project = project;
     this.#open = open;
+    this.#column = false;
     if (this.#chat?.id !== open) this.#chat = undefined;
     this.#followed = '';
     this.#release();
@@ -600,7 +606,8 @@ export class CodeTab {
         this.#show(this.#project, 'overview');
         return this.#look(this.#project);
       case 'code-column':
-        this.#context.root.querySelector('.code-work')?.toggleAttribute('data-column', true);
+        this.#column = true;
+        this.#context.render();
         return this.#context.root.querySelector<HTMLElement>('.code-new')?.focus();
       case 'code-task': {
         const task = this.#projectNow()?.tasks.find((entry) => entry.id === id);

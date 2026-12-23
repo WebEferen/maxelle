@@ -156,7 +156,7 @@ export function mainHead(
     ...(chat ? [{ label: 'Remove this chat', action: 'code-delete', id: chat.id }] : []),
     { label: 'Remove project', action: 'code-remove', id: project.id },
   ];
-  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><h2 title="${e(title)}">${e(title)}</h2>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${
+  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><div class="code-title"><h1 class="code-head-project">${e(project.name)}</h1><h2 title="${e(title)}">${e(title)}</h2></div>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${
     chat
       ? `<button type="button" class="jx-button jx-button--ghost code-side-toggle" data-action="code-pane" data-id="" aria-pressed="${side}" aria-label="Changes and preview" title="Changes and preview">${icon('sidebar')}<span>Changes and preview</span></button>`
       : ''

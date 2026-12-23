@@ -895,3 +895,103 @@
   font-size: 11.5px;
   white-space: nowrap;
 }
+
+/* One pane at a time. The side pane first takes the place of the chat. */
+@media (max-width: 1099px) {
+  .code-work[data-pane] {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+  .code-work[data-pane] .code-main,
+  .code-resize {
+    display: none;
+  }
+  .code-pane-back.jx-button {
+    display: inline-flex;
+  }
+  .code-pane-close {
+    display: none;
+  }
+  .code-side-toggle span {
+    display: none;
+  }
+}
+/* Then the column of the project becomes a page of its own. */
+@media (max-width: 759px) {
+  .code-work,
+  .code-work[data-pane] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .code-work > nav,
+  .code-work[data-column] .code-main,
+  .code-work[data-column] .code-pane {
+    display: none;
+  }
+  .code-work[data-column] > nav {
+    display: flex;
+    border-right: 0;
+  }
+  .code-head .code-to-column {
+    display: inline-flex;
+  }
+  .code-head-inner {
+    padding-inline: 10px 8px;
+  }
+  .code-main .chat-thread {
+    padding-inline: 14px;
+  }
+  .code-ask,
+  .code-changed,
+  .code-thread-inner > .reply-error {
+    margin-left: 0;
+  }
+  .code-overview {
+    width: calc(100% - 32px);
+  }
+  .code-todos li {
+    flex-wrap: wrap;
+  }
+  .code-todo {
+    flex-basis: 100%;
+  }
+  .code-project {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .code-project-busy {
+    grid-area: auto;
+  }
+}
+/* The dock lies along the bottom here. */
+@media (max-width: 630px) {
+  .code-work {
+    height: calc(100dvh - 81px - env(safe-area-inset-bottom));
+  }
+}
+.code-head-project {
+  display: none;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+@media (max-width: 759px) {
+  .code-head-project {
+    display: block;
+  }
+  .code-pane > .code-head-project {
+    padding: 8px 16px 0;
+  }
+  .code-title {
+    flex: 1;
+  }
+}
+.code-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.code-compose .composer-end button {
+  flex: none;
+}
+.code-compose .composer-end {
+  min-width: max-content;
+}
