@@ -16,3 +16,4 @@ apps/landing/dist/
 apps/landing/.landing-build-*/
 .vercel
 .env*
+apps/landing/computer/

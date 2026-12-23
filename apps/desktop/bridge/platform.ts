@@ -546,7 +546,7 @@ function decodeControl(value: unknown): ControlStatus {
   };
 }
 export async function controlStart(
-  target: 'browser' | 'computer',
+  target: 'browser' | 'computer' | 'cloud',
   { provider, model, messages, effort }: ModelTurn,
 ): Promise<{ id: string }> {
   const value = await integrationRequest('POST', '/v1/control', {
@@ -565,6 +565,49 @@ export const controlAnswer = async (id: string, ask: string, allowed: boolean): 
   void (await integrationRequest('POST', `/v1/control/${id}/answer`, { ask, allowed }));
 export const controlStop = async (id: string): Promise<void> =>
   void (await integrationRequest('POST', `/v1/control/${id}/stop`));
+
+export interface CloudComputerView {
+  state: 'off' | 'starting' | 'on';
+  /** This person has taken over. */
+  held: boolean;
+  /** Of this month, or -1 before the service said. */
+  secondsLeft: number;
+  error: string;
+  /** Only from a view request: the newest picture. */
+  seq: number;
+  width: number;
+  height: number;
+  data: string;
+}
+export type CloudComputerStep =
+  | 'status'
+  | 'start'
+  | 'stop'
+  | 'erase'
+  | 'view'
+  | 'take'
+  | 'give'
+  | 'input';
+/** The person's computer in the cloud, reached through the local runtime. */
+export async function cloudComputer(
+  step: CloudComputerStep,
+  body: Record<string, unknown> = {},
+): Promise<CloudComputerView> {
+  const value = await integrationRequest('POST', '/v1/cloud/' + step, body);
+  if (!record(value)) return unexpected('cloud computer');
+  const number = (given: unknown, otherwise: number) =>
+    typeof given === 'number' ? given : otherwise;
+  return {
+    state: value.state === 'on' || value.state === 'starting' ? value.state : 'off',
+    held: value.held === true,
+    secondsLeft: number(value.secondsLeft, -1),
+    error: typeof value.error === 'string' ? value.error : '',
+    seq: number(value.seq, 0),
+    width: number(value.width, 0),
+    height: number(value.height, 0),
+    data: typeof value.data === 'string' ? value.data : '',
+  };
+}
 
 /** The small window above other apps. Null hides it. */
 export const controlBanner = (state: Record<string, unknown> | null): Promise<void> =>

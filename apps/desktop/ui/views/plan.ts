@@ -20,3 +20,7 @@ export const premiumDialog = (): string =>
     .join(
       '',
     )}</ul><p class="plan-price">${premium.price}</p><p class="set-hint">${premium.soon}</p><div class="form-actions">${act('close', 'Got it', { variant: 'primary' })}</div></div>`;
+
+export const removeCloudDialog = (): string =>
+  '<p>The computer is deleted with everything on it, including the websites it is signed in to. The hours used this month stay counted.</p>' +
+  `<div class="form-actions">${act('close', 'Keep it', { variant: 'ghost' })}${act('remote-erase-yes', 'Remove', { variant: 'primary' })}</div>`;

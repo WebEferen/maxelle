@@ -42,6 +42,7 @@ export function composer(config: ComposerConfig): string {
       { label: 'Open the browser', action: 'web-open', id },
       { label: 'Let an agent use the browser', action: 'composer-browser', id },
       { label: 'Use this computer', action: 'composer-computer', id },
+      { label: 'Use the cloud computer', action: 'composer-cloud', id },
       { label: 'Use an integration', action: 'composer-integration', id },
       { label: 'Save as note', action: 'keep-note', id },
       { label: 'Create task from draft', action: 'composer-task', id },

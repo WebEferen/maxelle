@@ -123,19 +123,22 @@ export function conversationContext(
     task = '',
     unattended = false,
     spoken = false,
+    cloud = false,
   }: {
     now?: Date;
     excerpts?: string;
     task?: string;
     unattended?: boolean;
     spoken?: boolean;
+    /** There is a cloud computer to offer. */
+    cloud?: boolean;
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
     .filter(Boolean);
   const notes = notesFor(workspace, room.id, agent);
-  const targets = controlTargets(workspace);
+  const targets = controlTargets(workspace, cloud);
   const searches = searchesWeb(modelFor(workspace, agent.id).provider);
   const instruction = [
     `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,

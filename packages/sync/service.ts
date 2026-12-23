@@ -44,6 +44,17 @@ create table if not exists parcels (
   primary key (user_id, id)
 );
 create index if not exists parcels_by_age on parcels (created_at);
+-- Not tied to accounts: a computer works without syncing, and its hours outlive an erased copy.
+create table if not exists computer_sessions (
+  id text primary key,
+  user_id text not null,
+  started_at timestamptz not null,
+  deadline timestamptz not null,
+  ended_at timestamptz,
+  url text
+);
+create unique index if not exists computer_sessions_live on computer_sessions (user_id) where ended_at is null;
+create index if not exists computer_sessions_by_user on computer_sessions (user_id, started_at);
 `;
 
 export class ServiceError extends Error {

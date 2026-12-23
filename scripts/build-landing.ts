@@ -13,6 +13,7 @@ import {
 import { operator, pages as textPages } from '../apps/landing/pages.ts';
 import { publicReleases } from '../apps/landing/releases.ts';
 import { roadmap } from '../apps/landing/roadmap.ts';
+import { buildComputer } from './build-computer.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const landing = join(project, 'apps/landing');
@@ -31,6 +32,7 @@ const copies = {
 };
 
 export async function buildLanding() {
+  await buildComputer();
   const dist = join(landing, 'dist');
   const staged = await mkdtemp(join(landing, '.landing-build-'));
   try {

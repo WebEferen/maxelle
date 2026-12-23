@@ -20,6 +20,7 @@ import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
+import { createCloudComputer } from './computer.js';
 import { createFiles } from './files.js';
 import { createVoice } from './voice.js';
 import { Browser } from '../control/browser.js';
@@ -151,10 +152,17 @@ const browser = new Browser(
         headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
       }),
 );
+let personal: ReturnType<typeof createAccount> | undefined;
+const cloud = createCloudComputer({
+  service: (body, ms) => {
+    if (!personal) throw new ApiError(401, 'Sign in to your Maxelle account first.');
+    return personal.computer(body, ms);
+  },
+});
 const control = createControl(
   (input, tools, signal, onThought) =>
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
-  controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN),
+  controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
 );
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
@@ -184,7 +192,18 @@ const server = await startServer({
   dataDir,
   listModels,
   accounts,
-  account: createAccount,
+  account: (parts) => {
+    const account = (personal = createAccount(parts));
+    return {
+      ...account,
+      async act(step, body) {
+        // Signing out leaves nothing running that this account pays hours for.
+        if (step === 'leave' || step === 'erase') await cloud.close();
+        return account.act(step, body);
+      },
+    };
+  },
+  cloud,
   files: createFiles(join(dataDir, 'files')),
   voice,
   ...(vaultKey ? { vaultKey } : {}),
@@ -198,7 +217,7 @@ async function stop(): Promise<void> {
   accounts.close();
   voice.close();
   // The host waits a moment only, so nothing here waits for another.
-  await Promise.allSettled([control.close(), browser.close(), server.close()]);
+  await Promise.allSettled([control.close(), browser.close(), cloud.close(), server.close()]);
   process.exitCode = 0;
 }
 for (const name of ['SIGTERM', 'SIGINT'] as const) process.once(name, stop);

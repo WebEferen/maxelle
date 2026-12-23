@@ -20,9 +20,9 @@ export class Cdp {
     });
   }
 
-  static connect(url: string): Promise<Cdp> {
+  static connect(url: string, protocols?: string[]): Promise<Cdp> {
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(url);
+      const socket = new WebSocket(url, protocols);
       const client = new Cdp(socket);
       socket.addEventListener('open', () => resolve(client), { once: true });
       socket.addEventListener('error', () => reject(new Error('Could not reach the browser.')), {

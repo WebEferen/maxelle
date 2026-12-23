@@ -50,6 +50,8 @@ export interface PersonalAccount {
 }
 export interface ServerOptions {
   control?: ControlEndpoints;
+  /** The person's computer in the cloud. */
+  cloud?: { act(step: string, body: JsonObject): Promise<unknown> };
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
@@ -169,6 +171,7 @@ export async function startServer({
   listModels,
   accounts,
   control,
+  cloud,
   host = '127.0.0.1',
   port = 47831,
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
@@ -307,6 +310,9 @@ export async function startServer({
           else control.answer(id, String(body.ask), body.allowed === true);
           return send(res, 200, control.status(id));
         }
+        const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
+        if (remote && req.method === 'POST' && cloud)
+          return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));
         if (path === '/v1/files' && req.method === 'POST' && files)
           return send(res, 200, await files.save(asObject(await readBody(req, maxWorkspace))));
         const stored = /^\/v1\/files\/([0-9a-f-]{36})(?:\/(look|open|reveal))?$/.exec(path);

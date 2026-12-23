@@ -32,6 +32,13 @@ const json = (status: number, body: unknown) =>
 export function endpoint(
   work: (sql: Sql, user: string, body: unknown) => Promise<unknown>,
 ): (request: Request) => Promise<Response> {
+  return signedIn((user, body) => withDatabase((sql) => work(sql, user, body)));
+}
+
+/** For slow work that must not hold a database connection all the time. */
+export function signedIn(
+  work: (user: string, body: unknown) => Promise<unknown>,
+): (request: Request) => Promise<Response> {
   return async (request) => {
     try {
       const user = await userOf(request.headers.get('authorization'), keys);
@@ -45,7 +52,7 @@ export function endpoint(
           throw new ServiceError(400, 'This request is not valid.');
         }
       }
-      return json(200, await withDatabase((sql) => work(sql, user, body)));
+      return json(200, await work(user, body));
     } catch (error) {
       if (error instanceof ServiceError) return json(error.status, { error: error.message });
       console.error(error instanceof Error ? error.message : 'Unknown error');

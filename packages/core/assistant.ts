@@ -66,6 +66,8 @@ export interface AssistantConsents {
   browserControl?: boolean;
   /** Lets agents offer tasks in the apps of this computer. Missing means no. */
   computerControl?: boolean;
+  /** Lets agents offer tasks on the cloud computer of a paid plan. Missing means yes. */
+  cloudControl?: boolean;
 }
 export interface AssistantState {
   onboardedAt: string;

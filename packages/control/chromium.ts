@@ -43,7 +43,9 @@ interface Target {
   url: string;
 }
 export interface ChromiumOptions {
-  profile: string;
+  profile?: string;
+  /** For a browser that runs elsewhere. It is neither started nor closed from here. */
+  connect?: () => Promise<Cdp>;
   executable?: string;
   headless?: boolean;
 }
@@ -66,10 +68,12 @@ export class Chromium implements PageView {
   }
 
   async #start(): Promise<Cdp> {
+    if (this.#options.connect) return this.#attach(await this.#options.connect());
     const executable = this.#options.executable ?? findBrowser();
     if (!executable)
       throw new ToolError('No supported browser was found. Install Chrome, Edge or Brave.');
-    const { profile } = this.#options;
+    const profile = this.#options.profile;
+    if (!profile) throw new ToolError('The browser has no profile.');
     await mkdir(profile, { recursive: true, mode: 0o700 });
     const portFile = join(profile, 'DevToolsActivePort');
     const address = async () => {
@@ -208,6 +212,7 @@ export class Chromium implements PageView {
   async close(): Promise<void> {
     const cdp = this.#cdp;
     this.#cdp = undefined;
+    if (this.#options.connect) return void cdp?.close();
     // A clean exit keeps sign-ins the person made in this profile.
     if (cdp && !cdp.closed) await cdp.send('Browser.close').catch(() => {});
     const child = this.#child;

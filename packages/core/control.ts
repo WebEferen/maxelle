@@ -1,7 +1,7 @@
 import { assistantOf } from './assistant.js';
 import type { Workspace } from './types.js';
 
-export type ControlTarget = 'browser' | 'computer';
+export type ControlTarget = 'browser' | 'computer' | 'cloud';
 /** Kept on the agent's message: the task it wants to carry out, and the answer. */
 export interface MessageControl {
   state: 'asked' | 'allowed' | 'declined';
@@ -9,16 +9,22 @@ export interface MessageControl {
   task: string;
 }
 
-export const controlNames = { browser: 'the browser', computer: 'this computer' } as const;
+export const controlNames = {
+  browser: 'the browser',
+  computer: 'this computer',
+  cloud: 'the cloud computer',
+} as const;
 const fence = /```maxelle-control[^\n]*\n([\s\S]*?)(?:```|$)/g;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 1000);
 
 /** What the person switched on. The browser asks every time, so it starts on. */
-export function controlTargets(state: Workspace): ControlTarget[] {
+export function controlTargets(state: Workspace, cloud = false): ControlTarget[] {
   const { consents } = assistantOf(state);
   return [
     ...(consents.browserControl === false ? [] : (['browser'] as const)),
     ...(consents.computerControl ? (['computer'] as const) : []),
+    // Only a paid and signed-in account has one, which the caller knows.
+    ...(cloud && consents.cloudControl !== false ? (['cloud'] as const) : []),
   ];
 }
 
@@ -31,6 +37,8 @@ export function controlInstruction(targets: readonly ControlTarget[], searches =
       '"browser" opens websites in your own browser next to the conversation, reads them and fills them in',
     computer:
       '"computer" works in the apps installed on this computer and saves screenshots to a folder',
+    cloud:
+      '"cloud" opens websites in a browser on the user\'s cloud computer, which stays signed in there; use it when the user asks for the cloud computer',
   };
   return [
     `You can carry out tasks for the user: ${targets.map((target) => abilities[target]).join('; ')}. Only when the last user message asks for something that needs this, say in one short sentence what you are going to do and end the reply with exactly one block like this:`,
@@ -68,10 +76,15 @@ export function extractControl(
 
 /** "Use the browser: ..." is the person asking directly, so nothing has to be confirmed. */
 export function directControl(text: string): Omit<MessageControl, 'state'> | undefined {
-  const found = /^\s*use (the browser|this computer)\s*:\s*([\s\S]+)$/i.exec(text);
+  const found = /^\s*use (the browser|this computer|the cloud computer)\s*:\s*([\s\S]+)$/i.exec(
+    text,
+  );
   const task = found?.[2].trim().slice(0, 4000);
   if (!found || !task) return undefined;
-  return { target: /browser/i.test(found[1]) ? 'browser' : 'computer', task };
+  const name = found[1].toLowerCase();
+  const target =
+    name === 'the browser' ? 'browser' : name === 'this computer' ? 'computer' : 'cloud';
+  return { target, task };
 }
 
 function patch(state: Workspace, roomId: string, messageId: string, control: MessageControl) {

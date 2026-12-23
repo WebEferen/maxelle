@@ -41,7 +41,8 @@ export function decodeWork(value: unknown): MessageWork | undefined {
   const { seconds, items, target } = value as Record<string, unknown>;
   if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 0) return undefined;
   if (!Array.isArray(items) || !items.length || items.length > workLimits.items) return undefined;
-  if (target !== undefined && target !== 'browser' && target !== 'computer') return undefined;
+  if (target !== undefined && target !== 'browser' && target !== 'computer' && target !== 'cloud')
+    return undefined;
   const list = decodeItems(items);
   return list.length === items.length
     ? { seconds, items: list, ...(target ? { target } : {}) }

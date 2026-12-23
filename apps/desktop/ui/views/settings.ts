@@ -7,6 +7,7 @@ import { modelChooser, providerNames, readyModel, type ChooserState } from './mo
 import type { ModelDraft } from '../accounts.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
+import type { Plan } from '../../../../packages/sync/plan.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
@@ -160,7 +161,36 @@ function learningSection(s: Workspace): string {
   );
 }
 
-function permissionSection(s: Workspace, now: Date, system: SystemPermissions): string {
+export interface CloudSetting {
+  plan: Plan;
+  signedIn: boolean;
+}
+/** Opening and removing the cloud computer, for those who have one. */
+const cloudPanel = (cloud: CloudSetting | undefined) =>
+  !cloud || cloud.plan === 'basic'
+    ? ''
+    : panel(
+        row(
+          'Cloud computer',
+          cloud.signedIn
+            ? 'Open it to sign in to websites before a task. Removing it deletes everything on it.'
+            : 'Sign in under Account and sync to use it.',
+          cloud.signedIn
+            ? act('remote-open', 'Open') +
+                act('remote-erase', 'Remove', {
+                  variant: 'ghost',
+                  aria: 'Remove the cloud computer and everything on it',
+                })
+            : '',
+        ),
+      );
+
+function permissionSection(
+  s: Workspace,
+  now: Date,
+  system: SystemPermissions,
+  cloud?: CloudSetting,
+): string {
   const { routines, consents } = assistantOf(s);
   const prepared = routines.answers
     .map((answer) => {
@@ -196,9 +226,14 @@ function permissionSection(s: Workspace, now: Date, system: SystemPermissions): 
     '<h3>Doing things for you</h3>' +
       controlSwitches(
         'control:',
-        { browser: consents.browserControl !== false, computer: consents.computerControl === true },
+        {
+          browser: consents.browserControl !== false,
+          computer: consents.computerControl === true,
+          ...(cloud ? { cloud: { plan: cloud.plan, on: consents.cloudControl !== false } } : {}),
+        },
         system,
       ) +
+      cloudPanel(cloud) +
       panel(
         row(
           'Websites in Maxelle',
@@ -282,6 +317,7 @@ export function settingsView(
   now = new Date(),
   updates = '',
   account = '',
+  cloud?: CloudSetting,
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -321,7 +357,7 @@ export function settingsView(
     modelSection(s, draft, chooser) +
     dictationSection(s) +
     learningSection(s) +
-    permissionSection(s, now, system) +
+    permissionSection(s, now, system, cloud) +
     notificationSection(s, now) +
     section(
       'setup',

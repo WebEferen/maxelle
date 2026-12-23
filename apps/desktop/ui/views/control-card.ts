@@ -49,10 +49,12 @@ export function liveControl(agent: string, live: LiveControl): string {
     .join('');
   const answers = ask
     ? btn('control-answer', ask.kind === 'hand-over' ? 'I can’t' : 'Don’t', { id: 'decline' }) +
-      btn('control-answer', ask.kind === 'hand-over' ? 'Done, go on' : 'Allow', {
-        id: 'allow',
-        className: 'primary',
-      })
+      (live.target === 'cloud' && ask.kind === 'hand-over'
+        ? btn('control-answer', 'Sign in yourself', { id: 'take', className: 'primary' })
+        : btn('control-answer', ask.kind === 'hand-over' ? 'Done, go on' : 'Allow', {
+            id: 'allow',
+            className: 'primary',
+          }))
     : '';
   return (
     `<section class="control-live" data-key="control-live" aria-label="Running task"${ask ? ' data-asks' : ''}>` +

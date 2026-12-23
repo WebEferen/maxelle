@@ -21,7 +21,7 @@ function show(value: unknown) {
     ? turn
       ? 'Your turn'
       : 'May I?'
-    : `Using ${text('target') === 'browser' ? 'the browser' : 'this computer'}`;
+    : `Using ${{ browser: 'the browser', cloud: 'the cloud computer' }[text('target')] ?? 'this computer'}`;
   step.textContent = ask || text('step');
   banner.toggleAttribute('data-asks', ask !== '');
   const labels = { decline: turn ? 'I can’t' : 'Don’t', allow: turn ? 'Done, go on' : 'Allow' };

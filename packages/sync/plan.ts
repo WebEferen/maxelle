@@ -4,6 +4,9 @@ export type Plan = 'basic' | 'premium' | 'ultimate';
 export const planOf = (value: unknown): Plan =>
   value === 'premium' || value === 'ultimate' ? value : 'basic';
 
+/** Hours of the cloud computer each month. */
+export const computerHours: Record<Plan, number> = { basic: 0, premium: 30, ultimate: 60 };
+
 export const planNames: Record<Plan, string> = {
   basic: 'Basic',
   premium: 'Premium',
