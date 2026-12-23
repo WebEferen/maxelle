@@ -71,14 +71,14 @@ test('the model is loaded for one document and ended after it', async (context) 
       process.send({ id, value: texts.map(() => [{ start: 0, end: 1, label: String(process.pid) }]) });
     });`,
   );
-  let here: string | undefined;
-  const privacy = createPrivacy({ folder: async () => here }, script);
+  const model: { folder?: string } = {};
+  const privacy = createPrivacy({ folder: async () => model.folder }, script);
   context.after(async () => {
     privacy.close();
     await rm(folder, { recursive: true, force: true });
   });
   await assert.rejects(privacy.find({ texts: ['a'] }), /Download the model/);
-  here = folder;
+  model.folder = folder;
   const first = await privacy.find({ texts: ['a'], more: true });
   assert.equal(privacy.loaded(), true);
   const second = await privacy.find({ texts: ['b'] });
