@@ -146,7 +146,7 @@ export function desktopShell(
   const groups = shown
     .map(
       (group, index) =>
-        `<div class="dock-group">${group.map(link).join('')}${index === shown.length - 1 ? moreButton : ''}</div>`,
+        `<div class="dock-group">${group.map(link).join('')}${index ? '' : moreButton}</div>`,
     )
     .join('');
   return `<a class="skip-link" href="#main-content">Skip to content</a><div class="workspace-shell" data-expanded="${expanded}">

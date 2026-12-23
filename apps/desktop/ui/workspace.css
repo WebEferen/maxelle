@@ -558,16 +558,19 @@ textarea {
   .workspace-dock .dock-tip {
     display: none;
   }
+  /* The tray is as wide as the bar, whichever button opens it. */
   .dock-more {
+    position: static;
     flex: 1;
   }
   .dock-tray {
     top: auto;
-    right: -5px;
+    right: 0;
     bottom: calc(100% + 14px);
-    left: auto;
-    justify-content: flex-end;
-    max-width: calc(100vw - 20px);
+    left: 0;
+    justify-content: space-evenly;
+    width: auto;
+    max-width: none;
     translate: 0 18px;
     clip-path: inset(100% -40px 0 -40px round 24px);
   }
@@ -580,7 +583,7 @@ textarea {
     padding: 5px;
   }
   .dock-tray button {
-    min-width: min(70px, calc((100vw - 40px) / 5));
+    min-width: min(70px, calc((100vw - 48px) / 5));
     padding: 0 2px;
     font-size: 10px;
   }
