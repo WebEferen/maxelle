@@ -120,6 +120,7 @@ export function createModelPanel(ctx: ModelPanelContext) {
     if (!native) return 'Models are available in the desktop app.';
     if (id === 'openai' && !ctx.hasKey(id)) return 'Add an OpenAI API key first.';
     if (id === 'gemini' && !ctx.hasKey(id)) return 'Add a Gemini API key first.';
+    if (id === 'maxelle' && !ctx.hasKey(id)) return 'Maxelle models are part of Ultimate.';
     if (id !== 'codex-sdk' && id !== 'claude-sdk') return '';
     if (statuses && statuses[id].state !== 'signed-in')
       return `You are not signed in to ${nameOf(id)}.`;
@@ -184,6 +185,8 @@ export function createModelPanel(ctx: ModelPanelContext) {
     const paid = (target.own() ?? shared()).provider;
     if (!native || !asked || target.form || reason(paid)) return '';
     if (paid === 'codex-sdk') return limitsView(limits);
+    if (paid === 'maxelle')
+      return '<p class="hint">Replies use your model credits. Usage in Settings shows what is left.</p>';
     return paid === 'ollama'
       ? ''
       : '<p class="hint">You pay for what you use, so there is no plan limit to show.</p>';

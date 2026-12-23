@@ -19,6 +19,8 @@ export interface ChooserState {
   models: ReadonlyMap<string, ModelList>;
   hasKey: boolean;
   hasGeminiKey?: boolean;
+  /** The models of an Ultimate account can be used. */
+  maxelle?: boolean;
   /** A model on this computer was asked for in Settings. */
   localAsked?: boolean;
 }
@@ -34,6 +36,7 @@ export const providerNames: Record<string, string> = {
   openai: 'OpenAI API key',
   gemini: 'Google Gemini',
   ollama: 'On this computer',
+  maxelle: 'Maxelle models',
 };
 export const fallbackModel = (provider: string) =>
   providerDescriptors.find((entry) => entry.id === provider)?.defaultModel ?? '';
@@ -47,9 +50,14 @@ const cards = [
   ['openai', 'Pay as you go with a key from your OpenAI account.'],
   ['gemini', 'Pay as you go with a Gemini API key from Google AI Studio.'],
 ] as const;
+const included = ['maxelle', 'Included in Ultimate. Uses your model credits.'] as const;
 /** Every provider, in the order they are offered. The local one has no card of its own. */
-export const providerIds: readonly string[] = [...cards.map(([id]) => id), 'ollama'];
+export const providerIds: readonly string[] = [included[0], ...cards.map(([id]) => id), 'ollama'];
+/** Without Ultimate the models of the account are not mentioned at all. */
+export const offeredIds = (state: ChooserState): readonly string[] =>
+  state.maxelle ? providerIds : providerIds.filter((id) => id !== included[0]);
 export const providerPayers: Record<string, string> = Object.fromEntries([
+  included,
   ...cards,
   ['ollama', 'Free. Runs on this computer.'],
 ]);
@@ -72,6 +80,8 @@ export const sharing: Record<string, string> = {
   gemini:
     'Sending a message shares your profile, the selected agent’s instructions and recent conversation with Google. Without billing on your key, Google may use it to improve its products.',
   ollama: 'Start Ollama on this computer and download the model first.',
+  maxelle:
+    'Sending a message shares your profile, the selected agent’s instructions and recent conversation with Google, through Maxelle’s server. Maxelle does not keep or log it.',
 };
 
 interface AccountRow {
@@ -173,11 +183,12 @@ export function modelChooser(
       act('model-cloud', 'Back to accounts', { variant: 'ghost', pictogram: 'left' }) +
       '</div>'
     );
-  const chosen = cards.some(([id]) => id === draft.provider) ? draft.provider : '';
+  const offered = state.maxelle ? [included, ...cards] : cards;
+  const chosen = offered.some(([id]) => id === draft.provider) ? draft.provider : '';
   const ready =
     chosen &&
     (!isAccountProvider(chosen) || !state.native || state.statuses?.[chosen].state === 'signed-in');
-  const list = cards
+  const list = offered
     .map(([id, hint]) => {
       const on = id === chosen;
       const row = isAccountProvider(id) ? accountRow(id, state) : {};
@@ -228,7 +239,7 @@ export function readyModel(draft: ModelDraft, state: ChooserState): string {
 /** Which model list the chooser is showing, so only that one is fetched. */
 export function listedProvider(draft: ModelDraft, state: ChooserState): string {
   if (draft.local) return draft.provider === 'ollama' ? 'ollama' : '';
-  if (takesKey(draft.provider)) return draft.provider;
+  if (takesKey(draft.provider) || draft.provider === included[0]) return draft.provider;
   if (!isAccountProvider(draft.provider)) return '';
   return state.statuses?.[draft.provider].state === 'signed-in' ? draft.provider : '';
 }

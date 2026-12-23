@@ -379,6 +379,9 @@ function meetingContext() {
 /** A paid, signed-in account has a cloud computer. */
 const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
 if (cloudPane) ui.remote = hasCloudComputer;
+/** The service says whether it is on. The plan alone is not enough. */
+const hasMaxelleModels = () =>
+  cloud.view.state === 'on' && cloud.view.plan === 'ultimate' && !!cloud.view.billing?.models;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
 const codeTab = native
   ? new CodeTab({
@@ -510,7 +513,12 @@ const modelPanel = createModelPanel({
     ui.page === 'room'
       ? { room: currentRoom(), agentId: ui.speaker }
       : { room: undefined, agentId: ui.selected },
-  hasKey: (provider) => (provider === 'gemini' ? ui.hasGeminiKey === true : ui.hasKey),
+  hasKey: (provider) =>
+    provider === 'maxelle'
+      ? hasMaxelleModels()
+      : provider === 'gemini'
+        ? ui.hasGeminiKey === true
+        : ui.hasKey,
   modal,
   async save(agentId, choice) {
     await commit((s) => core.setAgentModel(s, agentId, choice));
@@ -1137,6 +1145,7 @@ const chooserState = (): ChooserState => ({
   models: accounts.models,
   hasKey: ui.hasKey,
   hasGeminiKey: ui.hasGeminiKey,
+  maxelle: hasMaxelleModels(),
   localAsked,
 });
 function settingsDraft(): ModelDraft {
@@ -1412,7 +1421,7 @@ function render(background = false) {
         plan: cloud.view.plan,
         signedIn: cloud.view.state === 'on',
         billing: cloud.view.billing,
-        minutes: cloud.view.minutes,
+        minutes: cloud.view.billing?.minutes,
         computerSeconds,
         limits: accounts.limits,
       }),

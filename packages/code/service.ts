@@ -111,7 +111,7 @@ interface Process {
   output: ReturnType<typeof tail>;
 }
 
-const providers = ['openai', 'gemini', 'ollama', 'claude-sdk', 'codex-sdk'];
+const providers = ['openai', 'gemini', 'ollama', 'claude-sdk', 'codex-sdk', 'maxelle'];
 const tooManySteps = 'The task took too many steps.';
 const maxSteps = 200;
 const stallAfter = 3;

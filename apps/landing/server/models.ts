@@ -15,7 +15,7 @@ import { costOf, outputWithin, priceOf, type Tokens } from './prices.ts';
 
 export const bounds = {
   textBytes: 500_000,
-  turns: 200,
+  turns: 300,
   parts: 40,
   tools: 64,
   images: 8,
