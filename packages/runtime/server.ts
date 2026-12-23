@@ -7,11 +7,15 @@ import {
   type ModelReply,
   type ToolAccess,
 } from '../providers/registry.js';
-import { openaiAdapter, ollamaAdapter } from '../providers/api.js';
+import { geminiAdapter, openaiAdapter, ollamaAdapter } from '../providers/api.js';
 import { claudeAdapter, codexAdapter } from '../providers/agents.js';
 import {
   claudeModels,
   decodeCodexModels,
+  geminiBadKey,
+  geminiDeclined,
+  geminiModels,
+  geminiUnfinished,
   ollamaModels,
   openaiModels,
   type ModelOption,
@@ -41,6 +45,7 @@ const profiles = {
 };
 const registry = createRegistry([
   openaiAdapter(),
+  geminiAdapter(),
   ollamaAdapter(),
   claudeAdapter(undefined, profiles),
   codexAdapter(undefined, profiles),
@@ -52,6 +57,10 @@ const shutdown = new AbortController();
 const limitReached = 'The provider rate limit or billing limit was reached.';
 const publicErrors = new Set([
   'Add an OpenAI API key in Settings.',
+  'Add a Gemini API key in Settings.',
+  geminiBadKey,
+  geminiDeclined,
+  geminiUnfinished,
   'Choose a model downloaded to this computer.',
   'The local server did not confirm local model weights.',
   'Sign in to Claude in Settings.',
@@ -124,6 +133,7 @@ async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }>
   };
   const list = {
     openai: () => openaiModels(context),
+    gemini: () => geminiModels(context),
     ollama: () => ollamaModels(context),
     'claude-sdk': () => claudeModels(context),
     'codex-sdk': async () =>

@@ -177,7 +177,7 @@ async function checkVendors(target: string): Promise<void> {
       [
         '--input-type=module',
         '--eval',
-        "await Promise.all(['@anthropic-ai/claude-agent-sdk','@openai/codex-sdk','openai','ollama','@modelcontextprotocol/sdk/client/index.js','node:sqlite'].map(s=>import(s)))",
+        "await Promise.all(['@anthropic-ai/claude-agent-sdk','@openai/codex-sdk','openai','@google/genai','ollama','@modelcontextprotocol/sdk/client/index.js','node:sqlite'].map(s=>import(s)))",
       ],
       target,
       env,

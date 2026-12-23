@@ -26,6 +26,14 @@ const descriptors = [
     webSearch: true,
   },
   {
+    id: 'gemini',
+    label: 'Gemini API',
+    defaultModel: 'gemini-3.8-flash',
+    kind: 'api',
+    auth: 'keyring',
+    webSearch: false,
+  },
+  {
     id: 'claude-sdk',
     label: 'Claude Agent SDK',
     defaultModel: 'sonnet',
