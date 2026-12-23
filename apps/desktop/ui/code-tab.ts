@@ -798,7 +798,12 @@ export class CodeTab {
       this.#pending = body;
       return this.#context.modal(
         'Send code to the model?',
-        view.consentBody(project.name, providerNames[provider] ?? provider),
+        view.consentBody(
+          project.name,
+          provider === 'maxelle'
+            ? 'Google, through Maxelle’s server'
+            : (providerNames[provider] ?? provider),
+        ),
       );
     }
     this.#pending = undefined;

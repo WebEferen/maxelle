@@ -136,6 +136,14 @@ The API accepts an ES256 access token of a signed-in person, from the project's 
 
 The schema is in `supabase/migrations`. Everything is in the private schema `maxelle`, with rights revoked from `anon` and `authenticated`, row level security without policies and the Data API off. Functions connect through the transaction pooler with a verified certificate (`DATABASE_CA`). Password sign-in cannot be switched off, so a hook refuses to issue a token for one, and the API refuses such a token too. Settings of the hosted project are in `supabase/config.jsonc`.
 
+## Counting what the paid plans use
+
+`maxelle.credits` is the record of money in millionths of a dollar, `maxelle.minutes` the same for calls, and `maxelle.usage` holds one row for each paid request. `apps/landing/server/ledger.ts` first reserves the most a request can cost, under an advisory lock per person and one for the ceilings, then settles what was used, never more. A reservation that nobody settles lapses: nothing is charged and it still counts against the daily ceilings. Ultimate's monthly credits end with their period and are spent first; bought ones stay.
+
+`/api/models` serves Maxelle models with our Gemini key (`GEMINI_API_KEY`, without it the route says it is not available). It accepts only the fields and models it knows, two requests at once and 30 a minute per person, and daily ceilings from `MODELS_DAILY_USD` and `MODELS_DAILY_USD_ALL`. Prices are in `server/prices.ts`. Contents are neither stored nor logged, and Google's error texts do not reach the app. In the app the provider is `maxelle`, shown only while the account answer says it is on; no other provider ever answers in its place.
+
+Nothing uses minutes yet: `callsOpen` in `packages/sync/plan.ts` keeps them off the screen. `node scripts/usage-report.ts 2026-12` prints a month in totals.
+
 ### Implementation references
 
 - [Workspace contracts](../packages/core/types.ts), [decode boundary](../packages/core/decode.ts) and [issue rule](../packages/core/rules.ts)

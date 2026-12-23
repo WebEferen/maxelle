@@ -40,6 +40,9 @@ function phoneModel(workspace: Workspace, agentId: string, name: string) {
   // A local model was chosen so that nothing leaves the computer. The cloud must not step in.
   if (own.provider === 'ollama' && workspace.settings.provider !== 'ollama')
     throw new Error(`${name} uses a model on your computer, so only the computer can answer.`);
+  // Who gets the data was chosen on the computer, so no other provider answers in its place.
+  if (own.provider === 'maxelle')
+    throw new Error(`${name} uses Maxelle models, so only the computer can answer.`);
   return isProvider(own.provider) ? own : workspace.settings;
 }
 

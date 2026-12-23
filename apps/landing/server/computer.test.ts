@@ -192,3 +192,11 @@ test('tokens are for the running session, and erasing keeps the used hours', asy
   assert.equal((await ask('status')).secondsLeft, 30 * 3600 - 3 * 60);
   assert.equal((await ask('status', {}, 'u2')).secondsLeft, 30 * 3600);
 });
+
+test('two heartbeats at once add the time to the sandbox once', async () => {
+  const { ask, clock, calls } = await harness();
+  await ask('start');
+  clock.now += 8 * minute;
+  await Promise.all([ask('status', { using: true }), ask('status', { using: true })]);
+  assert.deepEqual(calls.slice(2), ['extend 10']);
+});
