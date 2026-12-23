@@ -49,3 +49,29 @@ export const searchesWeb = (provider: string): boolean =>
 export const providerDescriptors = Object.freeze(
   descriptors.map((provider) => Object.freeze(provider)),
 );
+
+/** Assistants of other makers that the person runs on this computer. */
+export const otherAssistants = [
+  {
+    id: 'hermes',
+    name: 'Hermes Agent',
+    agent: 'Hermes',
+    model: 'hermes-agent',
+    address: 'http://127.0.0.1:8642',
+    secret: 'API server key',
+    setup:
+      'Set API_SERVER_ENABLED=true and API_SERVER_KEY in ~/.hermes/.env, then run hermes gateway.',
+  },
+  {
+    id: 'openclaw',
+    name: 'OpenClaw',
+    agent: 'OpenClaw',
+    model: 'openclaw/default',
+    address: 'http://127.0.0.1:18789',
+    secret: 'Gateway token or password',
+    setup: 'Set gateway.http.endpoints.chatCompletions.enabled to true and restart the Gateway.',
+  },
+] as const;
+export type OtherAssistant = (typeof otherAssistants)[number];
+export const otherAssistant = (provider: string): OtherAssistant | undefined =>
+  otherAssistants.find(({ id }) => id === provider);

@@ -93,10 +93,23 @@ export interface ServerOptions {
   /** 32 bytes from the system credential store. Without them secrets stay in memory. */
   vaultKey?: Buffer;
   account?: (parts: AccountParts) => PersonalAccount;
+  assistants?: (parts: { vault: Vault; dataDir: string }) => AssistantEndpoints;
   files?: FileStore;
   voice?: LocalVoice;
   programs?: ProgramsOptions;
   directory?: typeof searchDirectory;
+}
+/** Other assistants on this computer. Their replies are data and never reach a tool here. */
+interface AssistantEndpoints {
+  list(): object[];
+  connect(id: string, input: JsonObject): Promise<void>;
+  disconnect(id: string): void;
+  reply(
+    id: string,
+    input: JsonObject,
+    stop: AbortSignal,
+    onText: (text: string) => void,
+  ): Promise<object>;
 }
 /** Speech on this computer. */
 interface LocalVoice {
@@ -235,6 +248,7 @@ export async function startServer({
   connectorManifests,
   vaultKey,
   account: openAccount,
+  assistants: openAssistants,
   files,
   voice,
   programs: programOptions,
@@ -244,6 +258,9 @@ export async function startServer({
     throw new Error('The local control service only binds to loopback.');
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry, vaultKey);
+  const assistants = openAssistants?.({ vault: store.vault, dataDir });
+  // Replies of other assistants that can still be stopped, under their draft id.
+  const stops = new Map<string, AbortController>();
   const googleActs = createGoogleActs(googleTransport);
   const callback = () => {
     const at = server.address();
@@ -410,6 +427,43 @@ export async function startServer({
           } finally {
             drafts.delete(id);
           }
+        }
+        if (path === '/v1/assistants' && req.method === 'GET' && assistants)
+          return send(res, 200, { assistants: assistants.list() });
+        const other = /^\/v1\/assistants\/([a-z]+)(\/reply)?$/.exec(path);
+        if (other?.[1] && assistants) {
+          const [, id, replying] = other;
+          if (req.method === 'DELETE' && !replying) {
+            assistants.disconnect(id);
+            return send(res, 200, { ok: true });
+          }
+          if (req.method !== 'POST') throw new ApiError(405, 'Unsupported method.');
+          if (!replying) {
+            await assistants.connect(id, asObject(await readBody(req, 8192)));
+            return send(res, 200, { ok: true });
+          }
+          const { draft, ...body } = asObject(await readBody(req, 196608));
+          if (typeof draft !== 'string' || !draftId.test(draft))
+            throw new ApiError(400, 'Invalid request.');
+          const stop = new AbortController();
+          const grown = { text: '', thought: '' };
+          drafts.set(draft, grown);
+          stops.set(draft, stop);
+          try {
+            return send(
+              res,
+              200,
+              await assistants.reply(id, body, stop.signal, (text) => (grown.text = text)),
+            );
+          } finally {
+            drafts.delete(draft);
+            stops.delete(draft);
+          }
+        }
+        const halted = /^\/v1\/drafts\/([0-9a-f-]{36})\/stop$/.exec(path)?.[1];
+        if (halted && req.method === 'POST') {
+          stops.get(halted)?.abort();
+          return send(res, 200, { ok: true });
         }
         const draft = /^\/v1\/drafts\/([0-9a-f-]{36})$/.exec(path)?.[1];
         if (draft && req.method === 'GET')
@@ -634,6 +688,7 @@ export async function startServer({
     address,
     close: async () => {
       const stopped = programs.close();
+      for (const stop of stops.values()) stop.abort();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         server.closeAllConnections();

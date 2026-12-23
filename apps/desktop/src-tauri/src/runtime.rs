@@ -313,6 +313,11 @@ fn route(method: &str, path: &str) -> Option<Method> {
             ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input"],
         ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
+        ("GET", ["", "v1", "assistants"]) => Some(Method::GET),
+        ("POST", ["", "v1", "assistants", "hermes" | "openclaw"]) => Some(Method::POST),
+        ("DELETE", ["", "v1", "assistants", "hermes" | "openclaw"]) => Some(Method::DELETE),
+        ("POST", ["", "v1", "assistants", "hermes" | "openclaw", "reply"]) => Some(Method::POST),
+        ("POST", ["", "v1", "drafts", id, "stop"]) if valid_id(id) => Some(Method::POST),
         ("POST", ["", "v1", "control", id, "answer" | "stop"]) if valid_id(id) => {
             Some(Method::POST)
         }
@@ -621,6 +626,18 @@ mod tests {
         let mut nested = valid;
         nested["messages"][0]["apiKey"] = Value::String("extra".into());
         assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn assistant_routes_name_each_assistant() {
+        for name in ["hermes", "openclaw"] {
+            assert!(route("POST", &format!("/v1/assistants/{name}")).is_some());
+            assert!(route("DELETE", &format!("/v1/assistants/{name}")).is_some());
+            assert!(route("POST", &format!("/v1/assistants/{name}/reply")).is_some());
+        }
+        assert!(route("GET", "/v1/assistants").is_some());
+        assert!(route("POST", "/v1/assistants/other/reply").is_none());
+        assert!(route("GET", "/v1/assistants/hermes").is_none());
     }
 
     #[test]
