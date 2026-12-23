@@ -1,4 +1,5 @@
 import { createHomeArt } from '../desktop/ui/home-art.js';
+import { threadBox, threadEnds, threadPath, threadPoints } from './thread.js';
 
 createHomeArt()(document.querySelector<HTMLElement>('.hero-art'));
 
@@ -71,7 +72,7 @@ const seen = new IntersectionObserver(
   },
   { threshold: 0.55 },
 );
-for (const card of document.querySelectorAll<HTMLElement>('.card, .tile')) {
+for (const card of document.querySelectorAll<HTMLElement>('.card')) {
   if (card.getBoundingClientRect().top < innerHeight / 2) continue;
   card.setAttribute('data-waiting', '');
   seen.observe(card);
@@ -99,3 +100,90 @@ addEventListener(
   { passive: true },
 );
 cover();
+
+const thread = document.querySelector<HTMLElement>('#thread');
+if (thread) drive(thread);
+
+/** Scrolling down moves the line to the right, and its head draws what comes next. */
+function drive(thread: HTMLElement): void {
+  const pin = thread.querySelector<HTMLElement>('.thread-pin')!;
+  const view = thread.querySelector<HTMLElement>('.thread-view')!;
+  const track = thread.querySelector<HTMLElement>('.thread-track')!;
+  const svg = thread.querySelector<SVGSVGElement>('.thread-line')!;
+  const line = svg.querySelector('path')!;
+  const head = svg.querySelector('circle')!;
+  const weeks = [...thread.querySelectorAll<HTMLElement>('.told li')];
+  const points = threadPoints();
+  // Two turns are there before any scrolling, or as many as a narrow window holds.
+  const opening = points.find((point) => point.centre > 1100)!.centre;
+  let startAt = opening;
+  let top = 0;
+  let travel = 1;
+  let edge = 0;
+  let week = 0;
+  let width = 0;
+  let waiting = false;
+
+  function draw(): void {
+    waiting = false;
+    if (!thread.hasAttribute('data-driven')) return;
+    const at = Math.min(Math.max((scrollY - top) / travel, 0), 1);
+    const centre = startAt + (threadEnds.end - startAt) * at;
+    let next = 1;
+    let high = points.length - 1;
+    while (next < high) {
+      const middle = (next + high) >> 1;
+      if (points[middle]!.centre < centre) next = middle + 1;
+      else high = middle;
+    }
+    const from = points[next - 1]!;
+    const to = points[next]!;
+    const part = Math.min(Math.max((centre - from.centre) / (to.centre - from.centre || 1), 0), 1);
+    const tip = { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
+    // Cut the path itself: WebKit paints stray pieces ahead of a dash this long.
+    line.setAttribute('d', threadPath(points.slice(0, next), tip));
+    head.setAttribute('cx', String(tip.x));
+    head.setAttribute('cy', String(tip.y));
+    const shift = at * travel;
+    track.style.transform = `translate3d(${-shift}px, 0, 0)`;
+    weeks.forEach((entry, index) =>
+      entry.toggleAttribute('data-here', edge + index * week - shift < width * 0.8),
+    );
+  }
+  function measure(): void {
+    const on = !still.matches;
+    thread.toggleAttribute('data-driven', on);
+    if (!on) {
+      view.tabIndex = 0;
+      thread.style.height = track.style.transform = '';
+      line.setAttribute('d', threadPath(points));
+      head.setAttribute('cx', String(threadEnds.end));
+      head.setAttribute('cy', String(threadEnds.y));
+      return;
+    }
+    view.removeAttribute('tabindex');
+    view.scrollLeft = 0;
+    width = document.documentElement.clientWidth;
+    week = svg.clientWidth / (threadBox.width / 1000);
+    edge = parseFloat(getComputedStyle(track).paddingLeft);
+    const unit = svg.clientWidth / threadBox.width;
+    startAt = Math.min(opening, (width * 0.72 - edge) / unit);
+    // The last week ends at the page's edge, the same distance in as the first began.
+    travel = Math.max(track.offsetWidth - width, 1);
+    const height = `${pin.offsetHeight + travel}px`;
+    if (thread.style.height !== height) thread.style.height = height;
+    top = thread.getBoundingClientRect().top + scrollY;
+    draw();
+  }
+  const later = () => {
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(draw);
+  };
+  addEventListener('scroll', later, { passive: true });
+  addEventListener('resize', measure);
+  still.addEventListener('change', measure);
+  // What lies above may still change its height, and with it where the line begins.
+  new ResizeObserver(() => requestAnimationFrame(measure)).observe(document.body);
+  measure();
+}

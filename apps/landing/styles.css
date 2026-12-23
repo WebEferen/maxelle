@@ -658,171 +658,134 @@ a.jx-button {
   max-width: 52ch;
   font-size: 1.08rem;
 }
-.bento {
+.thread {
+  --edge: max(var(--gutter), (100vw - 1240px) / 2);
+  /* One week of the line. It follows the height too, so a short window still holds all of it. */
+  --week: clamp(420px, min(max(46vw, 60svh), (100svh - 520px) * 2.2), 660px);
+  --last: min(var(--week), 100vw - 2 * var(--edge));
+}
+.thread .learns-head {
+  margin-bottom: clamp(16px, 4svh, 64px);
+}
+.thread-view {
+  overflow-x: auto;
+  padding-bottom: 24px;
+}
+.thread-track {
+  width: max-content;
+  padding-inline: var(--edge);
+}
+.thread-line {
+  display: block;
+  width: calc(var(--week) * 5);
+  margin-right: calc(var(--last) - var(--week));
+  overflow: visible;
+}
+.thread-line path {
+  fill: none;
+  stroke: var(--jx-ink);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.thread-line circle {
+  fill: #fff;
+}
+.told {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 28px;
+  grid-template-columns: repeat(4, var(--week)) var(--last);
 }
-.bento + .caption {
-  padding-top: 0;
-  border: 0;
+.told li {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 20px clamp(20px, 5vw, 88px) 0 0;
 }
-.tile {
-  grid-column: span 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 28px;
-  min-height: 380px;
-  padding: clamp(24px, 2.6vw, 36px);
-  border-radius: 28px;
-  background: #1b1b1b;
+.told li:last-child {
+  padding-right: 0;
 }
-.tile h3 {
-  font-size: 1.45rem;
-  line-height: 1.15;
+.told li > * {
+  max-width: min(100%, 100vw - 2 * var(--edge));
 }
-.tile small {
-  font: 600 0.82rem var(--jx-font-body);
-  letter-spacing: 0;
+.told small {
+  font: 600 0.95rem var(--jx-font-body);
   color: var(--jx-ink-muted);
 }
-.tile q {
+.told :is(q, strong) {
   quotes: '\201C' '\201D';
-}
-.tile-less {
-  grid-column: span 4;
-  background: #ededed;
-}
-.tile-less h3 {
-  color: #141414;
-}
-.tile-less small {
-  color: #5a5a5a;
-}
-.asks {
-  display: grid;
-  gap: 26px;
-}
-.asks li {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: 4px 16px;
-  font: 520 1rem/1.5 var(--jx-font-display);
-  color: #4d4d4d;
-}
-.asks li:nth-child(2) {
-  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
-  line-height: 1.2;
+  font: 560 clamp(1.15rem, 1.7vw, 1.5rem) / 1.3 var(--jx-font-display);
   letter-spacing: -0.02em;
-  color: #2c2c2c;
-}
-.asks li:nth-child(3) {
-  font-size: clamp(2.6rem, 6vw, 5rem);
-  line-height: 1;
-  letter-spacing: -0.05em;
-  color: #0e0e0e;
-}
-.asks strong {
-  font-weight: 600;
-}
-
-.tile-listens {
-  background: #2b2b2b;
-}
-.said {
-  display: grid;
-  gap: 8px;
-}
-.said q {
-  margin-bottom: 8px;
-  padding: 16px 18px;
-  border-radius: 20px 20px 6px 20px;
-  background: #f2f2f2;
-  font-weight: 560;
-  color: #141414;
-}
-.said p {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: #1a1a1a;
   color: var(--jx-ink);
 }
+.told li:nth-child(2) q {
+  font-size: clamp(1.3rem, 2.1vw, 1.9rem);
+}
+.told li:nth-child(3) q {
+  font-size: clamp(1.6rem, 2.9vw, 2.6rem);
+  line-height: 1.12;
+}
+.told li:nth-child(4) q {
+  font-size: clamp(2.4rem, 4.8vw, 4.4rem);
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.told strong {
+  font-size: clamp(2.6rem, 6vw, 5.6rem);
+  line-height: 0.95;
+  letter-spacing: -0.055em;
+}
+.told p {
+  max-width: min(38ch, 100vw - 2 * var(--edge));
+}
+/* The script keeps the section in the window and lets the page's scroll pull the line. */
+.thread[data-driven] .thread-pin {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  height: 100svh;
+  padding-top: 64px;
+  overflow: clip;
+}
+.thread[data-driven] .learns-head {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: end;
+  gap: 16px 48px;
+}
+.thread[data-driven] .learns-head h2 {
+  font-size: clamp(2.2rem, min(6vw, 10svh), 5.6rem);
+}
+.thread[data-driven] .thread-view {
+  overflow: visible;
+  padding: 0;
+}
+.thread[data-driven] .thread-track {
+  will-change: transform;
+}
+.thread[data-driven] .told li {
+  opacity: 0;
+  translate: 0 22px;
+  transition:
+    opacity 0.45s ease-out,
+    translate 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.thread[data-driven] .told li[data-here] {
+  opacity: 1;
+  translate: 0;
+}
 
-.times {
+.known {
   display: grid;
-  height: 150px;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 48px clamp(32px, 7vw, 112px);
+  margin: clamp(40px, 6vw, 88px) 0 28px;
 }
-.times i {
-  grid-area: 1 / 1;
-  padding: 12px 16px;
-  width: 118px;
-  height: 142px;
-  border: 1px solid #5b5b5b;
-  border-radius: 20px;
-  background: #2b2b2b;
-  font: 600 2.6rem/1 var(--jx-font-display);
-  color: #8d8d8d;
-}
-.times i:nth-child(2) {
-  margin-left: 62px;
-  background: #474747;
-  color: #c4c4c4;
-  rotate: 4deg;
-}
-.times i:nth-child(3) {
-  margin-left: 124px;
-  border-color: #fff;
-  background: #f2f2f2;
-  color: #141414;
-  rotate: 8deg;
-}
-
-.tile-ready {
-  border: 1px solid #3a3a3a;
-  background: none;
-}
-.hours {
-  position: relative;
+.known > div {
   display: grid;
-  gap: 26px;
+  align-content: start;
+  gap: 20px;
 }
-.hours::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
-  background: linear-gradient(#fff, #4a4a4a);
-}
-.hours div {
-  position: relative;
-  padding-left: 34px;
-}
-.hours div::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 9px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #fff;
-}
-.hours div:last-child::before {
-  background: #6d6d6d;
-}
-.hours dt {
-  font: 600 clamp(1.7rem, 2.8vw, 2.3rem) / 1.1 var(--jx-font-display);
-  letter-spacing: -0.04em;
-}
-
 .sources-list {
   display: grid;
   gap: 6px;
@@ -864,20 +827,9 @@ a.jx-button {
   background: #141414;
 }
 
-.tile-open {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  align-items: center;
-  gap: 32px clamp(28px, 6vw, 88px);
-  min-height: 0;
-}
-.tile-open > div {
-  display: grid;
-  gap: 14px;
-}
-.tile-open h3 {
-  font-size: clamp(1.6rem, 3vw, 2.4rem);
+.notes small {
+  font: 600 0.82rem var(--jx-font-body);
+  color: var(--jx-ink-muted);
 }
 .notes li {
   display: grid;
@@ -891,15 +843,6 @@ a.jx-button {
   border-top: 1px solid var(--jx-edge-soft);
 }
 
-@media (max-width: 1100px) {
-  .tile {
-    grid-column: span 3;
-  }
-  .tile-less,
-  .tile-open {
-    grid-column: 1 / -1;
-  }
-}
 .integrations h2 {
   max-width: 12ch;
   font-size: clamp(3rem, 9vw, 7.5rem);
@@ -1121,13 +1064,8 @@ a.jx-button {
     justify-self: center;
     width: min(70%, 380px);
   }
-  .bento > *,
-  .bento > .tile-less,
-  .bento > .tile-open {
-    grid-column: 1 / -1;
-  }
   .promises,
-  .tile-open,
+  .known,
   .border {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1142,8 +1080,38 @@ a.jx-button {
     min-height: 300px;
     border-radius: 28px;
   }
-  .tile {
-    min-height: 0;
+}
+@media (max-width: 760px) {
+  .thread-line path {
+    stroke-width: 7;
+  }
+  .thread[data-driven] .learns-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .thread[data-driven] .learns-head p {
+    justify-self: start;
+    font-size: 1rem;
+  }
+}
+/* No room for the introduction and the line at once, so the introduction steps aside. */
+@media (max-height: 640px) {
+  .thread[data-driven] .learns-head {
+    margin-bottom: 16px;
+  }
+  .thread[data-driven] .learns-head h2 {
+    max-width: none;
+    font-size: 2rem;
+  }
+  .thread[data-driven] .learns-head p {
+    display: none;
+  }
+  .thread[data-driven] .told li {
+    gap: 8px;
+    padding-top: 8px;
+  }
+  .thread[data-driven] .told strong,
+  .thread[data-driven] .told li:nth-child(4) q {
+    font-size: 2.6rem;
   }
 }
 @media (min-width: 640px) and (max-height: 640px) {
@@ -1176,28 +1144,10 @@ a.jx-button {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .tile :is(.asks > li, .said > *, .times i, .hours div, .notes li, .sources-list li),
   .sent li {
     transition:
       opacity 0.5s ease,
       transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1);
-  }
-  .tile :nth-child(2) {
-    transition-delay: 0.25s;
-  }
-  .tile :nth-child(3) {
-    transition-delay: 0.5s;
-  }
-  .tile :nth-child(4) {
-    transition-delay: 0.75s;
-  }
-  .tile[data-waiting] :is(.asks > li, .said > *, .hours div, .notes li, .sources-list li) {
-    opacity: 0;
-    transform: translateY(18px);
-  }
-  .tile[data-waiting] .times i:not(:first-child) {
-    opacity: 0;
-    transform: translateX(-62px) rotate(-8deg);
   }
   .questions details::details-content {
     height: 0;
