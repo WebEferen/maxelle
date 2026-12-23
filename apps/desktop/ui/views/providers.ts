@@ -97,12 +97,12 @@ function parts(id: string, state: ChooserState): { line: string; action?: string
           action: act('forget-key', 'Remove key', {
             id,
             variant: 'ghost',
-            aria: 'Remove the ' + who(id),
+            aria: 'Remove key: ' + who(id),
           }),
         }
       : {
           line: offer,
-          action: act('provider-key', 'Add key', { id, aria: 'Add your ' + who(id) }),
+          action: act('provider-key', 'Add key', { id, aria: 'Add key: ' + who(id) }),
         };
   if (connected(id, state)) return { line: plural(listed(id, state).length, 'model') };
   if (!state.localAsked)
