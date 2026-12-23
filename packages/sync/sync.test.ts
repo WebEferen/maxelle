@@ -10,6 +10,11 @@ import {
   addEvent,
   addTask,
   askComputer,
+  askMind,
+  latestMind,
+  mindOf,
+  mindSnapshot,
+  shareMind,
   claimAsks,
   claimedAsks,
   endAsk,
@@ -470,4 +475,34 @@ test('records of a newer version are left alone', async () => {
   await here.sync();
   const all = await synchronizeAccount(sql, 'user_1', { proof: keys.proof, cursor: 0, push: [] });
   assert.equal(all.changes.find((change) => change.id === id)?.sealed, sealed);
+});
+
+test('a phone sees what the computer knows, and its wish reaches the computer', async () => {
+  const { db, sql } = await service();
+  const keys = await openKeys(await createCode());
+  const start = addMessage(
+    createRoom(createWorkspace(), { id: 'r', title: 'Trip', agentIds: ['mira'] }),
+    'r',
+    { role: 'assistant', agentId: 'mira', text: 'Done.' },
+  );
+  const mac = new Device(
+    sql,
+    keys,
+    shareMind(start, mindSnapshot(mindOf(start), { id: 'mac', name: 'MacBook' })),
+  );
+  const phone = new Device(sql, keys);
+  await mac.sync();
+  await phone.sync();
+  const seen = latestMind(phone.workspace)!;
+  assert.deepEqual(seen, latestMind(mac.workspace));
+  assert.ok(seen.nodes.some(({ id }) => id === 'agent:mira'));
+  phone.workspace = askMind(phone.workspace, 'mac', { kind: 'forget', node: seen.nodes[0]!.id });
+  await phone.sync();
+  await mac.sync();
+  assert.equal(mac.workspace.mindAsks?.[0]?.request.node, seen.nodes[0]!.id);
+  mac.workspace = { ...mac.workspace, mindAsks: [] };
+  await mac.sync();
+  await phone.sync();
+  assert.deepEqual(phone.workspace.mindAsks, []);
+  await db.close();
 });

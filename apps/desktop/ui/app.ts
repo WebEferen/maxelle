@@ -68,6 +68,7 @@ import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
 import { createMindArt } from './mind-art.js';
+import { applyMindRequest } from './mind-requests.js';
 import { createMentions } from './mentions.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
@@ -295,7 +296,10 @@ const cloud = new CloudSync({
     return replaced;
   },
   lively: () => Date.now() - answeredAt < 10 * 60_000,
-  synced: () => void answerAsks().catch((err) => console.warn('Phone:', messageText(err))),
+  synced: () =>
+    void tendMind()
+      .then(answerAsks)
+      .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
@@ -1347,6 +1351,41 @@ async function answerAsks() {
     );
     answering.delete(messageId);
     answeredAt = Date.now();
+    await cloud.run(false);
+  }
+}
+let mindSharedAt = 0;
+const mindEvery = 10 * 60_000;
+/** Does what the phone asked to correct or forget, then renews the copy it looks at. */
+async function tendMind() {
+  const device = cloud.view.device;
+  if (!native || !device || store.conflicted) return;
+  const asks = (store.current.mindAsks ?? []).filter((ask) => ask.device === device.id);
+  if (!asks.length && Date.now() - mindSharedAt < mindEvery) return;
+  mindSharedAt = Date.now();
+  await store.update(
+    (state) => {
+      let next = state;
+      for (const ask of asks) {
+        try {
+          next = applyMindRequest(next, ask.request);
+        } catch (err) {
+          // The wording was refused. The phone sees the old one again.
+          console.warn('Phone:', messageText(err));
+        }
+        next = core.dropMindAsk(next, ask.id);
+      }
+      const now = new Date();
+      const { routines } = assistant.view;
+      return core.shareMind(
+        next,
+        core.mindSnapshot(core.mindOf(next, { routines }, now), device, now),
+      );
+    },
+    () => {},
+  );
+  if (asks.length) {
+    assistant.refresh(true);
     await cloud.run(false);
   }
 }

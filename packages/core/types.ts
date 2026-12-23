@@ -1,3 +1,5 @@
+import type { MindSnapshot } from './mind.js';
+import type { MindAsk } from './mind-share.js';
 import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { MessagePlan } from './plan.js';
@@ -125,6 +127,9 @@ export interface Workspace {
   automations?: Automation[];
   /** What agents did on this computer. It does not travel to other ones. */
   audit?: AuditEntry[];
+  /** What each computer knows about the person, for devices that learn nothing themselves. */
+  minds?: MindSnapshot[];
+  mindAsks?: MindAsk[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
 /** A computer of the person. */

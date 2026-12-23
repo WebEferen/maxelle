@@ -500,14 +500,16 @@ export const mindSnapshotLimits = {
   use: 200,
   correct: 4000,
   forget: 40,
-  /** Characters of the encoded text. */
-  total: 400_000,
+  /** Bytes of the encoded text. Sealed, it has to fit into one synced record. */
+  total: 200_000,
 } as const;
+
+const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length + 1;
 
 export function mindSnapshot(map: MindMap, device: Device, now = new Date()): MindSnapshot {
   const limit = mindSnapshotLimits;
   const nodes: MindSnapshotNode[] = [];
-  let size = 40_000;
+  let size = 1000;
   for (const node of map.nodes) {
     if (nodes.length === mindLimit) break;
     if (node.id.length > limit.id) continue;
@@ -528,14 +530,14 @@ export function mindSnapshot(map: MindMap, device: Device, now = new Date()): Mi
       ...(correct !== undefined && correct.length <= limit.correct ? { correct } : {}),
       ...(forget ? { forget } : {}),
     };
-    size += JSON.stringify(next).length;
+    size += bytes(next);
     if (size > limit.total) break;
     nodes.push(next);
   }
   const known = new Set(nodes.map((node) => node.id));
   const links: MindLink[] = [];
   for (const { from, to } of map.links) {
-    const length = JSON.stringify({ from, to }).length;
+    const length = bytes({ from, to });
     if (!known.has(from) || !known.has(to) || size + length > limit.total) continue;
     size += length;
     links.push({ from, to });
@@ -572,15 +574,19 @@ const moment = (value: unknown): string => {
 };
 
 export function decodeMindSnapshot(source: string): MindSnapshot {
-  const limit = mindSnapshotLimits;
-  if (source.length > limit.total) invalid();
+  if (source.length > mindSnapshotLimits.total) invalid();
   let parsed: unknown;
   try {
     parsed = JSON.parse(source);
   } catch {
     invalid();
   }
-  const raw = record(parsed, ['version', 'device', 'at', 'nodes', 'links']);
+  return readMindSnapshot(parsed);
+}
+
+export function readMindSnapshot(value: unknown): MindSnapshot {
+  const limit = mindSnapshotLimits;
+  const raw = record(value, ['version', 'device', 'at', 'nodes', 'links']);
   if (raw.version !== 1) invalid();
   const device = record(raw.device, ['id', 'name']);
   const nodes = list(raw.nodes, mindLimit).map((value): MindSnapshotNode => {
