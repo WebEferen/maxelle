@@ -1,3 +1,6 @@
+html {
+  background: #101010;
+}
 :root {
   color-scheme: dark;
   --bg: #101010;
