@@ -37,6 +37,9 @@ test('an approved act runs its one tool, and an agent still only reads', async (
   const googleTransport: TransportFactory = () => async (_url, init) => {
     const { params } = JSON.parse(String(init?.body)) as { params: Record<string, unknown> };
     const { _meta, ...call } = params;
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get('Mcp-Method'), 'tools/call');
+    assert.equal(headers.get('Mcp-Name'), call.name);
     assert.match(JSON.stringify(_meta), /"elicitation":\{"form":\{\}\}/);
     calls.push(call);
     const answers = call.inputResponses as

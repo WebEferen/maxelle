@@ -96,7 +96,11 @@ export function createGoogleActs(
 ) {
   const waiting = new Map<string, Waiting>();
 
-  async function send(source: McpSource, token: string, params: JsonObject): Promise<JsonObject> {
+  async function send(
+    source: McpSource,
+    token: string,
+    params: ActCall & JsonObject,
+  ): Promise<JsonObject> {
     const { href } = new URL(source.url);
     const response = await transport(href, AbortSignal.timeout(60_000))(href, {
       method: 'POST',
@@ -105,6 +109,8 @@ export function createGoogleActs(
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
         'MCP-Protocol-Version': protocol,
+        'Mcp-Method': 'tools/call',
+        'Mcp-Name': params.name,
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
