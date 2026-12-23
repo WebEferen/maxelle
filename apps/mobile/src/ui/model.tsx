@@ -1,69 +1,73 @@
-import { useState } from 'react';
-import { View } from 'react-native';
+import { Fragment, useState } from 'react';
 import { usePhone, useServices, useWorkspace } from '../services/context';
-import { isProvider, providers, type ProviderId } from '../logic/provider';
-import { Button, Card, Field, Notice, Row } from './controls';
+import { providers, type ProviderId } from '../logic/provider';
+import { Button, Card, Field, Line, Notice } from './controls';
+import { Sheet } from './sheet';
+import { Action } from './sync-panel';
 import { T } from './text';
+import { useRun } from './use-run';
 
+/** Who answers on this phone. Each provider opens its own panel. */
 export function Model() {
-  const services = useServices();
   const { settings } = useWorkspace();
   const { keys } = usePhone();
-  const [provider, setProvider] = useState<ProviderId>(
-    isProvider(settings.provider) ? settings.provider : 'anthropic',
-  );
-  const [key, setKey] = useState('');
-  const [model, setModel] = useState('');
-  const [error, setError] = useState('');
-  const saved = keys.includes(provider);
-  const { label, keyHint, defaultModel } = providers[provider];
-  const current = settings.provider === provider ? settings.model : defaultModel;
-
-  const run = async (action: () => Promise<unknown>) => {
-    setError('');
-    try {
-      await action();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'That did not work.');
-    }
-  };
-
+  const [open, setOpen] = useState<ProviderId>();
   return (
     <Card>
-      <View style={{ flexDirection: 'row', gap: 8 }} accessibilityRole="radiogroup">
-        {(Object.keys(providers) as ProviderId[]).map((id) => (
-          <Button
-            key={id}
-            label={providers[id].label}
-            kind={id === provider ? 'primary' : 'secondary'}
-            hint={id === provider ? 'Selected' : undefined}
-            style={{ flex: 1 }}
-            onPress={() => {
-              setProvider(id);
-              setKey('');
-              setModel('');
-              setError('');
-              if (keys.includes(id)) void run(() => services.useProvider(id));
-            }}
-          />
-        ))}
-      </View>
+      {(Object.keys(providers) as ProviderId[]).map((id, index) => {
+        const saved = keys.includes(id);
+        const used = saved && settings.provider === id;
+        return (
+          <Fragment key={id}>
+            {index ? <Line /> : null}
+            <Action
+              icon={used ? 'check' : 'key'}
+              title={providers[id].label}
+              hint={used ? `In use, ${settings.model}` : saved ? 'Key saved' : 'Add your API key'}
+              onPress={() => setOpen(id)}
+            />
+          </Fragment>
+        );
+      })}
+      {open ? <Provider id={open} onClose={() => setOpen(undefined)} /> : null}
+    </Card>
+  );
+}
+
+function Provider({ id, onClose }: { id: ProviderId; onClose: () => void }) {
+  const services = useServices();
+  const { settings } = useWorkspace();
+  const saved = usePhone().keys.includes(id);
+  const { label, keyHint, defaultModel } = providers[id];
+  const used = settings.provider === id;
+  const [key, setKey] = useState('');
+  const [model, setModel] = useState(used ? settings.model : defaultModel);
+  const { error, run } = useRun();
+  return (
+    <Sheet onClose={onClose}>
+      <T kind="heading" accessibilityRole="header">
+        {label}
+      </T>
       {saved ? (
         <>
-          <Row title="A key is saved" hint="It is never shown again.">
-            <Button
-              label="Remove key"
-              kind="ghost"
-              onPress={() => void run(() => services.removeKey(provider))}
-            />
-          </Row>
+          <T kind="note">Your key is in the key store of this phone. It is never shown again.</T>
           <Field
             label="Model"
-            value={model || current}
+            value={model}
             onChangeText={setModel}
             autoCapitalize="none"
             autoCorrect={false}
-            onEndEditing={() => void run(() => services.useProvider(provider, model))}
+          />
+          <Button
+            label={used ? 'Save' : `Use ${label}`}
+            disabled={!model.trim() || (used && model.trim() === settings.model)}
+            style={{ marginTop: 8 }}
+            onPress={() => void run(() => services.useProvider(id, model.trim()).then(onClose))}
+          />
+          <Button
+            label="Remove key"
+            kind="ghost"
+            onPress={() => void run(() => services.removeKey(id).then(onClose))}
           />
         </>
       ) : (
@@ -86,11 +90,12 @@ export function Model() {
           <Button
             label={`Save and allow sending to ${label}`}
             disabled={!key.trim()}
-            onPress={() => void run(() => services.saveKey(provider, key).then(() => setKey('')))}
+            style={{ marginTop: 8 }}
+            onPress={() => void run(() => services.saveKey(id, key).then(onClose))}
           />
         </>
       )}
       <Notice text={error} />
-    </Card>
+    </Sheet>
   );
 }

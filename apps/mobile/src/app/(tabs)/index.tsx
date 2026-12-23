@@ -31,7 +31,7 @@ export default function Home() {
   const [first, second] = headline(workspace, now);
   const next = nextUp(workspace, now);
   const [soon] = next;
-  const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : 'Synced';
+  const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : '';
   const steps = firstSteps(workspace, {
     keys,
     syncing: cloud.state === 'on',
@@ -80,17 +80,20 @@ export default function Home() {
       }
     >
       <View style={styles.top}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${sync}. Open settings`}
-          onPress={() => router.push('/settings')}
-          style={styles.chip}
-        >
-          {sync === 'Synced' ? <Icon name="check" size={16} color={colors.inkSoft} /> : null}
-          <T kind="small" style={{ color: colors.inkSoft }}>
-            {sync}
-          </T>
-        </Pressable>
+        {sync ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${sync}. Open settings`}
+            onPress={() => router.push('/settings')}
+            style={styles.chip}
+          >
+            <T kind="small" style={{ color: colors.inkSoft }}>
+              {sync}
+            </T>
+          </Pressable>
+        ) : (
+          <View />
+        )}
         <Round icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
       <T kind="hero" style={[{ textAlign: 'center' }, short && styles.small]}>

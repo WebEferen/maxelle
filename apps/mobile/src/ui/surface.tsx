@@ -49,20 +49,52 @@ function Material({ radius }: { radius: number }) {
   );
 }
 
+/** A drop of clearer glass on top of the glass, lit from above. It fills its parent. */
+export function Lens({ radius }: { radius: number }) {
+  const opaque = useReducedTransparency();
+  const shape: ViewStyle = { borderRadius: radius, overflow: 'hidden' };
+  if (opaque) return <View style={[StyleSheet.absoluteFill, shape, styles.solidLens]} />;
+  const shine = (
+    <LinearGradient
+      colors={[
+        'rgba(255, 255, 255, 0.24)',
+        'rgba(255, 255, 255, 0.07)',
+        'rgba(255, 255, 255, 0.13)',
+      ]}
+      locations={[0, 0.55, 1]}
+      style={[StyleSheet.absoluteFill, shape, styles.lens]}
+    />
+  );
+  if (!liquid) return shine;
+  return (
+    <GlassView
+      colorScheme="dark"
+      glassEffectStyle="clear"
+      style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
+    >
+      {shine}
+    </GlassView>
+  );
+}
+
 /** The glass that floats over the content. It sits behind the children, so they may grow out of it. */
 export function Surface({
   radius,
   style,
+  over,
   children,
 }: {
   radius: number;
   style?: ViewStyle;
+  /** Drawn on the edge of the glass, under the children. */
+  over?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <View>
       <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <Material radius={radius} />
+        {over}
       </View>
       <View style={[styles.inner, style]}>{children}</View>
     </View>
@@ -72,9 +104,10 @@ export function Surface({
 const styles = StyleSheet.create({
   inner: { margin: 1 },
   solid: { backgroundColor: '#242424', borderWidth: 1, borderColor: '#565656' },
+  solidLens: { backgroundColor: '#454545' },
+  lens: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.2)' },
   rim: {
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.24)',
-    borderTopColor: 'rgba(255, 255, 255, 0.52)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
 });

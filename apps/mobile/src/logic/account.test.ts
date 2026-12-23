@@ -114,6 +114,7 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
     label: 'ola@example.com',
     error: '',
     keys: true,
+    plan: 'basic',
   });
   const code = await account.reveal();
 

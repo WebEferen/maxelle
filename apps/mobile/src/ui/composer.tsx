@@ -13,6 +13,7 @@ import {
 import { addPicked, isImage, type Picked } from '../logic/attachments';
 import { AddMenu } from './add-menu';
 import { Notice, Round } from './controls';
+import { Glint } from './glint';
 import { Icon } from './icon';
 import { Surface } from './surface';
 import { T } from './text';
@@ -54,7 +55,7 @@ export function Composer({
     if (plus.current) AccessibilityInfo.sendAccessibilityEvent?.(plus.current, 'focus');
   };
   return (
-    <Surface radius={29} style={styles.bar}>
+    <Surface radius={29} style={styles.bar} over={empty && !onStop ? <Glint radius={29} /> : null}>
       {files.length ? (
         <ScrollView
           horizontal

@@ -29,3 +29,9 @@ export function tabAt(widths: readonly number[], x: number): number {
   }
   return widths.length - 1;
 }
+
+/** How open the tab `index` is while the highlight is at `spot`. All shares add up to one. */
+export function tabShare(spot: number, index: number): number {
+  'worklet';
+  return Math.max(0, 1 - Math.abs(spot - index));
+}

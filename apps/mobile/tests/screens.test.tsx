@@ -38,7 +38,9 @@ describe('an empty phone', () => {
     await open(phone.services);
     await fireEvent.changeText(screen.getByLabelText('Message'), 'Hello');
     await press('Send');
-    expect(screen.getByText(/No API key on this phone/)).toBeTruthy();
+    expect(
+      screen.getByText(/Turn on syncing in Settings, so your computer can answer/),
+    ).toBeTruthy();
     expect(phone.services.store.view.workspace.rooms[0]?.messages[0]?.text).toBe('Hello');
     expect(phone.fetch).not.toHaveBeenCalled();
   });
@@ -62,6 +64,7 @@ describe('a phone in use', () => {
   test('saves a key to the key store only, then streams a reply', async () => {
     const phone = fakePlatform({ reply: 'It is on your list.' });
     await open(phone.services, '/settings');
+    await press('Anthropic');
     await fireEvent.changeText(screen.getByLabelText('Anthropic API key'), 'sk-ant-test-12345678');
     await press('Save and allow sending to Anthropic');
     expect(phone.secrets.get('key.anthropic')).toBe('sk-ant-test-12345678');

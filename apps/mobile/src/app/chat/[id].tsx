@@ -1,4 +1,4 @@
-import { markRoomRead, undoPlan, type Message } from '@maxelle/core';
+import { markRoomRead, undoPlan, type Message, type Room } from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -11,7 +11,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useReplies, useServices, useWorkspace } from '../../services/context';
+import { usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
 import type { Picked } from '../../logic/attachments';
 import { dayLabel } from '../../logic/views';
 import { Attached } from '../../ui/attached';
@@ -31,7 +31,7 @@ import { useSay } from '../../ui/use-say';
 export default function Chat() {
   const { id, agent: asked } = useLocalSearchParams<{ id: string; agent?: string }>();
   const workspace = useWorkspace();
-  const { store, replier } = useServices();
+  const { store, replier, answer } = useServices();
   const replies = useReplies();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -143,6 +143,7 @@ export default function Chat() {
               )}
             </View>
           ) : null}
+          {room ? <Waiting room={room} /> : null}
           {trouble && room ? (
             <View style={{ gap: 8, alignItems: 'flex-start' }}>
               <Notice text={trouble.text} />
@@ -157,7 +158,7 @@ export default function Chat() {
                 <Button
                   label="Try again"
                   kind="secondary"
-                  onPress={() => void replier.answer(room.id, trouble.agentIds)}
+                  onPress={() => void answer(room.id, trouble.agentIds)}
                 />
               ) : null}
             </View>
@@ -176,6 +177,52 @@ export default function Chat() {
         </View>
       </View>
     </KeyboardAvoidingView>
+  );
+}
+
+/** What happens to the last question while a computer has it. */
+function Waiting({ room }: { room: Room }) {
+  const { answer, withdraw } = useServices();
+  const { keys } = usePhone();
+  const now = useNow();
+  const asked = room.messages.findLast((message) => message.role === 'user');
+  const ask = asked?.ask;
+  if (!asked || !ask) return null;
+  const slow = ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) > 90_000;
+  const failed = ask.state === 'failed';
+  return (
+    <View style={{ gap: 8, alignItems: 'flex-start' }}>
+      {failed ? (
+        <Notice text={ask.error ?? 'The computer could not answer.'} />
+      ) : (
+        <T kind="note" accessibilityLiveRegion="polite">
+          {ask.state === 'working'
+            ? `Working on ${ask.by?.name ?? 'your computer'}…`
+            : slow
+              ? 'Your computer has not answered yet. Open Maxelle there. Your message waits.'
+              : 'Waiting for your computer…'}
+        </T>
+      )}
+      {failed || slow ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {failed ? (
+            <Button
+              label="Try again"
+              kind="secondary"
+              onPress={() => void answer(room.id, ask.agentIds)}
+            />
+          ) : null}
+          {keys.length ? (
+            <Button
+              label="Answer on this phone"
+              kind="secondary"
+              onPress={() => void answer(room.id, ask.agentIds, true)}
+            />
+          ) : null}
+          <Button label="Stop waiting" kind="ghost" onPress={() => void withdraw(asked.id)} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 

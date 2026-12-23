@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, View } from 'react-native';
-import { planNames, planOf, premium, type Plan } from '../../../../packages/sync/plan';
+import { planNames, premium, type Plan } from '../../../../packages/sync/plan';
 import { useCloud } from '../services/context';
 import { Button } from './controls';
 import { Icon } from './icon';
@@ -9,7 +9,7 @@ import { T } from './text';
 import { colors } from './theme';
 
 /** The one place that knows where the plan of the account comes from. */
-export const usePlan = (): Plan => planOf((useCloud() as { plan?: unknown }).plan);
+export const usePlan = (): Plan => useCloud().plan;
 
 const ink = '#141414';
 

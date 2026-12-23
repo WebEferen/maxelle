@@ -229,7 +229,7 @@ export function SyncPanel() {
 }
 
 /** One line to press, with what it does under its name. */
-function Action({
+export function Action({
   icon,
   title,
   hint,

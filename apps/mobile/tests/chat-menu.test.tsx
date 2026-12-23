@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from 'expo-router/testing-library';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { open, settle } from './app';
 import { fakePlatform, sample } from './fake';
 
@@ -67,4 +68,26 @@ test('offers the same from a row in Chats, also to a screen reader', async () =>
   await press('Add an agent');
   await press(/^Mira,/);
   expect(phone.rooms()[0]!.agentIds).toEqual(['maxelle', 'mira']);
+});
+
+test('a pull down closes the menu, a small one does not', async () => {
+  const phone = fakePlatform({ workspace: sample() });
+  await open(phone.services, '/chat/' + sample().rooms[0]!.id);
+  await fireEvent.press(screen.getByRole('button', { name: 'Conversation options' }));
+  await settle();
+  const pull = async (to: number) => {
+    await act(async () =>
+      fireGestureHandler(getByGestureTestId('sheet-pull'), [
+        { translationY: 0, velocityY: 0 },
+        { translationY: to, velocityY: 0 },
+        { translationY: to, velocityY: 0 },
+      ]),
+    );
+    await settle();
+  };
+  const menu = () => screen.queryByRole('button', { name: 'Close', includeHiddenElements: true });
+  await pull(30);
+  expect(menu()).toBeTruthy();
+  await pull(160);
+  expect(menu()).toBeNull();
 });

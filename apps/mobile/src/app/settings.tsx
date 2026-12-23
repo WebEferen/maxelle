@@ -22,9 +22,11 @@ export default function Settings() {
   return (
     <Screen back title="Settings">
       <T kind="label" accessibilityRole="header">
-        Model
+        Account and sync
       </T>
-      <Model />
+      <Card>
+        <SyncPanel />
+      </Card>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <T kind="item" style={{ flex: 1 }}>
@@ -40,11 +42,9 @@ export default function Settings() {
       </Card>
       {offer ? <PremiumSheet onClose={() => setOffer(false)} /> : null}
       <T kind="label" accessibilityRole="header">
-        Account and sync
+        Model on this phone
       </T>
-      <Card>
-        <SyncPanel />
-      </Card>
+      <Model />
       <T kind="label" accessibilityRole="header">
         Notifications
       </T>

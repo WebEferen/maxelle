@@ -1,5 +1,5 @@
 import type { Tabs } from 'expo-router/tabs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -14,8 +14,8 @@ import type { IconName } from '../../../../packages/design-system/icons';
 import { useKeyboardOpen } from './floating';
 import { useReducedMotion } from './frame';
 import { Icon } from './icon';
-import { Surface } from './surface';
-import { tabAt, tabWidths } from './tab-layout';
+import { Lens, Surface } from './surface';
+import { tabAt, tabShare, tabWidths } from './tab-layout';
 import { T } from './text';
 
 const tabs: Record<string, { label: string; icon?: IconName }> = {
@@ -28,7 +28,8 @@ const tabs: Record<string, { label: string; icon?: IconName }> = {
 
 type BarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 const settle = { damping: 18, stiffness: 260, mass: 0.6 };
-const widen = { ...settle, overshootClamping: true };
+/** Never past the tab it goes to, so the row keeps its width all the way. */
+const slide = { damping: 24, stiffness: 240, mass: 0.7, overshootClamping: true };
 const pad = 4;
 
 export function TabBar({ state, emitter, navigateToTab }: BarProps) {
@@ -42,6 +43,14 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
   const finger = useSharedValue(0);
   const under = useSharedValue(-1);
   const held = useSharedValue(0);
+  // One value moves the highlight and the widths together, so they always add up to the row.
+  const spot = useSharedValue(active);
+  useEffect(() => {
+    spot.value = reduced ? active : withSpring(active, slide);
+  }, [active, reduced]);
+  const wide = tabWidths(inner, count, [0])[0]!;
+  const narrow = tabWidths(inner, count, [0])[1] ?? 0;
+  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: spot.value * narrow }] }));
 
   const open = (index: number) => {
     const route = state.routes[index];
@@ -97,6 +106,9 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
       <Surface radius={32}>
         <GestureDetector gesture={pan}>
           <View style={styles.bar} accessibilityRole="tablist" collapsable={false}>
+            <Animated.View pointerEvents="none" style={[styles.pill, { width: wide }, pill]}>
+              <Lens radius={26} />
+            </Animated.View>
             <Animated.View pointerEvents="none" style={[styles.lens, lens]} />
             {state.routes.map((route, index) => {
               const tab = tabs[route.name];
@@ -109,6 +121,7 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
                   inner={inner}
                   count={count}
                   current={active}
+                  spot={spot}
                   reduced={reduced}
                   finger={finger}
                   held={held}
@@ -130,6 +143,7 @@ function Tab({
   inner,
   count,
   current,
+  spot,
   reduced,
   finger,
   held,
@@ -141,33 +155,27 @@ function Tab({
   inner: number;
   count: number;
   current: number;
+  spot: SharedValue<number>;
   reduced: boolean;
   finger: SharedValue<number>;
   held: SharedValue<number>;
   onPress: () => void;
 }) {
   const active = current === index;
-  // Widths follow the active tab alone. Focus, a press and a sliding finger only magnify.
-  const width = tabWidths(inner, count, [current])[index]!;
+  // Widths follow the highlight alone. Focus, a press and a sliding finger only magnify.
+  const open = tabWidths(inner, count, [index])[index]!;
+  const shut = tabWidths(inner, count, [count > 1 && index === 0 ? 1 : 0])[index]!;
   const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
   const still = !reduced && (focused || pressed) ? 1.2 : 1;
 
   const room = useAnimatedStyle(() => ({
-    width: reduced ? width : withSpring(width, widen),
+    width: shut + (open - shut) * tabShare(spot.value, index),
   }));
   const name = useAnimatedStyle(() => {
+    const share = tabShare(spot.value, index);
     // The icon, the gap and the air at both ends take 40 points of the active tab.
-    const maxWidth = active ? width - 40 : 0;
-    const marginLeft = active ? 6 : 0;
-    const opacity = active ? 1 : 0;
-    return reduced
-      ? { maxWidth, marginLeft, opacity }
-      : {
-          maxWidth: withSpring(maxWidth, widen),
-          marginLeft: withSpring(marginLeft, widen),
-          opacity: withSpring(opacity, widen),
-        };
+    return { maxWidth: share * (open - 40), marginLeft: 6 * share, opacity: share * share };
   });
   // The one under the finger grows the most and its neighbours less, as on the desktop dock.
   const glass = useAnimatedStyle(() => {
@@ -187,7 +195,7 @@ function Tab({
   });
 
   return (
-    <Animated.View testID={'tab-slot-' + index} style={[{ width }, room]}>
+    <Animated.View testID={'tab-slot-' + index} style={room}>
       <Pressable
         accessibilityRole="tab"
         accessibilityLabel={label}
@@ -198,7 +206,7 @@ function Tab({
         onBlur={() => setFocused(false)}
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
-        style={[styles.tab, active && styles.active, focused && styles.ring]}
+        style={[styles.tab, focused && styles.ring]}
       >
         <Animated.View style={[styles.content, glass]}>
           {icon ? (
@@ -210,14 +218,7 @@ function Tab({
               style={{ width: 23, height: 23 }}
             />
           )}
-          <Animated.View
-            testID={'tab-name-' + index}
-            style={[
-              styles.name,
-              { maxWidth: active ? width - 40 : 0, opacity: active ? 1 : 0 },
-              name,
-            ]}
-          >
+          <Animated.View testID={'tab-name-' + index} style={[styles.name, name]}>
             <T kind="small" maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.label}>
               {label}
             </T>
@@ -257,13 +258,13 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
-    borderTopColor: 'rgba(255, 255, 255, 0.55)',
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
   },
-  active: {
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    borderTopColor: 'rgba(255, 255, 255, 0.6)',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  pill: {
+    position: 'absolute',
+    left: pad,
+    top: pad,
+    height: 52,
   },
   ring: { borderWidth: 2, borderColor: '#ffffff', borderTopColor: '#ffffff' },
 });

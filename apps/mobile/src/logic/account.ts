@@ -8,6 +8,7 @@ import {
   type SyncState,
   type Vault,
 } from '../../../../packages/sync/engine.js';
+import { planOf, type Plan } from '../../../../packages/sync/plan.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
 
@@ -33,6 +34,7 @@ export interface AccountStatus {
   error: string;
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
+  plan: Plan;
 }
 interface Session {
   user: string;
@@ -217,7 +219,21 @@ export function createAccount(options: AccountOptions) {
       label: saved?.label ?? '',
       error,
       keys: (await read<boolean>('keys')) !== false,
+      plan: planOf(await read('plan')),
     };
+  }
+
+  /** Looked up at most once an hour. Without an answer the last known plan stays. */
+  let planChecked = 0;
+  async function currentPlan(): Promise<Plan> {
+    if (Date.now() - planChecked > 60 * 60_000) {
+      planChecked = Date.now();
+      const answer = (await call('GET', '/api/account').catch(() => undefined)) as
+        | { plan?: unknown }
+        | undefined;
+      if (answer?.plan !== undefined) await write('plan', planOf(answer.plan));
+    }
+    return planOf(await read('plan'));
   }
 
   /** Tells the service when reminders are due. What they say is sealed. */
@@ -303,7 +319,8 @@ export function createAccount(options: AccountOptions) {
     const saved = await read<Session>('session');
     error = '';
     await forgetCopy();
-    await drop('session', 'owner');
+    planChecked = 0;
+    await drop('session', 'owner', 'plan');
     if (saved)
       await limited(
         cloud.issuer + '/oauth/token/revoke',
@@ -358,6 +375,7 @@ export function createAccount(options: AccountOptions) {
     ): Promise<{
       ticket: string;
       workspace?: Workspace;
+      plan: Plan;
       apiKeys: Record<string, string | null>;
     }> {
       const code = await read<string>('code');
@@ -378,6 +396,7 @@ export function createAccount(options: AccountOptions) {
           : [];
         return {
           ticket,
+          plan: await currentPlan(),
           ...(result.workspace !== own ? { workspace: result.workspace } : {}),
           apiKeys: Object.fromEntries(changed.map((name) => [name, result.vault[name] ?? null])),
         };

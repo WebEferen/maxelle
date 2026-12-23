@@ -1,6 +1,8 @@
 import {
+  askComputer,
   assistantOf,
   droppedFiles,
+  endAsk,
   setSettings,
   type MessageFile,
   type Workspace,
@@ -146,8 +148,38 @@ export function createServices(platform: Platform) {
       cloud.emit();
     },
     visible: platform.visible,
+    lively: () =>
+      platform.visible() &&
+      asking().some(({ ask }) => Date.now() - Date.parse(ask!.at) < 10 * 60_000),
+    synced: () => {},
   });
   view = sync.view;
+
+  const asking = () =>
+    store.view.workspace.rooms
+      .flatMap((room) => room.messages)
+      .filter(({ ask }) => ask && ask.state !== 'failed');
+
+  /** The computer answers when the person chose so and it can: files never leave this phone. */
+  async function answer(roomId: string, agentIds: readonly string[], here = false): Promise<void> {
+    // A question that failed or still waits elsewhere is asked once, by whoever answers now.
+    const earlier = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages ?? [];
+    for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
+    const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+    if (here || state.works === 'phone' || last?.files?.length)
+      return replier.answer(roomId, agentIds);
+    if (sync.view.state !== 'on') {
+      if (state.keys.length) return replier.answer(roomId, agentIds);
+      return replier.fail(
+        roomId,
+        agentIds,
+        'Your message is saved. Turn on syncing in Settings, so your computer can answer, or add a key to answer on this phone.',
+      );
+    }
+    replier.clear(roomId);
+    await store.update((next) => askComputer(next, roomId, agentIds));
+    await sync.run(false);
+  }
 
   let planned = '';
   let planning: Promise<void> = Promise.resolve();
@@ -199,6 +231,11 @@ export function createServices(platform: Platform) {
   const services = {
     store,
     replier,
+    answer,
+    /** The person does not want to wait for the computer any longer. */
+    async withdraw(messageId: string): Promise<void> {
+      await store.update((next) => endAsk(next, messageId));
+    },
     account,
     phone,
     cloud: {

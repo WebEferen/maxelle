@@ -1,4 +1,4 @@
-import type { Workspace } from '@maxelle/core';
+import { modelFor, type Workspace } from '@maxelle/core';
 import { loadParts, type FileStore } from './attachments.js';
 import { keepReply, replyContext, visibleDraft } from './chat.js';
 import { isProvider, streamReply, type Options, type ProviderId } from './provider.js';
@@ -30,6 +30,15 @@ export interface ReplierOptions {
 const noKey =
   'No API key on this phone, so nothing answers here. Your message is saved. Add a key in Settings, or continue on your computer.';
 
+/** What answers on this phone: the agent's own model, unless only the computer can run it. */
+function phoneModel(workspace: Workspace, agentId: string, name: string) {
+  const own = modelFor(workspace, agentId);
+  // A local model was chosen so that nothing leaves the computer. The cloud must not step in.
+  if (own.provider === 'ollama' && workspace.settings.provider !== 'ollama')
+    throw new Error(`${name} uses a model on your computer, so only the computer can answer.`);
+  return isProvider(own.provider) ? own : workspace.settings;
+}
+
 /** Writes the replies of agents, one conversation at a time each. */
 export class Replier {
   private rooms: Readonly<Record<string, RoomReply>> = {};
@@ -50,6 +59,15 @@ export class Replier {
   private set(roomId: string, reply: RoomReply): void {
     this.rooms = { ...this.rooms, [roomId]: reply };
     for (const listener of this.listeners) listener();
+  }
+
+  /** Something other than a reply went wrong in this conversation. */
+  fail(roomId: string, agentIds: readonly string[], text: string): void {
+    this.set(roomId, { trouble: { agentIds: [...agentIds], text, needsKey: true } });
+  }
+
+  clear(roomId: string): void {
+    if (!this.stops.has(roomId)) this.set(roomId, {});
   }
 
   stop(roomId: string): void {
@@ -82,7 +100,7 @@ export class Replier {
     const room = workspace.rooms.find((entry) => entry.id === roomId);
     const agent = workspace.agents.find((entry) => entry.id === agentId);
     if (!room || !agent) throw new Error('This conversation no longer exists.');
-    const { provider, model } = workspace.settings;
+    const { provider, model } = phoneModel(workspace, agentId, agent.name);
     const key = isProvider(provider) ? await this.options.key(provider) : null;
     if (!isProvider(provider) || !key) throw new Error(noKey);
     this.set(roomId, { replying: { agentId, draft: '' } });

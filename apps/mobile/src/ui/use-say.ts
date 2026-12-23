@@ -5,7 +5,7 @@ import { say } from '../logic/chat';
 
 /** Says something, then lets the agents answer. An empty room starts a new conversation. */
 export function useSay() {
-  const { store, replier, attach, files: kept } = useServices();
+  const { store, answer, attach, files: kept } = useServices();
   const router = useRouter();
   return async (
     roomId: string,
@@ -29,6 +29,6 @@ export function useSay() {
     const open = { pathname: '/chat/[id]', params: { id: said.roomId } } as const;
     if (inPlace) router.replace(open);
     else if (!roomId) router.push(open);
-    void replier.answer(said.roomId, said.answering);
+    void answer(said.roomId, said.answering);
   };
 }
