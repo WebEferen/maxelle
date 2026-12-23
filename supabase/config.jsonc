@@ -3,7 +3,7 @@
   "project_id": "maxelle",
   // No table is served over the Data API. Ours are in a private schema on top of that.
   "api": {
-    "enabled": false
+    "enabled": false,
   },
   "auth": {
     "enabled": true,
@@ -12,7 +12,7 @@
       "http://127.0.0.1:*/oauth/callback",
       // The desktop app adds the state of one attempt.
       "http://127.0.0.1:*/oauth/callback?state=*",
-      "maxelle://sign-in"
+      "maxelle://sign-in",
     ],
     "enable_signup": true,
     "enable_anonymous_sign_ins": false,
@@ -24,8 +24,8 @@
     "hook": {
       "custom_access_token": {
         "enabled": true,
-        "uri": "pg-functions://postgres/maxelle/no_password"
-      }
+        "uri": "pg-functions://postgres/maxelle/no_password",
+      },
     },
     "email": {
       "enabled": true,
@@ -34,33 +34,33 @@
       "otp_length": 6,
       "otp_expiry": 600,
       "smtp": {
-        "enabled": false
+        "enabled": false,
       },
       "template": {
         "magic_link": {
           "subject": "Your Maxelle code: {{ .Token }}",
-          "content_path": "./supabase/templates/code.html"
+          "content_path": "./supabase/templates/code.html",
         },
         "confirmation": {
           "subject": "Your Maxelle code: {{ .Token }}",
-          "content_path": "./supabase/templates/code.html"
-        }
-      }
+          "content_path": "./supabase/templates/code.html",
+        },
+      },
     },
     "external": {
       "google": {
         "enabled": true,
         "client_id": "env(GOOGLE_WEB_CLIENT_ID)",
-        "secret": "env(GOOGLE_WEB_CLIENT_SECRET)"
+        "secret": "env(GOOGLE_WEB_CLIENT_SECRET)",
       },
       "github": {
         "enabled": true,
         "client_id": "env(GITHUB_CLIENT_ID)",
-        "secret": "env(GITHUB_CLIENT_SECRET)"
-      }
+        "secret": "env(GITHUB_CLIENT_SECRET)",
+      },
     },
     "rate_limit": {
-      "email_sent": 60
-    }
-  }
+      "email_sent": 60,
+    },
+  },
 }
