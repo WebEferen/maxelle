@@ -28,7 +28,11 @@ export default function Activity() {
   return (
     <Screen tabbed title="Activity">
       {!forYou && !coming.length ? (
-        <Empty title="All quiet" text="Reminders and things that need your word show up here." />
+        <Empty
+          art="calm"
+          title="All quiet"
+          text="Reminders and things that need your word show up here."
+        />
       ) : null}
       {forYou ? (
         <T kind="label" accessibilityRole="header">

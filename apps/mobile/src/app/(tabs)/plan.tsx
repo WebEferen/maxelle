@@ -102,7 +102,11 @@ export default function Plan() {
       </Pressable>
       <Line />
       {!timed.length && !open.length && !late.length ? (
-        <Empty title="Nothing planned" text="Add a task or an event, or ask your team to." />
+        <Empty
+          art="plan"
+          title="Nothing planned"
+          text="Add a task or an event, or ask your team to."
+        />
       ) : null}
       {timed.length ? (
         <View style={{ gap: 6 }}>

@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
+import { EmptyArt, type EmptyArtName } from './empty-art';
 import { Icon } from './icon';
 import { T } from './text';
 import { colors, fonts, target } from './theme';
@@ -234,14 +235,17 @@ export function Notice({ text }: { text: string }) {
 export function Empty({
   title,
   text,
+  art,
   children,
 }: {
   title: string;
   text: string;
+  art?: EmptyArtName;
   children?: ReactNode;
 }) {
   return (
     <View style={styles.empty}>
+      {art ? <EmptyArt name={art} /> : null}
       <T kind="heading" accessibilityRole="header" style={{ textAlign: 'center' }}>
         {title}
       </T>

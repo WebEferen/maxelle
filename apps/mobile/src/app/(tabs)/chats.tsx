@@ -38,7 +38,7 @@ export default function Chats() {
           returnKeyType="search"
         />
       ) : (
-        <Empty title="No conversations yet" text="Say something and your team answers.">
+        <Empty art="chats" title="No conversations yet" text="Say something and your team answers.">
           <Button label="Start a conversation" onPress={start} />
         </Empty>
       )}

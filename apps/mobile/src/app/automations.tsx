@@ -113,6 +113,7 @@ export default function Automations() {
         </>
       ) : (
         <Empty
+          art="schedule"
           title="Nothing on a schedule"
           text="Give an agent something to do at a set time. Your computer does it and the result waits in a conversation."
         >

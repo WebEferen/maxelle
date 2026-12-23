@@ -46,13 +46,22 @@ export default function Mind() {
       <Screen back title="What Maxelle knows">
         {mind ? (
           <Empty
+            art="mind"
             title="Nothing learned yet"
             text="This fills as you talk to your agents, save notes and use your tasks and calendar."
           />
         ) : cloud.state === 'on' ? (
-          <Empty title="Not here yet" text="It comes from your computer after its next sync." />
+          <Empty
+            art="mind"
+            title="Not here yet"
+            text="It comes from your computer after its next sync."
+          />
         ) : (
-          <Empty title="Learned on your computer" text="Turn on syncing to see it on this phone.">
+          <Empty
+            art="mind"
+            title="Learned on your computer"
+            text="Turn on syncing to see it on this phone."
+          >
             <Button label="Open Settings" onPress={() => router.push('/settings')} />
           </Empty>
         )}
