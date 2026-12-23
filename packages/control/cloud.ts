@@ -13,16 +13,20 @@ export interface Turns {
  * Keeps the agent still while the person is in control, and makes it look again afterwards,
  * because what it saw before is gone.
  */
-export function yielding(view: PageView, turns: Turns): PageView {
+export function inTurn(turns: Turns, used: string) {
   let seen = turns.taken();
-  const turn = async <T>(work: () => Promise<T>): Promise<T> => {
+  return async <T>(work: () => Promise<T>): Promise<T> => {
     await turns.free();
     if (seen !== turns.taken()) {
       seen = turns.taken();
-      throw new ToolError('The person used the browser. Look again before you go on.');
+      throw new ToolError(used);
     }
     return work();
   };
+}
+
+export function yielding(view: PageView, turns: Turns): PageView {
+  const turn = inTurn(turns, 'The person used the browser. Look again before you go on.');
   return {
     evaluate: (expression) => turn(() => view.evaluate(expression)),
     open: (url, fresh) => turn(() => view.open(url, fresh)),

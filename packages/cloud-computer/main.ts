@@ -1,65 +1,157 @@
 // The one program inside the sandbox. It is bundled into a single file.
 import { spawn } from 'node:child_process';
-import { readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { createInterface } from 'node:readline';
+import helper from './desktop/helper.py';
+import openBrowser from './desktop/open-browser';
+import session from './desktop/session.sh';
+import dock from './desktop/tint2rc';
+import wallpaper from './desktop/wallpaper.jpg';
+import { refusedUrl } from './address.js';
+import { home, person } from './install.js';
 import { programPort } from './protocol.js';
 import { filteringProxy } from './proxy.js';
+import { createScreen, display, size } from './screen.js';
 import { createComputer } from './server.js';
 
-const home = process.env.MAXELLE_HOME ?? '/vercel/sandbox';
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const profile = home + '/profile';
-const secret = process.env.MAXELLE_SECRET ?? '';
+const keyFile = home + '/key';
+// A file instead of the environment, which every program of the same user could read later.
+const secret = (await readFile(keyFile, 'utf8').catch(() => '')).trim();
+await rm(keyFile, { force: true });
 if (secret.length < 32) throw new Error('No key for this session.');
 
 const proxy = filteringProxy();
 await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
 
-// A browser that was cut off leaves its lock in the snapshot.
-for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', 'DevToolsActivePort'])
-  await rm(`${profile}/${name}`, { force: true });
+const folder = home + '/desktop';
+await mkdir(folder, { recursive: true });
+await Promise.all([
+  writeFile(folder + '/helper.py', helper),
+  writeFile(folder + '/session.sh', session),
+  writeFile(folder + '/tint2rc', dock),
+  writeFile(folder + '/open-browser', openBrowser, { mode: 0o755 }),
+  writeFile(folder + '/wallpaper.jpg', wallpaper),
+]);
 
-const child = spawn(
-  home + '/chromium',
+// What a computer that was cut off leaves in its snapshot.
+for (const name of ['/tmp/.X7-lock', '/tmp/.X11-unix/X7', '/tmp/maxelle-open'])
+  await rm(name, { force: true });
+const screen = spawn(
+  'Xvfb',
   [
-    '--remote-debugging-port=0',
-    '--user-data-dir=' + profile,
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-sync',
-    '--password-store=basic',
-    '--window-size=1280,900',
-    `--proxy-server=http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
-    // Loopback and link-local skip the proxy otherwise.
-    '--proxy-bypass-list=<-loopback>',
-    '--disable-quic',
-    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-    'about:blank',
+    display,
+    '-screen',
+    '0',
+    `${size.width}x${size.height}x24`,
+    '-ac',
+    '-noreset',
+    '-nolisten',
+    'tcp',
   ],
   { stdio: 'ignore' },
 );
-child.once('exit', () => process.exit(1));
+screen.once('exit', () => process.exit(1));
+for (let tries = 0; !existsSync('/tmp/.X11-unix/X7') && tries < 200; tries++) await pause(25);
 
-let address = '';
-for (let tries = 0; !address && tries < 400; tries++) {
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  const [port, path] = (
-    await readFile(profile + '/DevToolsActivePort', 'utf8').catch(() => '')
-  ).split('\n');
-  if (port && path) address = `ws://127.0.0.1:${port}${path.trim()}`;
+const desktop = spawn(
+  'sudo',
+  ['-n', '-H', '-u', person, 'dbus-run-session', '--', 'bash', folder + '/session.sh'],
+  { stdio: ['pipe', 'pipe', 'ignore'], cwd: '/' },
+);
+desktop.once('exit', () => process.exit(1));
+
+let browser: { address: Promise<string>; close(): Promise<void> } | undefined;
+function startBrowser(url: string) {
+  const child = (async () => {
+    for (const name of [
+      'SingletonLock',
+      'SingletonSocket',
+      'SingletonCookie',
+      'DevToolsActivePort',
+    ])
+      await rm(`${profile}/${name}`, { force: true });
+    return spawn(
+      home + '/chromium',
+      [
+        '--remote-debugging-port=0',
+        '--user-data-dir=' + profile,
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-background-networking',
+        '--disable-sync',
+        '--password-store=basic',
+        // Without it this build says in every window that it is for tests.
+        '--test-type',
+        '--force-dark-mode',
+        '--window-size=1180,690',
+        '--window-position=50,20',
+        `--proxy-server=http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+        // Loopback and link-local skip the proxy otherwise.
+        '--proxy-bypass-list=<-loopback>',
+        '--disable-quic',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+        url,
+      ],
+      { stdio: 'ignore', env: { ...process.env, DISPLAY: display } },
+    );
+  })();
+  const address = child.then(async () => {
+    for (let tries = 0; tries < 400; tries++) {
+      await pause(50);
+      const [port, path] = (
+        await readFile(profile + '/DevToolsActivePort', 'utf8').catch(() => '')
+      ).split('\n');
+      if (port && path) return `ws://127.0.0.1:${port}${path.trim()}`;
+    }
+    throw new Error('The browser did not start.');
+  });
+  const mine = {
+    address,
+    // A clean exit writes cookies out before the snapshot.
+    async close() {
+      const process = await child;
+      const gone = new Promise((resolve) => process.once('exit', resolve));
+      const socket = new WebSocket(await address);
+      socket.addEventListener('open', () =>
+        socket.send(JSON.stringify({ id: 1, method: 'Browser.close' })),
+      );
+      await gone;
+    },
+  };
+  const forget = () => {
+    if (browser === mine) browser = undefined;
+  };
+  void child.then((process) => process.once('exit', forget));
+  address.catch(forget);
+  return mine;
 }
-if (!address) throw new Error('The browser did not start.');
 
-const computer = await createComputer({ secret, browser: address });
+const computer = createComputer({
+  secret,
+  screen: createScreen(desktop),
+  downloads: `/home/${person}/Downloads`,
+  browser: (url = 'about:blank') => (browser ??= startBrowser(url)).address,
+});
 computer.server.listen(programPort, '0.0.0.0');
 
+// The dock and links in other apps ask for the browser here.
+const asked = spawn('bash', [
+  '-c',
+  'mkfifo -m 622 "$1" && chmod 622 "$1" && exec 3<>"$1" && while read -r line <&3; do printf "%s\\n" "$line"; done',
+  'asked',
+  '/tmp/maxelle-open',
+]);
+createInterface({ input: asked.stdout }).on('line', (line) => {
+  const url = line === 'about:blank' || !refusedUrl(line) ? line : 'about:blank';
+  computer.openBrowser(url).catch(() => {});
+});
+
 process.once('SIGTERM', () => {
-  child.removeAllListeners('exit');
-  // A clean exit writes cookies out before the snapshot.
-  const socket = new WebSocket(address);
-  socket.addEventListener('open', () =>
-    socket.send(JSON.stringify({ id: 1, method: 'Browser.close' })),
-  );
-  child.once('exit', () => process.exit(0));
+  for (const child of [screen, desktop]) child.removeAllListeners('exit');
   setTimeout(() => process.exit(0), 5000);
+  (browser?.close() ?? Promise.resolve()).finally(() => process.exit(0));
 });

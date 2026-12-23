@@ -67,15 +67,16 @@ export function vercelBoxes({
       else box = await create(name, timeout);
       if (!(await shell(box, installed)) && !(await shell(box, install)))
         throw new Error('The sandbox could not be set up.');
-      await box.writeFiles([{ path: home + '/computer.mjs', content: await program() }]);
+      const { MAXELLE_SECRET: secret, ...rest } = { ...extra, ...env };
+      await box.writeFiles([
+        { path: home + '/computer.mjs', content: await program() },
+        { path: home + '/key', content: secret ?? '', mode: 0o600 },
+      ]);
       await box.runCommand({
         cmd: 'bash',
-        args: [
-          '-lc',
-          'exec xvfb-run -a -s "-screen 0 1280x1000x24" node computer.mjs > computer.log 2>&1',
-        ],
+        args: ['-lc', 'exec node computer.mjs > computer.log 2>&1'],
         cwd: home,
-        env: { ...extra, ...env },
+        env: rest,
         detached: true,
       });
       const url = box.domain(programPort);

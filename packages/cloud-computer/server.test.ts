@@ -5,31 +5,31 @@ import test from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
-import { socketAddress, subprotocol, ViewerClient, type Tab } from './protocol.js';
+import { socketAddress, subprotocol, ViewerClient, type Input } from './protocol.js';
+import type { Picture, Screen } from './screen.js';
 import { createComputer } from './server.js';
 import { signToken } from './token.js';
 
 const secret = 'k'.repeat(64);
 const secretText = 'Quillon-7731';
 
-/** Answers as a browser with one page whose focused field holds what was last inserted. */
+/** Answers as a browser with one page. Its field holds `field.text` while the keys go to it. */
 async function fakeBrowser() {
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');
   const sent: string[] = [];
   const peers: Peer[] = [];
-  let field = '';
+  const field = { text: '', focused: true };
   server.on('connection', (peer) => {
     peers.push(peer);
     peer.on('message', (data) => {
       const { id, method, params, sessionId } = JSON.parse(String(data)) as {
         id: number;
         method: string;
-        params: { text?: string; expression?: string };
+        params: { behavior?: string; expression?: string };
         sessionId?: string;
       };
-      sent.push(method);
-      if (method === 'Input.insertText') field = params.text ?? '';
+      sent.push(method + (params.behavior ? ':' + params.behavior : ''));
       const reply = (result: object) => peer.send(JSON.stringify({ id, result, sessionId }));
       if (method === 'Target.setAutoAttach')
         peer.send(
@@ -38,18 +38,56 @@ async function fakeBrowser() {
             params: { sessionId: 'S1', targetInfo: { targetId: 'T1', type: 'page' } },
           }),
         );
-      if (method === 'Runtime.evaluate') return reply({ result: { value: field } });
+      if (method === 'Runtime.evaluate') {
+        const asked = params.expression?.includes('hasFocus');
+        const value = asked ? (field.focused ? '+' + field.text : '') : field.text;
+        return reply({ result: { value } });
+      }
       reply({});
     });
   });
   const address = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const emit = (message: object) => peers.forEach((peer) => peer.send(JSON.stringify(message)));
-  return { server, address, sent, emit };
+  return { server, address, sent, emit, field };
+}
+
+function fakeScreen(typed: (input: Input) => void) {
+  const pictures: Picture[] = [];
+  const asked: string[] = [];
+  let draw: (jpeg: Uint8Array) => void = () => {};
+  const screen: Screen = {
+    film(picture, onFrame) {
+      pictures.push(picture);
+      draw = onFrame;
+      return () => (draw = () => {});
+    },
+    input: async (input) => typed(input),
+    async ask(op, args) {
+      asked.push(op + JSON.stringify(args));
+      if (op === 'open') throw new Error('There is no app called ' + String(args.name));
+      return op === 'screenshot' ? { image: secretText } : { app: 'Mousepad', window: secretText };
+    },
+  };
+  return { screen, pictures, asked, draw: (jpeg: Uint8Array) => draw(jpeg) };
 }
 
 test('sockets need a token of their own role, and the agent waits during take-over', async (t) => {
   const browser = await fakeBrowser();
-  const computer = await createComputer({ secret, browser: browser.address });
+  const inputs: Input[] = [];
+  const desktop = fakeScreen((input) => {
+    inputs.push(input);
+    if (input.kind === 'text') browser.field.text = input.text;
+  });
+  let started = 0;
+  const computer = createComputer({
+    secret,
+    screen: desktop.screen,
+    downloads: '/nowhere',
+    async browser() {
+      started++;
+      return browser.address;
+    },
+  });
   computer.server.listen(0, '127.0.0.1');
   await once(computer.server, 'listening');
   t.after(() => {
@@ -68,6 +106,8 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   await refused(socketAddress(base, 'agent'), [subprotocol]);
   await refused(socketAddress(base, 'agent'), [subprotocol, viewerToken]);
   await refused(socketAddress(base, 'viewer'), [subprotocol, agentToken]);
+  await refused(socketAddress(base, 'desktop'), [subprotocol, viewerToken]);
+  assert.equal(started, 0);
   await refused(socketAddress(base, 'agent'), [subprotocol, signToken(secret, 'agent', 1)]);
   await refused(socketAddress(base, 'agent') + '?token=' + agentToken, []);
 
@@ -79,11 +119,10 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   await agent.send('Page.enable', {}, 'S1');
 
   let held = false;
-  let open: Tab[] = [];
+  const frames: number[][] = [];
   const viewer = new ViewerClient(base, viewerToken, {
-    frame() {},
+    frame: ({ width, jpeg }) => frames.push([width, jpeg.length]),
     control: (_somebody, mine) => (held = mine),
-    tabs: (tabs) => (open = tabs),
     closed() {},
   });
   await viewer.ready;
@@ -91,40 +130,48 @@ test('sockets need a token of their own role, and the agent waits during take-ov
     for (let tries = 0; tries < 200 && !done(); tries++) await pause(10);
     assert.ok(done());
   };
-  open = [];
   viewer.watch(640);
-  await until(() => open.length === 1);
-  viewer.unwatch();
+  await until(() => desktop.pictures.length === 1);
+  desktop.draw(new Uint8Array(5));
+  await until(() => frames.length === 1);
+  assert.deepEqual(frames, [[1280, 5]]);
+
+  const apps = new WebSocket(socketAddress(base, 'desktop'), [subprotocol, agentToken]);
+  await once(apps, 'open');
+  const ask = async (request: object) => {
+    apps.send(JSON.stringify({ id: 1, ...request }));
+    const [event] = (await once(apps, 'message')) as [MessageEvent];
+    return JSON.parse(String(event.data)) as { ok?: unknown; error?: string };
+  };
+  assert.match((await ask({ op: 'run', text: 'id' })).error!, /not allowed/);
+  await ask({ op: 'type', ref: 2, text: 'a', path: '/etc' });
+  assert.deepEqual(desktop.asked.splice(0), ['type{"ref":2,"text":"a"}']);
+  assert.match((await ask({ op: 'open', name: 'x' })).error!, /no app called x/);
+
   // Input without control does nothing.
   viewer.input({ kind: 'text', text: 'ignored' });
-  viewer.input({ kind: 'open', url: 'https://example.com/' });
+  assert.ok(!browser.sent.includes('Browser.setDownloadBehavior:allow'));
   viewer.take();
   await until(() => held);
-  assert.ok(!browser.sent.includes('Input.insertText'));
-  assert.ok(!browser.sent.includes('Page.navigate'));
-  // Only a public address opens, also for the person.
-  viewer.input({ kind: 'open', url: 'http://169.254.169.254/' });
-  viewer.input({ kind: 'open', url: 'file:///etc/passwd' });
-  viewer.input({ kind: 'open', url: 'https://example.com/' });
-  await until(() => browser.sent.includes('Page.navigate'));
-  assert.equal(browser.sent.filter((method) => method === 'Page.navigate').length, 1);
+  assert.deepEqual(inputs, []);
+  assert.ok(browser.sent.includes('Browser.setDownloadBehavior:allow'));
+  // Taking over makes the picture smooth.
+  assert.ok(desktop.pictures.at(-1)!.rate > desktop.pictures[0]!.rate);
   const before = browser.sent.length;
   await assert.rejects(agent.send('Page.captureScreenshot', {}, 'S1'), /in control/);
   assert.equal(browser.sent.length, before);
-  browser.emit({
-    method: 'Target.targetInfoChanged',
-    params: { targetInfo: { targetId: 'T1', title: 'Example', url: 'https://example.com/' } },
-  });
-  await until(() => open[0]?.title === 'Example');
-  assert.deepEqual(open, [{ id: 'T1', title: 'Example', url: 'https://example.com/' }]);
+  desktop.asked.splice(0);
+  assert.match((await ask({ op: 'screenshot' })).error!, /in control/);
+  assert.deepEqual(desktop.asked, []);
   got.splice(0);
-  // The last tab gets a new one before it closes, or the browser would end.
-  viewer.input({ kind: 'tab', id: 'other', what: 'close' });
-  viewer.input({ kind: 'tab', id: 'T1', what: 'close' });
-  await until(() => browser.sent.includes('Target.closeTarget'));
-  assert.deepEqual(browser.sent.slice(-2), ['Target.createTarget', 'Target.closeTarget']);
+  // An address, or a text in another app, is no secret. What goes into a page is.
+  browser.field.focused = false;
+  viewer.input({ kind: 'text', text: 'https://x.test/' });
+  await until(() => inputs.length === 1);
+  await pause(30);
+  browser.field.focused = true;
   viewer.input({ kind: 'text', text: secretText });
-  await until(() => browser.sent.includes('Input.insertText'));
+  await until(() => inputs.length === 2);
   browser.emit({
     method: 'Target.targetInfoChanged',
     params: { targetInfo: { url: 'https://x.test/?q=' + secretText } },
@@ -133,7 +180,7 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   await pause(50);
   assert.deepEqual(got, []);
   viewer.give();
-  await until(() => !held && got.length > 1);
+  await until(() => !held && got.length > 0);
   assert.deepEqual(got.slice(-1), [
     { targetInfo: { url: 'https://x.test/?q=[typed by the person]' } },
   ]);
@@ -141,6 +188,18 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   assert.equal(frameTree, undefined);
   const read = await agent.send('Runtime.evaluate', { expression: '1', contextId: 1 }, 'S1');
   assert.deepEqual(read, { result: { value: '[typed by the person]' } });
+  assert.equal(
+    browser.sent
+      .filter((line) => line.startsWith('Browser.'))
+      .at(-1)
+      ?.slice(-4),
+    'deny',
+  );
+  assert.deepEqual((await ask({ op: 'look' })).ok, {
+    app: 'Mousepad',
+    window: '[typed by the person]',
+  });
+  apps.close();
   agent.close();
   viewer.close();
 });

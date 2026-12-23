@@ -1,0 +1,3 @@
+#!/bin/bash
+# The browser belongs to another user, who is asked to open it.
+printf '%s\n' "${1:-about:blank}" > /tmp/maxelle-open

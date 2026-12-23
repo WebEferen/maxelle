@@ -5,7 +5,8 @@ export const subprotocol = 'maxelle.computer.1';
 export const programPort = 3000;
 export type Role = 'agent' | 'viewer';
 
-export const socketAddress = (base: string, role: Role) =>
+/** An agent reaches the browser at `agent` and the other apps at `desktop`. */
+export const socketAddress = (base: string, role: Role | 'desktop') =>
   base.replace(/^http/, 'ws').replace(/\/$/, '') + '/' + role;
 
 /** Pointer positions are fractions of the page, so the viewer's size does not matter. */
@@ -27,15 +28,7 @@ export type Input =
       modifiers: number;
       text?: string;
     }
-  | { kind: 'text'; text: string }
-  | BrowserInput;
-
-/** What the person does with the browser around the page. */
-export type BrowserInput =
-  | { kind: 'open'; url: string }
-  | { kind: 'go'; where: 'back' | 'forward' | 'reload' }
-  | { kind: 'tab'; id: string; what: 'show' | 'close' }
-  | { kind: 'new-tab' };
+  | { kind: 'text'; text: string };
 
 export type ViewerMessage =
   | { t: 'watch'; width: number }
@@ -50,18 +43,6 @@ export interface ControlMessage {
   t: 'control';
   held: boolean;
   mine: boolean;
-}
-
-export interface Tab {
-  id: string;
-  title: string;
-  url: string;
-}
-export interface TabsMessage {
-  t: 'tabs';
-  tabs: Tab[];
-  /** The one in the picture. */
-  shown: string;
 }
 
 export interface Frame {
@@ -94,7 +75,6 @@ export function readFrame(data: ArrayBuffer): Frame {
 export interface ViewerEvents {
   frame(frame: Frame): void;
   control(held: boolean, mine: boolean): void;
-  tabs?(tabs: Tab[], shown: string): void;
   closed(): void;
 }
 
@@ -118,9 +98,8 @@ export class ViewerClient {
         this.#send({ t: 'ack', n: frame.n });
         return;
       }
-      const message = JSON.parse(data) as ControlMessage | TabsMessage;
+      const message = JSON.parse(data) as ControlMessage;
       if (message.t === 'control') events.control(message.held, message.mine);
-      else if (message.t === 'tabs') events.tabs?.(message.tabs, message.shown);
     });
   }
 

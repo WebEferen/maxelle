@@ -1,8 +1,10 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { socketAddress, subprotocol, ViewerClient } from '../cloud-computer/protocol.js';
-import type { Input, Role, Tab } from '../cloud-computer/protocol.js';
+import type { Input, Role } from '../cloud-computer/protocol.js';
 import { Cdp } from '../control/cdp.js';
-import type { Turns } from '../control/cloud.js';
+import { inTurn, type Turns } from '../control/cloud.js';
+import type { RemoteApps } from '../control/computer.js';
+import { ToolError } from '../control/contracts.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 
@@ -13,8 +15,6 @@ export interface CloudView {
   /** Seconds of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
-  tabs: Tab[];
-  shown: string;
 }
 export interface CloudOptions {
   service(body: JsonObject, ms?: number): Promise<unknown>;
@@ -28,6 +28,45 @@ const holdMs = 1000;
 /** Nobody asked for a picture this long, so the computer stops sending them. */
 const lapseMs = 3000;
 const mostInputs = 200;
+
+async function remoteApps(socket: WebSocket, turns: Turns): Promise<RemoteApps> {
+  const waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+  let next = 0;
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener('open', () => resolve(), { once: true });
+    socket.addEventListener('error', () =>
+      reject(new ApiError(503, 'Could not reach the apps of the cloud computer.')),
+    );
+  });
+  socket.addEventListener('message', ({ data }) => {
+    const message: unknown = JSON.parse(String(data));
+    if (!isObject(message)) return;
+    const waiter = waiting.get(Number(message.id));
+    waiting.delete(Number(message.id));
+    if (typeof message.error === 'string') waiter?.reject(new ToolError(message.error));
+    else waiter?.resolve(message.ok);
+  });
+  socket.addEventListener('close', () => {
+    for (const { reject } of waiting.values())
+      reject(new ToolError('The cloud computer was turned off.'));
+    waiting.clear();
+  });
+  const turn = inTurn(turns, 'The person used the computer. Look again before you go on.');
+  return {
+    call: (op, args) =>
+      turn(
+        () =>
+          new Promise((resolve, reject) => {
+            if (socket.readyState !== WebSocket.OPEN)
+              return reject(new ToolError('The cloud computer was turned off.'));
+            const id = ++next;
+            waiting.set(id, { resolve, reject });
+            socket.send(JSON.stringify({ ...args, id, op }));
+          }),
+      ),
+    close: () => socket.close(),
+  };
+}
 
 export function createCloudComputer({
   service,
@@ -49,13 +88,11 @@ export function createCloudComputer({
   let beat: NodeJS.Timeout | undefined;
   let lapse: NodeJS.Timeout | undefined;
   let watching = 0;
-  let tabs: Tab[] = [];
-  let shown = '';
   let picture = { seq: 0, width: 0, height: 0, data: '' };
   const changed = new Set<() => void>();
   const freed = new Set<() => void>();
 
-  const view = (): CloudView => ({ state, held, secondsLeft, error, tabs, shown });
+  const view = (): CloudView => ({ state, held, secondsLeft, error });
   const wake = () => [...changed].forEach((resolve) => resolve());
   const release = () =>
     [...freed].splice(0).forEach((resolve) => (freed.delete(resolve), resolve()));
@@ -88,8 +125,6 @@ export function createCloudComputer({
     state = 'off';
     held = false;
     watching = 0;
-    tabs = [];
-    shown = '';
     picture = { seq: picture.seq, width: 0, height: 0, data: '' };
     release();
     wake();
@@ -125,11 +160,6 @@ export function createCloudComputer({
         if (me && !held) taken++;
         held = me;
         if (!held) release();
-        wake();
-      },
-      tabs: (open, now) => {
-        tabs = open;
-        shown = now;
         wake();
       },
       closed: () => {
@@ -250,6 +280,15 @@ export function createCloudComputer({
       await start();
       const access = await token('agent');
       return Cdp.connect(socketAddress(access.url, 'agent'), [subprotocol, access.token]);
+    },
+    /** The other apps there, reached the way the helper of this computer is. */
+    async apps(): Promise<RemoteApps> {
+      await start();
+      const access = await token('agent');
+      return remoteApps(
+        new WebSocket(socketAddress(access.url, 'desktop'), [subprotocol, access.token]),
+        turns,
+      );
     },
     working(on: boolean): void {
       busy = on;

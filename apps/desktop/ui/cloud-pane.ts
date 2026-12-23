@@ -1,21 +1,16 @@
 import { cloudComputer, type CloudComputerView } from '@maxelle/desktop-platform';
 import type { Input } from '../../../packages/cloud-computer/protocol.js';
 import type { LiveControl } from './control.js';
-import { addressOf } from './views/web-pane.js';
 import { createHomeArt } from './home-art.js';
 import { movable } from './movable.js';
 import {
   cloudPane,
   cloudStatusLine,
-  cloudTabs,
   cloudWaiting,
   holderOf,
   hoursLeft,
   keyInput,
-  looksEmpty,
-  onEmptyTab,
   pointOn,
-  shownAddress,
 } from './views/cloud-pane.js';
 
 const smallWidth = 576;
@@ -43,18 +38,12 @@ export class CloudPane {
     held: false,
     secondsLeft: -1,
     error: '',
-    tabs: [],
-    shown: '',
     seq: 0,
     width: 0,
     height: 0,
     data: '',
   };
   #picture = { width: 0, height: 0 };
-  /** Something real has been on the screen since the computer started. */
-  #drawn = false;
-  /** The screen is empty and the computer has not said which tabs are open. */
-  #blank = false;
   #art = createHomeArt(loading);
   #large = false;
   #polling = false;
@@ -74,11 +63,7 @@ export class CloudPane {
     root.addEventListener('click', (event) => {
       const button =
         event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cloud]') : null;
-      if (button) this.#act(button.dataset.cloud ?? '', button.dataset.id).catch(context.failed);
-    });
-    this.#find('.web-go').addEventListener('submit', (event) => {
-      event.preventDefault();
-      this.#open().catch(context.failed);
+      if (button) this.#act(button.dataset.cloud ?? '').catch(context.failed);
     });
     this.#listen();
     addEventListener('resize', () => this.#paint());
@@ -92,10 +77,6 @@ export class CloudPane {
     const found = this.#root.querySelector<T>(selector);
     if (!found) throw new Error('The cloud computer pane is incomplete.');
     return found;
-  }
-
-  get #address() {
-    return this.#find<HTMLInputElement>('.web-go input');
   }
 
   /** An agent starts to work there, or the person opens it. */
@@ -137,28 +118,7 @@ export class CloudPane {
     this.#update(await cloudComputer('give'));
   }
 
-  async #open(): Promise<void> {
-    const url = addressOf(this.#address.value);
-    if (url) await this.#browse({ kind: 'open', url });
-  }
-
-  /** Using the browser there by hand is taking over. */
-  async #browse(input: Input): Promise<void> {
-    if (this.#view.state !== 'on') return;
-    if (!this.#view.held) await this.takeOver();
-    this.#send(input);
-    this.#find('.cloud-keys').focus();
-  }
-
-  async #act(action: string, id = ''): Promise<void> {
-    if (action === 'back' || action === 'forward' || action === 'reload')
-      return this.#browse({ kind: 'go', where: action });
-    if (action === 'new-tab') {
-      await this.#browse({ kind: 'new-tab' });
-      return this.#address.focus();
-    }
-    if (action === 'tab' || action === 'close-tab')
-      return this.#browse({ kind: 'tab', id, what: action === 'tab' ? 'show' : 'close' });
+  async #act(action: string): Promise<void> {
     if (action === 'large' || action === 'small') {
       // Somebody in control keeps the large view, where the keys and the pointer work.
       this.#large = action === 'large';
@@ -194,18 +154,7 @@ export class CloudPane {
     if (data) {
       this.#picture = { width: view.width, height: view.height };
       image.src = 'data:image/jpeg;base64,' + data;
-      if (!this.#drawn)
-        image
-          .decode()
-          .then(() => {
-            if (this.#view.state !== 'on' || onEmptyTab(this.#view)) return;
-            this.#blank = looksEmpty(image);
-            this.#drawn = !this.#blank;
-            this.#paint();
-          })
-          .catch(() => {});
     } else if (view.state !== 'on') {
-      this.#drawn = this.#blank = false;
       this.#picture = { width: 0, height: 0 };
       image.removeAttribute('src');
     }
@@ -252,25 +201,16 @@ export class CloudPane {
     root.dataset.holder = holderOf(view, live);
     this.#replace('.cloud-hours', hoursLeft(view.secondsLeft));
     this.#replace('.web-status', cloudStatusLine(view, live));
-    const empty = onEmptyTab(view) || (this.#blank && !view.tabs.length && !view.held);
-    if (empty) this.#drawn = false;
-    // Somebody in control sees the page as it is, even while it is white.
-    const waiting = empty || !(this.#picture.width && (this.#drawn || view.held));
+    const waiting = !this.#picture.width;
     this.#find('.cloud-screen > img').hidden = waiting;
     this.#find('.cloud-wait').hidden = !waiting;
-    if (waiting) this.#replace('.cloud-say', cloudWaiting(view, !!live, empty));
+    if (waiting) this.#replace('.cloud-say', cloudWaiting(view));
     // Without its picture the art stops drawing.
     this.#replace(
       '.cloud-wait .home-art',
       waiting && view.state !== 'off' && !root.hidden ? cloudArt : '',
     );
     this.#art(this.#find('.cloud-wait .home-art'));
-    this.#replace('.web-tabs', cloudTabs(view));
-    if (document.activeElement !== this.#address) this.#address.value = shownAddress(view);
-    for (const control of root.querySelectorAll<HTMLInputElement | HTMLButtonElement>(
-      '.web-bar :is(input, button)',
-    ))
-      control.disabled = view.state !== 'on';
     this.#find('.cloud-off').hidden = view.state === 'off';
     this.#find('.cloud-keys').hidden = !view.held;
   }

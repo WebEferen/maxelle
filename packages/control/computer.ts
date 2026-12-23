@@ -27,6 +27,12 @@ const permissionErrors: Record<string, string> = {
 const messengers =
   /mail|outlook|slack|discord|whatsapp|telegram|signal|messenger|messages|wiadomo[sś]ci|teams|thunderbird|spark/i;
 
+/** The helper of a computer somewhere else. */
+export interface RemoteApps {
+  call(op: string, args: JsonObject): Promise<unknown>;
+  close(): void;
+}
+
 export class Computer {
   #child?: ChildProcess;
   #waiting = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -35,12 +41,14 @@ export class Computer {
   #app = '';
   #pointed = new Set<string>();
 
-  readonly #executable: string | undefined;
+  #remote?: Promise<RemoteApps>;
+
+  readonly #executable: string | (() => Promise<RemoteApps>) | undefined;
   readonly #escape: () => void;
   readonly #launch: string[];
 
   constructor(
-    executable: string | undefined,
+    executable: string | (() => Promise<RemoteApps>) | undefined,
     escape: () => void,
     launch: string[] = ['--maxelle-control'],
   ) {
@@ -51,7 +59,7 @@ export class Computer {
 
   #process(): ChildProcess {
     if (this.#child && this.#child.exitCode === null) return this.#child;
-    if (!this.#executable)
+    if (typeof this.#executable !== 'string')
       throw new ApiError(503, 'Controlling this computer works in the desktop app.');
     const child = spawn(this.#executable, this.#launch, {
       stdio: ['pipe', 'pipe', 'ignore'],
@@ -85,6 +93,8 @@ export class Computer {
   }
 
   async #call(op: string, args: JsonObject = {}): Promise<unknown> {
+    if (typeof this.#executable === 'function')
+      return (await (this.#remote ??= this.#executable())).call(op, args);
     const { stdin } = this.#process();
     const id = ++this.#next;
     return new Promise((resolve, reject) => {
@@ -220,6 +230,8 @@ export class Computer {
     await this.#call('save_screenshot', { path });
   }
   close(): void {
+    void this.#remote?.then((remote) => remote.close()).catch(() => {});
+    this.#remote = undefined;
     this.#child?.stdin?.end();
     this.#child = undefined;
     this.#pointed.clear();

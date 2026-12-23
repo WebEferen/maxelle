@@ -14,6 +14,13 @@ export async function buildComputer(outfile = programFile): Promise<string> {
     format: 'esm',
     platform: 'node',
     target: 'node22',
+    loader: {
+      '.py': 'text',
+      '.sh': 'text',
+      '.jpg': 'binary',
+      // The dock's settings and the command that asks for the browser have no ending.
+      '': 'text',
+    },
     // ws is written for require.
     banner: {
       js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",

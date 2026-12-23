@@ -1,40 +1,60 @@
+import { chmod, readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
+import { join } from 'node:path';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
-import { refusedUrl } from './address.js';
 import { allowedEvents, checkCommand, Private } from './filter.js';
 import {
   packFrame,
   subprotocol,
-  type BrowserInput,
   type ControlMessage,
   type Input,
   type Role,
-  type Tab,
-  type TabsMessage,
   type ViewerMessage,
 } from './protocol.js';
+import { size, type Screen } from './screen.js';
 import { verifyToken } from './token.js';
 
-const widest = 1280;
+const widest = size.width;
 /** Frames on their way to one viewer at most. */
 const inFlight = 3;
-/** The least time between two frames. Data out of the sandbox costs, so only taking over is smooth. */
-const frameMs = (width: number, held: boolean) => (held ? 100 : width <= 640 ? 400 : 200);
+/** Frames in a second. Data out of the sandbox costs, so only taking over is smooth. */
+const rateOf = (width: number, held: boolean) => (held ? 12 : width <= 640 ? 3 : 5);
+/** What the helper of the desktop does for an agent. */
+const operations: Record<string, readonly string[]> = {
+  look: [],
+  apps: [],
+  open: ['name'],
+  press: ['ref', 'double'],
+  point: ['x', 'y', 'double'],
+  type: ['ref', 'text', 'add'],
+  key: ['key'],
+  scroll: ['ref', 'screens'],
+  resume: [],
+  screenshot: [],
+};
 const world = 'maxelle-private';
+async function share(folder: string): Promise<void> {
+  for (const name of await readdir(folder).catch(() => []))
+    await chmod(join(folder, name), 0o664).catch(() => {});
+}
 const editable = `(el) => el.matches?.('textarea,input:not([type=checkbox],[type=radio],[type=button],[type=submit])') || el.isContentEditable`;
-/** Marks the field the person typed in and reads it, so it can be kept from the agent. */
+/**
+ * Marks the field the person typed in and reads it, so it can be kept from the agent. Starts with
+ * a sign when the keys go to this page and not to the address field or to another app.
+ */
 const markField = `(() => {
+  if (!document.hasFocus()) return '';
   let el = document.activeElement;
   for (;;) {
     const inner = el?.shadowRoot?.activeElement ?? (el?.tagName === 'IFRAME' ? el.contentDocument?.activeElement : null);
     if (!inner) break;
     el = inner;
   }
-  if (!el || !(${editable})(el)) return '';
+  if (!el || !(${editable})(el)) return '+';
   el.setAttribute('data-maxelle-private', '');
-  return String(el.value ?? el.innerText ?? '');
+  return '+' + String(el.value ?? el.innerText ?? '');
 })()`;
 /** Dots instead of letters from now on, so a screenshot shows nothing either. */
 const maskFields = `(() => {
@@ -66,38 +86,37 @@ interface Agent {
 export interface ComputerOptions {
   /** The key of this session. */
   secret: string;
-  /** The DevTools address of the browser. */
-  browser: string;
+  screen: Screen;
+  /** Starts the browser when it is closed and gives its DevTools address. */
+  browser(url?: string): Promise<string>;
+  /** Where files go that the person downloads. Agents download nothing. */
+  downloads: string;
 }
 
-export async function createComputer({
-  secret,
-  browser,
-}: ComputerOptions): Promise<{ server: Server; close(): void }> {
+export function createComputer({ secret, screen, browser, downloads }: ComputerOptions): {
+  server: Server;
+  openBrowser(url: string): Promise<void>;
+  close(): void;
+} {
   const hidden = new Private();
   const viewers = new Set<Viewer>();
   const agents = new Set<Agent>();
   const pages = new Map<string, string>();
-  const tabs = new Map<string, Tab>();
-  let active = '';
   let holder: Viewer | undefined;
-  let buttons = 0;
   let typed = '';
-  let size = { width: widest, height: 800 };
   let quality = 50;
   let latency = 0;
   let tuned = 0;
-  let casting = { session: '', width: 0, quality: 0 };
+  let filming = '';
+  let cut = () => {};
   let frame: { n: number; bytes: Uint8Array } | undefined;
   let count = 0;
-  /** Frames the browser waits to hear about. It draws no faster than they are answered. */
-  let unacked: number[] = [];
-  let paced: NodeJS.Timeout | undefined;
-  let acked = 0;
+  let cdp: Cdp | undefined;
+  let joining: Promise<Cdp> | undefined;
 
-  const cdp = await Cdp.connect(browser);
-  const run = (method: string, params: JsonObject = {}, session = pages.get(active)) =>
-    cdp.send(method, params, session).catch(() => ({}) as JsonObject);
+  const run = (method: string, params: JsonObject = {}, session?: string) =>
+    cdp?.send(method, params, session).catch(() => ({}) as JsonObject) ??
+    Promise.resolve({} as JsonObject);
 
   const room = (viewer: Viewer) => viewer.watching && viewer.flying.size < inFlight;
   function deliver(viewer: Viewer): void {
@@ -106,236 +125,127 @@ export async function createComputer({
     viewer.flying.set(frame.n, Date.now());
     viewer.socket.send(frame.bytes);
   }
-  /** Lets the browser draw the next one, not sooner than the width allows. */
-  function proceed(): void {
-    if (paced || !unacked.length || ![...viewers].some(room)) return;
-    paced = setTimeout(
-      () => {
-        paced = undefined;
-        acked = Date.now();
-        void run('Page.screencastFrameAck', { sessionId: unacked.shift()! }, casting.session);
-        proceed();
-      },
-      Math.max(0, acked + frameMs(casting.width, !!holder) - Date.now()),
+  /** Starts, changes or ends the film of the screen to fit who is watching. */
+  function cast(): void {
+    const watching = [...viewers].filter((viewer) => viewer.watching);
+    const width = Math.min(widest, Math.max(0, ...watching.map((viewer) => viewer.width)));
+    const picture = { width, quality, rate: rateOf(width, !!holder) };
+    const wanted = width ? JSON.stringify(picture) : '';
+    if (wanted === filming) return watching.forEach(deliver);
+    cut();
+    filming = wanted;
+    cut = wanted
+      ? screen.film(picture, (jpeg) => {
+          frame = { n: ++count, bytes: packFrame({ n: count, ...size, jpeg }) };
+          viewers.forEach(deliver);
+        })
+      : () => {};
+  }
+
+  /** The person may download and pick files. An agent may not, so it changes with who is in control. */
+  async function rules(): Promise<void> {
+    await run(
+      'Browser.setDownloadBehavior',
+      holder
+        ? { behavior: 'allow', downloadPath: downloads, eventsEnabled: true }
+        : { behavior: 'deny' },
     );
+    await Promise.all([...pages.values()].map(choosers));
   }
-  function forget(): void {
-    clearTimeout(paced);
-    paced = undefined;
-    unacked = [];
+  const choosers = (session: string) =>
+    run('Page.setInterceptFileChooserDialog', { enabled: !holder }, session);
+
+  /** Watches over the browser, which the person may close and open like any other app. */
+  async function attach(address: string): Promise<Cdp> {
+    const joined = await Cdp.connect(address);
+    cdp = joined;
+    joined.on('Target.attachedToTarget', (params) => {
+      const info = isObject(params.targetInfo) ? params.targetInfo : {};
+      if (info.type !== 'page') return;
+      const session = String(params.sessionId);
+      pages.set(String(info.targetId), session);
+      void run('Page.enable', {}, session);
+      void choosers(session);
+    });
+    joined.on('Target.detachedFromTarget', (params) => {
+      for (const [target, session] of pages) if (session === params.sessionId) pages.delete(target);
+    });
+    // The browser keeps its files to itself, and the apps run as somebody else.
+    joined.on('Browser.downloadProgress', ({ state }) => {
+      if (state === 'completed') void share(downloads);
+    });
+    // With an agent at work it answers dialogs itself, and the person sees them on the screen.
+    joined.on('Page.javascriptDialogOpening', (params, session) => {
+      if (agents.size || holder) return;
+      const accept = params.type === 'alert' || params.type === 'beforeunload';
+      void run('Page.handleJavaScriptDialog', { accept }, session);
+    });
+    await rules();
+    await joined.send('Target.setDiscoverTargets', { discover: true });
+    await joined.send('Target.setAutoAttach', {
+      autoAttach: true,
+      waitForDebuggerOnStart: false,
+      flatten: true,
+    });
+    return joined;
   }
-  /** Starts, changes or ends the screencast to fit who is watching. */
-  let casts: Promise<unknown> = Promise.resolve();
-  const cast = () =>
-    (casts = casts.then(async () => {
-      const watching = [...viewers].filter((viewer) => viewer.watching);
-      const session = watching.length ? (pages.get(active) ?? '') : '';
-      const width = session ? Math.min(widest, Math.max(...watching.map((v) => v.width))) : 0;
-      if (casting.session === session && casting.width === width && casting.quality === quality) {
-        watching.forEach(deliver);
-        return;
-      }
-      forget();
-      if (casting.session) await run('Page.stopScreencast', {}, casting.session);
-      if (casting.session !== session) frame = undefined;
-      casting = { session, width, quality };
-      if (session)
-        await run(
-          'Page.startScreencast',
-          { format: 'jpeg', quality, maxWidth: width, maxHeight: widest },
+  /** `fresh`: it was closed, so it opens with this address. */
+  async function withBrowser(url?: string): Promise<{ address: string; fresh: boolean }> {
+    const fresh = !cdp || cdp.closed;
+    if (fresh) pages.clear();
+    const address = await browser(url);
+    if (!cdp || cdp.closed)
+      await (joining ??= attach(address).finally(() => {
+        joining = undefined;
+      }));
+    return { address, fresh };
+  }
+  async function openBrowser(url: string): Promise<void> {
+    const { fresh } = await withBrowser(url);
+    if (fresh) return;
+    const last = [...pages.keys()].at(-1);
+    if (url === 'about:blank' && last) await run('Target.activateTarget', { targetId: last });
+    else await run('Target.createTarget', { url });
+  }
+
+  /** Runs in a world of its own, in every page or in the one that has the keyboard. */
+  async function inPages(expression: string): Promise<(string | undefined)[]> {
+    return Promise.all(
+      [...pages.values()].map(async (session) => {
+        const { frameTree } = await run('Page.getFrameTree', {}, session);
+        const main = isObject(frameTree) && isObject(frameTree.frame) ? frameTree.frame.id : '';
+        const { executionContextId } = await run(
+          'Page.createIsolatedWorld',
+          { frameId: main, worldName: world },
           session,
         );
-    }));
-
-  function tellTabs(to: Iterable<Viewer> = viewers): void {
-    const message: TabsMessage = { t: 'tabs', tabs: [...tabs.values()], shown: active };
-    for (const viewer of to) viewer.socket.send(JSON.stringify(message));
-  }
-  function describe(info: JsonObject): void {
-    const id = String(info.targetId);
-    if (!pages.has(id)) return;
-    const text = (value: unknown, most: number) =>
-      typeof value === 'string' ? value.slice(0, most) : '';
-    const tab = { id, title: text(info.title, 200), url: text(info.url, 2000) };
-    if (JSON.stringify(tab) === JSON.stringify(tabs.get(id))) return;
-    tabs.set(id, tab);
-    tellTabs();
-  }
-
-  function show(target: string): void {
-    if (!pages.has(target) || target === active) return;
-    active = target;
-    tellTabs();
-    void cast();
-  }
-  cdp.on('Page.screencastFrame', (params, session) => {
-    if (session !== casting.session) return;
-    const meta = isObject(params.metadata) ? params.metadata : {};
-    size = {
-      width: Number(meta.deviceWidth) || size.width,
-      height: Number(meta.deviceHeight) || size.height,
-    };
-    frame = {
-      n: ++count,
-      bytes: packFrame({
-        n: count,
-        width: size.width,
-        height: size.height,
-        jpeg: Buffer.from(String(params.data), 'base64'),
+        const { result } = await run(
+          'Runtime.evaluate',
+          { expression, contextId: executionContextId, returnByValue: true },
+          session,
+        );
+        return isObject(result) && typeof result.value === 'string' ? result.value : undefined;
       }),
-    };
-    unacked.push(Number(params.sessionId));
-    viewers.forEach(deliver);
-    proceed();
-  });
-  cdp.on('Target.attachedToTarget', (params) => {
-    const info = isObject(params.targetInfo) ? params.targetInfo : {};
-    if (info.type !== 'page') return;
-    const session = String(params.sessionId);
-    pages.set(String(info.targetId), session);
-    describe(info);
-    void run('Page.enable', {}, session);
-    void run('Page.setInterceptFileChooserDialog', { enabled: true }, session);
-    show(String(info.targetId));
-  });
-  cdp.on('Target.targetInfoChanged', ({ targetInfo }) => {
-    if (isObject(targetInfo)) describe(targetInfo);
-  });
-  function gone(target: string): void {
-    if (!pages.delete(target)) return;
-    tabs.delete(target);
-    if (!pages.has(active)) {
-      active = [...pages.keys()].at(-1) ?? '';
-      void cast();
-    }
-    tellTabs();
-  }
-  cdp.on('Target.detachedFromTarget', (params) => {
-    for (const [target, session] of [...pages]) if (session === params.sessionId) gone(target);
-  });
-  // A title that changes alone is not announced.
-  cdp.on('Page.loadEventFired', (_params, session) => {
-    const target = [...pages].find(([, own]) => own === session)?.[0];
-    if (target)
-      void cdp
-        .send('Target.getTargetInfo', { targetId: target })
-        .then(({ targetInfo }) => isObject(targetInfo) && describe(targetInfo))
-        .catch(() => {});
-  });
-  // With an agent at work it answers dialogs itself and tells the model about them.
-  cdp.on('Page.javascriptDialogOpening', (params, session) => {
-    if (agents.size && !holder) return;
-    const accept = params.type === 'alert' || params.type === 'beforeunload';
-    void run('Page.handleJavaScriptDialog', { accept }, session);
-  });
-  await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
-  await cdp.send('Target.setDiscoverTargets', { discover: true });
-  await cdp.send('Target.setAutoAttach', {
-    autoAttach: true,
-    waitForDebuggerOnStart: false,
-    flatten: true,
-  });
-
-  async function inPage(expression: string): Promise<string> {
-    const session = pages.get(active);
-    const { frameTree } = await run('Page.getFrameTree', {}, session);
-    const main = isObject(frameTree) && isObject(frameTree.frame) ? frameTree.frame.id : '';
-    const { executionContextId } = await run(
-      'Page.createIsolatedWorld',
-      { frameId: main, worldName: world },
-      session,
     );
-    const { result } = await run(
-      'Runtime.evaluate',
-      { expression, contextId: executionContextId, returnByValue: true },
-      session,
-    );
-    return isObject(result) && typeof result.value === 'string' ? result.value : '';
   }
-
-  async function go(where: 'back' | 'forward' | 'reload'): Promise<void> {
-    if (where === 'reload') return void (await run('Page.reload'));
-    const { entries, currentIndex } = await run('Page.getNavigationHistory');
-    const at = Number(currentIndex) + (where === 'back' ? -1 : 1);
-    const entry: unknown = Array.isArray(entries) ? entries[at] : undefined;
-    if (isObject(entry)) await run('Page.navigateToHistoryEntry', { entryId: entry.id });
-  }
-  async function newTab(): Promise<void> {
-    await cdp.send('Target.createTarget', { url: 'about:blank' });
-  }
-  async function browse(input: BrowserInput): Promise<void> {
-    typed = '';
-    if (input.kind === 'open') {
-      if (!refusedUrl(input.url)) await run('Page.navigate', { url: input.url });
-    } else if (input.kind === 'go') await go(input.where);
-    else if (input.kind === 'new-tab') await newTab();
-    else {
-      if (!pages.has(input.id)) return;
-      if (input.what === 'show') {
-        await cdp.send('Target.activateTarget', { targetId: input.id });
-        show(input.id);
-      } else {
-        // The browser ends with its last tab, and the computer with it.
-        if (pages.size === 1) await newTab();
-        await cdp.send('Target.closeTarget', { targetId: input.id });
-        gone(input.id);
-      }
+  /** What goes into a web page stays private. A page that does not answer counts as one. */
+  async function markTyped(text = ''): Promise<void> {
+    for (const value of await inPages(markField)) {
+      if (value === '') continue;
+      hidden.add(text);
+      hidden.add(value?.slice(1) ?? '');
     }
   }
 
   async function act(input: Input): Promise<void> {
-    if (
-      input.kind === 'open' ||
-      input.kind === 'go' ||
-      input.kind === 'tab' ||
-      input.kind === 'new-tab'
-    )
-      return browse(input);
-    if (input.kind === 'text') {
-      hidden.add(input.text);
-      await run('Input.insertText', { text: input.text });
-    } else if (input.kind === 'key') {
-      const { down, key, code, keyCode, modifiers, text } = input;
-      if (down && text && text !== '\r') hidden.add((typed += text));
-      else if (down && key.length > 1 && key !== 'Shift') typed = '';
-      await run('Input.dispatchKeyEvent', {
-        type: down ? (text ? 'keyDown' : 'rawKeyDown') : 'keyUp',
-        key,
-        code,
-        windowsVirtualKeyCode: keyCode,
-        modifiers,
-        ...(down && text ? { text, unmodifiedText: text } : {}),
-      });
-      if (!down) return;
-    } else {
-      const at = {
-        x: Math.min(1, Math.max(0, input.x)) * size.width,
-        y: Math.min(1, Math.max(0, input.y)) * size.height,
-      };
-      if (input.kind === 'wheel')
-        await run('Input.dispatchMouseEvent', {
-          type: 'mouseWheel',
-          ...at,
-          deltaX: input.dx,
-          deltaY: input.dy,
-        });
-      else {
-        const button = input.button ?? 'left';
-        if (input.kind !== 'move') {
-          typed = '';
-          buttons = input.kind === 'down' ? (button === 'left' ? 1 : 2) : 0;
-        }
-        await run('Input.dispatchMouseEvent', {
-          type: { move: 'mouseMoved', down: 'mousePressed', up: 'mouseReleased' }[input.kind],
-          ...at,
-          buttons,
-          button: input.kind === 'move' && !buttons ? 'none' : button,
-          clickCount: input.count ?? (input.kind === 'move' ? 0 : 1),
-        });
-      }
-      return;
-    }
-    hidden.add(await inPage(markField));
+    if (input.kind === 'key' && input.down) {
+      const { key, text } = input;
+      if (text && text !== '\r') typed += text;
+      else if (key.length > 1 && key !== 'Shift') typed = '';
+    } else if (input.kind === 'down') typed = '';
+    await screen.input(input);
+    if (input.kind === 'text' || (input.kind === 'key' && input.down))
+      await markTyped(input.kind === 'text' ? input.text : typed);
   }
 
   function tell(): void {
@@ -362,10 +272,14 @@ export async function createComputer({
     );
   };
   async function give(): Promise<void> {
-    hidden.add(await inPage(markField));
-    await inPage(maskFields);
+    // The last letters may still be on their way to the page.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await markTyped();
+    await inPages(maskFields);
     holder = undefined;
     typed = '';
+    await rules();
+    cast();
     for (const agent of agents) for (const message of agent.waiting.splice(0)) send(agent, message);
     tell();
   }
@@ -401,27 +315,26 @@ export async function createComputer({
         if (Date.now() - tuned > 5000 && (worse || better)) {
           quality += worse ? -10 : 5;
           tuned = Date.now();
-          void cast();
+          cast();
         } else deliver(viewer);
-        proceed();
       } else if (message.t === 'watch') {
         viewer.width = Math.round(Math.min(widest, Math.max(320, Number(message.width) || widest)));
         if (!viewer.watching) {
           Object.assign(viewer, { watching: true, sent: 0 });
           viewer.flying.clear();
         }
-        void cast();
+        cast();
         // What is sent right after the connection opens can get lost on the way.
         tell();
-        tellTabs([viewer]);
       } else if (message.t === 'unwatch') {
         viewer.watching = false;
-        void cast();
+        cast();
       } else if (message.t === 'take') {
-        void next(() => {
+        void next(async () => {
           holder ??= viewer;
+          await rules();
+          cast();
           tell();
-          tellTabs([viewer]);
         });
       } else if (message.t === 'give') {
         void next(() => (holder === viewer ? give() : undefined));
@@ -433,7 +346,7 @@ export async function createComputer({
     socket.on('close', () => {
       viewers.delete(viewer);
       void next(() => (holder === viewer ? give() : undefined));
-      void cast();
+      cast();
     });
     tell();
   }
@@ -441,16 +354,24 @@ export async function createComputer({
   function relay(socket: Peer): void {
     const agent: Agent = { socket, waiting: [], shots: new Set() };
     agents.add(agent);
-    const upstream = new WebSocket(browser);
+    let upstream: WebSocket | undefined;
     const early: string[] = [];
-    upstream.addEventListener('open', () => early.splice(0).forEach((line) => upstream.send(line)));
-    upstream.addEventListener('message', (event) => {
-      const message = JSON.parse(String(event.data)) as JsonObject;
-      if (typeof message.method === 'string' && !allowedEvents.has(message.method)) return;
-      if (holder) agent.waiting.push(message);
-      else send(agent, message);
-    });
-    upstream.addEventListener('close', () => socket.close());
+    withBrowser()
+      .then(({ address }) => {
+        if (socket.readyState !== socket.OPEN) return;
+        const opened = (upstream = new WebSocket(address));
+        opened.addEventListener('open', () => {
+          early.splice(0).forEach((line) => opened.send(line));
+        });
+        opened.addEventListener('message', (event) => {
+          const message = JSON.parse(String(event.data)) as JsonObject;
+          if (typeof message.method === 'string' && !allowedEvents.has(message.method)) return;
+          if (holder) agent.waiting.push(message);
+          else send(agent, message);
+        });
+        opened.addEventListener('close', () => socket.close());
+      })
+      .catch(() => socket.close());
     socket.on('message', (data) => {
       let command: unknown;
       try {
@@ -467,7 +388,6 @@ export async function createComputer({
         socket.send(JSON.stringify({ id, sessionId, error: { message: checked.refused } }));
         return;
       }
-      if (method === 'Target.activateTarget') show(String(checked.params.targetId));
       if (method === 'Page.captureScreenshot') agent.shots.add(id);
       const line = JSON.stringify({
         id,
@@ -475,12 +395,42 @@ export async function createComputer({
         params: checked.params,
         ...(typeof sessionId === 'string' ? { sessionId } : {}),
       });
-      if (upstream.readyState === WebSocket.OPEN) upstream.send(line);
+      if (upstream?.readyState === WebSocket.OPEN) upstream.send(line);
       else early.push(line);
     });
     socket.on('close', () => {
       agents.delete(agent);
-      upstream.close();
+      upstream?.close();
+    });
+  }
+
+  /** The apps of the desktop for an agent, one request at a time. */
+  function operate(socket: Peer): void {
+    let turn: Promise<unknown> = Promise.resolve();
+    socket.on('message', (data) => {
+      let request: unknown;
+      try {
+        request = JSON.parse(String(data));
+      } catch {
+        request = undefined;
+      }
+      if (!isObject(request) || typeof request.id !== 'number') return socket.close();
+      const { id, op, ...given } = request;
+      const names = Object.hasOwn(operations, String(op)) ? operations[String(op)]! : undefined;
+      const answer = (value: JsonObject) => socket.send(JSON.stringify({ id, ...value }));
+      if (!names) return answer({ error: 'This is not allowed here.' });
+      const args = Object.fromEntries(Object.entries(given).filter(([key]) => names.includes(key)));
+      turn = turn.then(async () => {
+        if (holder) return answer({ error: 'The person is in control.' });
+        try {
+          const ok = await screen.ask(String(op), args);
+          // What was on the screen in the meantime belongs to the person.
+          if (holder) answer({ error: 'The person is in control.' });
+          else answer({ ok: op === 'screenshot' ? ok : hidden.hide(ok) });
+        } catch (error) {
+          answer({ error: hidden.hide(error instanceof Error ? error.message : 'It failed.') });
+        }
+      });
     });
   }
 
@@ -499,22 +449,24 @@ export async function createComputer({
       .split(',')
       .map((part) => part.trim());
     const role: Role | undefined = name === subprotocol ? verifyToken(secret, token) : undefined;
-    if (!role || request.url !== '/' + role) {
+    const apps = role === 'agent' && request.url === '/desktop';
+    if (!role || (request.url !== '/' + role && !apps)) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       return;
     }
     sockets.handleUpgrade(request, socket, head, (peer) => {
       peer.on('error', () => peer.terminate());
-      (role === 'agent' ? relay : watch)(peer);
+      (apps ? operate : role === 'agent' ? relay : watch)(peer);
     });
   });
   return {
     server,
+    openBrowser,
     close() {
-      forget();
+      cut();
       for (const peer of sockets.clients) peer.terminate();
       server.close();
-      cdp.close();
+      cdp?.close();
     },
   };
 }

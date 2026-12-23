@@ -54,9 +54,6 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
   width: 17px;
   height: 17px;
 }
-#cloud-pane[data-large] header strong {
-  flex: none;
-}
 .cloud-hours {
   color: #b4b4b4;
   font-size: 12px;
@@ -66,8 +63,7 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
   padding: 2px 12px;
   font-size: 12px;
 }
-#cloud-pane:not([data-large])
-  :is(.web-bar, .web-tabs, .cloud-hours, .cloud-off, [data-cloud='small']) {
+#cloud-pane:not([data-large]) :is(.cloud-hours, .cloud-off, [data-cloud='small']) {
   display: none;
 }
 #cloud-pane[data-large] [data-cloud='hide'] {
@@ -137,19 +133,9 @@ body:has(#web-pane:not([hidden], [data-large])) #cloud-pane:not([data-large]) {
 .cloud-say p {
   margin: 0;
 }
-.cloud-say strong {
-  color: #f1f1f1;
-  font-size: 15px;
-}
-#cloud-pane[data-large] .cloud-say strong {
-  font-size: 22px;
-}
 #cloud-pane[data-large] .cloud-say {
   font-size: 13.5px;
   line-height: 1.5;
-}
-#cloud-pane:not([data-large]) .cloud-say strong ~ p {
-  display: none;
 }
 .cloud-wait .home-art {
   height: min(62%, 280px);

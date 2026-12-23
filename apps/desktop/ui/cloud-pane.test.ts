@@ -3,16 +3,7 @@ import test from 'node:test';
 import type { CloudComputerView } from '@maxelle/desktop-platform';
 import type { LiveControl } from './control.js';
 import { controlSwitches } from './views/access.js';
-import {
-  cloudStatusLine,
-  cloudTabs,
-  cloudWaiting,
-  hoursLeft,
-  isEmptyPicture,
-  keyInput,
-  pointOn,
-  shownAddress,
-} from './views/cloud-pane.js';
+import { cloudStatusLine, cloudWaiting, hoursLeft, keyInput, pointOn } from './views/cloud-pane.js';
 import { liveControl } from './views/control-card.js';
 
 const view: CloudComputerView = {
@@ -20,8 +11,6 @@ const view: CloudComputerView = {
   held: false,
   secondsLeft: 3600,
   error: '',
-  tabs: [],
-  shown: '',
   seq: 1,
   width: 1280,
   height: 720,
@@ -60,6 +49,7 @@ test('the pane says who is in control and offers what fits', () => {
   assert.deepEqual(buttons(cloudStatusLine(off, undefined)), ['start']);
   assert.match(cloudStatusLine(off, undefined), /No hours left/);
   assert.match(cloudWaiting({ ...view, state: 'starting' }), /Starting/);
+  assert.match(cloudWaiting(off), /is off/);
 });
 
 test('hours and pointer positions', () => {
@@ -112,35 +102,4 @@ test('signing in is offered as take-over, and Basic sees the Premium row', () =>
   );
   assert.match(paid, /Use the cloud computer/);
   assert.doesNotMatch(paid, /plan-row/);
-});
-
-test('the picture shows only after the browser there has drawn something', () => {
-  const bands = [170, 222, 222, 13].flatMap((shade) =>
-    Array.from({ length: 8 }, () => [shade, shade, shade, 255]).flat(),
-  );
-  assert.ok(isEmptyPicture(bands, 8));
-  bands[8 * 4 + 12] = 40;
-  assert.ok(!isEmptyPicture(bands, 8));
-  const start = { ...view, shown: 'a', tabs: [{ id: 'a', title: '', url: 'about:blank' }] };
-  assert.match(cloudWaiting(start), /What should we open/);
-  assert.match(cloudWaiting(start, true), /Opening the page/);
-  assert.match(cloudWaiting(view), /Opening the page/);
-});
-
-test('the window shows the tabs and the address of the browser there', () => {
-  const browsing = {
-    ...view,
-    shown: 'b',
-    tabs: [
-      { id: 'a', title: '', url: 'about:blank' },
-      { id: 'b', title: '<News>', url: 'https://news.test/top' },
-    ],
-  };
-  const html = cloudTabs(browsing);
-  assert.match(html, /New tab/);
-  assert.match(html, /&lt;News&gt;/);
-  assert.equal(html.match(/data-on/g)?.length, 1);
-  assert.equal(shownAddress(browsing), 'https://news.test/top');
-  assert.equal(shownAddress({ ...browsing, shown: 'a' }), '');
-  assert.equal(cloudTabs(view), '');
 });
