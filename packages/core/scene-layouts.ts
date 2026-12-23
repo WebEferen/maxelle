@@ -202,8 +202,11 @@ export function layoutItems(
       const figure = { x: margin, y, width: round, height: round };
       const middle = { align: 'center', valign: 'middle' } as const;
       put('body', String(i + 1), figure, { color: 'on-accent', bold: true, ...middle });
-      const words = { x: margin + round + Math.round(24 * scale), y, height: round };
+      const words = { x: margin + round + Math.round(24 * scale), y, height: at(each) - 8 };
       put('body', step, { ...words, width: page.width - margin - words.x }, { valign: 'middle' });
+      // Fitted to its share of the slide, then drawn in to sit level with the number.
+      const said = items.at(-1) as TextItem;
+      said.height = Math.max(round, textHeight(said, measure));
     });
   } else if (name === 'comparison') {
     heading();

@@ -96,15 +96,17 @@ export function wrapText(item: TextItem, measure: Measure): TextLine[] {
     const push = () => {
       const end = trimmed(from, to);
       let x = 0;
+      // Without runs the line is one stretch, and one measuring does for both.
+      const whole = item.runs ? undefined : width(from, end);
       const spans = textSpans(item, from, end).map((span) => {
-        const wide = measure(span.text, item.font, span.size, span.bold, span.italic);
+        const wide = whole ?? measure(span.text, item.font, span.size, span.bold, span.italic);
         x += wide;
         return { ...span, x: x - wide, width: wide };
       });
       lines.push({
         text: item.text.slice(from, end),
         bullet: first && item.bullets && !!paragraph,
-        width: item.runs ? x : width(from, end),
+        width: whole ?? x,
         size: spans.length ? Math.max(...spans.map((span) => span.size)) : item.size,
         spans,
       });

@@ -134,7 +134,10 @@ export function itemBody(item: Item, options: SvgOptions): string {
         (span.bold === item.bold ? '' : ` font-weight="${span.bold ? 'bold' : 'normal'}"`) +
         (span.italic === item.italic ? '' : ` font-style="${span.italic ? 'italic' : 'normal'}"`) +
         (span.color === item.color ? '' : ` fill="${color(span.color)}"`);
-      let drawn = `<text x="${n(x + span.x)}" y="${y}"${own}>${xml(span.text)}</text>`;
+      // Not every renderer keeps spaces at the start, so they become part of the place.
+      const lead = /^ */.exec(span.text)![0];
+      const skip = lead ? measure(lead, item.font, span.size, span.bold, span.italic) : 0;
+      let drawn = `<text x="${n(x + span.x + skip)}" y="${y}"${own}>${xml(span.text.slice(lead.length))}</text>`;
       if (span.link) {
         drawn += `<rect x="${n(x + span.x)}" y="${n(y + span.size * 0.1)}" width="${n(span.width)}" height="${n(Math.max(1, span.size * 0.06))}" fill="${color(span.color)}"/>`;
         if (links) drawn = `<a href="${xml(span.link)}">${drawn}</a>`;
