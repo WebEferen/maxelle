@@ -82,22 +82,13 @@ function newReplies(before: Workspace, after: Workspace): { room: Room; message:
   });
 }
 
-const firstWords = (text: string) =>
-  text
-    .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[*_`#>|]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 160);
-
 function announce(ctx: ThreadContext, room: Room, message: Message) {
   const state = ctx.getState();
   const agent = state.agents.find((item) => item.id === message.agentId)?.name ?? 'Agent';
   const title = room.title.slice(0, 120);
   ctx.replied({
     kind: 'reply',
-    text: firstWords(message.text) || 'Replied',
+    text: core.oneLine(message.text).slice(0, 160) || 'Replied',
     openId: room.id,
     from: { agentId: message.agentId, name: agent, title },
   });

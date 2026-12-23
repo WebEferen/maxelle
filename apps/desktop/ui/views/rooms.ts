@@ -21,6 +21,7 @@ import { fileCards } from './file-card.js';
 import { micButton } from './mic.js';
 import {
   messageTitle,
+  oneLine,
   unreadCount,
   type Agent,
   type Message,
@@ -105,8 +106,6 @@ function unreadBadge(count: number) {
 
 const latest = (room: Room) => room.messages.at(-1)?.createdAt || room.createdAt;
 
-const flat = (text: string) => text.replace(/\s+/gu, ' ').trim();
-
 /** The second line never repeats a title that was taken from the only message. */
 export function roomSummary(s: Workspace, room: Room): string {
   const names = peopleFor(s, room)
@@ -114,8 +113,8 @@ export function roomSummary(s: Workspace, room: Room): string {
     .join(', ');
   const last = room.messages.at(-1);
   if (!last) return names;
-  const text = flat(messageTitle(last));
-  const title = flat(room.title);
+  const text = oneLine(messageTitle(last));
+  const title = oneLine(room.title);
   if (text === title || (room.messages.length === 1 && text.startsWith(title))) return names;
   const author = last.role === 'user' ? 'You' : findAgent(s, last.agentId)?.name;
   return (author ? author + ': ' : '') + text.slice(0, 240);

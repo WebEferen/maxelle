@@ -3,6 +3,7 @@ import {
   agentWork,
   reminders,
   messageTitle,
+  oneLine,
   unreadCount,
   type Room,
   type Workspace,
@@ -70,9 +71,7 @@ export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
         id: room.id,
         title: room.title,
         agentId: room.agentIds[0] ?? '',
-        preview: last
-          ? `${author}: ${messageTitle(last).replace(/\s+/g, ' ')}`
-          : 'Nothing said yet',
+        preview: last ? `${author}: ${oneLine(messageTitle(last))}` : 'Nothing said yet',
         at: lastAt(room),
         unread: unreadCount(room) > 0,
       };

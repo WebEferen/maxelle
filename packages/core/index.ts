@@ -38,6 +38,7 @@ export * from './diff.js';
 export * from './work.js';
 export * from './audit.js';
 export * from './mentions.js';
+export * from './one-line.js';
 export * from './chat-mentions.js';
 export * from './recall.js';
 export * from './control.js';

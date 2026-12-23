@@ -198,14 +198,52 @@
   inset: auto auto 0 calc(100% + 4px);
 }
 .mention {
-  border-radius: 4px;
-  background: #ffffff17;
+  padding: 1px 6px 2px;
+  border-radius: 7px;
+  background: #ffffff1c;
   color: #fff;
   font-weight: 700;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* Badges under the text of a field. They must not move a letter, so nothing here takes up room. */
+.field-marks {
+  position: absolute;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-style: solid;
+  border-color: transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.field-marks > span {
+  margin-inline: -3px;
+  padding: 1px 3px 2px;
+  border-radius: 6px;
+  background: #ffffff24;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+@media (forced-colors: active) {
+  .field-marks > span {
+    outline: 1px solid;
+  }
+}
+.composer textarea,
+.hash-field textarea {
+  position: relative;
+}
+.hash-field .field-marks {
+  border-radius: var(--jx-radius);
+  background: var(--jx-field-fill);
+}
+.hash-field .jx-field > .field-marks + textarea {
+  background: transparent;
 }
 .chat-mention {
   border: 0;
-  padding: 0;
   font: inherit;
   font-weight: 700;
   cursor: pointer;

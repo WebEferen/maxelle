@@ -99,6 +99,7 @@ import { openingSplash } from './splash.js';
 import { createMindArt } from './mind-art.js';
 import { applyMindRequest } from './mind-requests.js';
 import { createMentions, type Choice } from './mentions.js';
+import { createMentionField } from './mention-field.js';
 import { replierFor } from './views/chat-cards.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
@@ -434,9 +435,16 @@ const announce = (text: string) => {
 const slash = createSlash((): void => mentions.refresh(), hasCloudComputer);
 /** Chats picked from the "#" list, by where they were being written. */
 const picks = new Map<string, core.ChatMention[]>();
+const pickBox = ({ form }: HTMLTextAreaElement) =>
+  form?.id === 'automation-form' ? 'automation' : boxOf(form?.id);
+const badges = createMentionField((field) => {
+  const box = pickBox(field);
+  const names = /^(?:text|instruction)$/.test(field.name) && picks.get(box);
+  return names && !core.meetingOfRoom(store.current, box) ? names.map(({ title }) => title) : [];
+});
 function chatSuggestions(field: HTMLTextAreaElement, query: string): Choice[] {
   const form = field.form?.id;
-  const box = form === 'automation-form' ? 'automation' : boxOf(form);
+  const box = pickBox(field);
   const here = form === 'chat-compose' ? ui.roomId : '';
   if (here && core.meetingOfRoom(store.current, here)) return [];
   // A picked title followed by more words is the message going on.
@@ -1292,6 +1300,8 @@ function modal(title: string, body: string) {
     body +
     '<p class="form-error" id="dialog-error" role="alert" hidden></p>';
   if (!dialog.open) dialog.showModal();
+  const named = dialogBody.querySelector<HTMLTextAreaElement>('.hash-field textarea');
+  if (named) badges.draw(named);
   (
     dialogBody.querySelector<HTMLElement>('input:not([type=checkbox]),textarea,select') ??
     dialogBody.querySelector<HTMLElement>(':not(.dialog-head) button:not(:disabled)') ??
@@ -1553,6 +1563,7 @@ function fitComposer(form: HTMLFormElement) {
   if (thread) follow.read(thread);
   field.style.height = 'auto';
   field.style.height = field.scrollHeight + 'px';
+  badges.draw(field);
   if (thread) follow.settle(thread);
   send.disabled =
     form.hasAttribute('data-busy') || (!field.value.trim() && !form.querySelector('.tray-file'));
@@ -2888,7 +2899,7 @@ function sourceTask(id: string) {
   if (found) recordEditor('task', found.id);
   else
     recordEditor('task', '', {
-      title: core.messageTitle(message).replace(/\s+/g, ' ').slice(0, 240),
+      title: core.oneLine(core.messageTitle(message)).slice(0, 240),
       source: { roomId: room.id, messageId: id },
       agentId: message.agentId || ui.speaker,
     });
@@ -3580,8 +3591,10 @@ document.addEventListener('input', (ev) => {
     return modelPanel.typed(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);
-  if (input.form?.id === 'automation-form' && input instanceof HTMLTextAreaElement)
+  if (input.form?.id === 'automation-form' && input instanceof HTMLTextAreaElement) {
+    badges.draw(input);
     return mentions.update(input);
+  }
   if (input.name !== 'text') return;
   if (input.form?.id === 'home-compose') homeDraft = input.value;
   if (input.form?.id === 'chat-compose') ui.drafts.set(ui.roomId, input.value);
@@ -3821,6 +3834,7 @@ async function init() {
   await store.load();
   installControls(document);
   mentions.install(document);
+  badges.install(document);
   installThreadDrag({
     expand: (groupId) => {
       collapsedGroups.delete(groupId);
