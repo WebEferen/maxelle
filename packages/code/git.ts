@@ -25,7 +25,8 @@ export function git(
   args: string[],
   { cwd, own = false }: { cwd: string; own?: boolean },
 ): Promise<string> {
-  const program = findProgram('git', cwd);
+  // This one runs without a sandbox, so never a program from the project.
+  const program = findProgram('git', cwd, searchFolders());
   if (!program) return Promise.reject(new Error('git was not found.'));
   const env: Record<string, string> = {
     PATH: searchFolders().join(process.platform === 'win32' ? ';' : ':'),

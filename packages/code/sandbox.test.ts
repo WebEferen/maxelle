@@ -21,8 +21,16 @@ test('the sandbox holds', { skip: !sandboxed() && 'macOS only' }, async (t) => {
   ].map((name) => join(base, name));
   for (const folder of [copy, temp, join(temp, 'home'), join(project, '.git'), data, other])
     await mkdir(folder, { recursive: true });
-  await mkdir(join(home, '.ssh'), { recursive: true });
-  for (const path of [join(home, '.ssh', 'id'), join(data, 'token'), join(project, '.env')])
+  const hidden = [
+    '.ssh/id',
+    'keys/recall.txt',
+    '.stripe/config.toml',
+    '.cargo/credentials.toml',
+  ].map((name) => join(home, name));
+  const tool = join(home, '.cargo', 'bin', 'tool');
+  for (const path of [...hidden, tool]) await mkdir(join(path, '..'), { recursive: true });
+  await writeFile(tool, 'tool');
+  for (const path of [...hidden, join(data, 'token'), join(project, '.env')])
     await writeFile(path, 'secret');
   await writeFile(join(project, '.git', 'config'), 'config');
   const walls = profile({ copy, temp, project, data, home, network: false });
@@ -45,7 +53,8 @@ test('the sandbox holds', { skip: !sandboxed() && 'macOS only' }, async (t) => {
   assert.match((await run(write(join(other, 'made')))).out, /EPERM/);
   assert.match((await run(write(join(project, 'made')))).out, /EPERM/);
   assert.match((await run(write(join(project, '.git', 'config')))).out, /EPERM/);
-  for (const path of [join(home, '.ssh', 'id'), join(data, 'token'), join(project, '.env')])
+  assert.equal((await run(read(tool))).out, 'tool');
+  for (const path of [...hidden, join(data, 'token'), join(project, '.env')])
     assert.match((await run(read(path))).out, /EPERM/, path);
   assert.equal((await run(read(join(project, '.git', 'config')))).out, 'config');
 

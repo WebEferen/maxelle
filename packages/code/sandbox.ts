@@ -16,57 +16,46 @@ const real = (path: string): string => {
   }
 };
 
-/** In the home folder: keys, tokens, shell settings that export them, other apps and documents. */
-const personal = [
-  '.ssh',
-  '.aws',
-  '.gnupg',
-  '.config',
-  '.azure',
-  '.kube',
-  '.docker',
-  '.netrc',
-  '.npmrc',
-  '.yarnrc',
-  '.yarnrc.yml',
-  '.pypirc',
-  '.gem/credentials',
-  '.cargo/credentials',
-  '.cargo/credentials.toml',
-  '.gitconfig',
-  '.git-credentials',
-  '.maxelle',
-  '.claude',
-  '.claude.json',
-  '.codex',
-  '.zshrc',
-  '.zshenv',
-  '.zprofile',
-  '.zsh_history',
-  '.zsh_sessions',
-  '.bashrc',
-  '.bash_profile',
-  '.bash_history',
-  '.profile',
-  'Library/Application Support',
-  'Library/Keychains',
-  'Library/Containers',
-  'Library/Group Containers',
-  'Library/Cookies',
-  'Library/Safari',
-  'Library/Mail',
-  'Library/Messages',
-  'Library/Calendars',
-  'Library/Preferences',
-  'Library/Mobile Documents',
-  'Library/CloudStorage',
-  'Documents',
-  'Desktop',
-  'Downloads',
-  'Pictures',
-  'Movies',
-  'Music',
+/** The home folder is closed. Installed tools in it stay readable, so commands can run. */
+const toolFolders = [
+  '.nvm/versions',
+  '.nvm/alias',
+  '.volta',
+  '.fnm',
+  '.asdf',
+  '.nodenv',
+  '.bun/bin',
+  '.bun/install',
+  '.deno/bin',
+  '.cargo',
+  '.rustup',
+  '.rbenv',
+  '.rvm',
+  '.pyenv',
+  '.goenv',
+  'go/bin',
+  'go/pkg',
+  'go/src',
+  '.sdkman/candidates',
+  '.dotnet',
+  '.pub-cache/hosted',
+  '.gradle/wrapper',
+  '.gradle/caches',
+  '.m2/repository',
+  '.pnpm-store',
+  '.local/bin',
+  '.local/share/mise/installs',
+  '.local/share/fnm',
+  '.local/share/uv',
+  '.local/share/pnpm',
+  'Library/pnpm',
+  'Library/Python',
+  'Library/Java',
+  'Library/Developer/Toolchains',
+  'Library/Caches/ms-playwright',
 ];
+/** Among those tools, where they keep what lets them publish. */
+const toolSecrets = ['.cargo/credentials', '.cargo/credentials.toml'];
 /** Loopback services that would be a way around the closed network: this app and a local model. */
 const closedPorts = [47831, 11434];
 
@@ -88,12 +77,14 @@ export function profile({ copy, temp, project, data, network, home = homedir() }
   const at = (path: string) => `(subpath ${JSON.stringify(real(path))})`;
   const exact = (path: string) => `(literal ${JSON.stringify(path)})`;
   const hidden = [
-    ...personal.map((name) => join(home, name)),
+    home,
     data,
     project,
     '/private/tmp',
     '/private/var/folders',
     '/Library/Keychains',
+    '/Volumes',
+    '/Users/Shared',
   ];
   return [
     '(version 1)',
@@ -102,6 +93,8 @@ export function profile({ copy, temp, project, data, network, home = homedir() }
     `(deny file-read* ${hidden.map(at).join(' ')})`,
     // Programs look up the folders above the ones they may read.
     '(allow file-read-metadata)',
+    `(allow file-read* ${toolFolders.map((name) => at(join(home, name))).join(' ')})`,
+    `(deny file-read* ${toolSecrets.map((name) => at(join(home, name))).join(' ')})`,
     `(allow file-read* ${at(copy)} ${at(temp)} ${at(join(project, '.git'))})`,
     `(allow file-write* ${at(copy)} ${at(temp)} ${exact('/dev/null')} ${exact('/dev/tty')} ${exact('/dev/dtracehelper')})`,
     `(deny file-write* ${at(join(copy, '.git'))} ${exact(join(real(copy), '.git'))})`,
@@ -174,7 +167,11 @@ export function cleanEnvironment(
   return result;
 }
 
-export function findProgram(program: string, copy: string): string | undefined {
+export function findProgram(
+  program: string,
+  copy: string,
+  folders = commandFolders(copy),
+): string | undefined {
   const usable = (path: string) => {
     try {
       accessSync(path, constants.X_OK);
@@ -188,7 +185,7 @@ export function findProgram(program: string, copy: string): string | undefined {
     return usable(path) ? path : undefined;
   }
   const names = process.platform === 'win32' ? [program + '.exe', program] : [program];
-  for (const folder of commandFolders(copy))
+  for (const folder of folders)
     for (const name of names) if (usable(join(folder, name))) return join(folder, name);
   return undefined;
 }

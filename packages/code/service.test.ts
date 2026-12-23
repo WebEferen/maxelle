@@ -177,6 +177,21 @@ test('rounds and time are limited, and stopping works at once', async (t) => {
   assert.equal((await settle(other.code, held.task)).state, 'stopped');
 });
 
+test('a stop while the copy is being made is not lost', async (t) => {
+  const root = await repository(t, project);
+  const fake = scripted(async () => {});
+  const { code } = await open(t, fake.reply);
+  const { project: id } = await act<{ project: string }>(code, 'add', { path: root });
+  const started = act<{ task: string }>(code, 'start', { project: id, goal: 'x', ...model });
+  const [{ id: task }] = (await act<CodeState>(code, 'state')).projects[0].tasks;
+  await act(code, 'stop', { task });
+  await started;
+  assert.equal((await view(code, task)).state, 'stopped');
+  assert.equal(fake.prompts.length, 0);
+  await act(code, 'remove-task', { task });
+  assert.equal(git(root, 'worktree', 'list').trim().split('\n').length, 1);
+});
+
 test('a task goes on after the app was closed', async (t) => {
   const root = await repository(t, project);
   let written!: () => void;
@@ -191,6 +206,7 @@ test('a task goes on after the app was closed', async (t) => {
   const before = await open(t, first);
   const { task } = await start(before.code, root);
   await wrote;
+  await assert.rejects(act(before.code, 'accept', { task }), /Stop the task first/);
   await before.code.close();
   const fake = scripted(async (call) => {
     assert.match(await call('read_file', { path: 'half.txt' }), /half/);

@@ -151,8 +151,25 @@ export async function createCopy(
   name: string,
 ): Promise<{ copy: Copy; notes: string[] }> {
   const root = await realpath(project);
-  await mkdir(join(taskDir, 'base'), { recursive: true, mode: 0o700 });
   const dir = join(await realpath(taskDir), name);
+  try {
+    return await fill(root, taskDir, dir);
+  } catch (error) {
+    await dropWorktree(root, dir);
+    throw error;
+  }
+}
+
+async function dropWorktree(project: string, dir: string): Promise<void> {
+  await git(['worktree', 'remove', '--force', dir], { cwd: project }).catch(() => {});
+}
+
+async function fill(
+  root: string,
+  taskDir: string,
+  dir: string,
+): Promise<{ copy: Copy; notes: string[] }> {
+  await mkdir(join(taskDir, 'base'), { recursive: true, mode: 0o700 });
   const repo = await isRepository(root);
   const files = repo
     ? listed(
@@ -390,6 +407,7 @@ export class Copy {
     return { text: text.slice(0, 200_000), binary };
   }
 
+  /** Checked after copying, because a running program could have swapped the file meanwhile. */
   async #write(full: string, from: string, entry: Entry): Promise<void> {
     const staged = join(dirname(full), `.maxelle-${randomUUID()}`);
     const mode = await lstat(full).then(
@@ -398,6 +416,8 @@ export class Copy {
     );
     try {
       await copyFile(from, staged);
+      if (hashOf(await readFile(staged)) !== entry.hash)
+        throw new Refused('A file changed while it was being accepted. Look at it again.');
       await chmod(staged, entry.exec ? mode | 0o100 : mode & ~0o111);
       await rename(staged, full);
     } finally {
@@ -483,9 +503,6 @@ export class Copy {
 
   /** The copy goes with the task. The person's folder keeps what they accepted. */
   async remove(): Promise<void> {
-    if (this.#manifest.repo)
-      await git(['worktree', 'remove', '--force', this.dir], {
-        cwd: this.#manifest.project,
-      }).catch(() => {});
+    if (this.#manifest.repo) await dropWorktree(this.#manifest.project, this.dir);
   }
 }

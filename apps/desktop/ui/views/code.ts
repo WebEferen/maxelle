@@ -218,6 +218,7 @@ function diffView(diff: CodeDiff | undefined, path: string): string {
 
 export function changesBox(task: CodeTask, open: string, diff: CodeDiff | undefined): string {
   const pending = task.changes.filter((change) => change.state !== 'accepted');
+  const busy = task.state === 'running' || task.state === 'waiting';
   const one = (change: CodeChange) => {
     const shown = change.path === open;
     const { path, state } = change;
@@ -237,8 +238,8 @@ export function changesBox(task: CodeTask, open: string, diff: CodeDiff | undefi
       shown
         ? `${state === 'conflict' ? '<p class="code-conflict">You changed this file since the copy was made, so accepting leaves yours as it is.</p>' : ''}${diffView(diff, path)}<div class="code-file-actions">${
             change.kind === 'deleted' ? '' : act('code-file', 'Whole file', 'ghost')
-          }${change.canUndo ? act('code-undo', 'Undo', 'secondary') : ''}${
-            state === 'accepted'
+          }${change.canUndo && !busy ? act('code-undo', 'Undo', 'secondary') : ''}${
+            state === 'accepted' || busy
               ? ''
               : act('code-discard', 'Discard', 'ghost') +
                 (state === 'conflict' ? '' : act('code-accept', 'Accept', 'primary'))
@@ -248,7 +249,12 @@ export function changesBox(task: CodeTask, open: string, diff: CodeDiff | undefi
   };
   return `<header><h2 id="code-changes-h">Changes</h2>${
     pending.length
-      ? `<span class="code-count">${pending.length} waiting</span>${btn('code-discard-all', 'Discard all', { variant: 'ghost' })}${btn('code-accept', 'Accept all', { variant: 'primary' })}`
+      ? `<span class="code-count">${pending.length} waiting</span>${
+          busy
+            ? ''
+            : btn('code-discard-all', 'Discard all', { variant: 'ghost' }) +
+              btn('code-accept', 'Accept all', { variant: 'primary' })
+        }`
       : ''
   }</header>${
     task.changes.length

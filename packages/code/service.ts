@@ -816,18 +816,24 @@ export function createCode({
         createdAt: now,
         updatedAt: now,
       };
-      // Taken before the slow copy, so a second start does not slip in.
+      // Taken before the slow copy, so a second start does not slip in and a stop is not lost.
       tasks.push(task);
-      runs.set(id, {
+      const copying = mkdir(taskDir(id), { recursive: true, mode: 0o700 }).then(() =>
+        createCopy(project.path, taskDir(id), `maxelle-${id.slice(0, 8)}`),
+      );
+      const setup: Run = {
         abort: new AbortController(),
         left: 0,
         since: 0,
         claimed: '',
-        done: Promise.resolve(),
-      });
+        done: copying.then(
+          () => {},
+          () => {},
+        ),
+      };
+      runs.set(id, setup);
       try {
-        await mkdir(taskDir(id), { recursive: true, mode: 0o700 });
-        const made = await createCopy(project.path, taskDir(id), `maxelle-${id.slice(0, 8)}`);
+        const made = await copying;
         task.notes = made.notes;
         copies.set(id, Promise.resolve(made.copy));
       } catch (error) {
@@ -837,7 +843,10 @@ export function createCode({
         if (error instanceof Refused) throw error;
         throw new ApiError(500, 'The copy of the project could not be made.');
       }
-      begin(task, model);
+      if (setup.abort.signal.aborted) {
+        runs.delete(id);
+        save();
+      } else begin(task, model);
       return { task: id };
     },
     task: (body) => view(taskOf(field(body, 'task', 64))),
@@ -934,6 +943,8 @@ export function createCode({
   ): Promise<object> {
     const task = taskOf(field(body, 'task', 64));
     const path = field(body, 'path', 1024, false);
+    // What the person read has to be what they accept.
+    if (runs.has(task.id)) throw new ApiError(409, 'Stop the task first, or wait for it.');
     return alone(task.id, async (copy) => {
       const paths = path
         ? [path]
