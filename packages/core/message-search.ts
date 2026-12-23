@@ -70,7 +70,10 @@ function wordsOf(folded: string): string[] {
 const runs = new Map<string, string>();
 const foldedRun = (run: string) => {
   let folded = runs.get(run);
-  if (folded === undefined) runs.set(run, (folded = fold(run)));
+  if (folded === undefined) {
+    if (runs.size > 5000) runs.clear();
+    runs.set(run, (folded = fold(run)));
+  }
   return folded;
 };
 const quickFold = (text: string) => text.toLowerCase().replace(/[^\0-\x7f]+/g, foldedRun);
