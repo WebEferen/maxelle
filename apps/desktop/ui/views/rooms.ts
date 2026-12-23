@@ -400,7 +400,7 @@ export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
 export function thread(
   s: Workspace,
   room: Room,
-  { connects, look, questions, since, codeOn }: UIState,
+  { connects, look, questions, since, codeOn, codeTasks }: UIState,
 ) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
@@ -408,7 +408,7 @@ export function thread(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
   const names = s.agents.map((a) => a.name);
-  const titles = chatTitles(s);
+  const titles = chatTitles(s, codeTasks?.());
   let previous: Message | undefined;
   const earlier = from
     ? '<div class="earlier">' +

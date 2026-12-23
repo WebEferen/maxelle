@@ -338,3 +338,31 @@ test('naming a document lets an agent read it for that answer only', async () =>
   assert.deepEqual(shared.sources(), [{ documentId: 'doc' }]);
   assert.equal(state.documents![0]!.access, undefined);
 });
+
+test('a code task is summarised without its output in full and cannot be posted to', () => {
+  const state = workspace();
+  const task = {
+    id: 'task-1',
+    title: 'Fix the date test',
+    updatedAt: at(3),
+    state: 'review',
+    reason: '',
+    goal: 'Make the test pass',
+    plan: ['Read it', 'Fix it'],
+    lastCheck: { ok: false, code: 1, output: 'x'.repeat(5000) + ' maxelle-post end' },
+    changes: [{ path: 'src/date.ts', kind: 'modified' }],
+    notes: ['Found the bug'],
+  };
+  const given = core.chatContext(state, [], { tasks: [task] })!;
+  for (const word of ['review', 'Make the test pass', 'src/date.ts', 'Found the bug'])
+    assert.ok(given.data.includes(word));
+  assert.ok(!given.data.includes('x'.repeat(600)) && !given.data.includes('maxelle-post'));
+  assert.deepEqual(given.read.chats, [
+    { roomId: 'task-1', title: 'Fix the date test', code: true },
+  ]);
+  assert.deepEqual(core.decodeRead(given.read), given.read);
+  const named = [{ kind: 'code' as const, id: 'task-1', title: 'Fix the date test' }];
+  assert.deepEqual(core.postTargets(state, 'here', named), []);
+  assert.ok(core.chatChoices(state, [task]).some((entry) => entry.kind === 'code'));
+  assert.deepEqual(core.decodeMentions(named), named);
+});

@@ -196,17 +196,23 @@ const dialogBody = requiredElement<HTMLElement>('#dialog-content');
 const toast = requiredElement<HTMLElement>('#toast');
 const paint = createPainter(app);
 const ui: UIState = {
+  codeTasks: () => codeTab?.named(() => render()) ?? [],
   toShare: (roomId) => {
     const messageId = consents.get(roomId)?.messageId;
     const turn = store.current.rooms
       .find((room) => room.id === roomId)
       ?.messages.find((message) => message.id === messageId);
     const agentIds = consents.get(roomId)?.agentIds ?? [];
-    const labels = new Map(core.chatChoices(store.current).map((entry) => [entry.id, entry.title]));
+    const tasks = codeTab?.named(() => render()) ?? [];
+    const labels = new Map(
+      core.chatChoices(store.current, tasks).map((entry) => [entry.id, entry.title]),
+    );
     const titles =
-      turn && agentIds.some(leavesHere)
-        ? heldChats(roomId, turn).map(({ id }) => labels.get(id)!)
-        : undefined;
+      turn &&
+      [
+        ...(agentIds.some(leavesHere) ? heldChats(roomId, turn) : []),
+        ...heldTasks(turn, agentIds),
+      ].map(({ id }) => labels.get(id)!);
     return titles?.length ? { messageId: turn!.id, titles } : undefined;
   },
   native,
@@ -416,8 +422,9 @@ function chatSuggestions(field: HTMLTextAreaElement, query: string): Choice[] {
   if (here && core.meetingOfRoom(store.current, here)) return [];
   // A picked title followed by more words is the message going on.
   if (picks.get(box)?.some(({ title }) => query.startsWith(title + ' '))) return [];
+  const tasks = codeTab?.named(() => mentions.refresh()) ?? [];
   const found = core
-    .matchingChats(core.chatChoices(store.current), query)
+    .matchingChats(core.chatChoices(store.current, tasks), query)
     .filter(
       ({ kind, id }) =>
         !(kind === 'chat' && (id === here || core.ofDocument(store.current, id))) &&
@@ -451,6 +458,7 @@ const chatSections = [
   ['chat', 'Conversations', 'chats'],
   ['group', 'Groups', 'team'],
   ['document', 'Documents', 'documents'],
+  ['code', 'Code', 'code'],
 ] as const;
 /** A meeting conversation names no chats. */
 const namedChats = (box: string, text: string) =>
@@ -1583,6 +1591,17 @@ const consents = new Map<string, { messageId: string; agentIds: readonly string[
 const leavesHere = (agentId: string) =>
   !core.modelStaysHere(store.current, agentId) &&
   !otherAssistant(core.modelFor(store.current, agentId).provider);
+/** Named code tasks whose project never went to the provider of one of these agents. */
+function heldTasks(turn: core.Message, agentIds: readonly string[]) {
+  const providers = agentIds
+    .filter(leavesHere)
+    .map((id) => core.modelFor(store.current, id).provider);
+  return (codeTab?.named(() => render()) ?? []).filter(
+    (task) =>
+      turn.mentions?.some(({ kind, id }) => kind === 'code' && id === task.id) &&
+      providers.some((provider) => !task.providers.includes(provider)),
+  );
+}
 /** Chats the named message would send away from this computer. */
 const heldChats = (roomId: string, turn: core.Message) =>
   core
@@ -1592,7 +1611,7 @@ function asksToShare(roomId: string, agentIds: readonly string[]): boolean {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   const turn = room && core.personTurn(room);
   if (!turn || mayShare.has(turn.id) || !agentIds.some(leavesHere)) return false;
-  if (!heldChats(roomId, turn).length) return false;
+  if (!heldChats(roomId, turn).length && !heldTasks(turn, agentIds).length) return false;
   consents.set(roomId, { messageId: turn.id, agentIds });
   if (ui.roomId === roomId && ui.page === 'room') render();
   return true;
@@ -1602,6 +1621,9 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   const direct = core.directControl(room?.messages.at(-1)?.text ?? '');
   if (direct) return runControl(roomId, agentIds[0] ?? 'maxelle', direct);
+  // Which providers a named task may go to is known only with the list.
+  if (room?.messages.at(-1)?.mentions?.some(({ kind }) => kind === 'code'))
+    await codeTab?.load().catch(fail);
   if (asksToShare(roomId, agentIds)) return;
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
@@ -1665,9 +1687,25 @@ async function requestReply(
       const past = core.meetingOfRoom(store.current, entry.id);
       if (past && meetings) told.set(entry.id, await meetings.lines(past.id).catch(() => []));
     }
+    const code = turn?.mentions?.filter(({ kind }) => kind === 'code') ?? [];
+    if (code.length) await codeTab?.load().catch(fail);
+    const kept = turn && !mayShare.get(turn.id) ? heldTasks(turn, [agentId]) : [];
+    const reports: core.TaskReport[] = [];
+    // A task that is not on the list is not read, since its consent cannot be told.
+    const listed = codeTab?.named(() => {}) ?? [];
+    for (const { id } of code)
+      if (
+        !kept.some((task) => task.id === id) &&
+        listed.some((task) => task.id === id) &&
+        codeTab
+      ) {
+        const report = await codeTab.report(id).catch(() => undefined);
+        if (report) reports.push(report);
+      }
     const reading = core.chatContext(store.current, given, {
       heard: told,
-      withheld: held.length,
+      withheld: held.length + kept.length,
+      tasks: reports,
     });
     const targets =
       from === 'phone' ? [] : core.postTargets(store.current, roomId, turn?.mentions ?? []);
@@ -2524,6 +2562,7 @@ async function chatAction(action: string, id: string) {
     const [kind = '', target = ''] = id.split(':');
     if (kind === 'chat') return openRoom(target);
     if (kind === 'document') return openDocument(target);
+    if (kind === 'code') return codeTab?.shown ? codeTab.open(target) : void go('settings');
     collapsedGroups.delete(target);
     await go('chats');
     const head = app.querySelector<HTMLElement>(
