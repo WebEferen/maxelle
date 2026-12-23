@@ -232,7 +232,7 @@ export function AboutStep({
   return (
     <Step
       art={<PixelPortrait size={140} />}
-      title="What are you working on?"
+      title="What do you do?"
       lead="Your team reads this, so it can help with what matters to you."
       actions={
         <>
@@ -287,7 +287,7 @@ export function WhereStep({ onDone }: { onDone: () => void }) {
   return (
     <Step
       art={tall ? <DotArt drawing="orb" /> : null}
-      title="Where should your agents work?"
+      title="Where agents work"
       actions={
         <Button
           label="Continue"
