@@ -20,6 +20,7 @@ const SYNC: &str = "/v1/account/sync";
 const CODE: &str = "/v1/code/";
 const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
+const HIDDEN: &str = "/v1/hidden/";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -295,6 +296,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("POST", ["", "v1", "integrations", "find" | "access" | "program"]) => Some(Method::POST),
         ("POST", ["", "v1", "models", "reply" | "list"]) => Some(Method::POST),
         ("POST", ["", "v1", "files"]) => Some(Method::POST),
+        ("GET", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::GET),
+        ("POST", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::POST),
+        ("DELETE", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::DELETE),
         ("POST", ["", "v1", "voice", "wake" | "say"]) => Some(Method::POST),
         ("GET", ["", "v1", "files", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "files", id, "look"]) if valid_id(id) => Some(Method::GET),
@@ -371,6 +375,23 @@ fn validate_model_request(body: &Value) -> Result<&str, String> {
         return Err("Invalid message fields.".into());
     }
     Ok(provider)
+}
+
+/// The table of one hidden copy and nothing beside it.
+fn validate_hidden_request(body: &Value) -> Result<(), String> {
+    let fields = body.as_object().ok_or("Expected a table.")?;
+    let entry = |value: &Value| {
+        value.as_object().is_some_and(|entry| {
+            entry.len() == 2
+                && ["replacement", "value"]
+                    .iter()
+                    .all(|key| entry.get(*key).is_some_and(Value::is_string))
+        })
+    };
+    match fields.get("table").and_then(Value::as_array) {
+        Some(table) if fields.len() == 1 && table.iter().all(entry) => Ok(()),
+        _ => Err("The table request contains unsupported fields.".into()),
+    }
 }
 
 async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, String> {
@@ -495,6 +516,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(CODE) {
         return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
+    }
+    if path.starts_with(HIDDEN) && method == Method::POST {
+        validate_hidden_request(body.as_ref().ok_or("Expected a table.")?)?;
     }
     let model_key = if is_model_route(&path) {
         let request = body.as_mut().ok_or("Expected a model request.")?;
@@ -666,6 +690,35 @@ mod tests {
         let mut nested = valid;
         nested["messages"][0]["apiKey"] = Value::String("extra".into());
         assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn a_table_of_hidden_values_carries_only_its_pairs() {
+        for method in ["GET", "POST", "DELETE"] {
+            assert!(route(method, "/v1/hidden/a-1").is_some(), "{method}");
+        }
+        for path in [
+            "/v1/hidden",
+            "/v1/hidden/",
+            "/v1/hidden/../a",
+            "/v1/hidden/a/b",
+        ] {
+            assert!(route("GET", path).is_none(), "{path}");
+        }
+        assert!(route("PUT", "/v1/hidden/a-1").is_none());
+        let valid = serde_json::json!({"table":[{"replacement":"PESEL 1","value":"44051401359"}]});
+        assert!(validate_hidden_request(&valid).is_ok());
+        assert!(validate_hidden_request(&serde_json::json!({"table":[]})).is_ok());
+        for request in [
+            serde_json::json!({}),
+            serde_json::json!({"table":{}}),
+            serde_json::json!({"table":[],"apiKey":"renderer-supplied"}),
+            serde_json::json!({"table":[{"replacement":"PESEL 1"}]}),
+            serde_json::json!({"table":[{"replacement":"PESEL 1","value":1}]}),
+            serde_json::json!({"table":[{"replacement":"a","value":"b","url":"c"}]}),
+        ] {
+            assert!(validate_hidden_request(&request).is_err(), "{request}");
+        }
     }
 
     #[test]

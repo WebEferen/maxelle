@@ -170,6 +170,24 @@ function asObject(raw: Buffer): JsonObject {
   if (!isObject(value)) throw new ApiError(400, 'Expected a JSON object.');
   return value;
 }
+/** Which real value each replacement of one document stands for. */
+function hiddenTable(value: unknown): string {
+  const text = (entry: unknown, most: number) =>
+    typeof entry === 'string' && entry.length > 0 && entry.length <= most;
+  if (
+    !Array.isArray(value) ||
+    value.length > 5000 ||
+    !value.every(
+      (entry) =>
+        isObject(entry) &&
+        Object.keys(entry).length === 2 &&
+        text(entry.replacement, 40) &&
+        text(entry.value, 500),
+    )
+  )
+    throw new ApiError(400, 'Invalid table of hidden values.');
+  return JSON.stringify(value);
+}
 async function modelResult(work: () => Promise<unknown>): Promise<JsonObject> {
   let result: unknown;
   try {
@@ -564,6 +582,24 @@ export async function startServer({
         if (path === '/v1/integrations/access' && req.method === 'POST') {
           const { url } = asObject(await readBody(req, 4096));
           return send(res, 200, { access: await accessOf(String(url ?? '')) });
+        }
+        // Sealed like the other secrets, and never part of the workspace.
+        const hidden = /^\/v1\/hidden\/([a-z0-9][a-z0-9_-]{0,62})$/.exec(path)?.[1];
+        if (hidden) {
+          const key = `hidden:${hidden}`;
+          if (req.method === 'GET') {
+            const saved = store.vault.get(key, 'maxelle:hidden');
+            return send(res, 200, {
+              table: saved ? (JSON.parse(saved) as unknown) : null,
+              durable: vaultKey?.length === 32,
+            });
+          }
+          if (req.method === 'DELETE') store.vault.delete(key);
+          else if (req.method === 'POST') {
+            const { table } = asObject(await readBody(req, 524288));
+            store.vault.set(key, 'maxelle:hidden', hiddenTable(table));
+          } else throw new ApiError(405, 'Unsupported method.');
+          return send(res, 200, { ok: true, durable: vaultKey?.length === 32 });
         }
         const route =
           /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|act|sign-in))?$/.exec(

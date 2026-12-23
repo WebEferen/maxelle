@@ -438,3 +438,36 @@ test('SDK 1.x exchanges initialize, notifications/initialized, tools/list and to
     'tools/call',
   ]);
 });
+
+test('the table of a hidden copy is sealed on disk, checked, and goes when deleted', async (t) => {
+  const app = await fixture(t, { vaultKey: Buffer.alloc(32, 7) });
+  const table = [{ replacement: 'PESEL 1', value: '44051401359' }];
+  assert.equal((await app.request('GET', '/v1/hidden/a-1')).data.table, null);
+  assert.equal((await app.request('POST', '/v1/hidden/a-1', { table })).status, 200);
+  await app.restart();
+  assert.deepEqual((await app.request('GET', '/v1/hidden/a-1')).data, { table, durable: true });
+  for (const name of await readdir(app.dir))
+    assert.ok(!(await readFile(join(app.dir, name))).includes('44051401359'), name);
+  for (const bad of [{}, { table: [{ replacement: 'a', value: 'b', extra: 'c' }] }])
+    assert.equal((await app.request('POST', '/v1/hidden/a-1', bad)).status, 400);
+  const foreign = await app.request('GET', '/v1/hidden/a-1', undefined, {
+    Authorization: 'Bearer wrong',
+  });
+  assert.equal(foreign.status, 401);
+  await app.request('DELETE', '/v1/hidden/a-1');
+  assert.equal((await app.request('GET', '/v1/hidden/a-1')).data.table, null);
+});
+
+test('a table sealed with another key reads as missing and is left where it is', async (t) => {
+  const app = await fixture(t, { vaultKey: Buffer.alloc(32, 7) });
+  const table = [{ replacement: 'E-mail 1', value: 'jan@example.com' }];
+  await app.request('POST', '/v1/hidden/a-1', { table });
+  await app.restart();
+  const other = await startServer({ dataDir: app.dir, port: 0, vaultKey: Buffer.alloc(32, 8) });
+  const response = await fetch(`http://127.0.0.1:${other.address.port}/v1/hidden/a-1`, {
+    headers: { Authorization: `Bearer ${app.token}` },
+  });
+  assert.equal(object(await response.json()).table, null);
+  await other.close();
+  assert.deepEqual((await app.request('GET', '/v1/hidden/a-1')).data.table, table);
+});
