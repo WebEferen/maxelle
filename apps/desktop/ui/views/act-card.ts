@@ -1,4 +1,5 @@
 import type { ActOffer, EventOffer, MailOffer, Message } from '@maxelle/core';
+import { renderMarkdown } from '../markdown.js';
 import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 
@@ -39,11 +40,36 @@ function answers(id: string, offer: ActOffer): string {
   );
 }
 
+/** What a service asks before it does something. Its words and its answers, not ours. */
+export interface ServiceQuestion {
+  id: string;
+  title: string;
+  text: string;
+  choices: { value: string; label: string }[];
+}
+export function questionFrom(answer: unknown): ServiceQuestion | undefined {
+  const { question } = (answer ?? {}) as { question?: Partial<ServiceQuestion> };
+  if (typeof question?.id !== 'string' || !Array.isArray(question.choices)) return undefined;
+  const { id, title = '', text = '', choices } = question;
+  return { id, title, text, choices };
+}
+function asking(id: string, offer: ActOffer, question: ServiceQuestion): string {
+  const refusing = question.choices.findIndex(({ value }) => value.startsWith('DENY'));
+  const answer = (index: number, className: string) =>
+    btn('act-answer-' + index, question.choices[index].label, { id, className });
+  const allowing = question.choices.map((_, index) => index).filter((at) => at !== refusing);
+  return `<div class="act-asks" role="group" aria-label="${e(offer.serviceName)} asks you"><p>${e(question.title || offer.serviceName + ' asks you to confirm.')}</p><div class="act-question" tabindex="0" role="region" aria-label="What ${e(offer.serviceName)} will do">${renderMarkdown(question.text, 'act-' + id)}</div></div>
+    <div class="plan-foot act-choices">${refusing < 0 ? '' : answer(refusing, 'text-button')}${allowing.map((at, order) => answer(at, order ? '' : 'primary')).join('')}</div>`;
+}
+
 /** A mail or an event an agent prepared, whole, with the people who get it. */
-export function actCard({ act, id }: Message): string {
+export function actCard({ act, id }: Message, question?: ServiceQuestion): string {
   if (!act) return '';
   const { offer, state, verb } = act;
   if (state === 'declined') return '<p class="recall-done">You decided not to use this.</p>';
+  const label = offer.kind === 'mail' ? 'Prepared mail' : 'Prepared event';
+  if (question && state === 'asked')
+    return `<section class="plan-card act-card" data-state="proposed" aria-label="${label}">${head(offer)}${asking(id, offer, question)}</section>`;
   const open = act.url ? btn('act-open', 'Open', { id }) : '';
   const problem =
     state === 'failed'
@@ -58,5 +84,5 @@ export function actCard({ act, id }: Message): string {
       `<span role="status">${verb === 'mail-send' ? 'Sent' : verb === 'event' ? 'Added' : 'Saved as a draft'}</span>${open}`,
     failed: () => `<span></span>${answers(id, offer)}`,
   }[state]();
-  return `<section class="plan-card act-card" data-state="${state === 'done' ? 'added' : 'proposed'}" aria-label="${offer.kind === 'mail' ? 'Prepared mail' : 'Prepared event'}">${head(offer)}${offer.kind === 'mail' ? mail(offer) : event(offer)}${problem}<div class="plan-foot">${foot}</div></section>`;
+  return `<section class="plan-card act-card" data-state="${state === 'done' ? 'added' : 'proposed'}" aria-label="${label}">${head(offer)}${offer.kind === 'mail' ? mail(offer) : event(offer)}${problem}<div class="plan-foot">${foot}</div></section>`;
 }

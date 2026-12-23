@@ -249,7 +249,7 @@ function spoken(result: JsonObject): string {
 }
 
 /** Says why a server turned us away. Its own words never reach the person, only ours. */
-function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
+export function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
   if (!(error instanceof Error) || !('code' in error)) return undefined;
   if (error.code !== 401 && error.code !== 403) return undefined;
   if (!new URL(url).hostname.endsWith('.googleapis.com'))
@@ -271,7 +271,7 @@ function refusal(error: unknown, { url }: McpSource): ApiError | undefined {
 }
 
 /** Shown only on the card the person approved, so it may carry the service's own words. */
-const failedAct = (reason: string) =>
+export const failedAct = (reason: string) =>
   `The service did not do it: ${reason.replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 240)}`;
 
 export async function mcpOperation(

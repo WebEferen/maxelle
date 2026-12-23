@@ -1,3 +1,4 @@
+import { questionFrom, type ServiceQuestion } from './views/act-card.js';
 import * as core from '@maxelle/core';
 import {
   native,
@@ -181,6 +182,7 @@ const ui: UIState = {
   since: new Map<string, number>(),
   busy: new Map<string, string>(),
   errors: new Map<string, string>(),
+  questions: new Map<string, ServiceQuestion>(),
   hasKey: false,
   source: null,
 };
@@ -1352,17 +1354,31 @@ async function actAction(action: string, id: string) {
     await commit((s) => core.setAct(s, roomId, id, { state: 'declined', offer: act.offer }));
     return render();
   }
-  const verb = act.offer.verbs.find((entry) => action === 'act-' + entry);
+  const question = ui.questions.get(id);
+  const choice = question?.choices[Number(/^act-answer-(\d+)$/.exec(action)?.[1])];
+  const verb = choice ? act.verb : act.offer.verbs.find((entry) => action === 'act-' + entry);
   if (!verb) return;
+  ui.questions.delete(id);
   await commit((s) => core.startAct(s, roomId, id, verb));
   render();
   const { offer } = act;
   let outcome: Partial<core.MessageAct>;
   try {
     const answer = await integrationRequest('POST', `/v1/integrations/${offer.service}/act`, {
-      ...offer,
-      kind: verb,
+      ...(question && choice
+        ? { question: question.id, choice: choice.value }
+        : { ...offer, kind: verb }),
     });
+    const asked = questionFrom(answer);
+    if (asked) {
+      ui.questions.set(id, asked);
+      await commit((s) => core.setAct(s, roomId, id, { state: 'asked', offer, verb }));
+      return render(true);
+    }
+    if ((answer as { declined?: unknown } | null)?.declined) {
+      await commit((s) => core.setAct(s, roomId, id, { state: 'declined', offer }));
+      return render(true);
+    }
     const url = String((answer as { url?: unknown } | null)?.url ?? '');
     outcome = { state: 'done', ...(url ? { url } : {}) };
   } catch (error) {

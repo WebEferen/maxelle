@@ -260,6 +260,32 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.act-asks {
+  padding: 10px 14px 12px;
+}
+.act-asks > p {
+  margin: 0 0 8px;
+}
+.act-question {
+  max-height: 320px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 5%);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.act-question > :first-child {
+  margin-top: 0;
+}
+.act-question > :last-child {
+  margin-bottom: 0;
+}
+.act-choices {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .act-card .connect-problem {
   padding: 0 14px 12px;
 }

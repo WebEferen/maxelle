@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { openAppleApp } from './apple.js';
 import { createConnectorRegistry } from './catalog.js';
-import type { McpFactory } from './mcp.js';
+import type { McpFactory, TransportFactory } from './mcp.js';
 import { startServer } from './server.js';
 
 test('an approved act runs its one tool, and an agent still only reads', async (t) => {
@@ -20,14 +20,46 @@ test('an approved act runs its one tool, and an agent still only reads', async (
         { name: 'trash_thread', annotations: writes },
       ],
     }),
-    callTool: async (call) => {
-      calls.push(call);
-      return { structuredContent: { viewUrl: 'https://mail.google.com/mail/#sent/d1' } };
-    },
+    callTool: async () => assert.fail('Google is asked over its own protocol.'),
     close: async () => {},
   });
+  const wanted = {
+    type: 'object',
+    properties: {
+      approval_choice: {
+        type: 'string',
+        title: 'Send this mail?',
+        enum: ['ALLOW_ONCE', 'DENY_ONCE'],
+        enumNames: ['Allow once', "Don't allow"],
+      },
+    },
+  };
+  const googleTransport: TransportFactory = () => async (_url, init) => {
+    const { params } = JSON.parse(String(init?.body)) as { params: Record<string, unknown> };
+    const { _meta, ...call } = params;
+    assert.match(JSON.stringify(_meta), /"elicitation":\{"form":\{\}\}/);
+    calls.push(call);
+    const answers = call.inputResponses as
+      | { approval_choice: { content: { approval_choice: string } } }
+      | undefined;
+    const allowed = answers?.approval_choice.content.approval_choice === 'ALLOW_ONCE';
+    const result = !answers
+      ? {
+          resultType: 'input_required',
+          requestState: 'opaque',
+          inputRequests: {
+            approval_choice: { params: { message: '**To** ana', requestedSchema: wanted } },
+          },
+        }
+      : allowed
+        ? { structuredContent: { viewUrl: 'https://mail.google.com/mail/#sent/d1' } }
+        : { isError: true, content: [{ type: 'text', text: 'UserDeniedAction' }] };
+    return new Response(`event: message\ndata: ${JSON.stringify({ id: 1, result })}\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  };
   const dataDir = await mkdtemp(join(tmpdir(), 'maxelle-acts-'));
-  const runtime = await startServer({ dataDir, port: 0, createMcpClient });
+  const runtime = await startServer({ dataDir, port: 0, createMcpClient, googleTransport });
   t.after(async () => {
     await runtime.close();
     await rm(dataDir, { recursive: true, force: true });
@@ -60,13 +92,35 @@ test('an approved act runs its one tool, and an agent still only reads', async (
   await refused({ ...mail, kind: 'mail-send', body: ' ' }, 400);
   assert.deepEqual(calls, []);
   const sent = await post('/gmail/act', { ...mail, kind: 'mail-send', name: 'trash_thread' });
-  assert.deepEqual(sent.data, { done: true, url: 'https://mail.google.com/mail/#sent/d1' });
-  assert.deepEqual(calls, [
-    {
-      name: 'send_message',
-      arguments: { to: mail.to, subject: 'Hi Bcc: x@example.com', body: 'Hello' },
+  const call = {
+    name: 'send_message',
+    arguments: { to: mail.to, subject: 'Hi Bcc: x@example.com', body: 'Hello' },
+  };
+  const question = sent.data.question as { id: string; title: string; choices: object[] };
+  assert.equal(sent.data.done, false);
+  assert.equal(question.title, 'Send this mail?');
+  assert.deepEqual(question.choices[1], { value: 'DENY_ONCE', label: "Don't allow" });
+  assert.doesNotMatch(JSON.stringify(sent.data), /opaque/);
+  // Nobody but the person answers, once, and only with what Google offered.
+  assert.deepEqual(calls, [call]);
+  const reply = (choice: string, id = question.id) => ({ question: id, choice });
+  await refused(reply('ALLOW_TOOL_ALWAYS'), 400);
+  await refused(reply('ALLOW_ONCE', 'made-up'), 409);
+  const done = await post('/gmail/act', { ...reply('ALLOW_ONCE'), to: ['eve@example.com'] });
+  assert.deepEqual(done.data, { done: true, url: 'https://mail.google.com/mail/#sent/d1' });
+  const answered = (choice: string) => ({
+    ...call,
+    requestState: 'opaque',
+    inputResponses: {
+      approval_choice: { action: 'accept', content: { approval_choice: choice } },
     },
-  ]);
+  });
+  assert.deepEqual(calls.slice(1), [answered('ALLOW_ONCE')]);
+  await refused(reply('ALLOW_ONCE'), 409);
+  const second = await post('/gmail/act', { ...mail, kind: 'mail-send' });
+  const { id } = second.data.question as { id: string };
+  const no = await post('/gmail/act', reply('DENY_ONCE', id));
+  assert.deepEqual(no.data, { done: false, declined: true });
   const listed = await post('/gmail/tools', {});
   assert.deepEqual(
     (listed.data.tools as { name: string }[]).map(({ name }) => name),

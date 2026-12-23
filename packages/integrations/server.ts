@@ -20,7 +20,8 @@ import type { Vault } from './vault.js';
 import { ApiError, createConnectorRegistry } from './catalog.js';
 export { ApiError };
 import { openStore } from './store.js';
-import { mcpOperation, type McpFactory } from './mcp.js';
+import { mcpOperation, type McpFactory, type TransportFactory } from './mcp.js';
+import { asksItself, createGoogleActs } from './google-act.js';
 import { actCall, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
 import { accessOf, createSignIns } from './sign-in.js';
@@ -84,6 +85,7 @@ export interface ServerOptions {
   port?: number;
   dataDir?: string;
   createMcpClient?: McpFactory;
+  googleTransport?: TransportFactory;
   connectorManifests?: readonly ConnectorDefinition[];
   /** 32 bytes from the system credential store. Without them secrets stay in memory. */
   vaultKey?: Buffer;
@@ -195,6 +197,7 @@ export async function startServer({
   port = 47831,
   dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations'),
   createMcpClient,
+  googleTransport,
   connectorManifests,
   vaultKey,
   account: openAccount,
@@ -205,6 +208,7 @@ export async function startServer({
     throw new Error('The local control service only binds to loopback.');
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry, vaultKey);
+  const googleActs = createGoogleActs(googleTransport);
   const callback = () => {
     const at = server.address();
     return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
@@ -464,6 +468,18 @@ export async function startServer({
                 : undefined;
           await signIns.start(source, own, manifest?.scope);
           return send(res, 200, { started: true });
+        }
+        if (operation === 'act' && asksItself(source)) {
+          const { question, choice } = body;
+          const answering = typeof question === 'string' && typeof choice === 'string';
+          const call = answering ? undefined : actCall(manifest?.acts, body);
+          const token = await signIns.credential(source);
+          const outcome = call
+            ? await googleActs.start(source, id, token, call)
+            : await googleActs.answer(source, id, token, String(question), String(choice));
+          if ('question' in outcome || 'declined' in outcome)
+            return send(res, 200, { done: false, ...outcome });
+          return send(res, 200, { done: true, url: pageOf(outcome.result) });
         }
         if (operation === 'act') {
           const done = await mcpOperation(

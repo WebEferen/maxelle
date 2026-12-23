@@ -38,6 +38,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
       drafts: new Map(),
       busy: new Map(),
       errors: new Map(),
+      questions: new Map(),
       hasKey: false,
       source: null,
     },

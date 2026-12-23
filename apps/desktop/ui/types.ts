@@ -1,3 +1,4 @@
+import type { ServiceQuestion } from './views/act-card.js';
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
@@ -35,6 +36,8 @@ export interface UIState {
   since?: Map<string, number>;
   busy: Map<string, string>;
   errors: Map<string, string>;
+  /** What a service itself asks before it does an approved act, by message. */
+  questions: Map<string, ServiceQuestion>;
   control?: { of(roomId: string): LiveControl | undefined };
   connects?: { of(messageId: string): ConnectProgress | undefined };
   look?(fileId: string): Look | undefined;

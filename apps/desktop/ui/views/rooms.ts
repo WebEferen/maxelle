@@ -361,7 +361,7 @@ function messageTools(m: Message, saved: boolean) {
 export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
   Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
 
-export function thread(s: Workspace, room: Room, { connects, look, since }: UIState) {
+export function thread(s: Workspace, room: Room, { connects, look, questions, since }: UIState) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
   const saved = new Set(
@@ -417,7 +417,7 @@ export function thread(s: Workspace, room: Room, { connects, look, since }: UISt
         planCard(s, m) +
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
-        actCard(m) +
+        actCard(m, questions.get(m.id)) +
         recallCard(s, m) +
         controlCard(s, m) +
         memoryCard(s, m) +

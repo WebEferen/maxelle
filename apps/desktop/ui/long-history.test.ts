@@ -38,7 +38,7 @@ test('a conversation opens at its end, and new messages never move where it star
   let state = rooms(1);
   for (let index = 0; index < part + 30; index++)
     state = core.addMessage(state, 'r0', { id: 'm' + index, role: 'user', text: 'Text ' + index });
-  const ui = { since: new Map([['r0', 30]]) } as unknown as UIState;
+  const ui = { since: new Map([['r0', 30]]), questions: new Map() } as unknown as UIState;
   assert.equal(firstShown(state.rooms[0]), 30);
   assert.equal(count(thread(state, state.rooms[0], ui), 'data-message='), part);
   state = core.addMessage(state, 'r0', { id: 'new', role: 'user', text: 'One more' });
