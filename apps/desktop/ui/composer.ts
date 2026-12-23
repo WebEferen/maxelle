@@ -1,4 +1,4 @@
-import { button, escapeText as e, icon, menu } from '@maxelle/design-system';
+import { button, escapeText as e, icon, menu, type MenuConfig } from '@maxelle/design-system';
 
 export interface ComposerConfig {
   id: string;
@@ -17,6 +17,8 @@ export interface ComposerConfig {
   tray?: string;
   /** The dictation control, where the app can record. */
   mic?: string;
+  /** Instead of the usual entries of the add menu. */
+  items?: MenuConfig['items'];
 }
 
 export function composer(config: ComposerConfig): string {
@@ -36,7 +38,7 @@ export function composer(config: ComposerConfig): string {
     icon: icon('plus'),
     className: 'composer-add',
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
-    items: [
+    items: config.items ?? [
       { label: 'Attach files', icon: icon('attach'), action: 'composer-attach', id },
       {
         label: 'Model and context',

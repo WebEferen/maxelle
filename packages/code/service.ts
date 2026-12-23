@@ -775,6 +775,7 @@ export function createCode({
     const last = before.at(-1)?.role === 'user' ? before.pop()! : undefined;
     const message = say(chat, { role: 'assistant', text: '', agent: chat.agentName });
     run.message = message;
+    run.draft = { text: '', thought: '' };
     const copy = await ready(chat, message);
     run.abort.signal.throwIfAborted();
     const tools = codeTools(bench(chat, run, copy));
@@ -839,6 +840,7 @@ export function createCode({
         const earlier = talk.slice(at + 1);
         const message = say(chat, { role: 'assistant', text: '', agent: chat.agentName });
         run.message = message;
+        run.draft = { text: '', thought: '' };
         const copy = await ready(chat, message);
         signal.throwIfAborted();
         step(chat, `Round ${goal.round}`);

@@ -1,9 +1,18 @@
 import * as core from '@maxelle/core';
 import { codeAddFolder, codeStep } from '@maxelle/desktop-platform';
 import { otherAssistant } from '@maxelle/providers/catalog';
-import type { CodeDiff, CodeProject, CodeState, CodeTask } from '../../../packages/code/types.js';
+import type {
+  CodeChat,
+  CodeChatSummary,
+  CodeDraft,
+  CodeFile,
+  CodeProject,
+  CodeState,
+} from '../../../packages/code/types.js';
 import type { Plan } from '../../../packages/sync/plan.js';
-import { escapeText as e } from './view-helpers.js';
+import { GrowingReply } from './growing-reply.js';
+import { modelLine } from './model-line.js';
+import { ThreadFollow } from './thread-follow.js';
 import * as view from './views/code.js';
 import { providerNames } from './views/models.js';
 
@@ -19,8 +28,20 @@ interface Context {
   close(): void;
   notice(message: string, openId?: undefined, kind?: 'info' | 'error'): void;
   announce(message: string): void;
-  open(url: string): void;
   fail(error: unknown): void;
+  /** Grows the message field to its text. */
+  fit(form: HTMLFormElement): void;
+  copy(text: string): Promise<void>;
+  /** Files waiting in a message field, and the ones already sent. */
+  tray(box: string): string;
+  hasTray(box: string): boolean;
+  mic(box: string): string;
+  files: {
+    ready(box: string): Promise<CodeFile[]>;
+    sent(box: string): void;
+    drop(ids: string[]): void;
+    preview(file: CodeFile): Promise<void>;
+  };
 }
 
 export interface CodeBridge {
@@ -41,56 +62,127 @@ const enabledKey = 'maxelle.code';
 const fast = 800;
 const slow = 3000;
 const busy = (state: string) => state === 'running' || state === 'waiting';
+const noGoal = (): view.GoalDraft => ({ on: false, check: '', done: '', rounds: 12, minutes: 60 });
 
-/** The Code tab. Its projects and tasks live on this computer and never enter the workspace. */
+/** The Code tab. Its projects and chats live on this computer and never enter the workspace. */
 export class CodeTab {
   #context: Context;
   #bridge: CodeBridge;
   #state: CodeState | undefined;
-  #task: CodeTask | undefined;
-  #open = '';
-  #file = '';
-  #diff: CodeDiff | undefined;
+  /** The open project, or none for the list. */
+  #project = '';
+  /** A chat, `new` or `overview`. */
+  #open = 'overview';
+  #chat: CodeChat | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #parts = new Map<string, string>();
+  #drafts = new Map<string, string>();
+  #goals = new Map<string, view.GoalDraft>();
+  #agents = new Map<string, string>();
+  #checks: string[] = [];
+  #unfolded = new Set<string>();
   #scrolls = new Map<string, number>();
+  #follow = new ThreadFollow();
+  #followed = '';
+  #growing: GrowingReply;
+  #writing = new Map<string, () => void>();
   #known = new Map<string, string>();
   #asked = '';
-  #unfolded = false;
-  #pending: { project: string; start: Record<string, unknown> } | undefined;
+  #pending: Record<string, unknown> | undefined;
   on: boolean;
 
   constructor(context: Context, bridge: CodeBridge = host) {
     this.#context = context;
     this.#bridge = bridge;
+    this.#growing = new GrowingReply(
+      (chat) => bridge.step<CodeDraft>('draft', { chat }),
+      this.#follow,
+    );
     this.on = globalThis.localStorage?.getItem(enabledKey) === 'true';
-    context.root.addEventListener(
+    const { root } = context;
+    root.addEventListener(
       'scroll',
       ({ target }) => {
-        if (target instanceof HTMLElement && target.dataset.scroll)
-          this.#scrolls.set(
-            target.dataset.scroll,
-            // Kept at the end, new lines stay in sight.
-            target.scrollHeight - target.scrollTop - target.clientHeight < 8
-              ? -1
-              : target.scrollTop,
-          );
+        if (!(target instanceof HTMLElement)) return;
+        if (target.id === 'code-thread') this.#follow.read(target);
+        else if (target.dataset.scroll) this.#scrolls.set(target.dataset.scroll, target.scrollTop);
       },
       { capture: true, passive: true },
     );
-    // Kept here, so a page drawn again does not fold the output away.
-    context.root.addEventListener(
+    // Kept here, so a page drawn again does not fold the steps away.
+    root.addEventListener(
       'toggle',
       ({ target }) => {
-        if (target instanceof HTMLDetailsElement && target.classList.contains('code-check'))
-          this.#unfolded = target.open;
+        if (!(target instanceof HTMLDetailsElement) || !target.dataset.fold) return;
+        if (target.open) this.#unfolded.add(target.dataset.fold);
+        else this.#unfolded.delete(target.dataset.fold);
       },
       true,
     );
+    root.addEventListener('input', ({ target }) => this.#typed(target));
+    root.addEventListener('change', ({ target }) => {
+      if (!(target instanceof HTMLSelectElement) || target.name !== 'codeAgent') return;
+      this.#agents.set(this.#key, target.value);
+      this.#patch();
+      root.querySelector<HTMLSelectElement>('select[name=codeAgent]')?.focus();
+    });
+  }
+
+  #typed(target: EventTarget | null): void {
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.id === 'code-input') return void this.#drafts.set(this.#key, target.value);
+    if (!target.closest('.code-goal')) return;
+    const goal = this.#goal;
+    if (target.name === 'check' || target.name === 'done') goal[target.name] = target.value;
+    else if (target.name === 'rounds' || target.name === 'minutes')
+      goal[target.name] = Number(target.value);
+    this.#goals.set(this.#key, goal);
+  }
+
+  /** What belongs to one message field: the open chat, or the new one of a project. */
+  get #key(): string {
+    return this.#open === 'new' ? 'new:' + this.#project : this.#open;
+  }
+
+  /** Where files waiting to be sent are kept. */
+  get box(): string {
+    return 'code:' + this.#key;
+  }
+
+  get #goal(): view.GoalDraft {
+    const own = this.#goals.get(this.#key);
+    if (own) return own;
+    const goal = this.#chat?.id === this.#open ? this.#chat.goal : undefined;
+    return goal
+      ? {
+          on: true,
+          check: goal.check,
+          done: goal.done,
+          rounds: goal.rounds,
+          minutes: goal.minutes,
+        }
+      : noGoal();
+  }
+
+  /** The agent the next message goes to. */
+  get agentId(): string {
+    const { agents } = this.#context.current();
+    const wanted = [
+      this.#agents.get(this.#key),
+      this.#chat?.id === this.#open ? this.#chat.agent : undefined,
+      this.#projectNow()?.agent,
+    ];
+    return (
+      wanted.find((id) => id && agents.some((agent) => agent.id === id)) ?? agents[0]?.id ?? ''
+    );
+  }
+
+  #projectNow(): CodeProject | undefined {
+    return this.#state?.projects.find((entry) => entry.id === this.#project);
   }
 
   #listing: Promise<void> | undefined;
-  /** The list of tasks, asked for once. */
+  /** The list of chats, asked for once. */
   load(): Promise<void> {
     if (!this.shown || this.#state) return Promise.resolve();
     return (this.#listing ??= this.#bridge
@@ -99,23 +191,42 @@ export class CodeTab {
       .finally(() => (this.#listing = undefined)));
   }
 
-  /** Tasks "#" can name, with the providers their project was already sent to. */
-  named(loaded: () => void): (CodeProject['tasks'][number] & { providers: string[] })[] {
+  /** Chats "#" can name, with the providers their project was already sent to. */
+  named(loaded: () => void): (CodeChatSummary & { providers: string[] })[] {
     if (!this.shown) return [];
     if (!this.#state && !this.#listing) this.load().then(loaded).catch(this.#context.fail);
-    return (this.#state?.projects ?? []).flatMap(({ providers, tasks }) =>
-      tasks.map((task) => ({ ...task, providers })),
+    return (this.#state?.projects ?? []).flatMap(({ providers, chats }) =>
+      chats.map((chat) => ({ ...chat, providers })),
     );
   }
 
-  /** What a conversation may read of a task. */
-  report(task: string): Promise<CodeTask> {
-    return this.#bridge.step<CodeTask>('task', { task });
+  /** What a conversation may read of a chat. */
+  async report(id: string): Promise<core.TaskReport> {
+    const chat = await this.#bridge.step<CodeChat>('chat', { chat: id });
+    const { messages } = chat;
+    const check = messages.findLast((message) => message.check)?.check;
+    return {
+      id,
+      title: chat.title,
+      updatedAt: chat.updatedAt,
+      state: chat.state,
+      reason: chat.reason,
+      goal: messages.find((message) => message.role === 'user')?.text ?? '',
+      plan: messages.findLast((message) => message.plan)?.plan ?? [],
+      ...(check ? { lastCheck: check } : {}),
+      changes: chat.changes,
+      notes: messages.slice(1).flatMap((message) => (message.text ? [message.text] : [])),
+    };
   }
 
-  open(task: string): void {
+  /** Opens a chat from elsewhere in the app. */
+  async open(chat: string): Promise<void> {
     this.#context.go();
-    this.#show(task);
+    this.#state = await this.#bridge.step<CodeState>('state');
+    const project = this.#state.projects.find((entry) =>
+      entry.chats.some((item) => item.id === chat),
+    );
+    if (project) this.#show(project.id, chat);
   }
 
   get shown(): boolean {
@@ -131,8 +242,9 @@ export class CodeTab {
     localStorage.setItem(enabledKey, String(on));
     if (!on) {
       clearTimeout(this.#timer);
-      this.#open = '';
-      this.#task = undefined;
+      this.#project = '';
+      this.#chat = undefined;
+      this.#release();
       await this.#bridge.step('close');
     }
     this.#context.render();
@@ -140,69 +252,113 @@ export class CodeTab {
 
   view(): string {
     this.#parts.clear();
-    if (!this.#open)
-      return view.codeList(this.#part('list', view.projectList(this.#state?.projects, new Date())));
-    const task = this.#task;
-    if (!task || task.id !== this.#open) return view.loadingTask;
-    return view.taskPage(task, (name) => this.#part(name, this.#html(name, task)));
+    if (!this.#project)
+      return view.codeList(this.#part('list', view.projectList(this.#state?.projects)));
+    const project = this.#projectNow();
+    if (!project || !this.#ready()) return view.loadingProject;
+    const part = (name: string, className: string) =>
+      this.#part(name, this.#html(name, project), className);
+    const main =
+      this.#open === 'overview'
+        ? `<div class="code-scroll">${part('overview', '')}</div>`
+        : `<div class="chat-thread" id="code-thread" role="log" aria-label="Messages">${part('thread', 'code-thread-inner')}</div>${part('compose', 'code-compose')}`;
+    return `<section class="code-work" data-key="page:code:${project.id}" data-open="${this.#open === 'overview' ? 'overview' : 'chat'}">
+      <nav aria-label="Project">${part('column', 'code-column')}</nav>
+      <div class="code-main"><header class="code-head">${part('head', 'code-head-inner')}</header>${main}</div></section>`;
   }
 
-  #part(name: string, html: string): string {
+  /** The open chat is here to draw. */
+  #ready(): boolean {
+    return this.#open === 'new' || this.#open === 'overview' || this.#chat?.id === this.#open;
+  }
+
+  #part(name: string, html: string, className = ''): string {
     this.#parts.set(name, html);
-    return `<div data-code-part="${name}">${html}</div>`;
+    return `<div class="${className}" data-code-part="${name}">${html}</div>`;
   }
 
-  #html(name: string, task: CodeTask): string {
-    if (name === 'head') return view.taskHead(task);
-    if (name === 'ask') return view.askBox(task);
-    if (name === 'goal') return view.goalBox(task);
-    if (name === 'progress') return view.progressBox(task, this.#unfolded);
-    if (name === 'steps') return view.stepsBox(task);
-    if (name === 'more') return view.moreBox(task);
-    if (name === 'changes') return view.changesBox(task, this.#file, this.#diff);
-    return view.processBox(task.processes);
+  #html(name: string, project: CodeProject): string {
+    const chat = this.#chat?.id === this.#open ? this.#chat : undefined;
+    if (name === 'list') return view.projectList(this.#state?.projects);
+    if (name === 'column') return view.projectColumn(project, this.#open, new Date());
+    if (name === 'head')
+      return view.mainHead(
+        project,
+        this.#open === 'overview' ? 'Overview' : (chat?.title ?? 'New chat'),
+        chat,
+      );
+    if (name === 'overview') return view.overview(project);
+    const state = this.#context.current();
+    const agent = this.agentId;
+    if (name === 'thread') return view.thread(state, chat, agent, this.#unfolded);
+    return view.composerArea({
+      state,
+      agent,
+      draft: this.#drafts.get(this.#key) ?? '',
+      busy: !!chat && busy(chat.state),
+      tray: this.#context.tray(this.box),
+      mic: this.#context.mic(this.box),
+      model: modelLine(state, agent),
+      goal: this.#goal,
+      checks: this.#checks,
+    });
   }
 
   /** New data goes into the parts that changed, so focus and scrolling stay where they are. */
   #patch(): void {
     if (!this.#context.here()) return;
     const root = this.#context.root;
+    const project = this.#projectNow();
     const names = [...this.#parts.keys()];
-    const task = this.#task;
-    if (
-      !names.length ||
-      (this.#open ? task?.id !== this.#open || !names.includes('head') : !names.includes('list'))
-    )
+    const wanted = !this.#project ? 'list' : this.#open === 'overview' ? 'overview' : 'thread';
+    if (!names.includes(wanted) || (this.#project && (!project || !this.#ready())))
       return this.#context.render();
+    const log = root.querySelector<HTMLElement>('#code-thread');
+    if (log) this.#follow.read(log);
+    const at = log?.scrollTop;
+    let drawn = false;
     for (const name of names) {
-      const html =
-        task && name !== 'list'
-          ? this.#html(name, task)
-          : view.projectList(this.#state?.projects, new Date());
+      const html = this.#html(name, project!);
       if (html === this.#parts.get(name)) continue;
       const box = root.querySelector<HTMLElement>(`[data-code-part="${name}"]`);
       if (!box) return this.#context.render();
       this.#parts.set(name, html);
       const active = document.activeElement;
-      const held = active instanceof HTMLElement && box.contains(active) ? selectorOf(active) : '';
-      const typed = box.querySelector('textarea')?.value;
+      const inside = active instanceof HTMLElement && box.contains(active) ? active : null;
+      const held = inside ? selectorOf(inside) : '';
+      const caret =
+        inside instanceof HTMLTextAreaElement
+          ? ([inside.selectionStart, inside.selectionEnd] as const)
+          : undefined;
       box.innerHTML = html;
-      const field = box.querySelector('textarea');
-      if (typed && field) field.value = typed;
-      if (held)
-        (box.querySelector<HTMLElement>(held) ?? box.querySelector('button'))?.focus({
-          preventScroll: true,
-        });
+      drawn = true;
+      if (!held) continue;
+      const next = box.querySelector<HTMLElement>(held);
+      next?.focus({ preventScroll: true });
+      if (caret && next instanceof HTMLTextAreaElement) next.setSelectionRange(...caret);
     }
-    this.rendered();
+    if (!drawn) return;
+    const form = root.querySelector<HTMLFormElement>('#code-compose');
+    if (form) this.#context.fit(form);
+    if (log && at !== undefined) this.#follow.settle(log, at);
+    this.#growing.rendered(root, this.#context.current().agents);
   }
 
   /** The app drew the page again: the boxes that scroll go back to where they were. */
   rendered(): void {
-    for (const box of this.#context.root.querySelectorAll<HTMLElement>('[data-scroll]')) {
-      const at = this.#scrolls.get(box.dataset.scroll!) ?? (box.dataset.scroll === 'diff' ? 0 : -1);
-      box.scrollTop = at < 0 ? box.scrollHeight : at;
+    if (!this.#context.here()) return this.#release();
+    const root = this.#context.root;
+    for (const box of root.querySelectorAll<HTMLElement>('[data-scroll]'))
+      box.scrollTop = this.#scrolls.get(box.dataset.scroll!) ?? 0;
+    const log = root.querySelector<HTMLElement>('#code-thread');
+    if (log) {
+      const shown = `${this.#open}:${this.#chat?.messages.findLast((m) => m.role === 'user')?.id}`;
+      // A new message of the person, or another chat, goes to the end.
+      if (shown === this.#followed) this.#follow.settle(log, this.#scrolls.get('thread'));
+      else this.#follow.toEnd(log);
+      this.#followed = shown;
     }
+    this.#growing.rendered(root, this.#context.current().agents);
   }
 
   /** The person came to the page. */
@@ -218,84 +374,104 @@ export class CodeTab {
   async refresh(): Promise<void> {
     if (!this.shown) return;
     const here = this.#context.here();
-    if (here && this.#open) {
-      const task = await this.#bridge.step<CodeTask>('task', { task: this.#open });
-      if (task.id !== this.#open) return;
-      this.#task = task;
-      if (this.#file) {
-        const change = task.changes.find((entry) => entry.path === this.#file);
-        if (!change) this.#file = '';
-        else
-          this.#diff = await this.#bridge.step<CodeDiff>('diff', {
-            task: task.id,
-            path: change.path,
-          });
-      }
-      this.#tell(task);
-      this.#patch();
-      this.#watch(
-        busy(task.state) || task.processes.some((p) => p.state === 'running') ? fast : slow,
-      );
-      return;
-    }
     this.#state = await this.#bridge.step<CodeState>('state');
-    const tasks = this.#state.projects.flatMap((project) => project.tasks);
-    for (const task of tasks) this.#tell(task);
-    this.#patch();
-    // Away from the page it looks only while something works, to say when it needs the person.
-    if (here || tasks.some((task) => busy(task.state))) this.#watch(here ? fast * 2 : slow);
-  }
-
-  #tell(task: { id: string; title: string; state: string; ask?: CodeTask['ask'] }): void {
-    const before = this.#known.get(task.id);
-    this.#known.set(task.id, task.state);
-    if (task.ask && task.ask.id !== this.#asked) {
-      this.#asked = task.ask.id;
-      this.#context.announce('The code task asks you something. ' + task.ask.text);
+    if (this.#project && !this.#projectNow()) this.#project = '';
+    const open = this.#open;
+    let chat: CodeChat | undefined;
+    if (here && this.#project && open !== 'new' && open !== 'overview') {
+      chat = await this.#bridge.step<CodeChat>('chat', { chat: open });
+      if (this.#open !== open) return;
+      this.#chat = chat;
     }
-    if (!before || before === task.state || (this.#open === task.id && this.#context.here()))
+    const chats = this.#state.projects.flatMap((project) => project.chats);
+    for (const item of chats) this.#tell(item);
+    if (chat?.ask && chat.ask.id !== this.#asked) {
+      this.#asked = chat.ask.id;
+      this.#context.announce('The agent asks you something. ' + chat.ask.text);
+    }
+    this.#write(here ? chat : undefined);
+    this.#patch();
+    const working =
+      chats.some((item) => busy(item.state)) ||
+      this.#state.processes.some((process) => process.state === 'running');
+    // Away from the page it looks only while something works, to say when it needs the person.
+    if (here) this.#watch(working ? fast : slow);
+    else if (chats.some((item) => busy(item.state))) this.#watch(slow);
+  }
+
+  /** Follows the words of the message being written, one message at a time. */
+  #write(chat: CodeChat | undefined): void {
+    const message =
+      chat && busy(chat.state)
+        ? chat.messages.findLast((entry) => entry.role === 'assistant' && !entry.text)
+        : undefined;
+    const key = message ? `${chat!.id}:${message.id}` : '';
+    for (const [other, done] of this.#writing)
+      if (other !== key) {
+        done();
+        this.#writing.delete(other);
+      }
+    if (!key || this.#writing.has(key)) return;
+    const written = new Promise<void>((done) => this.#writing.set(key, done));
+    void this.#growing.follow(key, chat!.id, () => written);
+  }
+
+  #release(): void {
+    this.#write(undefined);
+  }
+
+  #tell(chat: CodeChatSummary): void {
+    const before = this.#known.get(chat.id);
+    this.#known.set(chat.id, chat.state);
+    if (!before || before === chat.state || (this.#open === chat.id && this.#context.here()))
       return;
-    if (task.state === 'waiting')
-      this.#context.notice(`Code asks you something: ${task.title}`, undefined, 'info');
-    else if (task.state === 'review')
-      this.#context.notice(`Code is ready to look at: ${task.title}`);
+    if (chat.state === 'waiting')
+      this.#context.notice(`Code asks you something: ${chat.title}`, undefined, 'info');
+    else if (chat.state === 'review')
+      this.#context.notice(`Code is ready to look at: ${chat.title}`);
+    else if (chat.state === 'idle') this.#context.notice(`Code answered: ${chat.title}`);
   }
 
-  #project(id: string): CodeProject {
-    const found = this.#state?.projects.find((entry) => entry.id === id);
-    if (!found) throw new Error('This project is no longer here.');
-    return found;
-  }
-
-  #show(task: string): void {
-    this.#open = task;
-    this.#task = undefined;
-    this.#file = '';
-    this.#diff = undefined;
-    this.#unfolded = false;
+  #show(project: string, open: string): void {
+    this.#project = project;
+    this.#open = open;
+    if (this.#chat?.id !== open) this.#chat = undefined;
+    this.#followed = '';
+    this.#release();
     this.#scrolls.clear();
     this.#context.render();
     window.scrollTo(0, 0);
     this.#watch(0);
   }
 
-  async #newTask(project: string, goal = ''): Promise<void> {
+  async #enter(project: string, open = 'overview'): Promise<void> {
+    this.#checks = [];
+    this.#show(project, open);
     const { checks } = await this.#bridge.step<{ checks: string[] }>('scripts', { project });
-    this.#context.modal(
-      'New task',
-      view.taskForm(this.#context.current(), this.#state!.projects, project, checks, goal),
-    );
+    if (this.#project !== project) return;
+    this.#checks = checks;
+    this.#patch();
   }
 
-  /** A task an agent offered in a conversation: the person still picks the project and starts. */
+  /** Work an agent offered in a conversation: the person still picks the project and sends. */
   async offer(goal: string): Promise<void> {
-    this.#open = '';
     this.#context.go();
     this.#state = await this.#bridge.step<CodeState>('state');
+    const { projects } = this.#state;
+    this.#offered = goal;
+    if (projects.length === 1) return this.#draftIn(projects[0].id);
+    this.#project = '';
     this.#context.render();
-    const [project] = this.#state.projects;
-    if (project) await this.#newTask(project.id, goal);
+    if (projects.length) this.#context.modal('New chat', view.chooseBody(projects));
     else this.#context.notice('Add a project first, then give it the task.', undefined, 'info');
+  }
+
+  #offered = '';
+  async #draftIn(project: string): Promise<void> {
+    this.#drafts.set('new:' + project, this.#offered);
+    this.#offered = '';
+    this.#context.close();
+    await this.#enter(project, 'new');
   }
 
   async #add(path?: string): Promise<void> {
@@ -304,13 +480,14 @@ export class CodeTab {
       : await this.#bridge.addFolder();
     if (!added) return;
     this.#context.close();
-    await this.refresh();
+    this.#state = await this.#bridge.step<CodeState>('state');
+    await this.#enter(added.project);
   }
 
   async action(action: string, id: string): Promise<void> {
-    const task = this.#open;
+    const chat = this.#open;
     const step = <T>(name: string, body: object = {}) =>
-      this.#bridge.step<T>(name, { task, ...body });
+      this.#bridge.step<T>(name, { chat, ...body });
     switch (action) {
       case 'code-add':
         if (this.#bridge.dialog) return this.#add();
@@ -318,203 +495,216 @@ export class CodeTab {
           'Add a project',
           '<form id="code-add-form" class="code-form"><label class="field jx-field"><span class="jx-field__label">Whole path of the folder</span><input class="jx-input" name="path" required maxlength="1024" spellcheck="false"></label><div class="form-actions"><button type="submit" class="jx-button jx-button--primary primary">Add</button></div></form>',
         );
-      case 'code-new':
-        return this.#newTask(id);
-      case 'code-open':
-        return this.#show(id);
+      case 'code-project':
+        return this.#enter(id);
       case 'code-back':
-        this.#open = '';
+        this.#project = '';
+        this.#release();
         this.#context.render();
         return this.refresh();
+      case 'code-new':
+        this.#show(this.#project, 'new');
+        return this.#context.root.querySelector<HTMLElement>('#code-input')?.focus();
+      case 'code-chat':
+        return this.#show(this.#project, id);
+      case 'code-overview':
+        return this.#show(this.#project, 'overview');
+      case 'code-column':
+        this.#context.root.querySelector('.code-work')?.toggleAttribute('data-column', true);
+        return this.#context.root.querySelector<HTMLElement>('.code-new')?.focus();
+      case 'code-task': {
+        const task = this.#projectNow()?.tasks.find((entry) => entry.id === id);
+        if (task?.chat) return this.#show(this.#project, task.chat);
+        return;
+      }
+      case 'code-offer-in':
+        return this.#draftIn(id);
+      case 'code-goal': {
+        const goal = this.#goal;
+        goal.on = !goal.on;
+        this.#goals.set(this.#key, goal);
+        this.#patch();
+        return this.#context.root
+          .querySelector<HTMLElement>(goal.on ? '.code-goal [name=check]' : '.code-until')
+          ?.focus();
+      }
+      case 'code-copy': {
+        const message = this.#chat?.messages.find((entry) => entry.id === id);
+        if (message) await this.#context.copy(message.text);
+        return;
+      }
+      case 'code-attached': {
+        const file = this.#chat?.messages
+          .flatMap((message) => message.files ?? [])
+          .find((entry) => entry.id === id);
+        if (file) await this.#context.files.preview(file);
+        return;
+      }
       case 'code-allow': {
         const pending = this.#pending;
         if (!pending) return;
-        await this.#bridge.step('allow-provider', {
-          project: pending.project,
-          provider: pending.start.provider,
+        this.#state = await this.#bridge.step<CodeState>('allow-provider', {
+          project: this.#project,
+          provider: pending.provider,
         });
         this.#context.close();
-        return 'task' in pending.start ? this.#go(pending.start) : this.#begin(pending);
+        return this.#send(pending, 'text' in pending ? 'send' : 'continue');
       }
-      case 'code-rules':
-        return this.#context.modal('Allowed commands', view.rulesBody(this.#project(id)));
+      case 'code-rules': {
+        const project = this.#projectNow();
+        if (project) this.#context.modal('Allowed commands', view.rulesBody(project));
+        return;
+      }
       case 'code-forget':
         await this.#bridge.step('forget-rules', { project: id });
         this.#context.close();
         return this.refresh();
-      case 'code-remove':
+      case 'code-remove': {
+        const project = this.#projectNow();
+        if (!project) return;
         return this.#context.modal(
           'Remove this project?',
           view.confirmBody(
-            `Its tasks, copies and processes go. The folder ${this.#project(id).path} stays as it is.`,
+            `Its chats, copies and processes go. The folder ${project.path} stays as it is.`,
             'code-remove-yes',
             id,
             'Remove',
           ),
         );
-      case 'code-remove-yes':
-        await this.#bridge.step('remove', { project: id });
+      }
+      case 'code-remove-yes': {
+        const { files } = await this.#bridge.step<{ files: CodeFile[] }>('remove', { project: id });
+        this.#context.files.drop(files.map((file) => file.id));
         this.#context.close();
+        this.#project = '';
+        this.#release();
+        this.#context.render();
         return this.refresh();
+      }
       case 'code-delete':
         return this.#context.modal(
-          'Remove this task?',
+          'Remove this chat?',
           view.confirmBody(
             'Its copy and the changes you did not accept go. What you accepted stays.',
             'code-delete-yes',
-            task,
+            id,
             'Remove',
           ),
         );
-      case 'code-delete-yes':
-        await this.#bridge.step('remove-task', { task: id });
+      case 'code-delete-yes': {
+        const { files } = await this.#bridge.step<{ files: CodeFile[] }>('remove-chat', {
+          chat: id,
+        });
+        this.#context.files.drop(files.map((file) => file.id));
         this.#context.close();
-        this.#open = '';
-        this.#context.render();
-        return this.refresh();
-      case 'code-stop':
-      case 'code-finish':
-        await step(action.slice(5));
-        return this.refresh();
-      case 'code-answer':
-        await step('answer', { ask: this.#task?.ask?.id, answer: id });
-        return this.refresh();
-      case 'code-diff':
-        this.#file = this.#file === id ? '' : id;
-        this.#diff = undefined;
-        this.#scrolls.delete('diff');
-        this.#patch();
-        return this.refresh();
-      case 'code-file': {
-        const file = await step<{ text: string; binary: boolean }>('file', { path: id });
-        return this.#context.modal(
-          id,
-          file.binary
-            ? '<p>Not a text file.</p>'
-            : `<pre class="code-whole" tabindex="0" aria-label="The file in the copy">${e(file.text)}</pre>`,
-        );
-      }
-      case 'code-accept': {
-        const { conflicts } = await step<{ conflicts: string[] }>('accept', id ? { path: id } : {});
-        if (conflicts.length)
-          this.#context.notice(
-            `${conflicts.length === 1 ? conflicts[0] + ' was' : conflicts.length + ' files were'} changed by you since, so left as it was.`,
-            undefined,
-            'info',
-          );
-        else this.#context.announce('Accepted.');
-        return this.refresh();
-      }
-      case 'code-undo':
-      case 'code-discard':
-        await step(action.slice(5), { path: id });
-        return this.refresh();
-      case 'code-discard-all':
-        return this.#context.modal(
-          'Discard all changes?',
-          view.confirmBody(
-            'The copy goes back to how your files were. Your folder is not touched.',
-            'code-discard-yes',
-            task,
-            'Discard',
-          ),
-        );
-      case 'code-discard-yes':
-        await this.#bridge.step('discard', { task: id });
-        this.#context.close();
-        return this.refresh();
-      case 'code-url': {
-        const url = this.#task?.processes.find((entry) => entry.id === id)?.url;
-        if (url) this.#context.open(url);
+        this.#show(this.#project, 'overview');
         return;
       }
-      case 'code-process-stop':
-      case 'code-process-again':
-        await this.#bridge.step(
-          action === 'code-process-stop' ? 'stop-process' : 'restart-process',
-          {
-            process: id,
-          },
-        );
+      case 'code-stop':
+        await step('stop');
         return this.refresh();
+      case 'code-answer':
+        await step('answer', { ask: this.#chat?.ask?.id, answer: id });
+        return this.refresh();
+      case 'code-continue': {
+        const { agent, turn } = this.#model();
+        return this.#send(
+          {
+            chat,
+            ...turn,
+            agent: agent.id,
+            agentName: agent.name,
+            instructions: agent.instructions,
+          },
+          'continue',
+        );
+      }
     }
   }
 
-  /** The model of an agent, as the person chose it for conversations too. */
-  #model(agentId: string) {
-    const agent =
-      this.#context.current().agents.find((entry) => entry.id === agentId) ??
-      this.#context.current().agents[0]!;
-    const { provider, model, effort } = core.modelFor(this.#context.current(), agent.id);
+  /** The model of the agent, as the person chose it for conversations too. */
+  #model() {
+    const state = this.#context.current();
+    const id = this.agentId;
+    const agent = state.agents.find((entry) => entry.id === id) ?? state.agents[0]!;
+    const { provider, model, effort } = core.modelFor(state, agent.id);
     const outside = otherAssistant(provider);
     if (outside)
       throw new Error(`${outside.name} cannot work in Code. Choose another agent or model.`);
     return { agent, turn: { provider, model, ...(effort ? { effort } : {}) } };
   }
 
-  async #begin(pending: { project: string; start: Record<string, unknown> }): Promise<void> {
+  /** Asks once for a project and a provider before anything is sent. */
+  async #send(body: Record<string, unknown>, step = 'send'): Promise<void> {
+    const project = this.#projectNow();
+    if (!project) return;
+    const provider = String(body.provider);
+    if (provider !== 'ollama' && !project.providers.includes(provider)) {
+      this.#pending = body;
+      return this.#context.modal(
+        'Send code to the model?',
+        view.consentBody(project.name, providerNames[provider] ?? provider),
+      );
+    }
     this.#pending = undefined;
-    this.#context.notice('Making a copy of the project…', undefined, 'info');
-    const { task } = await this.#bridge.step<{ task: string }>('start', pending.start);
-    this.#show(task);
-  }
-
-  async #go(next: Record<string, unknown>): Promise<void> {
-    this.#pending = undefined;
-    await this.#bridge.step('continue', next);
+    const sent = await this.#bridge.step<{ chat?: string }>(step, body);
+    if (step === 'send') {
+      const from = this.#key;
+      const box = this.box;
+      const goal = this.#goal;
+      const agent = this.agentId;
+      this.#drafts.delete(from);
+      this.#goals.delete(from);
+      this.#agents.delete(from);
+      this.#context.files.sent(box);
+      this.#followed = '';
+      this.#open = sent.chat!;
+      this.#goals.set(this.#key, goal);
+      this.#agents.set(this.#key, agent);
+      this.#chat = await this.#bridge.step<CodeChat>('chat', { chat: this.#open });
+      this.#context.render();
+    }
     await this.refresh();
   }
 
-  /** Asks once for a project and a provider before anything is sent. */
-  async #consented(project: CodeProject, provider: string, start: Record<string, unknown>) {
-    if (provider === 'ollama' || project.providers.includes(provider)) return true;
-    this.#pending = { project: project.id, start };
-    this.#context.modal(
-      'Send code to the model?',
-      view.consentBody(project.name, providerNames[provider] ?? provider),
-    );
-    return false;
-  }
-
   async submit(form: HTMLFormElement): Promise<void> {
-    const data = new FormData(form);
-    const get = (name: string) => String(data.get(name) ?? '').trim();
-    if (form.id === 'code-add-form') return this.#add(get('path'));
-    if (form.id === 'code-task-form') {
-      const project = this.#project(get('project'));
-      const { agent, turn } = this.#model(get('agent'));
-      const start = {
-        project: project.id,
-        goal: get('goal'),
-        done: get('done'),
-        check: get('check'),
-        ...turn,
-        agent: agent.name,
-        instructions: agent.instructions,
-        rounds: Number(get('rounds')),
-        minutes: Number(get('minutes')),
-      };
-      if (!(await this.#consented(project, turn.provider, start))) return;
-      this.#context.close();
-      return this.#begin({ project: project.id, start });
+    if (form.id === 'code-add-form')
+      return this.#add(String(new FormData(form).get('path') ?? '').trim());
+    if (form.id !== 'code-compose') return;
+    const project = this.#projectNow();
+    if (!project) return;
+    const chat = this.#chat?.id === this.#open ? this.#chat : undefined;
+    if (chat && busy(chat.state))
+      return this.#context.notice('Please wait for the current reply.', undefined, 'info');
+    const text = (this.#drafts.get(this.#key) ?? '').trim();
+    if (!text && !this.#context.hasTray(this.box)) return;
+    const goal = this.#goal;
+    if (goal.on && !goal.check.trim()) {
+      this.#context.root.querySelector<HTMLElement>('.code-goal [name=check]')?.focus();
+      return this.#context.notice('Give the command that has to pass.', undefined, 'info');
     }
-    const task = this.#task;
-    if (form.id !== 'code-more-form' || !task) return;
-    const named = this.#context.current().agents.find((entry) => entry.name === task.agent);
-    const { turn } = this.#model(named?.id ?? '');
-    const project = this.#project(task.project);
-    const next = { task: task.id, note: get('note'), ...turn };
-    if (!(await this.#consented(project, turn.provider, next))) return;
-    await this.#go(next);
-    form.reset();
+    const { agent, turn } = this.#model();
+    const files = await this.#context.files.ready(this.box);
+    await this.#send({
+      project: project.id,
+      ...(chat ? { chat: chat.id } : {}),
+      text,
+      ...(files.length ? { files: files.map(({ id, name, size }) => ({ id, name, size })) } : {}),
+      ...turn,
+      agent: agent.id,
+      agentName: agent.name,
+      instructions: agent.instructions,
+      ...(goal.on
+        ? { check: goal.check, done: goal.done, rounds: goal.rounds, minutes: goal.minutes }
+        : {}),
+    });
   }
 }
 
 function selectorOf(element: HTMLElement): string {
   if (element.id) return '#' + CSS.escape(element.id);
-  const { action, id, scroll } = element.dataset;
+  const { action, id } = element.dataset;
   if (action) return `[data-action="${CSS.escape(action)}"][data-id="${CSS.escape(id ?? '')}"]`;
-  if (scroll) return `[data-scroll="${CSS.escape(scroll)}"]`;
   const name = element.getAttribute('name');
   return name ? `[name="${CSS.escape(name)}"]` : element.tagName.toLowerCase();
 }

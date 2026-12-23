@@ -1,34 +1,45 @@
-import type { Message, Workspace } from '@maxelle/core';
-import { button, field, icon, menu, select, titleBlock } from '@maxelle/design-system';
+import type { Agent, Message, Workspace } from '@maxelle/core';
+import { button, icon, menu, select } from '@maxelle/design-system';
 import type {
-  CodeChange,
-  CodeDiff,
-  CodeProcess,
+  CodeAsk,
+  CodeChat,
+  CodeChatState,
+  CodeGoal,
+  CodeMessage,
   CodeProject,
-  CodeTask,
-  CodeTaskState,
+  CodeTodoState,
 } from '../../../../packages/code/types.js';
 import type { Plan } from '../../../../packages/sync/plan.js';
+import { composer } from '../composer.js';
+import { renderMarkdown, renderPlain } from '../markdown.js';
 import { relativeTime } from '../relative-time.js';
-import { action as btn, escapeText as e } from '../view-helpers.js';
+import { action as btn, agentArt, escapeText as e } from '../view-helpers.js';
 import { guide, line } from './empty.js';
 import { premiumRow } from './plan.js';
-import { studioHead } from './shared.js';
+import { face, studioHead } from './shared.js';
 import { switchRow } from './switches.js';
 
-export const stateNames: Record<CodeTaskState, string> = {
+export const stateNames: Record<CodeChatState, string> = {
+  idle: '',
   running: 'Working',
   waiting: 'Needs you',
   paused: 'Paused',
-  review: 'Ready to look at',
+  review: 'To review',
   done: 'Done',
   stopped: 'Stopped',
   failed: 'Failed',
   interrupted: 'Interrupted',
 };
+const todoNames: Record<CodeTodoState, string> = {
+  todo: 'To do',
+  working: 'Working',
+  waiting: 'Needs you',
+  review: 'To review',
+  done: 'Done',
+};
 
-const badge = (state: CodeTaskState) =>
-  `<span class="code-state" data-state="${state}">${stateNames[state]}</span>`;
+const badge = (state: string, name: string) =>
+  name ? `<span class="code-state" data-state="${state}">${name}</span>` : '';
 
 export function codeSettings(plan: Plan, on: boolean, native: boolean): string {
   const about =
@@ -47,7 +58,7 @@ const emptyCode = guide({
   title: 'No project yet',
   steps: [
     ['Add a folder', 'One project. Your files stay as they are.'],
-    ['Say what done means', 'A check command, such as your tests, decides.'],
+    ['Open a chat', 'Ask about the code, or say what to change.'],
     ['Accept what you like', 'See every change, keep it or leave it.'],
   ],
   art: `<g fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"><path d="M128 100h48"/><path d="M384 176h44"/></g>
@@ -63,34 +74,26 @@ const emptyCode = guide({
   <image href="./assets/maxelle-head.png" x="430" y="50" width="64" height="64"/>`,
 });
 
-function projectBlock(project: CodeProject, now: Date): string {
-  const tasks = project.tasks
-    .map(
-      (task) =>
-        `<li data-key="task:${e(task.id)}"><button type="button" class="code-row" data-action="code-open" data-id="${e(task.id)}"><span class="code-row-title">${e(task.title)}</span><span class="code-row-about">${e(relativeTime(task.updatedAt, now))}, round ${task.round}</span>${badge(task.state)}</button></li>`,
-    )
+/** What of a project is working or needs the person, in a few words. */
+function busyLine(project: CodeProject): string {
+  const count = (state: CodeChatState) => project.chats.filter((c) => c.state === state).length;
+  return (['waiting', 'running', 'review'] as const)
+    .flatMap((state) => {
+      const found = count(state);
+      return found ? [badge(state, `${found} ${stateNames[state].toLowerCase()}`)] : [];
+    })
     .join('');
-  return `<section class="code-project" data-key="project:${e(project.id)}" aria-labelledby="code-p-${e(project.id)}">
-    <header><span><h2 id="code-p-${e(project.id)}">${e(project.name)}</h2><p class="code-path">${e(project.path)}</p></span>
-    ${button({ label: 'New task', variant: 'secondary', attrs: { 'data-action': 'code-new', 'data-id': project.id, 'aria-label': 'New task in ' + project.name } })}
-    ${menu({
-      label: '',
-      icon: icon('more'),
-      attrs: { 'aria-label': 'Options for ' + project.name },
-      items: [
-        ...(project.rules.length
-          ? [{ label: 'Allowed commands', action: 'code-rules', id: project.id }]
-          : []),
-        { label: 'Remove project', action: 'code-remove', id: project.id },
-      ],
-    })}</header>
-    ${tasks ? `<ul>${tasks}</ul>` : '<p class="code-none">No tasks yet.</p>'}</section>`;
 }
 
-export function projectList(projects: readonly CodeProject[] | undefined, now: Date): string {
+export function projectList(projects: readonly CodeProject[] | undefined): string {
   if (!projects) return '<p class="code-none" role="status">Loading your projects…</p>';
   if (!projects.length) return emptyCode;
-  return projects.map((project) => projectBlock(project, now)).join('');
+  return `<ul class="code-projects">${projects
+    .map(
+      (project) =>
+        `<li data-key="project:${e(project.id)}"><button type="button" class="code-project" data-action="code-project" data-id="${e(project.id)}"><span class="code-project-name">${e(project.name)}</span><span class="code-path">${e(project.path)}${project.branch ? `, on ${e(project.branch)}` : ''}</span><span class="code-project-busy">${busyLine(project)}</span></button></li>`,
+    )
+    .join('')}</ul>`;
 }
 
 export function codeList(body: string): string {
@@ -100,27 +103,240 @@ export function codeList(body: string): string {
   )}<p class="page-lead">An agent works on your project in a copy. You watch, and your files change only when you accept.</p>${body}</section>`;
 }
 
-export function agentsFor(state: Workspace): { value: string; label: string }[] {
-  return state.agents.map((agent) => ({ value: agent.id, label: agent.name }));
+export const loadingProject =
+  '<section class="page studio-page code-page" data-key="page:code"><p class="code-none" role="status">Loading the project…</p></section>';
+
+/** The column of a project. `open` is a chat, `new` or `overview`. */
+export function projectColumn(project: CodeProject, open: string, now: Date): string {
+  const current = (id: string) => (open === id ? ' aria-current="page"' : '');
+  const chats = project.chats
+    .map(
+      (chat) =>
+        `<li data-key="chat:${e(chat.id)}"><button type="button" class="code-nav" data-action="code-chat" data-id="${e(chat.id)}"${current(chat.id)}><span class="code-nav-title">${e(chat.title)}</span><span class="code-nav-about">${badge(chat.state, stateNames[chat.state]) || e(relativeTime(chat.updatedAt, now))}</span></button></li>`,
+    )
+    .join('');
+  const tasks = project.tasks
+    .filter((task) => task.state !== 'done')
+    .map(
+      (task) =>
+        `<li data-key="todo:${e(task.id)}"><button type="button" class="code-nav" data-action="code-task" data-id="${e(task.id)}"><span class="code-nav-title">${e(task.title)}</span><span class="code-nav-about">${badge(task.state, todoNames[task.state])}</span></button></li>`,
+    )
+    .join('');
+  return `<div class="code-column-head">${btn('code-back', 'All projects', { variant: 'ghost', pictogram: 'left', className: 'code-back' })}
+    <h1>${e(project.name)}</h1><p class="code-path">${project.branch ? `${icon('branch')}${e(project.branch)}` : e(project.path)}</p>
+    ${button({ label: 'New chat', variant: 'primary', icon: icon('plus'), className: 'code-new', attrs: { 'data-action': 'code-new', 'data-id': project.id } })}</div>
+    <div class="code-column-list" data-scroll="column">
+    <button type="button" class="code-nav" data-action="code-overview" data-id=""${current('overview')}><span class="code-nav-title">Overview</span></button>
+    <h2>Chats</h2>${chats ? `<ul>${chats}</ul>` : '<p class="code-none">No chats yet.</p>'}
+    <h2>Tasks</h2>${tasks ? `<ul>${tasks}</ul>` : '<p class="code-none">No open tasks.</p>'}</div>`;
 }
 
-export function taskForm(
-  state: Workspace,
-  projects: readonly CodeProject[],
-  chosen: string,
-  checks: readonly string[],
-  goal: string,
+export function mainHead(project: CodeProject, title: string, chat: CodeChat | undefined): string {
+  const items = [
+    ...(project.rules.length
+      ? [{ label: 'Allowed commands', action: 'code-rules', id: project.id }]
+      : []),
+    ...(chat ? [{ label: 'Remove this chat', action: 'code-delete', id: chat.id }] : []),
+    { label: 'Remove project', action: 'code-remove', id: project.id },
+  ];
+  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><h2 title="${e(title)}">${e(title)}</h2>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${menu(
+    { label: '', icon: icon('more'), attrs: { 'aria-label': 'Options', title: 'Options' }, items },
+  )}`;
+}
+
+const changeCount = (count: number) => `${count} ${count === 1 ? 'file' : 'files'} changed`;
+
+function stepsOf(message: CodeMessage, live: boolean, open: ReadonlySet<string>): string {
+  const steps = message.steps ?? [];
+  const plan = message.plan ?? [];
+  const notes = message.notes ?? [];
+  if (!steps.length && !plan.length && !notes.length) return '';
+  const count = `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`;
+  const summary = live && steps.length ? steps.at(-1)! : steps.length ? count : 'Details';
+  return `<details class="code-steps" data-fold="${e(message.id)}"${open.has(message.id) ? ' open' : ''}><summary>${icon('right')}<span>${e(summary)}</span></summary>${
+    plan.length ? `<ol class="code-plan">${plan.map((s) => `<li>${e(s)}</li>`).join('')}</ol>` : ''
+  }${steps.length ? `<ul>${steps.map((s) => `<li>${e(s)}</li>`).join('')}</ul>` : ''}${notes
+    .map((note) => `<p>${e(note)}</p>`)
+    .join('')}</details>`;
+}
+
+function checkOf(message: CodeMessage, open: ReadonlySet<string>): string {
+  const { check } = message;
+  if (!check) return '';
+  const id = message.id + ':check';
+  return `<details class="code-steps" data-fold="${e(id)}"${open.has(id) ? ' open' : ''}><summary>${icon('right')}<span>${check.ok ? 'The check passed' : `The check failed with exit code ${check.code}`}, round ${check.round}</span></summary><pre tabindex="0" aria-label="Output of the check">${e(check.output)}</pre></details>`;
+}
+
+const filesOf = (message: CodeMessage) =>
+  message.files?.length
+    ? `<ul class="code-files">${message.files
+        .map(
+          (file) =>
+            `<li><button type="button" data-action="code-attached" data-id="${e(file.id)}">${icon('attach')}<span>${e(file.name)}</span></button></li>`,
+        )
+        .join('')}</ul>`
+    : '';
+
+const time = (at: string) =>
+  `<time datetime="${e(at)}">${e(new Date(at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }))}</time>`;
+
+/** The same bubbles as in Conversations. `live` is the message being written. */
+function bubble(
+  agents: readonly Agent[],
+  message: CodeMessage,
+  live: string,
+  open: ReadonlySet<string>,
+  latest: boolean,
 ): string {
-  return `<form id="code-task-form" class="code-form">
-    ${projects.length > 1 ? field('Project', select({ name: 'project', value: chosen, options: projects.map(({ id, name }) => ({ value: id, label: name })) })) : `<input type="hidden" name="project" value="${e(chosen)}">`}
-    ${field('What should be done?', `<textarea name="goal" rows="3" maxlength="4000" required>${e(goal)}</textarea>`)}
-    ${field('How to tell it is done (optional)', '<textarea name="done" rows="2" maxlength="2000"></textarea>')}
-    ${field('Check command (optional)', `<input class="jx-input" name="check" maxlength="600" list="code-checks" autocomplete="off" spellcheck="false" placeholder="${e(checks[0] ?? 'npm test')}">`)}
+  const names = agents.map((agent) => agent.name);
+  const own = message.role === 'user';
+  const agent = agents.find((entry) => entry.name === message.agent);
+  const tools =
+    !live && message.text
+      ? `<div class="msg-tools">${time(message.at)}${button({ variant: 'icon', icon: icon('copy'), attrs: { 'data-action': 'code-copy', 'data-id': message.id, 'aria-label': 'Copy message', title: 'Copy' } })}</div>`
+      : '';
+  return `<article class="msg is-start ${own ? 'is-self' : 'is-agent'}${latest ? ' is-latest' : ''}" data-message="${e(message.id)}">${
+    own
+      ? '<span class="sr-only">You</span>'
+      : `${face(agent ?? ({ name: message.agent ?? 'Agent', id: '' } as Agent))}<div class="msg-head"><strong>${e(message.agent ?? 'Agent')}</strong></div>`
+  }${own ? '' : stepsOf(message, !!live, open)}${
+    live
+      ? `<div class="turn-live" data-live="${e(live)}"><p class="live-thought"></p><div class="msg-body"></div><div class="live-files"></div></div>`
+      : message.text
+        ? `<div class="msg-body">${own ? renderPlain(message.text, names) : renderMarkdown(message.text, message.id, names)}</div>`
+        : ''
+  }${filesOf(message)}${own ? '' : checkOf(message, open)}${tools}</article>`;
+}
+
+function askCard(ask: CodeAsk): string {
+  const answers =
+    ask.kind === 'stall'
+      ? btn('code-answer', 'Stop here', { id: 'no', variant: 'ghost' }) +
+        btn('code-answer', 'Go on', { id: 'once', variant: 'primary' })
+      : btn('code-answer', 'No', { id: 'no', variant: 'ghost' }) +
+        (ask.remember ? btn('code-answer', 'Always for this project', { id: 'project' }) : '') +
+        btn('code-answer', 'Allow once', { id: 'once', variant: 'primary' });
+  return `<section class="code-ask" aria-labelledby="code-ask-h"><h3 id="code-ask-h">${ask.kind === 'stall' ? 'No progress' : 'May it run this command?'}</h3><p>${e(ask.text)}</p>${
+    ask.command ? `<pre tabindex="0" aria-label="Command">${e(ask.command)}</pre>` : ''
+  }<div class="code-answers">${answers}</div></section>`;
+}
+
+/** The end of a chat: what it asks, why it stopped, what waits to be looked at. */
+function ending(chat: CodeChat, agent: string): string {
+  if (chat.state === 'running')
+    return `<div class="turn-wait" role="status"><img class="speaking-art" src="${e(agentArt(agent))}" alt=""><span class="sr-only">Working…</span></div>${btn('code-stop', 'Stop', { className: 'studio-text' })}`;
+  if (chat.ask) return askCard(chat.ask) + btn('code-stop', 'Stop', { className: 'studio-text' });
+  const pending = chat.changes.filter((change) => change.state !== 'accepted').length;
+  const again =
+    chat.state === 'failed' || chat.state === 'interrupted' || chat.state === 'stopped'
+      ? 'Go on'
+      : chat.state === 'paused'
+        ? 'Keep going'
+        : '';
+  return (
+    (pending ? `<p class="code-changed">${changeCount(pending)}</p>` : '') +
+    (chat.reason
+      ? `<div class="reply-error" role="status"><span>${e(chat.reason)}</span>${again ? btn('code-continue', again, { className: 'studio-text' }) : ''}</div>`
+      : '')
+  );
+}
+
+export function thread(
+  state: Workspace,
+  chat: CodeChat | undefined,
+  agent: string,
+  open: ReadonlySet<string>,
+): string {
+  if (!chat)
+    return `<div class="room-silence">${face(state.agents.find((a) => a.id === agent))}<h3>What should we do here?</h3><p>Ask about the project or say what to change. Work happens in a copy of it.</p></div>`;
+  const busy = chat.state === 'running' || chat.state === 'waiting';
+  const writing = busy ? chat.messages.findLastIndex((m) => m.role === 'assistant') : -1;
+  return (
+    chat.messages
+      .map((message, index) =>
+        bubble(
+          state.agents,
+          message,
+          index === writing && !message.text ? `${chat.id}:${message.id}` : '',
+          open,
+          index === chat.messages.length - 1,
+        ),
+      )
+      .join('') + ending(chat, agent)
+  );
+}
+
+/** What the person has filled in under "Work until done". */
+export type GoalDraft = Pick<CodeGoal, 'check' | 'done' | 'rounds' | 'minutes'> & { on: boolean };
+
+function goalPanel(goal: GoalDraft, checks: readonly string[]): string {
+  if (!goal.on) return '';
+  return `<div class="code-goal" role="group" aria-label="Work until done">
+    <p>It works in rounds until this command passes.</p>
+    <label><span>Check command</span><input class="jx-input" name="check" maxlength="600" list="code-checks" autocomplete="off" spellcheck="false" placeholder="${e(checks[0] ?? 'npm test')}" value="${e(goal.check)}"></label>
     <datalist id="code-checks">${checks.map((check) => `<option value="${e(check)}"></option>`).join('')}</datalist>
-    <p class="set-hint">The check runs after every round, and only its result ends the work. Without one, you judge.</p>
-    ${field('Agent', select({ name: 'agent', value: 'niko', options: agentsFor(state) }))}
-    <div class="code-pair">${field('At most rounds', '<input class="jx-input" type="number" name="rounds" min="1" max="50" value="12">')}${field('At most minutes', '<input class="jx-input" type="number" name="minutes" min="1" max="240" value="60">')}</div>
-    <div class="form-actions">${btn('close', 'Cancel', { variant: 'ghost' })}<button type="submit" class="jx-button jx-button--primary primary">Start</button></div></form>`;
+    <label><span>Done when (optional)</span><input class="jx-input" name="done" maxlength="2000" value="${e(goal.done)}"></label>
+    <label class="code-limit"><span>Rounds</span><input class="jx-input" type="number" name="rounds" min="1" max="50" value="${goal.rounds}"></label>
+    <label class="code-limit"><span>Minutes</span><input class="jx-input" type="number" name="minutes" min="1" max="240" value="${goal.minutes}"></label>
+  </div>`;
+}
+
+export function composerArea(config: {
+  state: Workspace;
+  agent: string;
+  draft: string;
+  busy: boolean;
+  tray: string;
+  mic: string;
+  model: string;
+  goal: GoalDraft;
+  checks: readonly string[];
+}): string {
+  const { state, agent, goal } = config;
+  const who = `<span class="composer-who">${face(
+    state.agents.find((entry) => entry.id === agent),
+    true,
+  )}${select({
+    name: 'codeAgent',
+    options: state.agents.map((entry) => ({ value: entry.id, label: entry.name })),
+    value: agent,
+    attrs: { 'aria-label': 'Agent', title: 'Agent' },
+  })}</span><button type="button" class="jx-button jx-button--ghost code-until" data-action="code-goal" data-id="" aria-pressed="${goal.on}">${icon('reload')}<span>Work until done</span></button>`;
+  return (
+    goalPanel(goal, config.checks) +
+    composer({
+      id: 'code-compose',
+      inputId: 'code-input',
+      value: config.draft,
+      placeholder: goal.on ? 'What should be done?' : 'Ask or say what to change…',
+      maxLength: 12000,
+      model: config.model,
+      who,
+      members: [],
+      tray: config.tray,
+      mic: config.mic,
+      busy: config.busy,
+      items: [
+        {
+          label: 'Attach files',
+          icon: icon('attach'),
+          action: 'composer-attach',
+          id: 'code-compose',
+        },
+        {
+          label: 'Model and context',
+          description: config.model,
+          icon: icon('activity'),
+          action: 'panel-open',
+          id: 'code-compose',
+        },
+      ],
+    })
+  );
+}
+
+export function overview(project: CodeProject): string {
+  return `<div class="code-overview"><dl class="code-facts"><dt>Folder</dt><dd>${e(project.path)}</dd>${project.branch ? `<dt>Branch</dt><dd>${e(project.branch)}</dd>` : ''}</dl></div>`;
 }
 
 export const consentBody = (project: string, provider: string): string =>
@@ -135,167 +351,8 @@ export const rulesBody = (project: CodeProject): string =>
   `<p>These run in ${e(project.name)} without asking, inside the sandbox.</p><ul class="code-rules">${project.rules.map((rule) => `<li><code>${e(rule)}</code></li>`).join('')}</ul>` +
   `<div class="form-actions">${btn('close', 'Keep them', { variant: 'ghost' })}${btn('code-forget', 'Ask again for all', { id: project.id, variant: 'primary' })}</div>`;
 
-export const taskHead = (task: CodeTask): string => {
-  const busy = task.state === 'running' || task.state === 'waiting';
-  return `<div class="code-actions">${badge(task.state)}<span class="code-round">Round ${task.round} of ${task.maxRounds}</span>${
-    busy
-      ? btn('code-stop', 'Stop', { className: 'studio-secondary' })
-      : (task.state === 'done' ? '' : btn('code-finish', 'It is done', { variant: 'ghost' })) +
-        btn('code-delete', 'Remove task', { variant: 'ghost' })
-  }</div>`;
-};
-
-export function askBox(task: CodeTask): string {
-  const { ask } = task;
-  if (!ask) return '';
-  const answers =
-    ask.kind === 'stall'
-      ? btn('code-answer', 'Stop here', { id: 'no', variant: 'ghost' }) +
-        btn('code-answer', 'Go on', { id: 'once', variant: 'primary' })
-      : btn('code-answer', 'No', { id: 'no', variant: 'ghost' }) +
-        (ask.remember ? btn('code-answer', 'Always for this project', { id: 'project' }) : '') +
-        btn('code-answer', 'Allow once', { id: 'once', variant: 'primary' });
-  return `<section class="code-ask" aria-labelledby="code-ask-h"><h2 id="code-ask-h">${ask.kind === 'stall' ? 'No progress' : 'May I?'}</h2><p>${e(ask.text)}</p>${
-    ask.command ? `<pre tabindex="0" aria-label="Command">${e(ask.command)}</pre>` : ''
-  }<div class="code-answers">${answers}</div></section>`;
-}
-
-export const goalBox = (task: CodeTask): string =>
-  `<p class="code-goal">${e(task.goal)}</p><dl class="code-facts">${
-    task.done ? `<dt>Done when</dt><dd>${e(task.done)}</dd>` : ''
-  }<dt>Check</dt><dd>${task.check ? `<code>${e(task.check)}</code>` : 'You judge the result'}</dd><dt>Agent</dt><dd>${e(task.agent)}</dd></dl>${
-    task.notes.length
-      ? `<ul class="code-notes">${task.notes.map((note) => `<li>${e(note)}</li>`).join('')}</ul>`
-      : ''
-  }`;
-
-export function progressBox(task: CodeTask, unfolded = false): string {
-  const check = task.lastCheck;
-  const idle = task.state !== 'running' && task.state !== 'waiting';
-  return (
-    (task.reason ? `<p class="code-reason">${e(task.reason)}</p>` : '') +
-    (task.plan.length
-      ? `<h2 class="code-label">Plan</h2><ol class="code-plan">${task.plan.map((item) => `<li>${e(item)}</li>`).join('')}</ol>`
-      : '') +
-    (check
-      ? `<h2 class="code-label">Last check</h2><details class="code-check"${unfolded ? ' open' : ''}><summary>${check.ok ? 'Passed' : `Failed with exit code ${check.code}`}, round ${check.round}</summary><pre tabindex="0" data-scroll="check" aria-label="Output of the check">${e(check.output)}</pre></details>`
-      : '') +
-    (task.text && idle
-      ? `<h2 class="code-label">${e(task.agent)} says</h2><p class="code-said">${e(task.text)}</p>`
-      : '')
-  );
-}
-
-export const stepsBox = (task: CodeTask): string =>
-  task.steps.length
-    ? `<h2 class="code-label">Steps</h2><ol class="code-steps" tabindex="0" data-scroll="steps" aria-label="Steps">${task.steps.map((item) => `<li>${e(item)}</li>`).join('')}</ol>`
-    : '';
-
-export const moreBox = (task: CodeTask): string =>
-  task.state === 'running' || task.state === 'waiting'
-    ? ''
-    : `<form id="code-more-form" class="code-more">${field(task.state === 'review' && !task.check ? 'Not done yet? Say what is missing' : 'Something to add (optional)', '<textarea name="note" rows="2" maxlength="2000"></textarea>')}<button type="submit" class="jx-button jx-button--secondary soft">Continue</button></form>`;
-
-const changeKind = { added: 'New', modified: 'Changed', deleted: 'Deleted' } as const;
-
-function diffView(diff: CodeDiff | undefined, path: string): string {
-  if (!diff || diff.path !== path) return '<p class="code-none">Loading the changes…</p>';
-  if (diff.binary) return '<p class="code-none">Not a text file, or too large to show.</p>';
-  if (!diff.lines.length)
-    return '<p class="code-none">Only the line endings or rights changed.</p>';
-  const names = { added: 'Added: ', removed: 'Removed: ', same: '', gap: '' };
-  const marks = { added: '+', removed: '-', same: ' ', gap: ' ' };
-  return `<pre class="code-diff" tabindex="0" role="region" data-scroll="diff" aria-label="Changes in ${e(path)}">${diff.lines
-    .map(({ kind, text }) =>
-      kind === 'gap'
-        ? '<span class="gap">⋯</span>'
-        : `<span class="${kind}"><i aria-hidden="true">${marks[kind]}</i>${names[kind] ? `<span class="sr-only">${names[kind]}</span>` : ''}${e(text) || ' '}</span>`,
-    )
-    .join(
-      '',
-    )}${diff.truncated ? '<span class="gap">The rest is too long to show.</span>' : ''}</pre>`;
-}
-
-export function changesBox(task: CodeTask, open: string, diff: CodeDiff | undefined): string {
-  const pending = task.changes.filter((change) => change.state !== 'accepted');
-  const busy = task.state === 'running' || task.state === 'waiting';
-  const one = (change: CodeChange) => {
-    const shown = change.path === open;
-    const { path, state } = change;
-    const act = (action: string, label: string, variant: 'primary' | 'ghost' | 'secondary') =>
-      button({
-        label,
-        variant,
-        attrs: { 'data-action': action, 'data-id': path, 'aria-label': `${label} ${path}` },
-      });
-    return `<li data-state="${state}"><button type="button" class="code-file" data-action="code-diff" data-id="${e(path)}" aria-expanded="${shown}">${icon('right')}<span class="code-name">${e(path)}</span><span class="code-count">${changeKind[change.kind]}${
-      state === 'accepted'
-        ? ', accepted'
-        : change.binary
-          ? ''
-          : `, +${change.added} -${change.removed}`
-    }</span></button>${
-      shown
-        ? `${state === 'conflict' ? '<p class="code-conflict">You changed this file since the copy was made, so accepting leaves yours as it is.</p>' : ''}${diffView(diff, path)}<div class="code-file-actions">${
-            change.kind === 'deleted' ? '' : act('code-file', 'Whole file', 'ghost')
-          }${change.canUndo && !busy ? act('code-undo', 'Undo', 'secondary') : ''}${
-            state === 'accepted' || busy
-              ? ''
-              : act('code-discard', 'Discard', 'ghost') +
-                (state === 'conflict' ? '' : act('code-accept', 'Accept', 'primary'))
-          }</div>`
-        : ''
-    }</li>`;
-  };
-  return `<header><h2 id="code-changes-h">Changes</h2>${
-    pending.length
-      ? `<span class="code-count">${pending.length} waiting</span>${
-          busy
-            ? ''
-            : btn('code-discard-all', 'Discard all', { variant: 'ghost' }) +
-              btn('code-accept', 'Accept all', { variant: 'primary' })
-        }`
-      : ''
-  }</header>${
-    task.changes.length
-      ? `<ul class="code-changes">${task.changes.map(one).join('')}</ul>`
-      : '<p class="code-none">Nothing changed yet. Your own files are as you left them.</p>'
-  }`;
-}
-
-export function processBox(processes: readonly CodeProcess[]): string {
-  if (!processes.length) return '';
-  return `<h2>Processes</h2><ul class="code-processes">${processes
-    .map((process) => {
-      const running = process.state === 'running';
-      const act = (action: string, label: string) =>
-        button({
-          label,
-          variant: 'ghost',
-          attrs: {
-            'data-action': action,
-            'data-id': process.id,
-            'aria-label': `${label} ${process.name}`,
-          },
-        });
-      return `<li><header><span><strong>${e(process.name)}</strong> <code>${e(process.command)}</code></span><span class="code-count">${running ? 'Running' : process.stopped ? 'Stopped' : `Ended with code ${process.code ?? 1}`}, started ${e(new Date(process.startedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }))}</span>${
-        process.url && running ? act('code-url', 'Open') : ''
-      }${running ? act('code-process-stop', 'Stop') : ''}${act('code-process-again', 'Start again')}</header><pre tabindex="0" data-scroll="p:${e(process.id)}" aria-label="Output of ${e(process.name)}">${e(process.output) || 'No output yet.'}</pre></li>`;
-    })
-    .join('')}</ul>`;
-}
-
-export function taskPage(task: CodeTask, parts: (name: string) => string): string {
-  return `<section class="page studio-page code-page" data-key="page:code:${e(task.id)}" data-drafts>
-    <p class="code-back">${btn('code-back', 'All projects', { variant: 'ghost', pictogram: 'right' })}</p>
-    ${titleBlock(task.projectName)}
-    ${parts('head')}
-    <div class="code-columns"><section class="code-progress" aria-label="Goal and progress">${parts('ask')}${parts('goal')}${parts('progress')}${parts('steps')}${parts('more')}</section>
-    <section class="code-side" aria-labelledby="code-changes-h">${parts('changes')}</section></div>
-    ${parts('processes')}</section>`;
-}
-
-export const loadingTask = `<section class="page studio-page code-page">${titleBlock('Code')}<p class="code-none" role="status">Loading the task…</p></section>`;
+export const chooseBody = (projects: readonly CodeProject[]): string =>
+  `<p>Which project is it for?</p><div class="integration-pick">${projects.map((project) => btn('code-offer-in', project.name, { id: project.id })).join('')}</div>`;
 
 /** Work an agent offered in a conversation. Nothing starts without the person. */
 export function codeCard(state: Workspace, message: Message, on: boolean): string {
@@ -305,7 +362,7 @@ export function codeCard(state: Workspace, message: Message, on: boolean): strin
   const agent = state.agents.find((entry) => entry.id === message.agentId)?.name ?? 'This agent';
   return `<section class="plan-card" data-state="proposed" aria-label="Code task">
     <p class="recall-ask"><strong>${e(agent)} can work on this in Code</strong>
-    <small>${on ? 'You choose the project and start it. Nothing changes in your files until you accept.' : 'Turn on the Code tab in Settings first.'}</small></p>
+    <small>${on ? 'You choose the project and send it. Nothing changes in your files until you accept.' : 'Turn on the Code tab in Settings first.'}</small></p>
     <ul><li><span class="plan-icon">${icon('code')}</span><span class="plan-copy"><strong>${e(code.task)}</strong></span></li></ul>
     <div class="plan-foot">${btn('code-offer-no', 'Not now', { id: message.id })}${btn('code-offer', on ? 'Set up' : 'Open Settings', { id: message.id, className: 'primary' })}</div></section>`;
 }
