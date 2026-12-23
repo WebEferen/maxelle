@@ -1,5 +1,5 @@
-import type { WorkDocument } from '@maxelle/core';
-import type { Desk, OpenDocument } from './desk.js';
+import { newestVersion, type WorkDocument } from '@maxelle/core';
+import { isSheet, type Desk, type OpenDocument } from './desk.js';
 import type { Tool } from './writer.js';
 import { documentPane, paragraphStyles, saveText } from './views/documents.js';
 
@@ -47,16 +47,19 @@ export class DocumentPane {
     window.document.body.append(root);
     root.addEventListener('click', (event) => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
-      if (button?.dataset.tool) this.#copy?.writer.use(button.dataset.tool as Tool);
+      const writer = this.#copy?.writer;
+      if (button?.dataset.tool && writer?.kind === 'document')
+        writer.use(button.dataset.tool as Tool);
       if (button?.dataset.document) this.#act(button.dataset.document).catch(this.#context.failed);
     });
     // The words chosen in the document must stay chosen when a tool is clicked.
     root.querySelector('.doc-tools')?.addEventListener('mousedown', (event) => {
       if (!(event.target instanceof HTMLSelectElement)) event.preventDefault();
     });
-    this.#find('.doc-style').addEventListener('change', (event) =>
-      this.#copy?.writer.setStyle((event.target as HTMLSelectElement).value),
-    );
+    this.#find('.doc-style').addEventListener('change', (event) => {
+      const writer = this.#copy?.writer;
+      if (writer?.kind === 'document') writer.setStyle((event.target as HTMLSelectElement).value);
+    });
     const title = this.#find<HTMLInputElement>('.doc-title');
     title.addEventListener('change', () => {
       if (this.#id) void this.#context.rename(this.#id, title.value).catch(this.#context.failed);
@@ -79,11 +82,14 @@ export class DocumentPane {
 
   async open(id: string): Promise<void> {
     if (this.#id === id) return this.rendered();
-    if (!window.document.querySelector('link[href="./writer.css"]')) {
-      const styles = window.document.createElement('link');
-      styles.rel = 'stylesheet';
-      styles.href = './writer.css';
-      window.document.head.append(styles);
+    const known = this.#context.find(id);
+    const styles =
+      known && isSheet(newestVersion(known).file.name) ? './sheet.css' : './writer.css';
+    if (!window.document.querySelector(`link[href="${styles}"]`)) {
+      const link = window.document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = styles;
+      window.document.head.append(link);
     }
     const leaving = this.close();
     this.#id = id;
@@ -95,10 +101,17 @@ export class DocumentPane {
       const copy = await this.#context.desk.take(id);
       if (this.#id !== id) return await this.#context.desk.release(copy);
       this.#copy = copy;
-      copy.writer.place.style.maxWidth = copy.writer.width + 'px';
+      const sheet = copy.writer.kind === 'sheet';
+      this.#root.toggleAttribute('data-sheet', sheet);
+      this.#find('[data-document="outside"]').textContent = sheet
+        ? 'Open in Excel'
+        : 'Open in Word';
+      if (copy.writer.kind === 'document')
+        copy.writer.place.style.maxWidth = copy.writer.width + 'px';
       this.#find('.doc-pages').replaceChildren(copy.writer.place);
       this.#print(readPrintView());
       this.#root.removeAttribute('data-loading');
+      if (copy.writer.kind === 'sheet') copy.writer.shown();
       this.moved(id);
     } catch (error) {
       if (this.#id === id) await this.close();
@@ -128,7 +141,8 @@ export class DocumentPane {
   #print(on: boolean): void {
     window.document.body.toggleAttribute('data-print-view', on);
     this.#copy?.writer.place.classList.toggle('dark', !on);
-    this.#find('[data-document="print"]').ariaPressed = String(on);
+    for (const button of this.#root.querySelectorAll('[data-document="print"]'))
+      button.ariaPressed = String(on);
   }
 
   async #act(action: string): Promise<void> {
@@ -154,6 +168,7 @@ export class DocumentPane {
       const { writer } = this.#copy ?? {};
       const { before } = this.#last ?? {};
       this.#said('');
+      if (writer?.kind === 'sheet') return writer.takeBack();
       for (let step = 0; writer && step < 60 && writer.text() !== before; step++)
         writer.use('history.undo');
     }
@@ -168,7 +183,7 @@ export class DocumentPane {
   }
   #said(text: string): void {
     this.#last = undefined;
-    if (!text) this.#copy?.writer.mark(new Set());
+    if (!text) this.#copy?.writer.mark(new Set<never>());
     const bar = this.#find('.doc-change');
     bar.hidden = !text;
     this.#find('.doc-change span').textContent = text;
@@ -179,6 +194,10 @@ export class DocumentPane {
     const copy = this.#copy;
     if (!copy || id !== copy.id) return;
     if (this.#last && this.#last.changes !== copy.changes) this.#said('');
+    const state = this.#find('.doc-state');
+    if (state.textContent !== saveText[copy.state]) state.textContent = saveText[copy.state];
+    // A spreadsheet has its own bar.
+    if (copy.writer.kind === 'sheet') return;
     const { style, on, undo, redo } = copy.writer.state();
     const active = new Set<string>(on);
     for (const button of this.#root.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -189,8 +208,6 @@ export class DocumentPane {
     }
     const known = paragraphStyles.some(([value]) => value === style);
     this.#find<HTMLSelectElement>('.doc-style').value = known ? style : 'Normal';
-    const state = this.#find('.doc-state');
-    if (state.textContent !== saveText[copy.state]) state.textContent = saveText[copy.state];
   }
 
   /** The app was drawn again. Leaving the conversation closes the document. */

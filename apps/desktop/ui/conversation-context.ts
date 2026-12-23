@@ -6,6 +6,7 @@ import {
   controlInstruction,
   controlTargets,
   editInstruction,
+  sheetInstruction,
   fileInstruction,
   learningOn,
   meetingInstruction,
@@ -156,7 +157,7 @@ export function conversationContext(
     /** Connected services and tools that blocks of an automation may name. */
     services?: readonly FlowService[] | undefined;
     /** The document of this conversation. Its older versions stay out of the history. */
-    document?: { title: string; text: string; files: readonly string[] };
+    document?: { title: string; text: string; files: readonly string[]; sheet?: boolean };
     /** The meeting of this conversation. What others said in it must not be able to act. */
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
@@ -183,7 +184,7 @@ export function conversationContext(
       ? [meetingInstruction]
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
-    ...(document ? [editInstruction(document.title)] : []),
+    ...(document ? [(document.sheet ? sheetInstruction : editInstruction)(document.title)] : []),
     ...(searches && !task && !excerpts && !meeting ? [searchInstruction] : []),
     ...(excerpts || task || meeting || !acts.length ? [] : [actInstruction(acts)]),
     ...(excerpts || task || meeting || !targets.length

@@ -6,11 +6,11 @@ import type { OpenDocument } from '../desk.js';
 import type { Tool } from '../writer.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 import { guide, line } from './empty.js';
-import { paper, revealLabel } from './file-card.js';
+import { miniSheet, paper, revealLabel } from './file-card.js';
 import { findAgent, studioHead } from './shared.js';
 
 const steps = [
-  ['Ask or start writing', 'Tell an agent what you need, or open a Word file you have.'],
+  ['Ask or start writing', 'Tell an agent what you need, or open a Word or Excel file you have.'],
   ['Write side by side', 'The page stays next to the chat, and you both change it.'],
   ['Keep or undo', 'Changes are marked, and earlier versions stay.'],
 ] as const;
@@ -49,10 +49,14 @@ function documentCard(
 ): string {
   const { id, title } = document;
   const { at, by } = newestVersion(document);
+  const sheet = /\.(xlsx|csv)$/i.test(newestVersion(document).file.name);
   const about = look?.missing
     ? 'On another computer'
     : `${authorOf(state, by)}, ${relativeTime(at, now)}`;
-  return `<li class="doc-card" data-key="doc:${e(id)}">${paper((look?.text ?? '').slice(0, 2400))}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}"><strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
+  const page = sheet ? miniSheet(look?.text ?? '') : paper((look?.text ?? '').slice(0, 2400));
+  const badge = sheet ? `<span class="doc-kind" aria-hidden="true">${icon('table')}</span>` : '';
+  const kind = sheet ? '<span class="sr-only">Spreadsheet </span>' : '';
+  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${kind}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
     {
       label: '',
       icon: icon('more'),
@@ -76,7 +80,7 @@ export function documentsView(
   return `<section class="page studio-page doc-page">${studioHead(
     'Documents',
     native
-      ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: '', variant: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
+      ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: '', variant: 'ghost' })}${btn('document-sheet', 'New spreadsheet', { className: '', variant: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
       : '',
   )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${
     documents.length

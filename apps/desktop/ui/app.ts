@@ -1,4 +1,4 @@
-import { Desk, fileNameOf, type EditSession } from './desk.js';
+import { Desk, fileNameOf, isSheet, type EditSession, type SheetSession } from './desk.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
 import { MeetingPane } from './meeting-pane.js';
@@ -463,7 +463,7 @@ let noteAfter = '';
 /** The person's last message in the open conversation. A new one means they want to see the end. */
 let lastSent = '';
 /** Agents writing in a document right now, by conversation. */
-const edits = new Map<string, EditSession>();
+const edits = new Map<string, EditSession | SheetSession>();
 const growing = new GrowingReply(replyDraft, follow, (roomId, text) =>
   edits.get(roomId)?.follow(text),
 );
@@ -525,9 +525,9 @@ async function openDocument(id: string) {
   if (ui.page !== 'room' || ui.roomId !== roomId) openRoom(roomId);
   await documentPane?.open(id);
 }
-async function addDocument(title: string, data: Uint8Array, text: string) {
+async function addDocument(title: string, data: Uint8Array, text: string, ending = 'docx') {
   const id = core.newId();
-  const file = await shelf.keep(fileNameOf(title), data, text);
+  const file = await shelf.keep(fileNameOf(title, ending), data, text);
   await commit((s) => core.addDocument(s, { id, title, roomId: '', file }));
   await openDocument(id);
 }
@@ -535,6 +535,16 @@ async function importDocument(source: File) {
   if (source.size > core.fileLimits.bytes) throw new Error('Files can have up to 20 MB.');
   const data = new Uint8Array(await source.arrayBuffer());
   const title = source.name.replace(/\.[^.]+$/, '');
+  if (isSheet(source.name)) {
+    // It is kept as it came, once it is known to open.
+    const { SheetWriter } = await import('./sheet.js');
+    const csv = core.fileKind(source.name) === 'csv' ? (decodeText(data, true) ?? '') : undefined;
+    const sheet = new SheetWriter(data, csv, { changed() {}, moved() {}, failed: fail });
+    await sheet.ready();
+    const text = sheet.text();
+    sheet.close();
+    return addDocument(title, data, text, core.fileKind(source.name));
+  }
   const { readWord, wordFrom } = await import('./writer.js');
   if (core.fileKind(source.name) === 'docx') return addDocument(title, data, await readWord(data));
   const text = decodeText(data, true) ?? '';
@@ -549,7 +559,7 @@ async function documentAction(action: string, id: string) {
     const { id: fileId, name, size } = fileById(id);
     const file = { id: fileId, name, size };
     const made = core.newId();
-    const title = file.name.replace(/\.docx$/i, '');
+    const title = file.name.replace(/\.(docx|xlsx|csv)$/i, '');
     await commit((s) => core.addDocument(s, { id: made, title, roomId: ui.roomId, file }));
     return openDocument(made);
   }
@@ -557,10 +567,14 @@ async function documentAction(action: string, id: string) {
     const { wordFrom } = await import('./writer.js');
     return addDocument('Untitled document', await wordFrom('', navigator.language), '');
   }
+  if (action === 'document-sheet') {
+    const { blankWorkbook } = await import('./sheet.js');
+    return addDocument('Untitled spreadsheet', blankWorkbook(), '', 'xlsx');
+  }
   if (action === 'document-import') {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.docx,.md,.txt';
+    input.accept = '.docx,.xlsx,.csv,.md,.txt';
     input.addEventListener('change', () => {
       const [source] = input.files ?? [];
       if (source) importDocument(source).catch(fail);
@@ -1435,7 +1449,7 @@ async function requestReply(
   ui.busy.set(roomId, agentId);
   ui.errors.delete(roomId);
   refresh();
-  let editing: EditSession | undefined;
+  let editing: EditSession | SheetSession | undefined;
   try {
     const { provider, model, effort } = core.modelFor(store.current, agentId);
     const outside = otherAssistant(provider);
@@ -1488,6 +1502,7 @@ async function requestReply(
           ? {
               document: {
                 title: paper.title,
+                sheet: isSheet(core.newestVersion(paper).file.name),
                 text: editing.read(core.newId().slice(0, 8)),
                 files: paper.versions.map(({ file }) => file.id),
               },
@@ -1517,10 +1532,7 @@ async function requestReply(
           `${skipped} ${skipped === 1 ? 'change did' : 'changes did'} not fit, because the document is different there now.`,
         );
     }
-    const written = await makeFiles(
-      roomId,
-      editing ? core.extractEdits(reply.text).text : reply.text,
-    );
+    const written = await makeFiles(roomId, editing ? editing.rest(reply.text) : reply.text);
     if (changed) written.files.push(changed);
     const learned = core.extractMemory(written.text, known);
     const recall = core.extractRecall(learned.text);

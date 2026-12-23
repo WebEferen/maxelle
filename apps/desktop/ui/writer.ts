@@ -125,6 +125,7 @@ export interface WriterEvents {
 }
 
 export class Writer {
+  readonly kind = 'document';
   readonly editor: ReturnType<typeof createDocxEditor>;
   readonly #free: () => void;
 

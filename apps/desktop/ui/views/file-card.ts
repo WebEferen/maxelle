@@ -74,7 +74,7 @@ function card(file: MessageFile, look: Look | undefined): string {
     return `<li class="file-card is-missing"><span class="file-open"><span class="file-cover">${cover(name, '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>On another computer</small></span></span></li>`;
   if (isPicture(name))
     return `<li class="file-shot"><button type="button" data-action="file-preview" data-id="${e(id)}" aria-haspopup="dialog" aria-label="Preview ${e(name)}">${look ? cover(name, look.thumb) : ''}</button></li>`;
-  if (fileKind(name) === 'docx') return wordCard(file, look);
+  if (['docx', 'xlsx', 'csv'].includes(fileKind(name) ?? '')) return editorCard(file, look);
   return `<li class="file-card"><button type="button" class="file-open" data-action="${change ? 'file-changes' : 'file-preview'}" data-id="${e(id)}" aria-haspopup="dialog" title="${change ? 'See what changed' : 'Preview'}"><span class="file-cover">${cover(name, look?.thumb ?? '')}</span><span class="file-copy"><strong>${e(name)}</strong><small>${e(change ? changeText(change) : `${kindName(name)}, ${sizeText(size)}`)}</small></span></button>${small('file-add', id, 'Add to chat', name, 'plus')}${small('file-reveal', id, revealLabel, name, 'open')}</li>`;
 }
 
@@ -83,14 +83,31 @@ export const paper = (text: string): string =>
   `<div class="paper" inert aria-hidden="true"><div class="msg-body">${renderMarkdown(text, 'paper')}</div></div>`;
 const pageText = (text: string) => (text.length > 2400 ? text.slice(0, 2400) + '…' : text);
 
+/** The first cells of a spreadsheet, only to look at. */
+export function miniSheet(text: string): string {
+  const lines = text.replace(/^\ufeff/, '').slice(0, 4000);
+  const rows = lines.startsWith('[')
+    ? lines
+        .split('\n\n')[0]!
+        .split('\n')
+        .slice(1)
+        .map((line) => line.split('\t'))
+    : csvRows(lines, 12);
+  const cells = Array.from({ length: 12 }, (_, row) =>
+    Array.from({ length: 4 }, (_, col) => `<i>${e((rows[row]?.[col] ?? '').slice(0, 24))}</i>`),
+  );
+  return `<div class="paper mini-sheet" inert aria-hidden="true"><div>${cells.flat().join('')}</div></div>`;
+}
+
 /** Opens in the editor of the app. A change to a document that is already here stays one line. */
-function wordCard({ id, name, change }: MessageFile, look: Look | undefined): string {
-  const title = name.replace(/\.docx$/i, '');
-  const about = change ? changeText(change) : 'Word document';
+function editorCard({ id, name, change }: MessageFile, look: Look | undefined): string {
+  const sheet = fileKind(name) !== 'docx';
+  const title = name.replace(/\.(docx|xlsx|csv)$/i, '');
+  const about = change ? changeText(change) : sheet ? 'Spreadsheet' : 'Word document';
   const open = `<button type="button" class="file-open" data-action="document-file" data-id="${e(id)}" title="Open"><span class="file-cover" aria-hidden="true">${cover(name, '')}</span><span class="file-copy"><strong>${e(title)}</strong><small>${e(about)}</small></span></button>${small('file-reveal', id, revealLabel, name, 'open')}`;
   return change || !look?.text
     ? `<li class="file-card">${open}</li>`
-    : `<li class="file-card word-card">${paper(pageText(look.text))}<div class="word-foot">${open}</div></li>`;
+    : `<li class="file-card word-card">${sheet ? miniSheet(look.text) : paper(pageText(look.text))}<div class="word-foot">${open}</div></li>`;
 }
 
 export const fileCards = (
