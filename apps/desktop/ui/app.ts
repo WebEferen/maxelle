@@ -1,6 +1,7 @@
 import { Desk, fileNameOf, isSheet, type EditSession, type SheetSession } from './desk.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
+import { CodeTab } from './code-tab.js';
 import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { documentsView, versionsView } from './views/documents.js';
@@ -132,6 +133,7 @@ import { assistantsSection } from './views/assistants.js';
 import { movable } from './movable.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
+import { codeSettings } from './views/code.js';
 import { GrowingReply } from './growing-reply.js';
 import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
@@ -345,6 +347,26 @@ function meetingContext() {
 const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
 if (cloudPane) ui.remote = hasCloudComputer;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
+const codeTab = native
+  ? new CodeTab({
+      current: () => store.current,
+      plan: () => cloud.view.plan,
+      here: () => ui.page === 'code',
+      root: app,
+      render: () => render(),
+      go: () => void go('code'),
+      modal,
+      close,
+      notice,
+      announce: (message) => {
+        requiredElement<HTMLElement>('#announce').textContent = message;
+      },
+      open: (url) =>
+        void (webPane ? webPane.open(url).catch(() => openLink(url)) : openLink(url)).catch(fail),
+      fail,
+    })
+  : undefined;
+ui.codeOn = () => !!codeTab?.shown;
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */
 const allowControl = async () => {
@@ -1054,6 +1076,7 @@ function render(background = false) {
     body = views.roomList(store.current, collapsedGroups, ui.drafts.get('room-search'), ui.listed);
   else if (ui.page === 'documents')
     body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native);
+  else if (ui.page === 'code' && codeTab?.shown) body = codeTab.view();
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
@@ -1094,6 +1117,7 @@ function render(background = false) {
       accountSection(native ? cloud.view : undefined, new Date()),
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
+      codeTab?.settings() ?? codeSettings('basic', false, false),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -1108,7 +1132,14 @@ function render(background = false) {
   if (reading) follow.read(reading);
   const readAt = reading?.scrollTop;
   paint(
-    desktopShell(ui.page, expanded, body, updateButton(updates.state), cloud.view.plan),
+    desktopShell(
+      ui.page,
+      expanded,
+      body,
+      updateButton(updates.state),
+      cloud.view.plan,
+      codeTab?.shown,
+    ),
     background,
   );
   waiting.rendered(app, ui.busy);
@@ -1228,6 +1259,7 @@ function rendered() {
   flowEditor.rendered();
   meetingPane?.rendered();
   meetingPane?.mark();
+  codeTab?.rendered();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1319,6 +1351,7 @@ function go(page: Page, from?: DOMRect) {
   if (from && changed) bubbleTo(from, draw);
   else draw();
   if (page === 'automations') loadFlowServices();
+  if (page === 'code') codeTab?.opened();
   if (page === 'integrations' || page === 'automations')
     return loadIntegrations(integrationContext()).catch(fail);
 }
@@ -1496,6 +1529,7 @@ async function requestReply(
         unattended,
         services: flowServices.list,
         spoken: calls.roomId === roomId,
+        code: codeTab?.shown,
         acts,
         cloud: hasCloudComputer(),
         ...(paper && editing
@@ -1547,8 +1581,9 @@ async function requestReply(
     const offer = reply.change ?? prepared.act;
     const planned = core.extractPlan(prepared.text);
     const noted = core.extractMeeting(planned.text);
+    const coded = core.extractCode(noted.text);
     const { items, invalid } = planned;
-    const { text } = noted;
+    const { text } = coded;
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -1563,6 +1598,7 @@ async function requestReply(
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
+          (coded.code ? 'I can take this on in Code.' : '') ||
           (offer ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -1594,6 +1630,8 @@ async function requestReply(
         steps.length > 0 || allowed !== undefined || unattended || !!editing || !!meeting;
       if (noted.meeting && from === 'here' && !meeting)
         next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
+      if (coded.code && from === 'here' && !meeting)
+        next = core.setCodeOffer(next, roomId, id, { state: 'offered', ...coded.code });
       if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits && core.offerReady(next, repeated.offer))
@@ -1727,6 +1765,20 @@ async function runControl(
     ui.busy.delete(roomId);
     refresh();
   }
+}
+async function codeOffer(action: string, messageId: string) {
+  const offer = messageById(messageId)?.code;
+  if (!offer) return;
+  const roomId = ui.roomId;
+  const set = (state: core.MessageCode['state']) =>
+    commit((s) => core.setCodeOffer(s, roomId, messageId, { ...offer, state }));
+  if (action === 'code-offer-no') {
+    await set('dismissed');
+    return render();
+  }
+  if (!codeTab?.shown) return void go('settings');
+  await set('started');
+  await codeTab.offer(offer.task);
 }
 async function controlAction(action: string, id: string) {
   const { roomId } = ui;
@@ -2423,6 +2475,8 @@ async function handleAction(
   if (action.startsWith('connect-')) return connects.action(action, id);
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
+  if (action.startsWith('code-offer')) return codeOffer(action, id);
+  if (action.startsWith('code-')) return codeTab?.action(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'access-allow') return permissions.allow(id);
   if (action === 'access-open') return permissions.open(id);
@@ -2815,6 +2869,7 @@ async function handleForm(form: HTMLFormElement) {
     return flowEditor.describe(description);
   }
   if (form.id === 'meeting-form') return meetingSubmit(form, meetingContext());
+  if (form.id.startsWith('code-')) return codeTab?.submit(form);
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);
@@ -3033,14 +3088,16 @@ function switchChanged(input: HTMLInputElement) {
   const done =
     key === 'updates'
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
-      : key === 'reminders'
-        ? handleAction('notifications', '', document.createElement('button'), false)
-        : key === 'cloud-keys'
-          ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
-          : settingChange(key, input.checked, {
-              ...activityContext(),
-              render: () => void switchesSettled().then(() => render()),
-            });
+      : key === 'code'
+        ? (codeTab?.setEnabled(input.checked) ?? Promise.resolve())
+        : key === 'reminders'
+          ? handleAction('notifications', '', document.createElement('button'), false)
+          : key === 'cloud-keys'
+            ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
+            : settingChange(key, input.checked, {
+                ...activityContext(),
+                render: () => void switchesSettled().then(() => render()),
+              });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();
@@ -3234,6 +3291,8 @@ async function init() {
     updates.start();
     void cloud.start().then(() => {
       const { device } = cloud.view;
+      // Tells of tasks that wait since the app was last open.
+      void codeTab?.refresh().catch(fail);
       if (device)
         return store.update(
           (now) => core.interruptAsks(now, device.id),

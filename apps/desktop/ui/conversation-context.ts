@@ -2,6 +2,7 @@ import {
   actInstruction,
   actNote,
   automationInstructionFor,
+  codeInstruction,
   connectInstruction,
   controlInstruction,
   controlTargets,
@@ -145,6 +146,7 @@ export function conversationContext(
     services,
     meeting,
     offers = false,
+    code = false,
   }: {
     now?: Date;
     excerpts?: string;
@@ -162,6 +164,8 @@ export function conversationContext(
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
     offers?: boolean;
+    /** The Code tab is on. */
+    code?: boolean;
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -182,6 +186,9 @@ export function conversationContext(
       : [automationInstructionFor(services), connectInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
       ? [meetingInstruction]
+      : []),
+    ...(code && offers && !excerpts && !task && !unattended && !spoken && !meeting
+      ? [codeInstruction]
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(document ? [(document.sheet ? sheetInstruction : editInstruction)(document.title)] : []),

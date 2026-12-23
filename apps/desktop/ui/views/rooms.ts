@@ -1,5 +1,6 @@
 import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
+import { codeCard } from './code.js';
 import { connectCard } from './connect-card.js';
 import { planCard } from './plan-card.js';
 import { meetingCard } from './meeting.js';
@@ -363,7 +364,11 @@ function messageTools(m: Message, saved: boolean) {
 export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
   Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
 
-export function thread(s: Workspace, room: Room, { connects, look, questions, since }: UIState) {
+export function thread(
+  s: Workspace,
+  room: Room,
+  { connects, look, questions, since, codeOn }: UIState,
+) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
   const saved = new Set(
@@ -422,6 +427,7 @@ export function thread(s: Workspace, room: Room, { connects, look, questions, si
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
         meetingCard(m) +
+        codeCard(s, m, !!codeOn?.()) +
         actCard(m, questions.get(m.id)) +
         recallCard(s, m) +
         controlCard(s, m) +

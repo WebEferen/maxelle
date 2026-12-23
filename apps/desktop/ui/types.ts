@@ -10,6 +10,7 @@ export const routes = [
   'activity',
   'chats',
   'documents',
+  'code',
   'calendar',
   'tasks',
   'automations',
@@ -46,6 +47,8 @@ export interface UIState {
   look?(fileId: string): Look | undefined;
   tray?(roomId: string): string;
   hasKey: boolean;
+  /** The Code tab is on. */
+  codeOn?: () => boolean;
   /** There is a cloud computer to open. */
   remote?: () => boolean;
   source: Source | null;

@@ -65,6 +65,7 @@ const columns: { plan: Plan; price: string; points: string[] }[] = [
       `${offers.premium.hours} hours of a cloud computer a month`,
       'Agents keep working while your computer is off',
       'Models with your own key',
+      'Code: an agent works on your project',
     ],
   },
   {

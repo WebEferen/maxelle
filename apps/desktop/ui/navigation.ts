@@ -62,6 +62,7 @@ export function desktopShell(
   content: string,
   update = '',
   plan: Plan = 'basic',
+  code = false,
 ): string {
   const active =
     page === 'room'
@@ -75,7 +76,7 @@ export function desktopShell(
     .map(
       (group) =>
         '<div class="dock-group">' +
-        group
+        [...group, ...(code && group[0][0] === 'home' ? [['code', 'Code'] as const] : [])]
           .map(([id, label]) => {
             const current = active === id ? ' aria-current="page"' : '';
             return `<button type="button" class="dock-link" data-action="go" data-id="${id}" aria-label="${label}"${current}>
