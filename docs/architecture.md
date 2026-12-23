@@ -77,6 +77,12 @@ The local workspace is usable offline. Model calls and remote MCP reads require 
 
 The main process launches and supervises the local service. Control requests and webhook deliveries use separate routes and authentication. External ingress should forward only its webhook route. Provider and connector failures are surfaced to the caller. [Integration operations and retention](../packages/integrations/README.md)
 
+## Meetings
+
+The host captures two sources, never to disk: the microphone, and what the computer plays (a Core Audio process tap without this app's own process on macOS 14.2 and newer, loaded by name so 13.5 still starts; WASAPI loopback on Windows; nothing on Linux yet). Each is cut at pauses into pieces of at most 28 seconds, which the local speech model reads one at a time. Sound that waits is capped at 20 minutes, a crashed speech process gets the piece again, and the text is saved line by line in a table of the local database. It is not encrypted there, like the rest of the workspace, and it is not synced. The meeting record with its short notes is not synced either; the conversation with the summary syncs like any other.
+
+A transcript is what other people said, so it reaches a model only as a JSON list marked as data. In the conversation of a meeting no connected tools, web search or computer control are offered, and tasks and events wait for a click. Lines come to the app through a `MeetingSource`, which a participant in the call could fill one day.
+
 ## Phone, syncing and the service
 
 | Part             | How it works                                                                                                                                                                                                                                                                                                                     |

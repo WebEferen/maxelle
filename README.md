@@ -51,6 +51,8 @@ Everything else is optional. You can turn on learning, connections and control o
 
 **When you write something longer.** Ask for a Word document and it grows as a small page in the conversation. Click it and it opens next to the chat, where you and the agent can both edit it. Changes made by the agent are marked, and you keep or undo them. The Documents page holds everything with its earlier versions. Pages follow the look of the app, and Print view shows them as they will be printed. Documents stay on the computer they were made on and are not synced yet.
 
+**When you are in a meeting.** Ask Maxelle to take notes, from a calendar event, the `/` menu or the chat. It listens to your microphone and to the sound of the computer and writes down on your computer what is said, so no bot joins the call and no audio is kept. While it records you can ask what was just asked or what to answer, and afterwards you get decisions, tasks and open questions. Tell the others first. It works on macOS 14.2 or newer and on Windows; on Linux it hears only your side for now. Headphones give the cleanest notes, and the text comes with mistakes. It knows the 25 languages Maxelle hears on your computer and does not tell apart the people on the other side.
+
 **When you want to know why.** Open "Thought for 12 s" under a reply to read the reasoning, where the provider shows it. A new version of a file shows the lines that changed. Activity keeps a log of every file, tool, change and permission, and it stays on your computer.
 
 **When it lives on a website or in another app.** An agent offers to do it. You press **Start**, watch each step and can stop it at any moment. Before it buys, sends or deletes anything, it asks.
