@@ -422,42 +422,24 @@ test('signing out ends the session of this device only', async () => {
   assert.ok(auth.seen.includes('/logout?scope=local'));
 });
 
-test('a session from before the move renews at Clerk until it is turned off', async () => {
+test('a session of the sign-in used before Supabase asks to sign in again', async () => {
   const here = await world();
   const asked: string[] = [];
-  let off = false;
   const laptop = device(here, (input) => {
-    const url = String(input);
-    asked.push(url);
-    if (url === cloud.clerk.issuer + '/oauth/token')
-      return Promise.resolve(Response.json({ access_token: 'old', refresh_token: 'next' }));
-    if (off) return Promise.resolve(Response.json({ error: 'Sign in again.' }, { status: 401 }));
-    return Promise.resolve(Response.json({ exists: true }));
+    asked.push(String(input));
+    return Promise.resolve(Response.json({}));
   });
-  laptop.secrets.set('account:owner', '"user_1"');
-  laptop.secrets.set('account:code', '"kept"');
-  laptop.secrets.set(
-    'account:session',
-    JSON.stringify({ user: 'user_1', label: 'a', access: 'x', refresh: 'r', expires: 0 }),
-  );
-  await laptop.account.act('erase', {});
-  assert.ok(asked.includes(cloud.clerk.issuer + '/oauth/token'));
-  assert.ok(!asked.some((url) => url.startsWith(cloud.auth)));
-  laptop.secrets.set('account:code', '"kept"');
-  laptop.secrets.set('account:owner', '"user_1"');
   laptop.secrets.set(
     'account:session',
     JSON.stringify({ user: 'user_1', label: 'a', access: 'x', refresh: 'r', expires: 9e15 }),
   );
-  off = true;
   await assert.rejects(laptop.account.act('erase', {}), { status: 401 });
   assert.equal(laptop.account.status().state, 'off');
   assert.equal(laptop.account.status().error, 'Sign in again to keep syncing.');
-  // The code stays, for the same account after signing in the new way.
-  assert.equal(await laptop.code(), 'kept');
+  assert.deepEqual(asked, []);
 });
 
-test('signing in the new way keeps the sync code of the same account', async () => {
+test('signing in again keeps the sync code of the same account', async () => {
   const here = await world();
   const { request } = here;
   const laptop = device(here, (input, init) =>

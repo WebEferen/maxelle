@@ -59,7 +59,6 @@ function phone(sql: Sql, emailSignIn = true) {
   const seen: { url: string; body: string }[] = [];
   const auth = fakeAuth();
   const account = createAccount({
-    clientId: 'phone_client',
     emailSignIn,
     redirectUri: 'maxelle://sign-in',
     ...store,
@@ -119,7 +118,6 @@ test('while the email sign-in is off the phone refuses it and asks nobody', asyn
 test('a closed browser leaves the phone signed out without a complaint', async () => {
   const store = memory();
   const account = createAccount({
-    clientId: '',
     emailSignIn: true,
     redirectUri: 'maxelle://sign-in',
     ...store,

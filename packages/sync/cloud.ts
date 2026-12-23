@@ -6,12 +6,6 @@ export const cloud = {
   /** What a token may name as its issuer: the project's own address now, or `auth` later. */
   issuers: ['https://bfmsnvgupfcwrlibhkre.supabase.co/auth/v1', 'https://auth.maxelle.ai/auth/v1'],
   publishableKey: 'sb_publishable_2u2noQ9op0Tbn1IALnjOTA_11yxzfMi',
-  /** The sign-in being replaced. It goes once every installed app has signed in again. */
-  clerk: {
-    issuer: 'https://clerk.maxelle.ai',
-    desktopClient: 'GGn5Z3klmvdPTMXP',
-    mobileClient: 'MFD2C4HYWMcuTZXp',
-  },
 } as const;
 
 /**

@@ -7,7 +7,6 @@ export interface DeletionParts {
   /** Removes the cloud computer, if there is one. */
   computer(): Promise<unknown>;
   supabaseSecret?: string;
-  clerkSecret?: string;
   request?: typeof fetch;
 }
 
@@ -18,37 +17,27 @@ export interface DeletionParts {
 export async function deleteAccount(
   sql: Sql,
   user: string,
-  { charging, computer, supabaseSecret, clerkSecret, request = fetch }: DeletionParts,
+  { charging, computer, supabaseSecret, request = fetch }: DeletionParts,
 ): Promise<{ removed: true }> {
   if (await charging())
     throw new ServiceError(409, 'Cancel your plan first, then delete the account.');
-  const { rows } = await sql.query(
-    'select provider, subject from maxelle.identities where person_id = $1',
-    [user],
-  );
-  if (!supabaseSecret && rows.some((row) => row.provider === 'supabase'))
+  const { rows } = await sql.query('select subject from maxelle.identities where person_id = $1', [
+    user,
+  ]);
+  if (!supabaseSecret)
     throw new ServiceError(503, 'Accounts cannot be deleted right now. Write to us.');
-  const remove = async (url: string, headers: Record<string, string>) => {
-    const response = await request(url, {
-      method: 'DELETE',
-      headers,
-      signal: AbortSignal.timeout(8000),
-    });
+  await computer();
+  for (const { subject } of rows) {
+    const response = await request(
+      cloud.auth + '/admin/users/' + encodeURIComponent(String(subject)),
+      {
+        method: 'DELETE',
+        headers: { apikey: supabaseSecret, Authorization: 'Bearer ' + supabaseSecret },
+        signal: AbortSignal.timeout(8000),
+      },
+    );
     if (!response.ok && response.status !== 404)
       throw new ServiceError(502, 'The account could not be deleted. Try again.');
-  };
-  await computer();
-  for (const { provider, subject } of rows) {
-    const id = encodeURIComponent(String(subject));
-    if (provider === 'supabase')
-      await remove(cloud.auth + '/admin/users/' + id, {
-        apikey: supabaseSecret!,
-        Authorization: 'Bearer ' + supabaseSecret,
-      });
-    else if (clerkSecret)
-      await remove('https://api.clerk.com/v1/users/' + id, {
-        Authorization: 'Bearer ' + clerkSecret,
-      });
   }
   await removeAccount(sql, user);
   await sql.query('delete from maxelle.people where id = $1', [user]);

@@ -66,7 +66,7 @@ interface Session {
   access: string;
   refresh: string;
   expires: number;
-  /** Missing on a session from before the move, which Clerk still renews. */
+  /** Missing on a session of the sign-in used before Supabase, which nothing renews. */
   provider?: 'supabase';
 }
 
@@ -113,19 +113,6 @@ function asApiError(reason: unknown): never {
   throw new ApiError(reason.status === 401 ? 400 : reason.status, reason.message);
 }
 
-/** The token came straight from the issuer over TLS, so its signature adds nothing here. */
-function claims(token: unknown): JsonObject {
-  if (typeof token !== 'string') return {};
-  try {
-    const value: unknown = JSON.parse(
-      Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'),
-    );
-    return isObject(value) ? value : {};
-  } catch {
-    return {};
-  }
-}
-
 /** The person's own Maxelle account. Optional, and the only thing here that talks to maxelle.ai. */
 export function createAccount({
   vault,
@@ -166,25 +153,6 @@ export function createAccount({
 
   const send: Send = (url, init, ms) => request(url, { ...init, signal: AbortSignal.timeout(ms) });
 
-  async function clerkToken(body: Record<string, string>): Promise<JsonObject> {
-    let response: Response;
-    try {
-      response = await request(cloud.clerk.issuer + '/oauth/token', {
-        method: 'POST',
-        body: new URLSearchParams({ client_id: cloud.clerk.desktopClient, ...body }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(20_000),
-      });
-    } catch {
-      throw new ApiError(503, offline);
-    }
-    if (response.status >= 500 || response.status === 429) throw new ApiError(503, offline);
-    const answer: unknown = await response.json().catch(() => undefined);
-    if (!response.ok || !isObject(answer) || typeof answer.access_token !== 'string')
-      throw new ApiError(401, 'Sign in again to keep syncing.');
-    return answer;
-  }
-
   function keepTokens(tokens: Tokens, before?: Session): Session {
     const session: Session = {
       user: tokens.user || (before?.user ?? ''),
@@ -198,33 +166,14 @@ export function createAccount({
     return session;
   }
 
-  function keepClerkSession(answer: JsonObject, before: Session): Session {
-    const person = claims(answer.id_token);
-    const session: Session = {
-      user: String(person.sub ?? before.user),
-      label: String(person.email ?? before.label).slice(0, 200),
-      access: String(answer.access_token),
-      refresh: String(answer.refresh_token ?? before.refresh),
-      expires: Date.now() + (Number(answer.expires_in) || 3600) * 1000,
-    };
-    write('session', session);
-    return session;
-  }
-
   /** A refresh token works once, so callers share one renewal. */
   async function session(): Promise<Session> {
     const saved = read<Session>('session');
     if (!saved) throw new ApiError(401, 'Sign in to sync.');
-    if (saved.expires - early > Date.now()) return saved;
+    if (saved.provider && saved.expires - early > Date.now()) return saved;
     const mine = () => read<Session>('session')?.refresh === saved.refresh;
     const next = async (): Promise<() => Session> => {
-      if (!saved.provider) {
-        const answer = await clerkToken({
-          grant_type: 'refresh_token',
-          refresh_token: saved.refresh,
-        });
-        return () => keepClerkSession(answer, saved);
-      }
+      if (!saved.provider) throw new ApiError(401, 'Sign in again to keep syncing.');
       const tokens = await renew(send, saved.refresh).catch((reason: unknown) => {
         const over = reason instanceof SignInError && reason.status === 401;
         throw over ? new ApiError(401, reason.message) : new ApiError(503, offline);
@@ -250,7 +199,7 @@ export function createAccount({
   }
 
   async function call(method: string, path: string, body?: unknown, ms = 40_000): Promise<unknown> {
-    const { access, provider } = await session();
+    const { access } = await session();
     let response: Response;
     let answer: unknown;
     try {
@@ -274,11 +223,6 @@ export function createAccount({
       drop('session');
       error = 'The synced copy was deleted. Everything on this device is still here.';
       throw new ApiError(410, error);
-    }
-    // The old sign-in was turned off, so only a new one helps.
-    if (response.status === 401 && !provider) {
-      drop('session');
-      error = 'Sign in again to keep syncing.';
     }
     const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : offline;
     throw new ApiError(response.status, said.slice(0, 200));
@@ -636,14 +580,7 @@ export function createAccount({
 
   /** Ends the session of this device only. The others stay signed in. */
   async function revoke(saved: Session): Promise<void> {
-    if (!saved.provider) {
-      await request(cloud.clerk.issuer + '/oauth/token/revoke', {
-        method: 'POST',
-        body: new URLSearchParams({ client_id: cloud.clerk.desktopClient, token: saved.refresh }),
-        signal: AbortSignal.timeout(5000),
-      });
-      return;
-    }
+    if (!saved.provider) return;
     const access =
       saved.expires > Date.now() ? saved.access : (await renew(send, saved.refresh)).access;
     await signOut(send, access);

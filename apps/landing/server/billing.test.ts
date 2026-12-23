@@ -247,7 +247,7 @@ async function world({ live = false } = {}) {
     bill,
     balance,
     recorded,
-    clerkFails: (down: boolean) => (peopleDown = down),
+    peopleFail: (down: boolean) => (peopleDown = down),
   };
 }
 
@@ -346,10 +346,10 @@ test('when the plan cannot be written, Stripe is asked to send the event again',
   const w = await world();
   const customer = await w.customerOf('ann');
   w.subscribe(customer, 'premium');
-  w.clerkFails(true);
+  w.peopleFail(true);
   assert.equal(await w.deliver(updated, { customer }, { id: 'evt_x' }), 500);
   assert.deepEqual(await w.recorded(), []);
-  w.clerkFails(false);
+  w.peopleFail(false);
   assert.equal(await w.deliver(updated, { customer }, { id: 'evt_x' }), 200);
   assert.equal(w.people.get('ann')!.plan, 'premium');
   assert.deepEqual(await w.recorded(), ['evt_x']);

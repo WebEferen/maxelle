@@ -14,17 +14,13 @@ create table maxelle.people (
 );
 -- Who a sign-in provider says someone is. A row without a person belongs to a deleted account.
 create table maxelle.identities (
-  provider text not null check (provider in ('supabase', 'clerk')),
+  provider text not null check (provider = 'supabase'),
   subject text not null,
   person_id text references maxelle.people on delete set null,
   created_at timestamptz not null default now(),
   primary key (provider, subject)
 );
 create index identities_by_person on maxelle.identities (person_id);
--- Set once the service answered from this database. The move refuses to copy over it then.
-create table maxelle.live (
-  one boolean primary key default true check (one)
-);
 
 create table maxelle.accounts (
   user_id text primary key,
@@ -112,7 +108,6 @@ create index computer_sessions_by_user on maxelle.computer_sessions (user_id, st
 
 alter table maxelle.people enable row level security;
 alter table maxelle.identities enable row level security;
-alter table maxelle.live enable row level security;
 alter table maxelle.accounts enable row level security;
 alter table maxelle.records enable row level security;
 alter table maxelle.devices enable row level security;
