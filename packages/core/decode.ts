@@ -9,6 +9,7 @@ import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeFileAsks } from './file-asks.js';
 import { decodeDocuments } from './documents.js';
+import { decodeSources } from './knowledge.js';
 import {
   decodeMeetingOffer,
   decodeMeetings,
@@ -284,6 +285,9 @@ function message(value: unknown): Message {
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
+    ...(v.sources === undefined || v.role !== 'assistant'
+      ? {}
+      : { sources: decodeSources(v.sources) }),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
     ...(v.ask === undefined || v.role !== 'user' ? {} : { ask: ask(v.ask) }),
   };

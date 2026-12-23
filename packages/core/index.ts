@@ -1,4 +1,5 @@
 import { parseFiles, parseOutside, parseSteps, parseWork } from './decode.js';
+import { decodeSources } from './knowledge.js';
 import type {
   Workspace,
   Agent,
@@ -49,6 +50,7 @@ export * from './mind.js';
 export * from './mind-share.js';
 export * from './file-asks.js';
 export * from './documents.js';
+export * from './knowledge.js';
 export * from './meetings.js';
 import { meetingLink } from './meetings.js';
 export * from './document-edits.js';
@@ -302,6 +304,7 @@ export function addMessage(
     files,
     work,
     outside,
+    sources,
   }: MessageInput,
 ): Workspace {
   return {
@@ -321,6 +324,7 @@ export function addMessage(
         ...(files?.length ? { files: parseFiles(files) } : {}),
         ...(work && role === 'assistant' ? { work: parseWork(work) } : {}),
         ...(outside && role === 'assistant' ? { outside: parseOutside(outside) } : {}),
+        ...(sources?.length && role === 'assistant' ? { sources: decodeSources(sources) } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

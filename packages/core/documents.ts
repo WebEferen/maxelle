@@ -15,6 +15,8 @@ export interface WorkDocument {
   roomId: string;
   createdAt: string;
   versions: DocumentVersion[];
+  /** Who may read it outside its conversation: everyone or these agents. Missing means nobody. */
+  access?: 'all' | string[];
 }
 
 export const documentLimits = { documents: 200, versions: 20, title: 120 } as const;
@@ -94,6 +96,16 @@ export function saveVersion(
 export const renameDocument = (state: Workspace, id: string, title: string): Workspace =>
   change(state, id, (document) => ({ ...document, title: titleOf(title) }));
 
+export const setDocumentAccess = (
+  state: Workspace,
+  id: string,
+  access: WorkDocument['access'],
+): Workspace =>
+  change(state, id, ({ access: _, ...document }) => ({
+    ...document,
+    ...(access ? { access } : {}),
+  }));
+
 export const linkDocument = (state: Workspace, id: string, roomId: string): Workspace =>
   change(state, id, (document) => ({ ...document, roomId }));
 
@@ -145,7 +157,7 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
   const seen = new Set<string>();
   return value.flatMap((entry: unknown): WorkDocument[] => {
     if (typeof entry !== 'object' || entry === null) return [];
-    const { id, title, roomId, createdAt, versions } = entry as Record<string, unknown>;
+    const { id, title, roomId, createdAt, versions, access } = entry as Record<string, unknown>;
     if (!isId(id) || seen.has(id) || !text(title, documentLimits.title) || !isTime(createdAt))
       return [];
     const kept = (Array.isArray(versions) ? versions : []).flatMap(
@@ -157,6 +169,22 @@ export function decodeDocuments(value: unknown): WorkDocument[] {
     );
     if (!kept.length) return [];
     seen.add(id);
-    return [{ id, title, roomId: isId(roomId) ? roomId : '', createdAt, versions: kept }];
+    // Anything unclear means nobody.
+    const readers =
+      access === 'all'
+        ? access
+        : Array.isArray(access)
+          ? [...new Set(access.filter(isId))].slice(0, 100)
+          : undefined;
+    return [
+      {
+        id,
+        title,
+        roomId: isId(roomId) ? roomId : '',
+        createdAt,
+        versions: kept,
+        ...(readers ? { access: readers } : {}),
+      },
+    ];
   });
 }

@@ -1,4 +1,5 @@
 import type { WorkDocument } from './documents.js';
+import type { MessageSource } from './knowledge.js';
 import type { Meeting, MessageMeeting } from './meetings.js';
 import type { MessageCode } from './code-offer.js';
 import type { Proactive } from './proactive.js';
@@ -88,6 +89,8 @@ export interface Message {
   act?: MessageAct;
   files?: MessageFile[];
   work?: MessageWork;
+  /** Parts of documents the reply was given. */
+  sources?: MessageSource[];
   /** Written by a schedule, not by the person. */
   automated?: boolean;
   ask?: MessageAsk;
@@ -231,6 +234,7 @@ export interface MessageInput {
   files?: MessageFile[];
   work?: MessageWork;
   outside?: OutsideReply;
+  sources?: MessageSource[];
 }
 export type TaskInput = TaskPatch & { id?: string; title: string };
 export type EventInput = EventPatch & {
