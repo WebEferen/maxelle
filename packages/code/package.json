@@ -1,0 +1,13 @@
+{
+  "name": "@maxelle/code",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An agent that works on a code project in a copy of it",
+  "exports": {},
+  "dependencies": {
+    "@maxelle/core": "0.1.0",
+    "@maxelle/integrations": "0.1.0",
+    "@maxelle/providers": "0.1.0"
+  }
+}
