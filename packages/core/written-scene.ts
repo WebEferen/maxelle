@@ -33,9 +33,16 @@ export function writtenScene(
   kind: SceneKind,
   content: string,
   measure?: Measure,
+  /** What this file replaces. Pictures of it that are named again stay. */
+  previous?: Scene,
 ): { scene: Scene; skipped: string[] } | undefined {
   const ops = opsOf(content);
   if (!ops) return undefined;
-  const { scene, skipped } = applySceneOps(blankScene(kind), ops.slice(0, 300), measure);
+  const { scene, skipped } = applySceneOps(
+    blankScene(kind),
+    ops.slice(0, 300),
+    measure,
+    previous?.pages.flatMap(({ items }) => items),
+  );
   return { scene, skipped };
 }

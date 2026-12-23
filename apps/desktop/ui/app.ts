@@ -1021,6 +1021,13 @@ async function dropFiles(work: () => Promise<void>) {
   shelf.remove(core.droppedFiles(before, store.current));
 }
 /** Makes the files an agent wrote. The reply is kept even when one of them fails. */
+/** The newest scene of the document a file belongs to. Only a document holds pictures. */
+async function sceneOfFile(fileId: string): Promise<core.Scene | undefined> {
+  const known = core.documentOfFile(store.current, fileId);
+  if (!known?.images?.length) return undefined;
+  const data = await shelf.bytes(core.newestVersion(known).file.id);
+  return core.parseScene(new TextDecoder().decode(data));
+}
 async function makeFiles(
   roomId: string,
   reply: string,
@@ -1033,10 +1040,16 @@ async function makeFiles(
     for (const file of files) {
       const scene = core.sceneEnding(file.name);
       let { content } = file;
+      const earlier = core.earlierFile(messages, file.name);
       if (scene) {
         const { loadSceneFonts, measureText } = await import('./scene/fonts.js');
         await loadSceneFonts();
-        const written = core.writtenScene(scene, content, measureText);
+        const written = core.writtenScene(
+          scene,
+          content,
+          measureText,
+          earlier && (await sceneOfFile(earlier.id)),
+        );
         if (!written) {
           notes.push(`${file.name} was not made, because it held no list of operations.`);
           continue;
@@ -1045,7 +1058,6 @@ async function makeFiles(
         const note = core.skippedNote(written.skipped);
         if (note) notes.push(note);
       }
-      const earlier = core.earlierFile(messages, file.name);
       made.push(await shelf.create({ ...file, content }, earlier));
     }
     if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
