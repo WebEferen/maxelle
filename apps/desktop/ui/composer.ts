@@ -1,4 +1,4 @@
-import { button, escapeText as e, icon, menu } from '@maxelle/design-system';
+import { button, escapeText as e, icon, menu, type MenuConfig } from '@maxelle/design-system';
 
 export interface ComposerConfig {
   id: string;
@@ -13,10 +13,14 @@ export interface ComposerConfig {
   /** The model in use, shown under its menu entry. */
   model: string;
   busy?: boolean;
+  /** While busy, this action takes the place of Send. */
+  stop?: string;
   /** Files waiting to be sent. */
   tray?: string;
   /** The dictation control, where the app can record. */
   mic?: string;
+  /** Instead of the usual entries of the add menu. */
+  items?: MenuConfig['items'];
 }
 
 export function composer(config: ComposerConfig): string {
@@ -36,7 +40,7 @@ export function composer(config: ComposerConfig): string {
     icon: icon('plus'),
     className: 'composer-add',
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
-    items: [
+    items: config.items ?? [
       { label: 'Attach files', icon: icon('attach'), action: 'composer-attach', id },
       {
         label: 'Model and context',
@@ -93,14 +97,21 @@ export function composer(config: ComposerConfig): string {
     who +
     '</div><div class="composer-end">' +
     (config.mic ?? '') +
-    button({
-      type: 'submit',
-      variant: 'primary',
-      icon: icon('send'),
-      className: 'composer-send',
-      disabled: busy || (!value.trim() && !tray),
-      attrs: { 'aria-label': 'Send', title: 'Send' },
-    }) +
+    (config.stop
+      ? button({
+          variant: 'primary',
+          icon: icon('stop'),
+          className: 'composer-stop',
+          attrs: { 'data-action': config.stop, 'data-id': '', 'aria-label': 'Stop', title: 'Stop' },
+        })
+      : button({
+          type: 'submit',
+          variant: 'primary',
+          icon: icon('send'),
+          className: 'composer-send',
+          disabled: busy || (!value.trim() && !tray),
+          attrs: { 'aria-label': 'Send', title: 'Send' },
+        })) +
     '</div></div></form>'
   );
 }

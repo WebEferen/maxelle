@@ -25,9 +25,9 @@ export async function setPlan(sql: Sql, who: string, plan: string): Promise<stri
 
 async function main(): Promise<void> {
   const [who, plan] = process.argv.slice(2);
-  const address = process.env.DATABASE_URL;
+  const address = process.env.SUPABASE_DATABASE_URL;
   if (!who || !plan || !address)
-    throw new Error('DATABASE_URL and two arguments are needed: the person and the plan.');
+    throw new Error('SUPABASE_DATABASE_URL and two arguments are needed: the person and the plan.');
   const db = new Client(connection(address));
   await db.connect();
   try {

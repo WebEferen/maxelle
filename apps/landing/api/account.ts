@@ -4,6 +4,7 @@ import { eraseComputer } from '../server/computer.ts';
 import { deleteAccount } from '../server/deletion.ts';
 import { sweepObjects } from '../server/documents.ts';
 import { endpoint, signedIn, withDatabase } from '../server/http.ts';
+import { withMetering } from '../server/metering.ts';
 import { planFor } from '../server/plan.ts';
 import { computerParts, documentParts } from '../server/service.ts';
 
@@ -12,7 +13,12 @@ export const GET = endpoint(async (sql, user) => {
   const plan = await planFor(sql, user);
   // Sign-in and syncing must keep working when Stripe does not answer.
   const billing = await billingState(settingsFrom(), sql, user).catch(() => undefined);
-  return { ...account, id: user, ...(plan ? { plan } : {}), ...(billing ? { billing } : {}) };
+  return {
+    ...account,
+    id: user,
+    ...(plan ? { plan } : {}),
+    ...(billing ? { billing: await withMetering(sql, user, plan, billing) } : {}),
+  };
 });
 
 async function eraseOwnComputer(user: string): Promise<void> {

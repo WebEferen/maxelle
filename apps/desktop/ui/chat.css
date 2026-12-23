@@ -488,7 +488,8 @@
   min-width: 0;
 }
 .composer .composer-add .jx-button,
-.composer .composer-send {
+.composer .composer-send,
+.composer .composer-stop {
   width: 34px;
   min-height: 34px;
   height: 34px;

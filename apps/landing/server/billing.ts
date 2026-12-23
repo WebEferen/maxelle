@@ -1,7 +1,16 @@
 import Stripe from 'stripe';
 import { cloud } from '../../../packages/sync/cloud.ts';
-import { dollar, offers, topUp, type Billing, type PaidPlan } from '../../../packages/sync/plan.ts';
+import {
+  boughtCreditsMonths,
+  dollar,
+  monthlyCreditsCarryOver,
+  offers,
+  topUp,
+  type Billing,
+  type PaidPlan,
+} from '../../../packages/sync/plan.ts';
 import { inTransaction, ServiceError, type Sql } from '../../../packages/sync/service.ts';
+import { balance, spentThisMonth } from './ledger.ts';
 import { databasePeople, type People } from './plan.ts';
 
 export const apiVersion = '2026-12-16.endive';
@@ -20,20 +29,26 @@ export const handledEvents = [
 
 export interface Settings {
   stripe?: Stripe;
-  liveKey: boolean;
+  /** Everyone may buy. Without it only the testers may, also with real money. */
+  onSale: boolean;
   testers: ReadonlySet<string>;
   automaticTax: boolean;
   webhookSecret?: string;
   people(sql: Sql): People;
+  now?: () => number;
 }
 
 export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
   const key = env.STRIPE_SECRET_KEY;
+  const live = /^(sk|rk)_live_/.test(key ?? '');
+  // Real money only ever moves on the production site, never from a preview or a local server.
+  if (live && env.VERCEL_ENV !== 'production')
+    throw new Error('A live Stripe key works only in production. Use a test key here.');
   return {
     ...(key
       ? { stripe: new Stripe(key, { apiVersion, maxNetworkRetries: 1, timeout: 8000 }) }
       : {}),
-    liveKey: /^(sk|rk)_live_/.test(key ?? ''),
+    onSale: live && env.BILLING_OPEN === '1',
     testers: new Set((env.BILLING_TESTERS ?? '').split(/[\s,]+/).filter(Boolean)),
     automaticTax: ['1', 'true'].includes(env.STRIPE_AUTOMATIC_TAX ?? ''),
     ...(env.STRIPE_WEBHOOK_SECRET ? { webhookSecret: env.STRIPE_WEBHOOK_SECRET } : {}),
@@ -41,9 +56,9 @@ export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
   };
 }
 
-/** With a test key anyone could pay with a test card, so only listed testers may. */
+/** With a test key anyone could pay with a test card, so it is never on sale. */
 const openFor = (settings: Settings, user: string) =>
-  !!settings.stripe && (settings.liveKey || settings.testers.has(user));
+  !!settings.stripe && (settings.onSale || settings.testers.has(user));
 
 const idOf = (value: string | { id: string } | null | undefined): string | undefined =>
   typeof value === 'string' ? value : value?.id;
@@ -210,11 +225,11 @@ export async function billingStep(
 /** The billing part of GET /api/account. */
 export async function billingState(settings: Settings, sql: Sql, user: string): Promise<Billing> {
   const { stripe } = settings;
-  if (!stripe) return { open: false, subscribed: false, credits: 0 };
-  const { rows } = await sql.query(
-    'select coalesce(sum(amount), 0) as balance from maxelle.credits where user_id = $1',
-    [user],
-  );
+  const now = (settings.now ?? Date.now)();
+  const credits = Math.max(0, await balance(sql, 'models', user, now));
+  const spent = await spentThisMonth(sql, 'models', user, now);
+  const counted = { credits, ...(spent ? { spent } : {}) };
+  if (!stripe) return { open: false, subscribed: false, ...counted };
   const customer = await storedCustomer(sql, user);
   const current = customer
     ? (await subscriptionsOf(stripe, customer)).find(({ status }) => keeps.has(status))
@@ -229,7 +244,7 @@ export async function billingState(settings: Settings, sql: Sql, user: string): 
         ? { endsAt: date }
         : { renewsAt: date }
       : {}),
-    credits: Math.max(0, Number(rows[0]!.balance)),
+    ...counted,
   };
 }
 
@@ -263,12 +278,20 @@ async function grant(
   amount: number,
   kind: 'topup' | 'monthly',
   ref?: string,
+  expires?: Date,
 ): Promise<void> {
   await sql.query(
-    `insert into maxelle.credits (user_id, source, amount, kind, ref) values ($1, $2, $3, $4, $5)
-     on conflict (source) do nothing`,
-    [user, source, amount, kind, ref ?? null],
+    `insert into maxelle.credits (user_id, source, amount, kind, ref, expires_at)
+     values ($1, $2, $3, $4, $5, $6) on conflict (source) do nothing`,
+    [user, source, amount, kind, ref ?? null, expires?.toISOString() ?? null],
   );
+}
+
+function boughtUntil(): Date | undefined {
+  if (boughtCreditsMonths === null) return undefined;
+  const until = new Date();
+  until.setUTCMonth(until.getUTCMonth() + boughtCreditsMonths);
+  return until;
 }
 
 /**
@@ -297,6 +320,7 @@ async function monthly(
       Math.round(offers.ultimate.modelsUsd * dollar * share),
       'monthly',
       payment,
+      monthlyCreditsCarryOver ? undefined : new Date(line.period.end * 1000),
     );
   }
 }
@@ -306,7 +330,7 @@ async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): 
   const intent = await stripe.paymentIntents.retrieve(payment, { expand: ['latest_charge'] });
   if (intent.status !== 'succeeded') return;
   if (intent.metadata?.maxelle === 'credits')
-    await grant(sql, user, payment, topUp.modelsUsd * dollar, 'topup', payment);
+    await grant(sql, user, payment, topUp.modelsUsd * dollar, 'topup', payment, boughtUntil());
   else {
     const { data } = await stripe.invoicePayments.list({
       payment: { type: 'payment_intent', payment_intent: payment },
@@ -318,8 +342,9 @@ async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): 
   const charge = intent.latest_charge;
   if (typeof charge !== 'object' || !charge?.amount_refunded || !charge.amount) return;
   await sql.query(
-    `insert into maxelle.credits (user_id, source, amount, kind, ref)
-     select user_id, 'refund:' || $1::text, -round(amount::numeric * $2 / $3)::bigint, 'refund', $1::text
+    `insert into maxelle.credits (user_id, source, amount, kind, ref, drawn_from)
+     select user_id, 'refund:' || $1::text, -round(amount::numeric * $2 / $3)::bigint, 'refund',
+       $1::text, source
      from maxelle.credits where ref = $1::text and amount > 0
      on conflict (source) do update set amount = least(credits.amount, excluded.amount)`,
     [payment, charge.amount_refunded, charge.amount],

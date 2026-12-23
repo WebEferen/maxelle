@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import Stripe from 'stripe';
 import { dollar, type PaidPlan } from '../../../packages/sync/plan.js';
 import { removeAccount, type Sql } from '../../../packages/sync/service.js';
-import { billingState, billingStep, webhook, type Settings } from './billing.js';
+import { billingState, billingStep, settingsFrom, webhook, type Settings } from './billing.js';
 import type { Person } from './plan.js';
 import { schema } from '../../../packages/sync/testing.js';
 
@@ -116,10 +116,11 @@ async function world({ live = false } = {}) {
 
   const settings: Settings = {
     stripe: stripe as unknown as Stripe,
-    liveKey: live,
+    onSale: live,
     testers: new Set(['ann']),
     automaticTax: false,
     webhookSecret: secret,
+    now: () => (periodEnd - 3600) * 1000,
     people: () => ({
       read: (user) => Promise.resolve(structuredClone(people.get(user) ?? {})),
       write: (user, plan, hand) => {
@@ -413,7 +414,7 @@ test('with a test key only listed testers can pay or be changed', async () => {
   w.subscribe(customer, 'premium');
   assert.equal(await w.deliver(updated, { customer }), 200);
   assert.deepEqual([w.writes, await w.recorded()], [[], []]);
-  w.settings.liveKey = true;
+  w.settings.onSale = true;
   assert.equal((await billingState(w.settings, w.sql, 'bob')).open, true);
   await w.deliver(updated, { customer }, { livemode: true });
   assert.equal(w.people.get('ann')!.plan, 'premium');
@@ -444,4 +445,16 @@ test('a customer made with a test key is replaced once it does not exist', async
   w.customers.clear();
   w.customers.add('cus_other');
   assert.equal(await w.customerOf('ann'), 'cus_2');
+});
+
+test('a live key works only in production and does not open the sale', () => {
+  const live = { STRIPE_SECRET_KEY: 'sk_live_x', BILLING_OPEN: '1' };
+  for (const VERCEL_ENV of [undefined, 'preview', 'development'])
+    assert.throws(() => settingsFrom({ ...live, VERCEL_ENV }), /only in production/);
+  assert.equal(settingsFrom({ ...live, VERCEL_ENV: 'production' }).onSale, true);
+  assert.equal(
+    settingsFrom({ STRIPE_SECRET_KEY: 'sk_live_x', VERCEL_ENV: 'production' }).onSale,
+    false,
+  );
+  assert.equal(settingsFrom({ STRIPE_SECRET_KEY: 'sk_test_x', BILLING_OPEN: '1' }).onSale, false);
 });

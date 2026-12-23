@@ -13,7 +13,7 @@ let pool: Pool | undefined;
 
 export async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
   pool ??= new Pool({
-    ...connection(process.env.DATABASE_URL ?? ''),
+    ...connection(process.env.SUPABASE_DATABASE_URL ?? ''),
     max: 3,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 8000,
@@ -57,8 +57,17 @@ export function signedIn(
   );
 }
 
+/** Like `signedIn`, for work that answers by itself and notices when the caller leaves. */
+export function streamed(
+  work: (user: string, body: unknown, left: AbortSignal) => Promise<Response>,
+): (request: Request) => Promise<Response> {
+  return authenticated(async (identity, body, left) =>
+    work(await withDatabase((sql) => accountFor(sql, identity)), body, left),
+  );
+}
+
 function authenticated(
-  work: (identity: Identity, body: unknown) => Promise<unknown>,
+  work: (identity: Identity, body: unknown, left: AbortSignal) => Promise<unknown>,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     try {
@@ -73,7 +82,8 @@ function authenticated(
           throw new ServiceError(400, 'This request is not valid.');
         }
       }
-      return json(200, await work(identity, body));
+      const answer = await work(identity, body, request.signal);
+      return answer instanceof Response ? answer : json(200, answer);
     } catch (error) {
       return failure(error);
     }

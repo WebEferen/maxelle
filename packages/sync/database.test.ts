@@ -12,7 +12,7 @@ test('the publishable key and a signed-in person reach nothing in the database',
     `select c.relname as name, c.relrowsecurity as secured from pg_class c
      join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'maxelle' and c.relkind = 'r'`,
   );
-  assert.equal(rows.length, 16);
+  assert.equal(rows.length, 18);
   assert.ok(rows.every((table) => table.secured));
   const elsewhere = await db.query(
     "select 1 from information_schema.tables where table_schema = 'public'",

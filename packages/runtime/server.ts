@@ -26,6 +26,8 @@ import { createAccount } from './account.js';
 import { createAssist } from './assist.js';
 import { createAssistants } from './assistants.js';
 import { createCloudComputer } from './computer.js';
+import { maxelleAdapter } from './maxelle-models.js';
+import { maxelleModels, maxelleSays } from '../sync/models.js';
 import { createFiles } from './files.js';
 import { createVoice } from './voice.js';
 import { Browser } from '../control/browser.js';
@@ -49,6 +51,15 @@ const registry = createRegistry([
   ollamaAdapter(),
   claudeAdapter(undefined, profiles),
   codexAdapter(undefined, profiles),
+  maxelleAdapter({
+    models: (body, signal) => {
+      if (!personal) throw new Error(maxelleSays.signIn);
+      return personal.models(body, signal).catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) throw new Error(maxelleSays.signIn);
+        throw error;
+      });
+    },
+  }),
 ]);
 const shutdown = new AbortController();
 
@@ -73,6 +84,7 @@ const publicErrors = new Set([
   'The task took too many steps.',
   'Invalid provider or model.',
   cannotSee,
+  ...Object.values(maxelleSays),
 ]);
 
 async function modelReply(
@@ -135,6 +147,7 @@ async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }>
     openai: () => openaiModels(context),
     gemini: () => geminiModels(context),
     ollama: () => ollamaModels(context),
+    maxelle: async () => maxelleModels.map((model) => ({ ...model, efforts: [...model.efforts] })),
     'claude-sdk': () => claudeModels(context),
     'codex-sdk': async () =>
       decodeCodexModels(await accounts.codexRequest('model/list', { limit: 100 })),
@@ -176,10 +189,13 @@ const control = createControl(
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
 );
+const files = createFiles(join(dataDir, 'files'));
 const code = createCode({
   dir: join(dataDir, 'code'),
   appData: dirname(dataDir),
-  reply: (input, tools, signal) => modelReply(input, { tools, signal }),
+  reply: (input, tools, signal, onText, onThought) =>
+    modelReply(input, { tools, signal }, onText, undefined, onThought),
+  attach: (input) => files.attach(input),
 });
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
@@ -223,7 +239,7 @@ const server = await startServer({
   },
   cloud,
   assistants: createAssistants,
-  files: createFiles(join(dataDir, 'files')),
+  files,
   voice,
   ...(vaultKey ? { vaultKey } : {}),
 });

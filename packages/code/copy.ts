@@ -35,6 +35,8 @@ interface Entry {
   /** Of the file in the copy, to tell an untouched file without reading it. */
   mtime: number;
   link?: boolean;
+  /** Of the person's file when it was brought in. */
+  src?: number;
 }
 interface Manifest {
   project: string;
@@ -45,6 +47,8 @@ interface Manifest {
   dir: string;
   base: Record<string, Entry>;
   accepted: Record<string, { before: Entry | null; after: Entry | null }>;
+  /** What the installed packages were when they were cloned. */
+  packages?: string;
 }
 
 const hashOf = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
@@ -147,6 +151,28 @@ async function packageFolders(root: string, folder = '', depth = 0): Promise<str
   return found;
 }
 
+const installed = [
+  'package-lock.json',
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+  'node_modules/.package-lock.json',
+  'node_modules/.modules.yaml',
+  'node_modules/.yarn-integrity',
+];
+
+/** Changes when the lock files or what is installed from them change. */
+async function packageStamp(root: string, folders: readonly string[]): Promise<string> {
+  const found: string[] = [];
+  for (const folder of new Set(['', ...folders.map((path) => path.slice(0, -12))]))
+    for (const name of installed) {
+      const data = await readFile(join(root, folder, name)).catch(() => null);
+      if (data) found.push(`${folder}/${name}:${hashOf(data)}`);
+    }
+  return hashOf(found.join('\n'));
+}
+
 export async function createCopy(
   project: string,
   taskDir: string,
@@ -162,6 +188,47 @@ export async function createCopy(
   }
 }
 
+/** Clears what a copy that could not be made left behind. */
+export async function clearCopy(taskDir: string): Promise<void> {
+  for (const name of ['base', 'undo', 'ignore.git', 'manifest.json'])
+    await rm(join(taskDir, name), { recursive: true, force: true });
+}
+
+async function sourceFiles(root: string, repo: boolean, taskDir: string): Promise<string[]> {
+  return repo
+    ? listed(
+        await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root }),
+      )
+    : unignored(taskDir, root);
+}
+
+/** Brings one file of the project into the copy and keeps what it started from. */
+async function bring(
+  root: string,
+  taskDir: string,
+  dir: string,
+  path: string,
+): Promise<Entry | 'outside' | null> {
+  const from = join(root, path);
+  const found = await lstat(from).catch(() => null);
+  if (!found) return null;
+  // A folder above that is a link could lead anywhere.
+  if ((await realpath(dirname(from))) !== resolve(root, dirname(path))) return 'outside';
+  const to = join(dir, path);
+  if (found.isSymbolicLink()) {
+    const target = await readlink(from);
+    if (isAbsolute(target) || !within(root, resolve(dirname(from), target))) return 'outside';
+    await mkdir(dirname(to), { recursive: true });
+    await rm(to, { force: true });
+    await symlink(target, to);
+  } else if (found.isFile()) {
+    await place(from, to);
+    await place(to, join(taskDir, 'base', path));
+    await chmod(to, found.mode & 0o777);
+  } else return null;
+  return { ...((await entryAt(to)) as Entry), src: found.mtimeMs };
+}
+
 async function dropWorktree(project: string, dir: string): Promise<void> {
   await git(['worktree', 'remove', '--force', dir], { cwd: project }).catch(() => {});
 }
@@ -173,11 +240,7 @@ async function fill(
 ): Promise<{ copy: Copy; notes: string[] }> {
   await mkdir(join(taskDir, 'base'), { recursive: true, mode: 0o700 });
   const repo = await isRepository(root);
-  const files = repo
-    ? listed(
-        await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root }),
-      )
-    : await unignored(taskDir, root);
+  const files = await sourceFiles(root, repo, taskDir);
   if (files.length > maxFiles) throw new Refused('This folder has too many files to work on.');
   if (repo) {
     // No checkout: hooks and filters do not run, and the files come from the folder as it is now.
@@ -205,31 +268,14 @@ async function fill(
       continue;
     }
     if (skipped(path)) continue;
-    const from = join(root, path);
-    const found = await lstat(from).catch(() => null);
-    if (!found) continue;
-    // A folder above that is a link could lead anywhere.
-    if ((await realpath(dirname(from))) !== resolve(root, dirname(path))) {
-      links.push(path);
-      continue;
-    }
-    const to = join(dir, path);
-    if (found.isSymbolicLink()) {
-      const target = await readlink(from);
-      if (isAbsolute(target) || !within(root, resolve(dirname(from), target))) {
-        links.push(path);
-        continue;
-      }
-      await mkdir(dirname(to), { recursive: true });
-      await symlink(target, to);
-    } else if (found.isFile()) {
+    const found = await lstat(join(root, path)).catch(() => null);
+    if (found?.isFile()) {
       bytes += found.size;
       if (bytes > maxBytes) throw new Refused('This folder is too large to work on.');
-      await place(from, to);
-      await place(to, join(taskDir, 'base', path));
-      await chmod(to, found.mode & 0o777);
-    } else continue;
-    manifest.base[path] = (await entryAt(to)) as Entry;
+    }
+    const entry = await bring(root, taskDir, dir, path);
+    if (entry === 'outside') links.push(path);
+    else if (entry) manifest.base[path] = entry;
   }
   const notes: string[] = [];
   const hidden = [
@@ -251,6 +297,7 @@ async function fill(
     );
   if (!packages.length && existsSync(join(root, 'package.json')))
     notes.push('Packages are not installed in this project, so the copy has none either.');
+  manifest.packages = await packageStamp(root, packages);
   const copy = new Copy(taskDir, manifest);
   await copy.save();
   return { copy, notes };
@@ -275,6 +322,63 @@ export class Copy {
 
   get git(): string {
     return this.#manifest.git;
+  }
+
+  /** Clones the installed packages again when the person installed something else since. */
+  async #repackage(): Promise<boolean> {
+    const { project, dir, packages } = this.#manifest;
+    const folders = await packageFolders(project);
+    const stamp = await packageStamp(project, folders);
+    if (stamp === packages) return false;
+    this.#manifest.packages = stamp;
+    // A copy from before the stamp was kept is only stamped.
+    if (packages === undefined) return false;
+    for (const folder of new Set([...folders, ...(await packageFolders(dir))])) {
+      const full = join(dir, folder);
+      await realWithin(dir, dirname(full));
+      await rm(full, { recursive: true, force: true });
+    }
+    for (const folder of folders)
+      await cloneFolder(join(project, folder), join(dir, folder)).catch(() => {});
+    return true;
+  }
+
+  /** Takes in what the person changed since. Only for a copy with nothing waiting in it. */
+  async refresh(repackage = true): Promise<{ files: number; packages: boolean }> {
+    const { project, repo, dir, base, accepted } = this.#manifest;
+    const present = new Set<string>();
+    let changed = 0;
+    for (const path of new Set(await sourceFiles(project, repo, this.#task))) {
+      if (path.endsWith('/') || skipped(path)) continue;
+      const found = await lstat(join(project, path)).catch(() => null);
+      if (!found || (!found.isFile() && !found.isSymbolicLink())) continue;
+      present.add(path);
+      const old = base[path];
+      if (old && old.src === found.mtimeMs && old.size === found.size) continue;
+      const entry = await bring(project, this.#task, dir, path).catch(() => null);
+      if (!entry || entry === 'outside') continue;
+      if (!old || !same(entry, old)) {
+        changed++;
+        delete accepted[path];
+      }
+      base[path] = entry;
+    }
+    for (const path of Object.keys(base)) {
+      if (present.has(path)) continue;
+      await rm(join(dir, path), { force: true });
+      await rm(join(this.#task, 'base', path), { force: true });
+      delete base[path];
+      delete accepted[path];
+      changed++;
+    }
+    if (repo) {
+      const head = (await git(['rev-parse', 'HEAD'], { cwd: project })).trim();
+      await git(['update-ref', '--no-deref', 'HEAD', head], { cwd: dir });
+      await git(['read-tree', 'HEAD'], { cwd: dir });
+    }
+    const packages = repackage && (await this.#repackage());
+    await this.save();
+    return { files: changed, packages };
   }
 
   async save(): Promise<void> {

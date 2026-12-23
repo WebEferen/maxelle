@@ -41,6 +41,7 @@ fn main() {
         "web_view_do",
         "web_view_picture",
         "web_view_forget",
+        "web_preview",
         "meeting_start",
         "meeting_pause",
         "meeting_resume",

@@ -1,0 +1,254 @@
+/**
+ * Counting of everything paid. A request first reserves the most it can cost, then settles what it
+ * really used. Money is in millionths of a dollar, minutes are whole minutes.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  includedMinutes,
+  minutesTopUp,
+  type Minutes,
+  type Plan,
+} from '../../../packages/sync/plan.ts';
+import { inTransaction, type Sql } from '../../../packages/sync/service.ts';
+
+export type Unit = 'models' | 'minutes';
+const books = { models: 'maxelle.credits', minutes: 'maxelle.minutes' } as const;
+
+const iso = (time: number) => new Date(time).toISOString();
+export const monthStart = (now: number) => {
+  const day = new Date(now);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth());
+};
+const nextMonth = (now: number) => {
+  const day = new Date(now);
+  return Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1);
+};
+const dayStart = (now: number) => now - (now % 86_400_000);
+
+const lock = (sql: Sql, name: string) =>
+  sql.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [name]);
+const number = async (sql: Sql, text: string, values: unknown[]) =>
+  Number((await sql.query(text, values)).rows[0]?.n ?? 0);
+
+/** Grants in the order they are spent: the monthly part first, then what expires soonest. */
+async function grants(sql: Sql, unit: Unit, user: string) {
+  const { rows } = await sql.query(
+    `select g.source, g.expires_at, g.amount + coalesce(sum(d.amount), 0) as remaining
+     from ${books[unit]} g
+     left join ${books[unit]} d on d.user_id = g.user_id and d.drawn_from = g.source
+     where g.user_id = $1 and g.drawn_from is null
+     group by g.source, g.kind, g.expires_at, g.amount, g.at
+     order by (g.kind = 'monthly') desc, g.expires_at nulls last, g.at, g.source`,
+    [user],
+  );
+  return rows.map((row) => ({
+    source: String(row.source),
+    remaining: Number(row.remaining),
+    expires: row.expires_at ? new Date(row.expires_at as string | Date).getTime() : Infinity,
+  }));
+}
+
+/** An expired grant is gone, but what was taken beyond it stays owed. */
+export const balance = async (sql: Sql, unit: Unit, user: string, now: number): Promise<number> =>
+  (await grants(sql, unit, user)).reduce(
+    (sum, { remaining, expires }) => sum + (expires > now ? remaining : Math.min(0, remaining)),
+    0,
+  );
+
+export const spentThisMonth = (sql: Sql, unit: Unit, user: string, now: number): Promise<number> =>
+  number(
+    sql,
+    `select coalesce(sum(charged), 0) as n from maxelle.usage
+     where user_id = $1 and unit = $2 and started_at >= $3`,
+    [user, unit, iso(monthStart(now))],
+  );
+
+export interface Limits {
+  atOnce: number;
+  perMinute: number;
+  /** The most one person may cost us in a day. */
+  dayEach: number;
+  /** The same for everyone together. */
+  dayAll: number;
+}
+export type Refusal = 'balance' | 'at-once' | 'rate' | 'day-each' | 'day-all';
+export type Reservation = { id: string; held: number } | { refused: Refusal };
+
+export interface Wanted {
+  user: string;
+  unit: Unit;
+  /** Reserved when there is that much. */
+  most: number;
+  /** With less than this nothing starts. */
+  least: number;
+  /** After this long an unsettled reservation is given up. */
+  ms: number;
+  now: number;
+  model?: string;
+  limits?: Limits;
+}
+
+export const reserve = (sql: Sql, wanted: Wanted): Promise<Reservation> =>
+  inTransaction(sql, async (): Promise<Reservation> => {
+    const { user, unit, most, least, now, limits } = wanted;
+    // Always in this order, so two requests cannot wait for each other.
+    if (limits) await lock(sql, 'metering:all');
+    await lock(sql, 'metering:' + user);
+    // A request that died is charged nothing. Its `held` still counts against the ceilings.
+    await sql.query(
+      `update maxelle.usage set ended_at = expires_at, charged = 0, cost = held
+       where user_id = $1 and ended_at is null and expires_at <= $2`,
+      [user, iso(now)],
+    );
+    const open = await sql.query(
+      `select coalesce(sum(held), 0) as held, count(*) as count from maxelle.usage
+       where user_id = $1 and unit = $2 and ended_at is null`,
+      [user, unit],
+    );
+    let room = (await balance(sql, unit, user, now)) - Number(open.rows[0]!.held);
+    let short: Refusal = 'balance';
+    if (limits) {
+      if (Number(open.rows[0]!.count) >= limits.atOnce) return { refused: 'at-once' };
+      const recent = await number(
+        sql,
+        'select count(*) as n from maxelle.usage where user_id = $1 and unit = $2 and started_at > $3',
+        [user, unit, iso(now - 60_000)],
+      );
+      if (recent >= limits.perMinute) return { refused: 'rate' };
+      const today = 'select coalesce(sum(coalesce(cost, held)), 0) as n from maxelle.usage';
+      const each =
+        limits.dayEach -
+        (await number(sql, today + ' where started_at >= $1 and unit = $2 and user_id = $3', [
+          iso(dayStart(now)),
+          unit,
+          user,
+        ]));
+      const all =
+        limits.dayAll -
+        (await number(sql, today + ' where started_at >= $1 and unit = $2', [
+          iso(dayStart(now)),
+          unit,
+        ]));
+      if (room >= least && each < least) short = 'day-each';
+      else if (room >= least && all < least) short = 'day-all';
+      room = Math.min(room, each, all);
+    }
+    if (room < least || room <= 0) return { refused: short };
+    const id = randomUUID();
+    const held = Math.min(most, room);
+    await sql.query(
+      `insert into maxelle.usage (id, user_id, unit, model, held, started_at, expires_at)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, user, unit, wanted.model ?? null, held, iso(now), iso(now + wanted.ms)],
+    );
+    return { id, held };
+  });
+
+export interface Spent {
+  /** Never more than was reserved, whatever is asked. */
+  amount: number;
+  /** What it cost us, when that is money. */
+  cost?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+/** Charges a reservation once. Later calls for the same one change nothing. */
+export const settle = (sql: Sql, id: string, spent: Spent, now: number): Promise<number> =>
+  inTransaction(sql, async () => {
+    const found = await sql.query('select user_id from maxelle.usage where id = $1', [id]);
+    if (!found.rows.length) return 0;
+    const user = String(found.rows[0]!.user_id);
+    await lock(sql, 'metering:' + user);
+    const { rows } = await sql.query(
+      `update maxelle.usage set ended_at = $2, charged = least($3::bigint, held), cost = $4,
+         input_tokens = $5, output_tokens = $6
+       where id = $1 and ended_at is null returning unit, charged, started_at`,
+      [
+        id,
+        iso(now),
+        Math.max(0, Math.ceil(spent.amount)),
+        spent.cost ?? null,
+        spent.inputTokens ?? null,
+        spent.outputTokens ?? null,
+      ],
+    );
+    if (!rows.length) return 0;
+    const unit = rows[0]!.unit as Unit;
+    const charged = Number(rows[0]!.charged);
+    const started = new Date(rows[0]!.started_at as string | Date).getTime();
+    // What was valid when it was reserved, also if it expired while the request ran.
+    const from = (await grants(sql, unit, user)).filter(
+      (grant) => grant.expires > started && grant.remaining > 0,
+    );
+    let left = charged;
+    const draws = from.flatMap(({ source, remaining }) => {
+      const take = Math.min(left, remaining);
+      left -= take;
+      return take ? [{ source: source as string | null, take }] : [];
+    });
+    if (left) draws.push({ source: null, take: left });
+    for (const [index, { source, take }] of draws.entries())
+      await sql.query(
+        `insert into ${books[unit]} (user_id, source, amount, kind, drawn_from)
+         values ($1, $2, $3, 'use', $4)`,
+        [user, `use:${id}:${index}`, -take, source],
+      );
+    return charged;
+  });
+
+/** For work that never started: nothing is charged and nothing counts. */
+export const release = (sql: Sql, id: string, now: number): Promise<number> =>
+  settle(sql, id, { amount: 0, cost: 0 }, now);
+
+/** The plan's minutes of this month. A move up in the middle of a month raises them. */
+async function monthlyMinutes(sql: Sql, user: string, plan: Plan, now: number): Promise<string> {
+  const source = `monthly:${user}:${iso(now).slice(0, 7)}`;
+  if (includedMinutes[plan])
+    await sql.query(
+      `insert into maxelle.minutes (user_id, source, amount, kind, expires_at)
+       values ($1, $2, $3, 'monthly', $4)
+       on conflict (source) do update set amount = greatest(minutes.amount, excluded.amount)`,
+      [user, source, includedMinutes[plan], iso(nextMonth(now))],
+    );
+  return source;
+}
+
+/** Reserves up to `minutes`. `settle` with what the call took, `release` when it never began. */
+export async function reserveMinutes(
+  sql: Sql,
+  { user, plan, minutes, now }: { user: string; plan: Plan; minutes: number; now: number },
+): Promise<Reservation> {
+  if (!includedMinutes[plan]) return { refused: 'balance' };
+  await monthlyMinutes(sql, user, plan, now);
+  return reserve(sql, {
+    user,
+    unit: 'minutes',
+    most: Math.ceil(minutes),
+    least: 1,
+    ms: 4 * 3_600_000,
+    now,
+  });
+}
+
+/** Once per payment, like bought credits. */
+export async function topUpMinutes(sql: Sql, user: string, payment: string): Promise<void> {
+  await sql.query(
+    `insert into maxelle.minutes (user_id, source, amount, kind, ref)
+     values ($1, $2, $3, 'topup', $2) on conflict (source) do nothing`,
+    [user, payment, minutesTopUp.minutes],
+  );
+}
+
+/** For the Usage page. `included` is the month's share and what is left of bought minutes. */
+export async function minutesState(
+  sql: Sql,
+  user: string,
+  plan: Plan,
+  now: number,
+): Promise<Minutes | undefined> {
+  if (!includedMinutes[plan]) return undefined;
+  await monthlyMinutes(sql, user, plan, now);
+  const used = await spentThisMonth(sql, 'minutes', user, now);
+  return { used, included: used + Math.max(0, await balance(sql, 'minutes', user, now)) };
+}

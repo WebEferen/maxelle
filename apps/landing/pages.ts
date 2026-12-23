@@ -75,7 +75,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Cloud models',
-          'When a cloud model answers, the app sends the agent’s instructions, your profile and recent messages from that conversation directly to the provider you picked. Memory notes are included only if you allow it. If you turn on “Promises and replies you owe”, that same model also reads your new messages in the conversation to note what is still open. The app turns most European languages into text on your computer. For other languages a recording can be sent for transcription, only after you choose to. The provider’s own terms and privacy policy apply. With a local model, replies are written on your computer.',
+          'When a cloud model answers, the app sends the agent’s instructions, your profile and recent messages from that conversation directly to the provider you picked. Memory notes are included only if you allow it. If you turn on “Promises and replies you owe”, that same model also reads your new messages in the conversation to note what is still open. The app turns most European languages into text on your computer. For other languages a recording can be sent for transcription, only after you choose to. The provider’s own terms and privacy policy apply. With Maxelle models, part of Ultimate, the same content goes to Google through our server. We count tokens and do not keep or log what was written. With a local model, replies are written on your computer.',
         ],
         [
           'Browser and computer tasks',

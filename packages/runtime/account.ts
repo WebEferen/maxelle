@@ -129,6 +129,8 @@ export function createAccount({
   status(): AccountState;
   /** The cloud computer of this account on the service. */
   computer(body: JsonObject, ms?: number): Promise<unknown>;
+  /** Asks the models on our account. The answer streams. */
+  models(body: object, signal: AbortSignal): Promise<Response>;
 } {
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
@@ -233,6 +235,20 @@ export function createAccount({
     throw new ApiError(response.status, said.slice(0, 200));
   }
   const push = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
+
+  async function models(body: object, signal: AbortSignal): Promise<Response> {
+    const { access } = await session();
+    const response = await request(cloud.origin + '/api/models', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal,
+    });
+    // Credits were used or ran out, so the next sync reads them again.
+    planChecked = 0;
+    return response;
+  }
 
   function device(): Device | undefined {
     if (!durable) return undefined;
@@ -649,6 +665,7 @@ export function createAccount({
       return box && boxed.includes(box) ? `${cloud.origin}/hooks/${box}` : undefined;
     },
     computer: (body, ms) => call('POST', '/api/computer', body, ms),
+    models,
     async act(step: string, body: JsonObject): Promise<unknown> {
       if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
       return steps[step]!(body);
