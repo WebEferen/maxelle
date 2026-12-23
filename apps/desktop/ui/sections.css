@@ -85,9 +85,8 @@
 .guide {
   display: grid;
   justify-items: center;
-  align-content: center;
-  min-height: min(600px, calc(100vh - 230px));
-  padding: 20px 0;
+  align-content: start;
+  padding: 12px 0 28px;
   text-align: center;
 }
 .guide > svg {
@@ -127,13 +126,14 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 18px clamp(14px, 3vw, 34px);
   width: min(760px, 100%);
-  margin: 22px 0 0;
+  margin: clamp(48px, 11vh, 104px) 0 0;
   padding: 0;
   list-style: none;
 }
 @media (max-width: 560px) {
   .guide ol {
     grid-template-columns: 1fr;
+    margin-top: 40px;
   }
 }
 .guide li {
