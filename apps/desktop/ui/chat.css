@@ -860,21 +860,8 @@ i.talk,
   color: var(--jx-ink);
   font-size: 13px;
 }
-.plan-dots {
-  display: grid;
-  grid-template-columns: repeat(40, 1fr);
-  gap: 3px;
-  margin: 7px 0;
-}
-.plan-dots i {
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #6b6b6b;
-  scale: 0.5;
-}
-.plan-dots i[class] {
-  background: #f4f4f4;
-  scale: 1;
+.plan-limit .use-meter {
+  margin-block: 7px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .effort-lit {

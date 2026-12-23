@@ -10,7 +10,7 @@ import {
 import type { AccountLimits } from '../../bridge/platform.js';
 import type { Minutes } from '../cloud-sync.js';
 import { act, plural } from './activity.js';
-import { limitsView } from './limits.js';
+import { limitsView, meter } from './limits.js';
 import { premiumRow } from './plan.js';
 
 /** What is known about this month. Nothing is shown for what is missing. */
@@ -31,8 +31,6 @@ function duration(seconds: number): string {
   return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
-const meter = (used: number, of: number) =>
-  `<span class="use-meter" aria-hidden="true"><i style="width:${Math.min(100, (used / of) * 100).toFixed(1)}%"></i></span>`;
 const row = (title: string, hint: string, extra = '', action = '') =>
   `<div class="set-row"><span class="set-copy"><span class="set-title">${title}</span><span class="set-hint">${e(hint)}</span>${extra}</span>${action}</div>`;
 
