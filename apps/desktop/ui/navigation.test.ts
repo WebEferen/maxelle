@@ -13,3 +13,10 @@ test('exactly one tab is marked on every page, Dashboard first', () => {
   assert.deepEqual(marked('room'), ['chats']);
   assert.match(desktopShell('home', false, ''), /<nav[^>]*><div[^>]*><button[^>]*data-id="home"/);
 });
+
+test('a paid plan shows as a named gem on the logo and Basic shows nothing', () => {
+  assert.doesNotMatch(desktopShell('home', false, ''), /dock-plan/);
+  const paid = desktopShell('home', false, '', '', 'ultimate');
+  assert.match(paid, /class="dock-plan" data-plan="ultimate"/);
+  assert.match(paid, /aria-label="Maxelle Ultimate, go to Dashboard"/);
+});

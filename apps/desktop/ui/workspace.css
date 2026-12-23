@@ -114,20 +114,6 @@ textarea {
     radial-gradient(ellipse 80% 34% at 0% 6%, rgb(255 255 255 / 0.11), transparent 75%),
     linear-gradient(105deg, rgb(255 255 255 / 0.035), transparent 19% 73%, rgb(255 255 255 / 0.03));
 }
-/* The plan shows as a breath of its colour on the glass. */
-.workspace-dock[data-plan='premium'] {
-  --plan: 104 166 255;
-}
-.workspace-dock[data-plan='ultimate'] {
-  --plan: 168 122 255;
-}
-.workspace-dock:is([data-plan='premium'], [data-plan='ultimate'])::before {
-  background:
-    radial-gradient(ellipse 120% 30% at 20% 0%, rgb(var(--plan) / 0.2), transparent 78%),
-    radial-gradient(ellipse 120% 26% at 80% 100%, rgb(var(--plan) / 0.18), transparent 78%),
-    linear-gradient(rgb(var(--plan) / 0.07), rgb(var(--plan) / 0.07));
-  box-shadow: inset 0 0 0 1px rgb(var(--plan) / 0.2);
-}
 .dock-brand,
 .dock-link {
   position: relative;
@@ -155,6 +141,23 @@ textarea {
   height: 34px;
   object-fit: contain;
   filter: drop-shadow(0 2px 2px #0005);
+}
+/* The plan is a small gem on the portrait, so the glass stays the same for everybody. */
+.dock-brand .dock-plan {
+  position: absolute;
+  top: 29px;
+  left: 27px;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #1f1f1f;
+}
+.dock-plan[data-plan='premium'] {
+  color: #7fb4ff;
+}
+.dock-plan[data-plan='ultimate'] {
+  color: #b592ff;
 }
 .dock-brand span,
 .dock-label {
