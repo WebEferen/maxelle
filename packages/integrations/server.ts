@@ -39,6 +39,7 @@ export interface AccountParts {
   /** False when secrets would be gone after a restart. */
   durable: boolean;
   callback: () => string;
+  files?: FileStore | undefined;
 }
 /** The person's own Maxelle account. */
 export interface PersonalAccount {
@@ -191,6 +192,7 @@ export async function startServer({
     vault: store.vault,
     durable: vaultKey?.length === 32,
     callback,
+    files,
   });
   const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
   // Replies still being written, under the id the app chose for each.

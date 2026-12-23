@@ -186,6 +186,20 @@ export function modelChooser(
   );
 }
 
+/** The model the draft stands for, or empty while it cannot answer yet. */
+export function readyModel(draft: ModelDraft, state: ChooserState): string {
+  const { provider, model, custom } = draft;
+  if (!provider || (custom && !model)) return '';
+  if (!state.native) return model || fallbackModel(provider);
+  if (isAccountProvider(provider) && state.statuses?.[provider].state !== 'signed-in') return '';
+  if (provider === 'openai' && !state.hasKey) return '';
+  const list = state.models.get(provider);
+  if (!list || list.state === 'loading') return custom ? model : '';
+  if (list.state === 'failed' || !list.models.length)
+    return model || (provider === 'ollama' ? '' : fallbackModel(provider));
+  return pickModel(list.models, model, custom).value;
+}
+
 /** Which model list the chooser is showing, so only that one is fetched. */
 export function listedProvider(draft: ModelDraft, state: ChooserState): string {
   if (draft.local) return draft.provider === 'ollama' ? 'ollama' : '';

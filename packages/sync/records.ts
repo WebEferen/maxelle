@@ -15,6 +15,7 @@ const kinds = [
   'automation',
   'mind',
   'mindask',
+  'fileask',
 ];
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
@@ -40,6 +41,7 @@ export function split(workspace: Workspace): Records {
   for (const item of workspace.automations ?? []) records.set('automation:' + item.id, { ...item });
   for (const mind of workspace.minds ?? []) records.set('mind:' + mind.device.id, { ...mind });
   for (const ask of workspace.mindAsks ?? []) records.set('mindask:' + ask.id, { ...ask });
+  for (const ask of workspace.fileAsks ?? []) records.set('fileask:' + ask.id, { ...ask });
   return records;
 }
 
@@ -148,6 +150,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     };
   });
   const minds = [...records].flatMap(([key, value]) => (key.startsWith('mind:') ? [value] : []));
+  const fileAsks = ordered(records, 'fileask', current.fileAsks ?? []);
   const mindAsks = ordered(records, 'mindask', current.mindAsks ?? []);
   const automations = ordered(records, 'automation', current.automations ?? []);
   for (const { agentId } of automations) need(String(agentId));
@@ -172,6 +175,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     ...(groups.length || current.roomGroups ? { roomGroups: groups } : {}),
     ...(automations.length || current.automations ? { automations } : {}),
     ...(minds.length || current.minds ? { minds } : {}),
+    ...(fileAsks.length || current.fileAsks ? { fileAsks } : {}),
     ...(mindAsks.length || current.mindAsks ? { mindAsks } : {}),
   });
 }

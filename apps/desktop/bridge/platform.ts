@@ -269,6 +269,12 @@ export async function cloudKeep(ticket: string): Promise<void> {
   await integrationRequest('POST', '/v1/account/keep', { ticket });
 }
 
+/** Seals a file and leaves it for another device. Gives the number of parts. */
+export async function cloudSendFile(id: string): Promise<number> {
+  const value = await integrationRequest('POST', '/v1/account/file', { id });
+  return record(value) && typeof value.parts === 'number' ? value.parts : unexpected('file');
+}
+
 export async function connectedToolNames(): Promise<string[]> {
   const value = await integrationRequest('GET', '/v1/integrations');
   if (!record(value) || !Array.isArray(value.integrations)) return unexpected('integrations');

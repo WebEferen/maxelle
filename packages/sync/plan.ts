@@ -1,9 +1,14 @@
-export type Plan = 'basic' | 'premium';
+export type Plan = 'basic' | 'premium' | 'ultimate';
 
-/** Anything that is not clearly Premium is Basic. */
-export const planOf = (value: unknown): Plan => (value === 'premium' ? 'premium' : 'basic');
+/** Anything that is not clearly a paid plan is Basic. */
+export const planOf = (value: unknown): Plan =>
+  value === 'premium' || value === 'ultimate' ? value : 'basic';
 
-export const planNames: Record<Plan, string> = { basic: 'Basic', premium: 'Premium' };
+export const planNames: Record<Plan, string> = {
+  basic: 'Basic',
+  premium: 'Premium',
+  ultimate: 'Ultimate',
+};
 
 /** What both apps say about Premium. It cannot be bought yet, so nothing here may promise a date. */
 export const premium = {

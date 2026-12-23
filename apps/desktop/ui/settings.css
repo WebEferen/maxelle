@@ -415,6 +415,11 @@
   background: linear-gradient(90deg, #ffd39a, #ff9e80);
   color: #141414;
 }
+.plan-ultimate {
+  border-color: transparent;
+  background: linear-gradient(90deg, #cfc2ff, #9db8ff);
+  color: #141414;
+}
 .plan-title {
   display: flex;
   align-items: center;

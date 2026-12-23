@@ -23,6 +23,7 @@ import {
   cloudEnterCode,
   cloudKeep,
   cloudStatus,
+  cloudSendFile,
   cloudStep,
   cloudSync,
   updateCheck,
@@ -55,7 +56,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, type ChooserState } from './views/models.js';
+import { listedProvider, readyModel, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -67,6 +68,7 @@ import { findIdea } from './automation-ideas.js';
 import { automationForm, automationsView } from './views/automations.js';
 import { homeView, nextToday } from './home.js';
 import { createHomeArt } from './home-art.js';
+import { openingSplash } from './splash.js';
 import { createMindArt } from './mind-art.js';
 import { applyMindRequest } from './mind-requests.js';
 import { createMentions } from './mentions.js';
@@ -298,6 +300,7 @@ const cloud = new CloudSync({
   lively: () => Date.now() - answeredAt < 10 * 60_000,
   synced: () =>
     void tendMind()
+      .then(sendFiles)
       .then(answerAsks)
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
@@ -586,10 +589,29 @@ function settingsDraft(): ModelDraft {
   settingsModel ??= { provider, model, local: provider === 'ollama', custom: false };
   return settingsModel;
 }
+/** Set by a choice on the screen, so opening Settings alone never changes the model. */
+let modelTouched = false;
+/** Saves the chosen default as soon as it can answer: signed in, with a key, or downloaded. */
+async function keepModel() {
+  if (!modelTouched || onboardingDraft()) return;
+  const draft = settingsDraft();
+  const model = readyModel(draft, chooserState());
+  if (!model) return;
+  modelTouched = false;
+  const { provider } = draft;
+  const saved = store.current.settings;
+  if (saved.provider === provider && saved.model === model) return;
+  await commit((s) => core.setSettings(s, { provider, model }));
+  render();
+  notice('Default model saved.');
+}
 const modelDraft = () => onboardingDraft() ?? settingsDraft();
 function showModels() {
   const chooser = !!app.querySelector('[data-chooser]');
-  if (!chooser) settingsModel = undefined;
+  if (!chooser) {
+    settingsModel = undefined;
+    modelTouched = false;
+  }
   accounts.show({
     chooser,
     provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
@@ -599,6 +621,7 @@ function showModels() {
 async function modelAction(action: string, id: string) {
   const draft = modelDraft();
   const saved = store.current.settings;
+  if (/^(?:model-(?:choose|local|cloud)|account-login)$/.test(action)) modelTouched = true;
   switch (action) {
     case 'model-choose':
       if (draft.provider !== id) chooseProvider(draft, id, saved);
@@ -779,7 +802,10 @@ function render(background = false) {
   const reading = app.querySelector<HTMLElement>('#thread');
   if (reading) follow.read(reading);
   const readAt = reading?.scrollTop;
-  paint(desktopShell(ui.page, expanded, body, updateButton(updates.state)), background);
+  paint(
+    desktopShell(ui.page, expanded, body, updateButton(updates.state), cloud.view.plan),
+    background,
+  );
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
   if (ui.page === 'home') {
@@ -871,6 +897,7 @@ const dockGlass = createDockGlass();
 installSwitches();
 function rendered() {
   showModels();
+  keepModel().catch(fail);
   voiceRendered();
   calls.rendered(ui.page === 'room' ? ui.roomId : '');
   webPane?.rendered();
@@ -1388,6 +1415,34 @@ async function tendMind() {
     assistant.refresh(true);
     await cloud.run(false);
   }
+}
+/** Files that another computer holds. This one stays silent about them. */
+const elsewhere = new Set<string>();
+/** Leaves files the phone asked for, sealed. */
+async function sendFiles() {
+  const device = cloud.view.device;
+  if (!native || !device || store.conflicted) return;
+  const wanted = core.wantedFiles(store.current).filter((id) => !elsewhere.has(id));
+  let sent = false;
+  for (const id of wanted) {
+    let result: { parts: number } | { error: string };
+    try {
+      result = { parts: await cloudSendFile(id) };
+    } catch (err) {
+      if (/not on this computer/.test(messageText(err))) {
+        elsewhere.add(id);
+        continue;
+      }
+      result = { error: messageText(err) };
+    }
+    answeredAt = Date.now();
+    sent = true;
+    await store.update(
+      (state) => core.answerFile(state, id, device, result),
+      () => {},
+    );
+  }
+  if (sent) await cloud.run(false);
 }
 async function automationAction(action: string, id: string) {
   const item = store.current.automations?.find((entry) => entry.id === id);
@@ -2092,11 +2147,7 @@ async function handleForm(form: HTMLFormElement) {
       break;
     }
     case 'provider-form':
-      if (!get('provider') || !get('model')) throw new Error('Choose an account and a model.');
-      await commit((s) => core.setSettings(s, { provider: get('provider'), model: get('model') }));
-      settingsModel = undefined;
-      render();
-      notice('Model selection saved.');
+      await keepModel();
       break;
     case 'key-form':
       await saveKey(get('key'));
@@ -2170,6 +2221,8 @@ function modelChosen(value: string) {
   const wrapper = input.closest<HTMLElement>('.model-custom');
   if (wrapper) wrapper.hidden = !draft.custom;
   if (draft.custom) input.focus();
+  modelTouched = true;
+  keepModel().catch(fail);
 }
 function switchChanged(input: HTMLInputElement) {
   const key = input.dataset.assist ?? '';
@@ -2207,6 +2260,11 @@ document.addEventListener('change', (ev) => {
     ev.target.closest('#model-panel')
   ) {
     modelPanel.changed(ev.target).catch(fail);
+    return;
+  }
+  if (ev.target.id === 'model-name') {
+    modelTouched = true;
+    keepModel().catch(fail);
     return;
   }
   if (!(ev.target instanceof HTMLSelectElement)) return;
@@ -2329,6 +2387,7 @@ window.addEventListener('pagehide', () => voiceEscape());
 window.addEventListener('storage', (ev) => {
   if (!native && (ev.key === null || ev.key?.startsWith('maxelle.'))) checkReminders();
 });
+const opened = openingSplash(document.querySelector('#splash'));
 async function init() {
   await store.load();
   installControls(document);
@@ -2350,6 +2409,7 @@ async function init() {
     }
   }
   render();
+  opened();
   app.querySelector<HTMLInputElement>('#onboard-form input[name="name"]')?.focus();
   await installThreads(threadContext(), onNotificationOpened);
   if (native) {
@@ -2389,6 +2449,7 @@ async function init() {
   }, 30000);
 }
 init().catch((err) => {
+  opened();
   app.innerHTML =
     '<main class="setup"><div class="card"><h1>Could not open your workspace</h1><p>' +
     e(messageText(err)) +

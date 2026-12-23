@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>Maxelle — Personal team</title>
+    <style>
+      html {
+        background: #101010;
+      }
+    </style>
     <link rel="icon" type="image/png" sizes="96x96" href="./assets/maxelle-avatar.png" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./interactions.css" />
@@ -28,7 +33,14 @@
     <script type="module" src="./app.js"></script>
   </head>
   <body>
-    <div id="app"><p class="loading">Opening Maxelle…</p></div>
+    <div id="app"><p class="sr-only" role="status">Opening Maxelle…</p></div>
+    <div id="splash" aria-hidden="true">
+      <div class="home-art">
+        <div class="art-body">
+          <span class="art-piece"><img src="./assets/maxelle.svg" alt="" /></span>
+        </div>
+      </div>
+    </div>
     <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
     <div role="status" aria-live="polite" class="toast" id="toast"></div>
     <p class="sr-only" id="announce" aria-live="polite"></p>
