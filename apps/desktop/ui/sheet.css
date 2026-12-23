@@ -1,0 +1,296 @@
+/* The grid of a spreadsheet in the document pane. */
+#document-pane[data-sheet] .doc-tools {
+  display: none;
+}
+#document-pane[data-sheet] .doc-pages {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+.sheet {
+  --cell: #1f1f1f;
+  --line: #333;
+  --ink: #ececec;
+  --head: #282828;
+  --quiet: #b4b4b4;
+  --picked: rgb(110 160 255 / 16%);
+  --ring: #7aa7ff;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.sheet:not(.dark) {
+  --cell: #fff;
+  --line: #d6d6d6;
+  --ink: #161616;
+  --head: #f1f1ef;
+  --quiet: #555;
+  --picked: rgb(40 110 240 / 13%);
+  --ring: #1d5fd6;
+}
+.sheet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 14px 8px;
+}
+.sheet-tools > i {
+  width: 1px;
+  height: 18px;
+  margin: 0 7px;
+  background: rgb(255 255 255 / 14%);
+}
+.sheet-tools .web-tool {
+  font-size: 14.5px;
+}
+.sheet-tools .web-tool:disabled {
+  opacity: 0.35;
+}
+.sheet-tools .web-tool[aria-pressed='true'] {
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+}
+.sheet svg[viewBox='0 0 24 24'] {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sheet-tools .jx-select__control {
+  min-height: 32px;
+  padding-block: 4px;
+  font-size: 13px;
+}
+.sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 10px;
+}
+.sheet .sheet-bar input {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 30px;
+  margin: 0;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 7%);
+  color: #f4f4f4;
+  font-size: 13px;
+  text-align: left;
+}
+.sheet .sheet-bar .sheet-address {
+  flex: 0 0 84px;
+  text-align: center;
+}
+.sheet .sheet-bar .sheet-formula {
+  flex: 1;
+}
+.sheet-bar span {
+  color: #b4b4b4;
+  font-size: 12.5px;
+  font-style: italic;
+}
+.sheet-window {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--cell);
+  color: var(--ink);
+}
+.sheet-grid {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  outline: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  cursor: cell;
+}
+.sheet-head {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  height: 26px;
+}
+.sheet-rows {
+  position: relative;
+}
+.sheet-rows [role='row'] {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 26px;
+}
+.sheet-grid [role='gridcell'],
+.sheet-grid [role='rowheader'],
+.sheet-grid [role='columnheader'] {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  height: 26px;
+  overflow: hidden;
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
+  line-height: 25px;
+  white-space: pre;
+}
+.sheet-grid [role='gridcell'] {
+  padding: 0 6px;
+}
+.sheet-grid [role='columnheader'],
+.sheet-grid [role='rowheader'] {
+  background: var(--head);
+  color: var(--quiet);
+  font-size: 12px;
+  text-align: center;
+  cursor: default;
+}
+.sheet-grid [role='rowheader'] {
+  position: sticky;
+  z-index: 2;
+  left: 0;
+  display: block;
+  width: 52px;
+}
+.sheet-grid .sheet-corner {
+  position: sticky;
+  z-index: 4;
+  left: 0;
+  width: 52px;
+}
+.sheet-grid [data-on] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.sheet-grid [data-resize] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+}
+.sheet-grid [aria-selected='true'] {
+  background: var(--picked);
+}
+.sheet-grid .is-number {
+  text-align: right;
+}
+.sheet-grid .is-truth,
+.sheet-grid .is-fault {
+  text-align: center;
+}
+.sheet-grid .is-fault {
+  color: #ff8b80;
+}
+.sheet:not(.dark) .is-fault {
+  color: #b3261e;
+}
+.sheet-grid .is-bold {
+  font-weight: 700;
+}
+.sheet-grid .is-italic {
+  font-style: italic;
+}
+.sheet-grid .agent-change {
+  background: rgb(110 160 255 / 30%);
+}
+.sheet-grid .is-active {
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+.sheet-grid:focus .is-active {
+  box-shadow: inset 0 0 0 2px var(--ring);
+}
+.sheet-window:has(.sheet-grid:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--ring);
+  pointer-events: none;
+}
+.sheet .sheet-editor {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 5px;
+  border: 2px solid var(--ring);
+  border-radius: 0;
+  outline: none;
+  background: var(--cell);
+  color: var(--ink);
+  font-size: 13px;
+}
+.sheet .sheet-editor[hidden] {
+  display: none;
+}
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+}
+.sheet-tabs {
+  display: flex;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+}
+.sheet-tabs button,
+.sheet-tabs input {
+  flex: none;
+  min-height: 28px;
+  padding: 2px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: #c9c9c9;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.sheet .sheet-tabs input {
+  width: 140px;
+  min-height: 28px;
+  margin: 0;
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+.sheet-tabs button:hover {
+  background: rgb(255 255 255 / 8%);
+}
+.sheet-tabs [aria-selected='true'] {
+  background: rgb(255 255 255 / 14%);
+  color: #fff;
+}
+.sheet-foot .web-tool {
+  width: 28px;
+  height: 28px;
+}
+.sheet-foot .web-tool:disabled {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-grid .agent-change {
+    animation: sheet-changed 900ms ease-out;
+  }
+}
+@keyframes sheet-changed {
+  from {
+    background: rgb(110 160 255 / 70%);
+  }
+}

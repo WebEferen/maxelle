@@ -42,7 +42,14 @@ export async function buildFrontend() {
     await cp(join(word, 'core/dist/harfbuzz.wasm'), join(staged, 'harfbuzz.wasm'));
     for (const name of await readdir(join(word, 'fonts/assets')))
       await cp(join(word, 'fonts/assets', name), join(staged, 'assets', name));
+    const calc = join(project, 'node_modules/@ironcalc/wasm');
+    await cp(join(calc, 'wasm_bg.wasm'), join(staged, 'ironcalc.wasm'));
     await mkdir(join(staged, 'licenses'));
+    for (const name of ['LICENSE-MIT', 'LICENSE-Apache-2.0', 'THIRD-PARTY-NOTICES.md'])
+      await cp(
+        join(calc, name),
+        join(staged, 'licenses', `ironcalc-${name.replace('.md', '')}.txt`),
+      );
     for (const name of ['core', 'fonts']) {
       const own = `docx-editor-${name}`;
       await cp(join(word, name, 'LICENSE'), join(staged, 'licenses', own + '.txt'));

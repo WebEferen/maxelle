@@ -188,14 +188,14 @@ export function changeView(lines: readonly DiffLine[]): string {
 
 const maxRows = 300;
 /** Rows of a CSV file, with quoted cells. Commas, semicolons or tabs, whichever comes first most. */
-export function csvRows(text: string): string[][] {
+export function csvRows(text: string, most = maxRows + 1): string[][] {
   const head = text.split('\n', 1)[0];
   const count = (mark: string) => head.split(mark).length;
   const mark = [',', ';', '\t'].reduce((a, b) => (count(b) > count(a) ? b : a));
   const rows: string[][] = [[]];
   let cell = '';
   let quoted = false;
-  for (let index = 0; index < text.length && rows.length <= maxRows + 1; index++) {
+  for (let index = 0; index < text.length && rows.length <= most; index++) {
     const letter = text[index];
     if (quoted) {
       if (letter !== '"') cell += letter;
