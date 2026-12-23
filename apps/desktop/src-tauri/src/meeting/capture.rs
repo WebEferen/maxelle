@@ -6,6 +6,7 @@ use cpal::{Device, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStr
 
 use super::segment::{Resample, Side, RATE};
 use super::Message;
+use crate::voice::sound_host;
 
 pub struct Capture {
     /// Sends sound also while it is quiet, so a long silence means it broke.
@@ -90,7 +91,7 @@ fn open(
 }
 
 pub fn microphone(sink: &SyncSender<Message>) -> Option<Capture> {
-    let device = cpal::default_host().default_input_device()?;
+    let device = sound_host().default_input_device()?;
     let config = device.default_input_config().ok()?;
     let open = open(&device, config, Side::You, sink)?;
     Some(Capture::new(true, Box::new(open)))
@@ -107,7 +108,7 @@ pub fn computer(sink: &SyncSender<Message>) -> Option<Capture> {
 /// An input stream on an output device is WASAPI loopback. It is silent when nothing plays.
 #[cfg(windows)]
 pub fn computer(sink: &SyncSender<Message>) -> Option<Capture> {
-    let device = cpal::default_host().default_output_device()?;
+    let device = sound_host().default_output_device()?;
     let config = device.default_output_config().ok()?;
     let open = open(&device, config, Side::Others, sink)?;
     Some(Capture::new(false, Box::new(open)))
@@ -124,13 +125,13 @@ pub fn output() -> Option<String> {
     #[cfg(target_os = "macos")]
     return super::tap::output().map(|id| id.to_string());
     #[cfg(not(target_os = "macos"))]
-    return cpal::default_host()
+    return sound_host()
         .default_output_device()
         .and_then(|device| device.name().ok());
 }
 
 pub fn input() -> Option<String> {
-    cpal::default_host()
+    sound_host()
         .default_input_device()
         .and_then(|device| device.name().ok())
 }

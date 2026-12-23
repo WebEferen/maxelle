@@ -78,6 +78,20 @@ impl Clip {
     }
 }
 
+/// The sound devices. On Windows cpal keeps one COM object for the whole process, which dangles once
+/// the last thread that uses COM ends, so COM is held open from the first use.
+pub(crate) fn sound_host() -> cpal::Host {
+    #[cfg(windows)]
+    {
+        static HELD: std::sync::Once = std::sync::Once::new();
+        HELD.call_once(|| {
+            // SAFETY: it takes no arguments, and what it returns is only for giving it back.
+            let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+        });
+    }
+    cpal::default_host()
+}
+
 /// A mono 16 bit WAV file in memory.
 pub(crate) fn wav(samples: &[i16], rate: u32) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
@@ -144,9 +158,7 @@ where
 }
 
 fn start_capture() -> Result<Live, String> {
-    let device = cpal::default_host()
-        .default_input_device()
-        .ok_or(MIC_ERROR)?;
+    let device = sound_host().default_input_device().ok_or(MIC_ERROR)?;
     let supported = device.default_input_config().map_err(|_| MIC_ERROR)?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
