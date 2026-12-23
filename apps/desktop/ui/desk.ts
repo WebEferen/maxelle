@@ -12,7 +12,11 @@ import {
 } from '@maxelle/core';
 import { kindOf, type AnyWriter } from './kinds.js';
 import type { SheetWriter } from './sheet.js';
+import type { TextWriter } from './text-writer.js';
 import type { Line, Writer } from './writer.js';
+
+/** An editor whose text an agent changes by the numbers of its parts. */
+type Paged = Writer | TextWriter;
 
 const restMs = 1200;
 
@@ -181,11 +185,11 @@ export class EditSession {
   readonly #desk: Desk;
   readonly #copy: OpenDocument;
   readonly #by: string;
-  readonly #writer: Writer;
+  readonly #writer: Paged;
   readonly #shown: readonly Line[];
   readonly #seen = new Set<string>();
   readonly #texts: ReadonlySet<string>;
-  #changes: ReturnType<Writer['session']> | undefined;
+  #changes: ReturnType<Paged['session']> | undefined;
   readonly before: string;
   readonly #from: string;
   #ended = false;
@@ -196,7 +200,7 @@ export class EditSession {
     this.#desk = desk;
     this.#copy = copy;
     this.#by = by;
-    this.#writer = copy.writer as Writer;
+    this.#writer = copy.writer as Paged;
     this.#shown = this.#writer.lines();
     this.before = this.#writer.text();
     this.#from = desk.file(copy.id).id;

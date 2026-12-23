@@ -79,7 +79,7 @@ export const fileInstruction = [
   '',
   'The whole content of the file.',
   '~~~~',
-  'The first line holds the file name with its ending: .docx, .pdf, .md, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
+  'The first line holds the file name with its ending: .docx, .pdf, .md, .txt or .csv. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
 ].join('\n');
 
 export interface FileInProgress {

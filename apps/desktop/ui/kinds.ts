@@ -7,6 +7,7 @@ import {
   editInstruction,
   emptyScene,
   fileKind,
+  lineInstruction,
   sceneText,
   sheetInstruction,
   type Scene,
@@ -15,11 +16,12 @@ import type { IconName } from '@maxelle/design-system';
 import { scenePicture } from './scene/index.js';
 import type { SceneWriter } from './scene-writer.js';
 import type { SheetWriter } from './sheet.js';
+import type { TextWriter } from './text-writer.js';
 import { miniSheet, paper } from './views/previews.js';
 import type { Writer } from './writer.js';
 
-export type KindId = 'document' | 'sheet' | 'slides' | 'canvas';
-export type AnyWriter = Writer | SheetWriter | SceneWriter;
+export type KindId = 'document' | 'sheet' | 'slides' | 'canvas' | 'text';
+export type AnyWriter = Writer | SheetWriter | SceneWriter | TextWriter;
 
 export interface WriterContext {
   name: string;
@@ -78,6 +80,38 @@ async function sheetText(data: Uint8Array, name: string, failed: (error: unknown
   } finally {
     sheet.close();
   }
+}
+
+/** A file that is its own text: Markdown or HTML. */
+function textFile(
+  web: boolean,
+  about: Pick<Kind, 'id' | 'name' | 'about' | 'icon' | 'endings' | 'cards' | 'outside'> & {
+    saveAs(name: string): string;
+  },
+): Omit<Kind, 'preview' | 'read' | 'instruction'> {
+  const made = (text: string, ending: string): Made => ({
+    data: new TextEncoder().encode(text),
+    text,
+    ending,
+  });
+  return {
+    ...about,
+    styles: './text.css',
+    hides: false,
+    async blank() {
+      return made('', about.saveAs(''));
+    },
+    async open(context) {
+      const { TextWriter } = await import('./text-writer.js');
+      return (data) => new TextWriter(data, web, context);
+    },
+    async import(data, name) {
+      const { decodeText } = await import('./files.js');
+      const text = decodeText(data, true);
+      if (text === undefined) throw new Error('This file is not text.');
+      return made(text, about.saveAs(name));
+    },
+  };
 }
 
 function scene(
@@ -187,6 +221,21 @@ export const kinds: readonly Kind[] = [
     about: 'A free board for layouts and sketches',
     icon: 'image',
   }),
+  {
+    ...textFile(false, {
+      id: 'text',
+      name: 'Text',
+      about: 'Notes and pages in Markdown',
+      icon: 'note',
+      endings: ['md', 'txt'],
+      cards: ['md'],
+      saveAs: (name) => (fileKind(name) === 'txt' ? 'txt' : 'md'),
+      outside: 'Open in another app',
+    }),
+    preview: (text) => paper(long(text)),
+    read: same,
+    instruction: (title) => lineInstruction(title, 'Markdown'),
+  },
 ];
 
 export const kindById = (id: string): Kind => kinds.find((kind) => kind.id === id) ?? kinds[0]!;

@@ -1,0 +1,327 @@
+/* The editor of Markdown and of web pages. */
+#document-pane:is([data-kind='text'], [data-kind='web']) .doc-tools {
+  display: none;
+}
+#document-pane:is([data-kind='text'], [data-kind='web']) .doc-pages {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.text-doc {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.tx-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 14px 10px;
+  background: #1f1f1f;
+}
+.tx-bar > i {
+  width: 1px;
+  height: 18px;
+  margin: 0 7px;
+  background: rgb(255 255 255 / 14%);
+}
+.tx-bar .web-tool {
+  font-size: 14.5px;
+}
+.tx-bar .jx-select__control {
+  min-height: 32px;
+  padding-block: 4px;
+  font-size: 13px;
+}
+.tx-views {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+}
+.tx-widths {
+  margin-left: 6px;
+}
+.tx-choice {
+  min-height: 28px;
+  padding: 2px 11px;
+  border-radius: 10px;
+  color: #c9c9c9;
+  font-size: 12.5px;
+}
+.tx-choice[aria-pressed='true'] {
+  background: #ececec;
+  color: #111;
+}
+.tx-bar .doc-print {
+  margin-left: 6px;
+}
+.tx-bar .jx-toggle {
+  margin-left: 10px;
+}
+.tx-note {
+  margin: 0;
+  padding: 0 18px 10px;
+  background: #1f1f1f;
+  color: #c9c9c9;
+  font-size: 12.5px;
+}
+.tx-note[hidden],
+.tx-body [hidden] {
+  display: none !important;
+}
+.tx-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  background: #161616;
+}
+.tx-source {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  padding: 18px;
+  overflow: auto;
+}
+.tx-marks,
+.tx-area {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 4px 40px;
+  border: 0;
+  font:
+    13px/1.65 ui-monospace,
+    'SF Mono',
+    Menlo,
+    monospace;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.tx-marks {
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tx-area {
+  overflow: hidden;
+  background: transparent;
+  color: #e4e4e4;
+  caret-color: #fff;
+  resize: none;
+}
+.tx-area:focus {
+  outline: none;
+}
+.tx-source:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+}
+.tx-page {
+  flex: 1;
+  min-width: 0;
+  padding: 24px 18px 60px;
+  overflow: auto;
+}
+.tx-block,
+.tx-page > .tx-add {
+  box-sizing: border-box;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.tx-block {
+  padding: 3px 14px;
+  border-radius: 8px;
+  color: #e8e8e8;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.tx-block:hover {
+  background: rgb(255 255 255 / 3.5%);
+}
+.tx-block:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.tx-block.is-editing {
+  background: rgb(255 255 255 / 6%);
+}
+.tx-block :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr) {
+  margin: 6px 0;
+}
+.tx-block :is(h1, h2, h3, h4, h5, h6) {
+  color: #fff;
+  line-height: 1.25;
+}
+.tx-block h1 {
+  font-size: 28px;
+}
+.tx-block h2 {
+  font-size: 21px;
+}
+.tx-block h3 {
+  font-size: 17px;
+}
+.tx-block :is(h4, h5, h6) {
+  font-size: 15px;
+}
+.tx-block[data-type^='heading'] {
+  margin-top: 12px;
+}
+.tx-block :is(ul, ol) {
+  padding-left: 24px;
+}
+.tx-block li:has(> .tx-task),
+.tx-block li:has(> p > .tx-task) {
+  margin-left: -20px;
+  list-style: none;
+}
+.tx-task {
+  margin-right: 6px;
+  accent-color: #ececec;
+  cursor: pointer;
+}
+.tx-block a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.tx-block code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 10%);
+  font:
+    0.88em ui-monospace,
+    'SF Mono',
+    Menlo,
+    monospace;
+}
+.tx-block pre {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 7%);
+  white-space: pre-wrap;
+}
+.tx-block pre code {
+  padding: 0;
+  background: none;
+}
+.tx-block blockquote {
+  padding-left: 14px;
+  border-left: 2px solid #8a8a8a;
+  color: #c9c9c9;
+}
+.tx-block table {
+  border-collapse: collapse;
+}
+.tx-block :is(th, td) {
+  padding: 5px 12px;
+  border: 1px solid #555;
+  text-align: left;
+}
+.tx-block :is(.tx-image, .tx-def) {
+  color: #a9a9a9;
+  font-size: 13px;
+}
+.tx-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 0;
+  padding: 3px 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+.tx-field:focus {
+  outline: none;
+}
+.tx-block[data-type='heading-1'] .tx-field {
+  font-size: 28px;
+  font-weight: 700;
+}
+.tx-block[data-type='heading-2'] .tx-field {
+  font-size: 21px;
+  font-weight: 700;
+}
+.tx-block[data-type='heading-3'] .tx-field {
+  font-size: 17px;
+  font-weight: 700;
+}
+.tx-block[data-type='code'] .tx-field,
+.tx-block[data-type='table'] .tx-field {
+  font:
+    13px/1.65 ui-monospace,
+    'SF Mono',
+    Menlo,
+    monospace;
+}
+.tx-page > .tx-add {
+  display: flex;
+  margin-top: 8px;
+}
+#document-pane .tx-marks .agent-change {
+  color: transparent;
+}
+body[data-print-view] .tx-page {
+  background: #fff;
+  color-scheme: light;
+}
+body[data-print-view] .tx-block {
+  color: #1c1c1c;
+}
+body[data-print-view] .tx-block :is(h1, h2, h3, h4, h5, h6) {
+  color: #000;
+}
+body[data-print-view] .tx-block:hover,
+body[data-print-view] .tx-block.is-editing {
+  background: #f0f0f0;
+}
+body[data-print-view] .tx-block :is(code, pre) {
+  background: #efefef;
+}
+body[data-print-view] .tx-block blockquote {
+  color: #444;
+}
+body[data-print-view] .tx-block:focus-visible {
+  outline-color: #000;
+}
+body[data-print-view] .tx-page .jx-button {
+  color: #222;
+}
+.tx-preview {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+  padding: 12px;
+  overflow: auto;
+}
+.tx-preview iframe {
+  flex: none;
+  width: var(--tx-page, 100%);
+  max-width: none;
+  height: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+}
+.tx-preview[hidden] {
+  display: none;
+}
+.tx-body[data-view='split'] .tx-preview {
+  border-left: 1px solid rgb(255 255 255 / 12%);
+}

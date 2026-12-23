@@ -688,14 +688,9 @@ async function importDocument(source: File) {
   if (source.size > core.fileLimits.bytes) throw new Error('Files can have up to 20 MB.');
   const data = new Uint8Array(await source.arrayBuffer());
   const title = source.name.replace(/\.[^.]+$/, '');
-  const kind = kindOf(source.name);
-  if (kind) {
-    const made = await kind.import(data, source.name, fail);
-    return addDocument(title, made.data, made.text, made.ending);
-  }
-  const { wordFrom } = await import('./writer.js');
-  const text = decodeText(data, true) ?? '';
-  return addDocument(title, await wordFrom(text, navigator.language), text);
+  const kind = kindOf(source.name) ?? kindById('text');
+  const made = await kind.import(data, source.name, fail);
+  return addDocument(title, made.data, made.text, made.ending);
 }
 /** By file, because a version never changes. */
 const partsRead = new Map<string, core.KnowledgePart[]>();

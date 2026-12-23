@@ -22,7 +22,10 @@ import {
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
-  core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+  core?: {
+    invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+    convertFileSrc?: (path: string, protocol: string) => string;
+  };
   event?: {
     listen?: (name: string, handler: (event: { payload?: unknown }) => void) => Promise<unknown>;
   };
@@ -48,6 +51,14 @@ export type IntegrationMethod = 'GET' | 'POST' | 'DELETE';
 
 const invoke = globalThis.__TAURI__?.core?.invoke;
 export const native = typeof invoke === 'function';
+/**
+ * Where a web page preview with scripts is served. Only custom schemes are used: on Windows the
+ * address is an ordinary http one, and its web view would give the frame the key of the app.
+ */
+export function previewAddress(): string | undefined {
+  const address = globalThis.__TAURI__?.core?.convertFileSrc?.('', 'maxelle-preview');
+  return address?.startsWith('maxelle-preview:') ? address : undefined;
+}
 let connection: Promise<IDBDatabase> | undefined;
 let notificationOpened: (reminderId: string) => void = () => {};
 

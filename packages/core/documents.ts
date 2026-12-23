@@ -148,7 +148,10 @@ export function ofDocument(state: Workspace, roomId: string): boolean {
 export const listedRooms = (state: Workspace): Room[] =>
   state.documents?.length ? state.rooms.filter((room) => !ofDocument(state, room.id)) : state.rooms;
 
-/** Word files an agent wrote in a conversation become documents, or versions of the ones there. */
+/** What an agent can write that opens in an editor. Tables stay files until somebody opens them. */
+const written: readonly (string | undefined)[] = ['docx', 'md'];
+
+/** Such files an agent wrote in a conversation become documents, or versions of the ones there. */
 export function keepWritten(
   state: Workspace,
   roomId: string,
@@ -159,10 +162,10 @@ export function keepWritten(
 ): Workspace {
   return files.reduce((next, file) => {
     // A change made in the editor is a version already.
-    if (fileKind(file.name) !== 'docx' || documentOfFile(next, file.id)) return next;
+    if (!written.includes(fileKind(file.name)) || documentOfFile(next, file.id)) return next;
     const known = file.change && documentOfFile(next, file.change.from);
     if (known) return saveVersion(next, known.id, file, by, now);
-    const title = file.name.replace(/\.docx$/i, '');
+    const title = file.name.replace(/\.[^.]+$/, '');
     return addDocument(next, { id: ids(), title, roomId, file, by }, now);
   }, state);
 }

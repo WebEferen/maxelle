@@ -138,7 +138,8 @@ export class DocumentPane {
   reveal({ range, first, nth }: { range?: string; first?: string; nth?: number }): void {
     const writer = this.#copy?.writer;
     if (writer?.kind === 'sheet' && range) writer.reveal(range);
-    else if (writer?.kind === 'document' && first) writer.reveal(first, nth);
+    else if ((writer?.kind === 'document' || writer?.kind === 'text') && first)
+      writer.reveal(first, nth);
   }
   /** Saves first, and the words stay on the screen until they are kept. */
   async close(): Promise<void> {

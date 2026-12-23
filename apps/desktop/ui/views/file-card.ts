@@ -105,13 +105,16 @@ export const fileCards = (
     ? `<ul class="file-list" aria-label="Files">${files.map((file) => card(file, look(file.id))).join('')}</ul>`
     : '';
 
+/** Its page grows in the card while it is written. */
+const grows = (name: string) => ['docx', 'md'].includes(fileKind(name) ?? '');
+
 /** Holds the place of a file while an agent still writes it. */
 export const ghostCards = (files: readonly FileInProgress[]): string =>
   files.length
     ? `<ul class="file-list">${files
         .map(
           ({ name, words, done, content }) =>
-            `<li class="file-card is-ghost${fileKind(name) === 'docx' ? ' word-card' : ''}">${fileKind(name) === 'docx' ? paper(content.slice(-2400)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
+            `<li class="file-card is-ghost${grows(name) ? ' word-card' : ''}">${grows(name) ? paper(content.slice(-2400)) : ''}<span class="file-open"><span class="file-cover ghost"><i></i><i></i><i></i><i></i></span><span class="file-copy"><strong>${e(name)}</strong><small>${done ? 'Laying it out…' : words ? `Writing, ${words} ${words === 1 ? 'word' : 'words'}` : 'Writing…'}</small></span><i class="ghost-spin"></i></span></li>`,
         )
         .join('')}</ul>`
     : '';
