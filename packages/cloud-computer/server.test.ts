@@ -91,6 +91,10 @@ test('sockets need a token of their own role, and the agent waits during take-ov
     for (let tries = 0; tries < 200 && !done(); tries++) await pause(10);
     assert.ok(done());
   };
+  open = [];
+  viewer.watch(640);
+  await until(() => open.length === 1);
+  viewer.unwatch();
   // Input without control does nothing.
   viewer.input({ kind: 'text', text: 'ignored' });
   viewer.input({ kind: 'open', url: 'https://example.com/' });

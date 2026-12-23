@@ -411,6 +411,9 @@ export async function createComputer({
           viewer.flying.clear();
         }
         void cast();
+        // What is sent right after the connection opens can get lost on the way.
+        tell();
+        tellTabs([viewer]);
       } else if (message.t === 'unwatch') {
         viewer.watching = false;
         void cast();

@@ -95,11 +95,15 @@ export const onEmptyTab = ({ state, tabs, shown }: CloudComputerView): boolean =
   state === 'on' && tabs.find((tab) => tab.id === shown)?.url === 'about:blank';
 
 /** What stands in place of the picture. */
-export const cloudWaiting = (view: CloudComputerView, working = false): string => {
+export const cloudWaiting = (
+  view: CloudComputerView,
+  working = false,
+  empty = onEmptyTab(view),
+): string => {
   if (view.state === 'starting')
     return '<p>Starting your cloud computer. The first time takes a minute.</p>';
   if (view.state === 'off') return '<p>Your cloud computer is off.</p>';
-  if (working || !onEmptyTab(view)) return '<p>Opening the page…</p>';
+  if (working || !empty) return '<p>Opening the page…</p>';
   return (
     '<strong>What should we open?</strong>' +
     '<p>Type an address or a search above. Or ask Maxelle in a conversation, for example: “Use the cloud computer to compare train times to Gdańsk”.</p>'

@@ -53,6 +53,8 @@ export class CloudPane {
   #picture = { width: 0, height: 0 };
   /** Something real has been on the screen since the computer started. */
   #drawn = false;
+  /** The screen is empty and the computer has not said which tabs are open. */
+  #blank = false;
   #art = createHomeArt(loading);
   #large = false;
   #polling = false;
@@ -196,13 +198,14 @@ export class CloudPane {
         image
           .decode()
           .then(() => {
-            if (this.#view.state !== 'on' || onEmptyTab(this.#view) || looksEmpty(image)) return;
-            this.#drawn = true;
+            if (this.#view.state !== 'on' || onEmptyTab(this.#view)) return;
+            this.#blank = looksEmpty(image);
+            this.#drawn = !this.#blank;
             this.#paint();
           })
           .catch(() => {});
     } else if (view.state !== 'on') {
-      this.#drawn = false;
+      this.#drawn = this.#blank = false;
       this.#picture = { width: 0, height: 0 };
       image.removeAttribute('src');
     }
@@ -249,13 +252,13 @@ export class CloudPane {
     root.dataset.holder = holderOf(view, live);
     this.#replace('.cloud-hours', hoursLeft(view.secondsLeft));
     this.#replace('.web-status', cloudStatusLine(view, live));
-    const empty = onEmptyTab(view);
+    const empty = onEmptyTab(view) || (this.#blank && !view.tabs.length && !view.held);
     if (empty) this.#drawn = false;
     // Somebody in control sees the page as it is, even while it is white.
     const waiting = empty || !(this.#picture.width && (this.#drawn || view.held));
     this.#find('.cloud-screen > img').hidden = waiting;
     this.#find('.cloud-wait').hidden = !waiting;
-    if (waiting) this.#replace('.cloud-say', cloudWaiting(view, !!live));
+    if (waiting) this.#replace('.cloud-say', cloudWaiting(view, !!live, empty));
     // Without its picture the art stops drawing.
     this.#replace(
       '.cloud-wait .home-art',
