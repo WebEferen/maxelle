@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileKind, fileLimits, fileName, type MessageFile } from '../core/files.js';
+import { fileKind, fileLimits, fileName, isExport, type MessageFile } from '../core/files.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 import type { ModelPicture } from '../providers/registry.js';
@@ -49,8 +49,8 @@ export function createFiles(root: string, start: Run = run, platform = process.p
   };
   async function find(id: string): Promise<{ name: string; path: string }> {
     const place = folder(id);
-    const name = (await readdir(place).catch(() => [] as string[])).find((entry) =>
-      fileKind(entry),
+    const name = (await readdir(place).catch(() => [] as string[])).find(
+      (entry) => fileKind(entry) || isExport(entry),
     );
     if (!name) throw new ApiError(404, 'This file is not on this computer.');
     return { name, path: join(place, name) };
@@ -59,9 +59,10 @@ export function createFiles(root: string, start: Run = run, platform = process.p
     readFile(join(folder(id), notes, name)).catch(() => Buffer.alloc(0));
 
   return {
-    async save({ name: given, data, text, thumb, pictures }) {
+    async save({ name: given, data, text, thumb, pictures, export: exported }) {
       const name = fileName(typeof given === 'string' ? given : '');
-      if (!name || !fileKind(name)) throw new ApiError(400, 'This kind of file is not supported.');
+      if (!name || !(fileKind(name) || (exported === true && isExport(name))))
+        throw new ApiError(400, 'This kind of file is not supported.');
       const content = bytes(data, fileLimits.bytes);
       const id = randomUUID();
       const place = folder(id);
@@ -94,8 +95,10 @@ export function createFiles(root: string, start: Run = run, platform = process.p
         text: (await note(id, 'text.txt')).toString('utf8'),
       };
     },
-    async show(id, how) {
-      const { path } = await find(id);
+    async show(id, asked) {
+      const { name, path } = await find(id);
+      // Opened outside the app, a page or a drawing would run its scripts in the browser.
+      const how = fileKind(name) === 'html' || isExport(name) ? 'reveal' : asked;
       if (platform === 'darwin') start('/usr/bin/open', how === 'reveal' ? ['-R', path] : [path]);
       else if (platform === 'win32')
         // The comma form needs its own quotes. Names never contain one.

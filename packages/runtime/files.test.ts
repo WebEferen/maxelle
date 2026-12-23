@@ -30,7 +30,7 @@ test('a file is kept, read, shown in its folder and removed', async (t) => {
 
 test('nothing that runs is saved, and ids cannot point elsewhere', async (t) => {
   const { files, root } = await fixture(t);
-  for (const name of ['run.command', 'a.exe', 'x.html', 'noending', '..'])
+  for (const name of ['run.command', 'a.exe', 'x.htm', 'x.svg', 'noending', '..'])
     await assert.rejects(files.save({ name, data: b64('x') }), /not supported/, name);
   await assert.rejects(files.save({ name: 'a.txt', data: 'not base64!' }));
   await assert.rejects(files.remove('../..'));
@@ -74,4 +74,11 @@ test('the model gets the text and pictures of the newest files first, marked as 
   assert.equal(messages[1].images, undefined);
   const plain = { messages: [{ role: 'user', content: 'Hi' }] };
   assert.equal(await files.attach(plain), plain);
+});
+
+test('a web page is never opened outside the app, only shown in its folder', async (t) => {
+  const { started, files } = await fixture(t);
+  const { id } = await files.save({ name: 'Page.html', data: b64('<script>1</script>') });
+  await files.show(id, 'open');
+  assert.equal(started[0]?.[1], '-R');
 });

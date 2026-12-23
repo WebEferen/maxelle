@@ -6,36 +6,31 @@ import {
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
-import {
-  button,
-  icon,
-  menu,
-  select,
-  selectField,
-  toggle,
-  type IconName,
-} from '@maxelle/design-system';
+import { icon, menu, select, selectField, toggle, type IconName } from '@maxelle/design-system';
 import type { Look } from '../files.js';
 import { relativeTime } from '../relative-time.js';
 import type { OpenDocument } from '../desk.js';
+import { kindOf, kinds } from '../kinds.js';
 import type { Tool } from '../writer.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 import { guide, line } from './empty.js';
-import { miniSheet, paper, revealLabel } from './file-card.js';
+import { revealLabel } from './file-card.js';
 import { findAgent, studioHead } from './shared.js';
 
 const steps = [
-  ['Ask or start writing', 'Tell an agent what you need, or open a Word or Excel file you have.'],
+  ['Ask or start writing', 'Tell an agent what you need, or pick a kind below.'],
   ['Write side by side', 'The page stays next to the chat, and you both change it.'],
   ['Keep or undo', 'Changes are marked, and earlier versions stay.'],
 ] as const;
 
 /** A page two people work on: a request goes in, marked changes and older versions come out. */
-const emptyDocuments = guide({
-  id: 'doc',
-  title: 'Nothing written yet',
-  steps,
-  art: `<g fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"><path d="M136 100h58"/><path d="M366 150h58"/></g>
+const emptyDocuments = (after: string) =>
+  guide({
+    after,
+    id: 'doc',
+    title: 'Nothing written yet',
+    steps,
+    art: `<g fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"><path d="M136 100h58"/><path d="M366 150h58"/></g>
   <rect x="8" y="76" width="126" height="48" rx="18" fill="#2d2d2d"/>${line(26, 92, 88, '#a6a6a6')}${line(26, 104, 58, '#6e6e6e')}
   <g transform="rotate(5 280 135)"><rect x="204" y="22" width="152" height="214" rx="12" fill="#1c1c1c" stroke="#3a3a3a"/></g>
   <rect x="200" y="22" width="160" height="222" rx="12" fill="url(#doc-paper)" stroke="#5a5a5a"/>
@@ -45,7 +40,62 @@ const emptyDocuments = guide({
   <image href="./assets/maxelle-head.png" x="334" y="116" width="40" height="40"/>
   <rect x="289" y="194" width="38" height="20" rx="10" fill="#f0f0f0"/><text x="308" y="208" fill="#151515" font-size="11" font-weight="700" text-anchor="middle">You</text>
   <g fill="#262626" stroke="#4a4a4a"><rect x="460" y="92" width="72" height="96" rx="9" opacity=".45"/><rect x="446" y="101" width="72" height="96" rx="9" opacity=".75"/><rect x="432" y="110" width="72" height="96" rx="9"/></g>${line(444, 126, 32, '#d8d8d8')}${line(444, 142, 46)}${line(444, 155, 38)}${line(444, 168, 44)}`,
-});
+  });
+
+const openFile = ['Open a file', 'One you already have on this computer'] as const;
+
+/** One button for everything that can be made. */
+const newMenu = (): string =>
+  menu({
+    label: 'New document',
+    icon: icon('plus'),
+    className: 'doc-create',
+    items: [
+      ...kinds.map((kind) => ({
+        label: kind.name,
+        description: kind.about,
+        icon: icon(kind.icon),
+        action: 'document-new',
+        id: kind.id,
+      })),
+      {
+        label: openFile[0],
+        description: openFile[1],
+        icon: icon('open'),
+        action: 'document-import',
+      },
+    ],
+  });
+
+/** The same choices, all in sight, while there is nothing yet. */
+const choices = (): string =>
+  `<ul class="doc-choices" aria-label="New document">${[
+    ...kinds.map(({ id, name, about, icon: pictogram }) => ({
+      action: 'document-new',
+      id,
+      name,
+      about,
+      pictogram,
+    })),
+    {
+      action: 'document-import',
+      id: '',
+      name: openFile[0],
+      about: openFile[1],
+      pictogram: 'open' as const,
+    },
+  ]
+    .map(
+      ({ action, id, name, about, pictogram }) =>
+        `<li><button type="button" data-action="${action}" data-id="${id}">${icon(pictogram)}<strong>${e(name)}</strong><span>${e(about)}</span></button></li>`,
+    )
+    .join('')}</ul>`;
+
+/** What search looks through. */
+const wordsOf = (document: WorkDocument, look: ((id: string) => Look | undefined) | undefined) => {
+  const { id, name } = newestVersion(document).file;
+  return kindOf(name)?.read(look?.(id)?.text ?? '') ?? '';
+};
 
 const when = (at: string, now: Date) => {
   const text = relativeTime(at, now);
@@ -101,20 +151,23 @@ function documentCard(
 ): string {
   const { id, title } = document;
   const { at, by } = newestVersion(document);
-  const sheet = /\.(xlsx|csv)$/i.test(newestVersion(document).file.name);
+  const kind = kindOf(newestVersion(document).file.name) ?? kinds[0]!;
   const readers = readersLabel(state, document);
   const about =
     (look?.missing ? 'On another computer' : `${authorOf(state, by)}, ${relativeTime(at, now)}`) +
     (readers ? ` · ${readers}` : '');
-  const page = sheet ? miniSheet(look?.text ?? '') : paper((look?.text ?? '').slice(0, 2400));
+  const page = kind.preview(look?.text ?? '');
   const room = state.rooms.find((entry) => entry.id === document.roomId);
   const unread =
     room && !room.muted && unreadCount(room) && ofDocument(state, room.id)
       ? '<span class="doc-unread"><span class="sr-only">Unread replies</span></span>'
       : '';
-  const badge = sheet ? `<span class="doc-kind" aria-hidden="true">${icon('table')}</span>` : '';
-  const kind = sheet ? '<span class="sr-only">Spreadsheet </span>' : '';
-  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}${unread}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${kind}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
+  const plain = kind.id === 'document';
+  const badge = plain
+    ? ''
+    : `<span class="doc-kind" data-kind="${kind.id}" aria-hidden="true">${icon(kind.icon)}</span>`;
+  const named = plain ? '' : `<span class="sr-only">${kind.name} </span>`;
+  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}${unread}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${named}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
     {
       label: '',
       icon: icon('more'),
@@ -122,7 +175,7 @@ function documentCard(
       attrs: { id: 'doc-menu-' + id, 'aria-label': 'Options for ' + title },
       items: [
         { label: 'Access', action: 'document-access', id },
-        { label: 'Hide personal data', action: 'document-hide', id },
+        ...(kind.hides ? [{ label: 'Hide personal data', action: 'document-hide', id }] : []),
         { label: revealLabel, action: 'document-reveal', id },
         { label: 'Delete', action: 'document-delete', id },
       ],
@@ -141,17 +194,11 @@ export function documentsView(
   const documents = all.filter(
     (document) =>
       (!used || !!document.access) &&
-      (!query.trim() ||
-        matchesSearch(
-          document.title + ' ' + (look?.(newestVersion(document).file.id)?.text ?? ''),
-          query,
-        )),
+      (!query.trim() || matchesSearch(document.title + ' ' + wordsOf(document, look), query)),
   );
   return `<section class="page studio-page doc-page">${studioHead(
     'Documents',
-    native
-      ? `<div class="doc-new">${btn('document-import', 'Open a file', { className: '', variant: 'ghost' })}${btn('document-sheet', 'New spreadsheet', { className: '', variant: 'ghost' })}${btn('document-new', 'New document', { className: 'studio-cta', pictogram: 'plus' })}</div>`
-      : '',
+    native ? newMenu() : '',
   )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${
     all.length
       ? `<div class="doc-filter"><input type="text" id="document-search" class="log-search" role="searchbox" aria-label="Search documents" placeholder="Search documents" autocomplete="off" value="${e(query)}">${toggle({ label: 'Used by agents', checked: used, attrs: { id: 'document-used' } })}</div>`
@@ -162,7 +209,7 @@ export function documentsView(
       : documents.length
         ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now)).join('')}</ul>`
         : native
-          ? emptyDocuments
+          ? emptyDocuments(choices())
           : '<p class="empty">Open the desktop app to write documents.</p>'
   }</section>`;
 }
@@ -180,8 +227,29 @@ export const paragraphStyles = [
   ['Heading3', 'Heading 3'],
 ] as const;
 
+const headerButton = (action: string, label: string, more = '', dialog = true) =>
+  `<button type="button" class="jx-button jx-button--ghost doc-secondary${more}" data-document="${action}"${dialog ? ' aria-haspopup="dialog"' : ''}>${label}</button>`;
+
+/** The Export menu, and the menu that holds the rest where there is no room for it. */
+export const paneMenus = (
+  exports: readonly { id: string; label: string }[],
+  more: readonly { id: string; label: string }[],
+): string =>
+  menu({
+    label: 'Export',
+    className: 'doc-export',
+    items: exports.map(({ id, label }) => ({ label, action: 'document-export', id })),
+  }) +
+  menu({
+    label: '',
+    icon: icon('more'),
+    className: 'doc-more',
+    attrs: { 'aria-label': 'More' },
+    items: more.map(({ id, label }) => ({ label, action: 'document-pane', id })),
+  });
+
 export const documentPane = (): string =>
-  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span><button type="button" class="jx-button jx-button--ghost" data-document="access" aria-haspopup="dialog">Access</button><button type="button" class="jx-button jx-button--ghost" data-document="hide" aria-haspopup="dialog">Hide personal data</button><button type="button" class="jx-button jx-button--ghost" data-document="versions" aria-haspopup="dialog">Versions</button>${button({ label: 'Open in Word', variant: 'ghost', attrs: { 'data-document': 'outside' } })}${act('close', 'Close the document', 'close')}</header>` +
+  `<header><input class="doc-title" aria-label="Title of the document" maxlength="120" autocomplete="off" spellcheck="false"><span class="doc-state" role="status"></span>${headerButton('access', 'Access')}${headerButton('hide', 'Hide personal data')}${headerButton('versions', 'Versions')}${headerButton('outside', 'Open in Word', '', false)}${headerButton('print', 'Print view', ' doc-scene-print', false)}<span class="doc-menus"></span>${act('close', 'Close the document', 'close')}</header>` +
   `<div class="doc-tools" role="toolbar" aria-label="Formatting">${tool('history.undo', 'Undo', icon('undo'))}${tool('history.redo', 'Redo', icon('redo'))}<i></i>${select(
     {
       options: paragraphStyles.map(([value, label]) => ({ value, label })),
@@ -201,12 +269,14 @@ export const saveText: Readonly<Record<OpenDocument['state'], string>> = {
 };
 
 export function versionsView(state: Workspace, document: WorkDocument, now = new Date()): string {
+  // Slides and frames can be looked at before anybody goes back to them.
+  const looks = !!kindOf(newestVersion(document).file.name)?.growing;
   const rows = [...document.versions].reverse().map(({ at, by, file }, index) => {
     const first = index === document.versions.length - 1;
     const name = index === 0 ? 'The newest version' : first ? 'The first version' : when(at, now);
     const about =
       index === 0 || first ? `${authorOf(state, by)}, ${when(at, now)}` : authorOf(state, by);
-    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' }) : ''}</li>`;
+    return `<li><span><strong>${e(name)}</strong><small>${e(about)}</small></span>${index ? `<div>${looks ? btn('document-look', 'Look', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' }) : ''}${btn('document-restore', 'Go back to this', { id: `${document.id}|${file.id}`, className: '', variant: 'ghost' })}</div>` : ''}</li>`;
   });
   return `<p class="small muted">Going back adds a new version, so nothing is lost.</p><ul class="doc-versions">${rows.join('')}</ul>`;
 }
