@@ -89,6 +89,35 @@ export class CodeTab {
     );
   }
 
+  #listing: Promise<void> | undefined;
+  /** The list of tasks, asked for once. */
+  load(): Promise<void> {
+    if (!this.shown || this.#state) return Promise.resolve();
+    return (this.#listing ??= this.#bridge
+      .step<CodeState>('state')
+      .then((state) => void (this.#state ??= state))
+      .finally(() => (this.#listing = undefined)));
+  }
+
+  /** Tasks "#" can name, with the providers their project was already sent to. */
+  named(loaded: () => void): (CodeProject['tasks'][number] & { providers: string[] })[] {
+    if (!this.shown) return [];
+    if (!this.#state && !this.#listing) this.load().then(loaded).catch(this.#context.fail);
+    return (this.#state?.projects ?? []).flatMap(({ providers, tasks }) =>
+      tasks.map((task) => ({ ...task, providers })),
+    );
+  }
+
+  /** What a conversation may read of a task. */
+  report(task: string): Promise<CodeTask> {
+    return this.#bridge.step<CodeTask>('task', { task });
+  }
+
+  open(task: string): void {
+    this.#context.go();
+    this.#show(task);
+  }
+
   get shown(): boolean {
     return this.on && this.#context.plan() !== 'basic';
   }

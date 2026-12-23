@@ -10,6 +10,7 @@ import { decodeAudit } from './audit.js';
 import { decodeFileAsks } from './file-asks.js';
 import { decodeDocuments } from './documents.js';
 import { decodeSources } from './knowledge.js';
+import { decodeChatRef, decodeMentions, decodePost, decodeRead } from './chat-mentions.js';
 import {
   decodeMeetingOffer,
   decodeMeetings,
@@ -260,6 +261,17 @@ export function parseOutside(value: unknown): OutsideReply {
     text: required(v.text, 'message.outside', 32000),
   };
 }
+/** Only a person names chats, and only agents read and write them. */
+function chatFields(v: Record<string, unknown>) {
+  if (v.role === 'user') {
+    const mentions = decodeMentions(v.mentions);
+    return mentions.length ? { mentions } : {};
+  }
+  const read = decodeRead(v.read),
+    post = decodePost(v.post),
+    from = decodeChatRef(v.from);
+  return { ...(read ? { read } : {}), ...(post ? { post } : {}), ...(from ? { from } : {}) };
+}
 function message(value: unknown): Message {
   const v = object(value, 'message');
   if (v.role !== 'user' && v.role !== 'assistant') return invalid('message.role');
@@ -288,6 +300,7 @@ function message(value: unknown): Message {
     ...(v.sources === undefined || v.role !== 'assistant'
       ? {}
       : { sources: decodeSources(v.sources) }),
+    ...chatFields(v),
     ...(v.automated === undefined ? {} : { automated: bool(v.automated, 'message.automated') }),
     ...(v.ask === undefined || v.role !== 'user' ? {} : { ask: ask(v.ask) }),
   };
@@ -424,6 +437,7 @@ function scheduled(value: unknown, agents: Set<string>): Automation {
     title: required(v.title, 'automations.title', 80),
     agentId,
     instruction: required(v.instruction, 'automations.instruction', 4000),
+    ...(v.mentions === undefined ? {} : { mentions: decodeMentions(v.mentions) }),
     days,
     time: clock(v.time),
     ...(v.web === true ? { web: true } : {}),

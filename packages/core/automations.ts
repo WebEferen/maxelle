@@ -1,11 +1,21 @@
 import { allBlocks, decodeFlow, flowProblems, flowSummary, type Block } from './flow.js';
 import { addMessage, createRoom, inviteAgents } from './index.js';
+import { mentionsIn } from './chat-mentions.js';
 import type { Automation, Device, Workspace } from './types.js';
 
 export const automationLimit = 40;
 export type AutomationInput = Pick<
   Automation,
-  'id' | 'title' | 'agentId' | 'instruction' | 'days' | 'time' | 'web' | 'browser' | 'flow'
+  | 'id'
+  | 'title'
+  | 'agentId'
+  | 'instruction'
+  | 'days'
+  | 'time'
+  | 'web'
+  | 'browser'
+  | 'flow'
+  | 'mentions'
 >;
 
 const automationsOf = (state: Workspace) => state.automations ?? [];
@@ -34,6 +44,8 @@ export function saveAutomation(
   const list = automationsOf(state);
   const previous = list.find((item) => item.id === input.id);
   const flow = input.flow ?? previous?.flow;
+  const mentions =
+    input.mentions ?? (previous?.instruction === instruction ? previous.mentions : undefined);
   if (!days.length && !flow) throw new Error('Pick at least one day.');
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time)) throw new Error('Pick a time.');
   if (!state.agents.some((agent) => agent.id === input.agentId)) throw new Error('Pick an agent.');
@@ -43,6 +55,7 @@ export function saveAutomation(
     id: input.id,
     title,
     instruction,
+    ...(mentions?.length ? { mentions } : {}),
     days,
     time: input.time,
     agentId: input.agentId,
@@ -249,6 +262,7 @@ export function startAutomation(
   next = addMessage(next, target, {
     role: 'user',
     text: item.instruction,
+    mentions: mentionsIn(item.instruction, item.mentions ?? []),
     automated: true,
     createdAt: now,
   });

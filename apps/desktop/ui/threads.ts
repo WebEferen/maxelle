@@ -71,7 +71,10 @@ function newReplies(before: Workspace, after: Workspace): { room: Room; message:
     if (previous?.messages === room.messages) return [];
     const known = new Set(previous?.messages.map((message) => message.id));
     return room.messages
-      .filter((message) => message.role === 'assistant' && !known.has(message.id))
+      .filter(
+        // What the person sent here from another chat is not news to them.
+        (message) => message.role === 'assistant' && !message.from && !known.has(message.id),
+      )
       .map((message) => ({ room, message }));
   });
 }

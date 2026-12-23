@@ -196,7 +196,7 @@ export function extractRead(reply: string): { text: string; ids: string[] | unde
 }
 
 /** Text of a document must not read as a block of the app, also when a model repeats it. */
-const defused = (text: string) => text.replace(/maxelle-/gi, 'maxelle\u2011');
+export const defused = (text: string) => text.replace(/maxelle-/gi, 'maxelle\u2011');
 const quoted = (text: string) => JSON.stringify(defused(text));
 
 export const knowledgeInstruction = (more: boolean): string =>
@@ -233,6 +233,7 @@ export function knowledgeReader({
   question,
   marker,
   load,
+  named = [],
 }: {
   state: () => Workspace;
   agentId: string;
@@ -241,6 +242,8 @@ export function knowledgeReader({
   question: string;
   marker: string;
   load: (document: WorkDocument) => Promise<readonly KnowledgePart[] | undefined>;
+  /** Documents the person named in this message. That is the permission, for this answer only. */
+  named?: readonly string[];
 }) {
   const listed: Listed[] = [];
   const given: { document: number; part: number }[] = [];
@@ -251,7 +254,12 @@ export function knowledgeReader({
   let offered = new Map<string, { document: number; parts: number[] }>();
 
   const readable = () =>
-    new Map(readableDocuments(state(), agentId, except).map((entry) => [entry.id, entry]));
+    new Map(
+      (state().documents ?? [])
+        .filter((entry) => entry.id !== except)
+        .filter((entry) => named.includes(entry.id) || mayRead(entry, agentId))
+        .map((entry) => [entry.id, entry]),
+    );
 
   function contents(): string {
     const now = readable();
@@ -263,7 +271,8 @@ export function knowledgeReader({
       const title = now.get(id)?.title;
       if (title === undefined) return;
       const number = String(document + 1);
-      const head = `${number} ${quoted(title)}`;
+      const asked = named.includes(id) ? ' (named by the person in this message)' : '';
+      const head = `${number} ${quoted(title)}${asked}`;
       if (head.length + 80 > left) return void skipped++;
       let line: string;
       if (!parts?.length) {
@@ -316,6 +325,7 @@ export function knowledgeReader({
       );
       loaded.sort(
         (a, b) =>
+          Number(named.includes(b.document.id)) - Number(named.includes(a.document.id)) ||
           b.score - a.score ||
           newestVersion(b.document).at.localeCompare(newestVersion(a.document).at),
       );

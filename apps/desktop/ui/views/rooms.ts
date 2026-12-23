@@ -2,6 +2,15 @@ import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
 import { codeCard } from './code.js';
 import { connectCard } from './connect-card.js';
+import {
+  chatTitles,
+  fromLine,
+  mentionChips,
+  postCard,
+  readChips,
+  shareCard,
+  type ChatTitles,
+} from './chat-cards.js';
 import { planCard } from './plan-card.js';
 import { meetingCard } from './meeting.js';
 import { memoryCard } from './memory-card.js';
@@ -323,9 +332,11 @@ function stepStrip(steps: readonly MessageStep[] | undefined) {
   return '<div class="turn-steps">' + items + '</div>';
 }
 
-/** Which parts of documents the reply was given. A click opens the document there. */
-function sourceChips(s: Workspace, { id, sources }: Message) {
-  if (!sources?.length) return '';
+/** Which parts of documents and which chats the reply was given. A click opens them. */
+function sourceChips(s: Workspace, message: Message, titles: ChatTitles) {
+  const { id, sources = [] } = message;
+  const read = readChips(message, titles);
+  if (!sources.length && !read) return '';
   const chips = sources
     .map(({ documentId, part, range }, index) => {
       const title = s.documents?.find((entry) => entry.id === documentId)?.title;
@@ -342,7 +353,7 @@ function sourceChips(s: Workspace, { id, sources }: Message) {
       });
     })
     .join('');
-  return '<div class="msg-sources" role="group" aria-label="Sources">' + chips + '</div>';
+  return '<div class="msg-sources" role="group" aria-label="Sources">' + chips + read + '</div>';
 }
 
 const groupGap = 5 * 60_000;
@@ -389,7 +400,7 @@ export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
 export function thread(
   s: Workspace,
   room: Room,
-  { connects, look, questions, since, codeOn }: UIState,
+  { connects, look, questions, since, codeOn, codeTasks }: UIState,
 ) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
@@ -397,6 +408,7 @@ export function thread(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
   const names = s.agents.map((a) => a.name);
+  const titles = chatTitles(s, codeTasks?.());
   let previous: Message | undefined;
   const earlier = from
     ? '<div class="earlier">' +
@@ -437,14 +449,15 @@ export function thread(
             clock(m.createdAt) +
             '</div>'
           : '<span class="sr-only">' + e(name) + '</span>') +
+        fromLine(m, titles) +
         (m.text
           ? '<div class="msg-body">' +
             (assistant
               ? renderMarkdown(m.outside?.text ?? m.text, m.id, names)
-              : renderPlain(m.text, names)) +
+              : renderPlain(m.text, names, mentionChips(m, titles))) +
             '</div>'
           : '') +
-        sourceChips(s, m) +
+        sourceChips(s, m, titles) +
         fileCards(m.files, look) +
         planCard(s, m) +
         automationCard(s, m) +
@@ -453,6 +466,7 @@ export function thread(
         codeCard(s, m, !!codeOn?.()) +
         actCard(m, questions.get(m.id)) +
         recallCard(s, m) +
+        postCard(s, m, titles) +
         controlCard(s, m) +
         memoryCard(s, m) +
         workStrip(m.work, m.id) +
@@ -521,6 +535,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const error = ui.errors.get(room.id);
   const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
+  const toShare = busy ? undefined : ui.toShare?.(room.id);
   const intro =
     '<div class="room-silence">' +
     faceStack(agents) +
@@ -560,6 +575,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '')
         : '') +
     (error && !busy ? replyError(error) : '') +
+    (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
     icon('arrow') +
     '</button></div>' +
