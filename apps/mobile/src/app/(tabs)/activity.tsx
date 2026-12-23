@@ -1,4 +1,4 @@
-import { nextOverlap, updateTask } from '@maxelle/core';
+import { latestMind, nextOverlap, updateTask } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useCloud, useServices, useWorkspace } from '../../services/context';
@@ -6,6 +6,7 @@ import { comingUp, dayKey, dayLabel, clockTime } from '../../logic/views';
 import { Button, Card, Empty, Line, Round } from '../../ui/controls';
 import { Icon } from '../../ui/icon';
 import { Screen } from '../../ui/screen';
+import { Action } from '../../ui/sync-panel';
 import { T } from '../../ui/text';
 import { UsageTiles } from '../../ui/usage-tiles';
 import { useNow } from '../../ui/use-now';
@@ -18,6 +19,10 @@ export default function Activity() {
   const now = useNow();
   const overlap = nextOverlap(workspace, now);
   const coming = comingUp(workspace, now);
+  const routines =
+    latestMind(workspace)
+      ?.nodes.filter((node) => node.group === 'habits')
+      .slice(0, 3) ?? [];
   const forYou = overlap !== undefined || cloud.error !== '' || cloud.state === 'code';
 
   return (
@@ -88,6 +93,32 @@ export default function Activity() {
           })}
         </View>
       ) : null}
+      {routines.length ? (
+        <View>
+          <T kind="label" accessibilityRole="header">
+            Routines
+          </T>
+          {routines.map((node, index) => (
+            <View key={node.id}>
+              {index ? <Line /> : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: '/mind', params: { node: node.id } })}
+                style={({ pressed }) => [styles.routine, pressed && { opacity: 0.7 }]}
+              >
+                <T kind="item">{node.title}</T>
+                <T kind="small">{node.use}</T>
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <Action
+        icon="learn"
+        title="What Maxelle knows"
+        hint="See it as a map"
+        onPress={() => router.push('/mind')}
+      />
       <UsageTiles workspace={workspace} now={now} />
     </Screen>
   );
@@ -95,4 +126,5 @@ export default function Activity() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  routine: { minHeight: 48, justifyContent: 'center', paddingVertical: 8 },
 });
