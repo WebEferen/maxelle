@@ -95,7 +95,7 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
     `<h2>${one ? escapeText(itemLabel(item)) : `${items.length} items`}</h2>` +
     (one
       ? `<div class="scn-grid">${number('x', 'X', item.x)}${number('y', 'Y', item.y)}${number('width', 'W', item.width, 'min="1" aria-label="Width"')}${number('height', 'H', item.height, 'min="1" aria-label="Height"')}${number('rotation', 'Turn', item.rotation, 'aria-label="Rotation in degrees"')}${number('opacity', 'Opacity', (item.opacity ?? 1) * 100, 'min="0" max="100" aria-label="Opacity in percent"')}</div>`
-      : '') +
+      : `<div class="scn-grid">${number('turn-by', 'Turn by', 0, 'aria-label="Turn all of them by degrees"')}</div>`) +
     (image
       ? `<div class="scn-grid">${pick('fit', 'Fit', image.fit ?? '', [
           ['', 'Stretch'],
@@ -245,5 +245,7 @@ export function layersView(page: Page, selected: ReadonlySet<string>, active: st
     }
   };
   walk(page.items, 0);
-  return rows.join('');
+  // One row can always be reached by the keyboard.
+  const list = rows.join('');
+  return list.includes('tabindex="0"') ? list : list.replace('tabindex="-1"', 'tabindex="0"');
 }

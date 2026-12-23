@@ -573,6 +573,33 @@ export function around(boxes: readonly Box[]): Box {
 }
 
 /** The lines something can stick to: edges and middles of the page and of other items. */
+/** Turns several items together around a middle, each keeping its place among them. */
+export function turnTogether(
+  items: readonly Item[],
+  angle: number,
+  middle: { x: number; y: number },
+): Map<string, ItemPatch> {
+  // Adding nought turns a minus nought into a plain one.
+  const round = (value: number) => Math.round(value * 100) / 100 + 0;
+  return new Map(
+    items.map((item) => {
+      const at = turn(
+        item.x + item.width / 2 - middle.x,
+        item.y + item.height / 2 - middle.y,
+        angle,
+      );
+      return [
+        item.id,
+        {
+          x: round(middle.x + at.x - item.width / 2),
+          y: round(middle.y + at.y - item.height / 2),
+          rotation: round((((item.rotation + angle) % 360) + 360) % 360),
+        },
+      ];
+    }),
+  );
+}
+
 export function snapLines(others: readonly Box[], page: Box): { x: number[]; y: number[] } {
   const x: number[] = [];
   const y: number[] = [];

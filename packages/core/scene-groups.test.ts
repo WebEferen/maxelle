@@ -10,6 +10,7 @@ import {
   removeItems,
   reorderItems,
   sceneText,
+  turnTogether,
   ungroupItems,
   units,
   wholeUnits,
@@ -84,4 +85,11 @@ test('an agent groups, moves a group as one and removes it', () => {
   assert.ok(sceneText(made.scene, 'm').includes(`a in group ${a!.groups![0]}`));
   const gone = applySceneOps(made.scene, [{ op: 'remove', id: a!.groups![0] }]).scene;
   assert.deepEqual(names(gone), ['c:']);
+});
+
+test('several items turn around a shared middle', () => {
+  const items = scene([rect('a', 0), rect('b', 100)]).pages[0]!.items;
+  const turned = turnTogether(items, 180, { x: 55, y: 55 });
+  assert.deepEqual(turned.get('a'), { x: 100, y: 100, rotation: 180 });
+  assert.deepEqual(turned.get('b'), { x: 0, y: 0, rotation: 180 });
 });

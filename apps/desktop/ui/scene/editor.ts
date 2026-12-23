@@ -46,6 +46,7 @@ import {
   bulletIndent,
   themes,
   turn,
+  turnTogether,
   wrapText,
   xml,
   type Alignment,
@@ -107,6 +108,7 @@ type Drag =
       lines: { x: number[]; y: number[] };
     }
   | { kind: 'rotate'; item: Item; start: number }
+  | { kind: 'turn-all'; items: Item[]; middle: Point; start: number }
   /** An edge of what is seen of a picture, or with no edge the picture under it. */
   | { kind: 'crop'; from: Point; item: ImageItem; hx: number; hy: number }
   | { kind: 'end'; item: Item; tip: 0 | 1; lines: { x: number[]; y: number[] } }
@@ -665,9 +667,9 @@ class SceneEditor implements SceneHandle {
             ] as [number, number, Point, string][])),
       ];
       for (const [hx, hy, at, cursor] of spots) svg += handle(at, `size:${hx}:${hy}`, cursor);
-      if (picked.length === 1) {
+      {
         const top = mid(0, 1);
-        const up = turn(0, -24, only!.rotation);
+        const up = turn(0, -24, picked.length === 1 ? only!.rotation : 0);
         svg += `<line class="scn-stem" x1="${top.x}" y1="${top.y}" x2="${top.x + up.x}" y2="${top.y + up.y}"/><circle class="scn-handle" data-handle="turn" cx="${top.x + up.x}" cy="${top.y + up.y}" r="6"/>`;
       }
     }
@@ -1442,6 +1444,15 @@ class SceneEditor implements SceneHandle {
       return;
     }
     const [only] = this.#items;
+    if (field === 'turn-by') {
+      const angle = Number(value);
+      if (!value.trim() || !Number.isFinite(angle) || !angle) return;
+      const box = around(this.#items.map(bounds));
+      const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const patches = turnTogether(this.#items, angle, middle);
+      this.#commit(changeItems(this.#scene, this.#pageId, patches), tag);
+      return;
+    }
     if (field === 'fit' && only) return void this.#fitImage(only.id, value);
     if (field.startsWith('crop.')) {
       if (only?.type !== 'image' || !value.trim() || !Number.isFinite(Number(value))) return;
@@ -1731,6 +1742,12 @@ class SceneEditor implements SceneHandle {
       if (kind === 'crop') {
         const item = items[0] as ImageItem;
         this.#drag = { kind: 'crop', from, item, hx: Number(a), hy: Number(b) };
+      } else if (kind === 'turn' && items.length > 1) {
+        const box = around(items.map(bounds));
+        const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const at = this.#local(page, from);
+        const start = (Math.atan2(at.y - middle.y, at.x - middle.x) * 180) / Math.PI;
+        this.#drag = { kind: 'turn-all', items, middle, start };
       } else if (kind === 'turn') {
         const at = this.#local(page, from);
         const item = items[0]!;
@@ -1863,6 +1880,13 @@ class SceneEditor implements SceneHandle {
         patch = { ...patch, x: stay.x!, y: stay.y! };
       }
       this.#show({ ...item, ...patch } as Item, item);
+    } else if (drag.kind === 'turn-all') {
+      const at = this.#local(page, to);
+      const { middle, start, items } = drag;
+      let angle = (Math.atan2(at.y - middle.y, at.x - middle.x) * 180) / Math.PI - start;
+      angle = event.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
+      const patches = turnTogether(items, angle, middle);
+      for (const item of items) this.#show({ ...item, ...patches.get(item.id) } as Item, item);
     } else if (drag.kind === 'rotate') {
       const { item } = drag;
       const at = this.#local(page, to);
@@ -1981,25 +2005,29 @@ class SceneEditor implements SceneHandle {
       height,
     };
     const [sx, sy] = [next.width / box.width, next.height / box.height];
-    for (const item of items)
+    if (items.length === 1) {
+      const [item] = items as [Item];
+      const [x, y] = [Math.round(next.x), Math.round(next.y)];
+      const size = { width: Math.round(width), height: Math.round(height) };
+      this.#show({ ...item, x, y, ...size }, item);
+      return;
+    }
+    for (const item of items) {
+      // One lying on its side grows along the other edge.
+      const sideways = Math.abs((item.rotation % 180) - 90) < 45;
+      const wide = Math.max(1, item.width * (sideways ? sy : sx));
+      const tall = Math.max(1, item.height * (sideways ? sx : sy));
       this.#show(
-        items.length === 1
-          ? {
-              ...item,
-              x: Math.round(next.x),
-              y: Math.round(next.y),
-              width: Math.round(width),
-              height: Math.round(height),
-            }
-          : {
-              ...item,
-              x: Math.round(next.x + (item.x - box.x) * sx),
-              y: Math.round(next.y + (item.y - box.y) * sy),
-              width: Math.max(1, Math.round(item.width * sx)),
-              height: Math.max(1, Math.round(item.height * sy)),
-            },
+        {
+          ...item,
+          x: Math.round(next.x + (item.x + item.width / 2 - box.x) * sx - wide / 2),
+          y: Math.round(next.y + (item.y + item.height / 2 - box.y) * sy - tall / 2),
+          width: Math.round(wide),
+          height: Math.round(tall),
+        },
         item,
       );
+    }
   }
 
   #cancel(): void {
