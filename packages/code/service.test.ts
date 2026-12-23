@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createCode, failures, type CodeReply } from './service.js';
@@ -177,6 +177,23 @@ test('rounds and time are limited, and stopping works at once', async (t) => {
   );
   await act(other.code, 'stop', { task: held.task });
   assert.equal((await settle(other.code, held.task)).state, 'stopped');
+});
+
+test('a task stops even when its state cannot be saved', async (t) => {
+  const root = await repository(t, project);
+  let stopped = false;
+  const hang: CodeReply = (_input, _tools, signal) =>
+    new Promise((_resolve, reject) =>
+      signal.addEventListener('abort', () => {
+        stopped = true;
+        reject(new Error('aborted'));
+      }),
+    );
+  const { code, dir } = await open(t, hang);
+  await start(code, root);
+  await rm(dir, { recursive: true, force: true });
+  await code.close();
+  assert.ok(stopped);
 });
 
 test('a stop while the copy is being made is not lost', async (t) => {

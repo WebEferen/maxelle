@@ -431,8 +431,9 @@ export function createCode({
     if (!run || run.abort.signal.aborted) return;
     clearTimeout(run.timer);
     delete run.ask;
-    touch(task, { state, reason });
+    // First, so it stops even when the state cannot be saved.
     run.abort.abort();
+    touch(task, { state, reason });
   }
 
   function bench(task: Task, run: Run, copy: Copy): Workbench {
@@ -976,7 +977,12 @@ export function createCode({
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
-      for (const task of tasks) halt(task, 'interrupted', 'Maxelle closed while this was running.');
+      for (const task of tasks)
+        try {
+          halt(task, 'interrupted', 'Maxelle closed while this was running.');
+        } catch {
+          /* A task left as running shows as interrupted next time too. */
+        }
       await stopProcesses(() => true);
       await Promise.all([...temps.keys()].map(dropTemp));
     },
