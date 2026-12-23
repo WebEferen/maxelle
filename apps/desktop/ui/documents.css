@@ -513,6 +513,28 @@ body[data-print-view] .paper {
 .doc-versions small {
   color: #b4b4b4;
 }
+.doc-sync,
+.doc-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0 0 12px;
+  color: #c9c9c9;
+  font-size: 13px;
+}
+.doc-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.doc-note > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.doc-open .doc-kept {
+  white-space: normal;
+}
 .doc-trash {
   margin-top: 40px;
 }

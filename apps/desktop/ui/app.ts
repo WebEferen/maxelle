@@ -43,6 +43,8 @@ import {
   cloudEnterCode,
   cloudOtp,
   cloudKeep,
+  documentsKeep,
+  documentsPass,
   cloudStatus,
   cloudComputer,
   cloudSendFile,
@@ -135,6 +137,7 @@ import { codeLength } from '../../../packages/sync/auth.js';
 import { accountSection, codeDialog, deleteDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { monthSection } from './views/usage.js';
+import { DocumentSync } from './document-sync.js';
 import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
@@ -604,6 +607,7 @@ const cloud = new CloudSync({
       .then(answerAsks)
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
+    documentsFollow();
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
     // Nothing is drawn again under someone typing the code, so the button wakes up on its own.
@@ -611,6 +615,62 @@ const cloud = new CloudSync({
       app.querySelector('[data-action=cloud-resend]')?.removeAttribute('disabled');
   },
 });
+const papers = new DocumentSync({
+  current: () => store.current,
+  on: () => native && cloud.view.state === 'on',
+  visible: () => document.hasFocus(),
+  run: documentsPass,
+  keep: documentsKeep,
+  async apply(changes, sent) {
+    const ids = new Set(changes.map(({ id }) => id));
+    // An open document with work not saved, or one an agent writes in, is left until later.
+    if ([...edits.values()].some((session) => ids.has(session.id))) return false;
+    for (const id of ids) if (await desk.busy(id)) return false;
+    let applied = false;
+    const before = store.current;
+    // Not through commit: what another device did is not this person's activity here.
+    await dropFiles(() =>
+      store.update(
+        (now) => {
+          applied = core.canApplyChanges(now, changes, sent);
+          return applied ? core.applyDocumentChanges(now, changes) : now;
+        },
+        () => {},
+      ),
+    );
+    if (!applied) return false;
+    const open = documentPane?.id ?? '';
+    const was = before.documents?.find((entry) => entry.id === open);
+    // Typed during the save: it becomes the next version on top of what arrived.
+    if (was && ids.has(open) && !(await desk.busy(open))) {
+      const now = store.current.documents?.find((entry) => entry.id === open);
+      if (!now) await documentPane?.close();
+      else if (core.newestVersion(now).file.id !== core.newestVersion(was).file.id) {
+        await desk.forget(open);
+        await documentPane?.again();
+      }
+    }
+    return true;
+  },
+  done: (acts, sent) =>
+    store.update(
+      (now) => core.forgetActs(now, acts, sent),
+      () => {},
+    ),
+  changed() {
+    const typing = document.activeElement?.matches('input, textarea');
+    if (!dialog.open && !typing && (ui.page === 'documents' || ui.page === 'settings'))
+      render(true);
+  },
+});
+let documentsOn = false;
+/** The passes start and stop with the sign-in. */
+function documentsFollow() {
+  const on = cloud.view.state === 'on';
+  if (on === documentsOn) return;
+  documentsOn = on;
+  papers.start();
+}
 const waiting = new WaitingLine();
 const follow = new ThreadFollow();
 /** The suggestion on Home, and the one the person moved on from. */
@@ -929,6 +989,26 @@ async function documentAction(action: string, id: string): Promise<unknown> {
     close();
     return render();
   }
+  if (action === 'document-sync-now') return papers.run(true);
+  if (action === 'document-stay' || action === 'document-share') {
+    await commit((s) => core.setStays(s, id, action === 'document-stay' ? 'chosen' : 'shared'));
+    return render();
+  }
+  if (action === 'document-why')
+    return modal(
+      'Only on this computer',
+      `<p>This document holds real data: it is either the original of an anonymised copy or a copy with the real values put back. It is never uploaded. The anonymised copy can sync.</p><div class="actions">${btn('close', 'Close')}</div>`,
+    );
+  if (action === 'document-remove-yes') return papers.answer(papers.view.confirm.elsewhere, []);
+  if (action === 'document-remove-no') return papers.answer([], papers.view.confirm.elsewhere);
+  if (action === 'document-everywhere-yes') return papers.answer(papers.view.confirm.here, []);
+  if (action === 'document-everywhere-no') {
+    const back = papers.view.confirm.here;
+    await commit((s) => back.reduce(core.restoreDocument, s));
+    return papers.answer([], []);
+  }
+  if (action === 'document-fetch') return papers.download(papers.view.missing);
+  if (action === 'document-dismiss') return papers.dismiss(id);
   if (action === 'document-recover') {
     await commit((s) => core.restoreDocument(s, id));
     render();
@@ -1179,6 +1259,11 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
   if (before !== store.current) {
     scheduleAssistant();
     cloud.soon();
+    if (
+      before.documents !== store.current.documents ||
+      before.deletedDocuments !== store.current.deletedDocuments
+    )
+      papers.soon();
   }
 }
 async function askForDraft(roomId: string, text: string) {
@@ -1511,6 +1596,7 @@ function render(background = false) {
     body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native, {
       query: ui.drafts.get('document-search') ?? '',
       used: ui.drafts.has('document-used'),
+      sync: { plan: cloud.view.plan, signedIn: cloud.view.state === 'on', view: papers.view },
     });
   else if (ui.page === 'code' && codeTab?.shown) body = codeTab.view();
   else if (ui.page === 'calendar')
@@ -1561,6 +1647,7 @@ function render(background = false) {
         minutes: cloud.view.billing?.minutes,
         computerSeconds,
         limits: accounts.limits,
+        documents: papers.view,
       }),
     );
   } else if (ui.page === 'team')
@@ -4077,7 +4164,10 @@ async function init() {
           () => {},
         );
     });
-    window.addEventListener('focus', () => cloud.returned());
+    window.addEventListener('focus', () => {
+      cloud.returned();
+      papers.soon();
+    });
   }
   await onFocus({
     mode(on) {

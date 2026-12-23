@@ -162,6 +162,11 @@ export class Desk {
     this.#open.delete(copy.id);
     copy.writer.close();
   }
+  /** Open with something not saved yet. */
+  async busy(id: string): Promise<boolean> {
+    const copy = await this.#open.get(id)?.catch(() => undefined);
+    return !!copy && copy.state !== 'saved';
+  }
   /** The document was deleted, so nothing is saved any more. */
   async forget(id: string): Promise<void> {
     const copy = await this.#open.get(id);

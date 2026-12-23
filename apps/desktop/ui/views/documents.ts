@@ -6,6 +6,7 @@ import {
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
+import { stayItem, syncSection, syncState, type SyncShown } from './document-sync.js';
 import { icon, menu, select, selectField, toggle, type IconName } from '@maxelle/design-system';
 import type { Look } from '../files.js';
 import { relativeTime } from '../relative-time.js';
@@ -148,6 +149,7 @@ function documentCard(
   document: WorkDocument,
   look: Look | undefined,
   now: Date,
+  sync: SyncShown,
 ): string {
   const { id, title } = document;
   const { at, by } = newestVersion(document);
@@ -156,6 +158,7 @@ function documentCard(
   const about =
     (look?.missing ? 'On another computer' : `${authorOf(state, by)}, ${relativeTime(at, now)}`) +
     (readers ? ` · ${readers}` : '');
+  const kept = syncState(state, document, sync);
   const page = kind.preview(look?.text ?? '');
   const room = state.rooms.find((entry) => entry.id === document.roomId);
   const unread =
@@ -167,7 +170,7 @@ function documentCard(
     ? ''
     : `<span class="doc-kind" data-kind="${kind.id}" aria-hidden="true">${icon(kind.icon)}</span>`;
   const named = plain ? '' : `<span class="sr-only">${kind.name} </span>`;
-  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}${unread}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${named}<strong>${e(title)}</strong><span>${e(about)}</span></button>${menu(
+  return `<li class="doc-card" data-key="doc:${e(id)}">${page}${badge}${unread}<button type="button" class="doc-open" data-action="document-open" data-id="${e(id)}">${named}<strong>${e(title)}</strong><span>${e(about)}</span>${kept ? `<span class="doc-kept">${e(kept)}</span>` : ''}</button>${menu(
     {
       label: '',
       icon: icon('more'),
@@ -176,6 +179,7 @@ function documentCard(
       items: [
         { label: 'Access', action: 'document-access', id },
         ...(kind.hides ? [{ label: 'Hide personal data', action: 'document-hide', id }] : []),
+        ...stayItem(state, document, sync),
         { label: revealLabel, action: 'document-reveal', id },
         { label: 'Delete', action: 'document-delete', id },
       ],
@@ -187,7 +191,7 @@ export function documentsView(
   state: Workspace,
   look: ((id: string) => Look | undefined) | undefined,
   native: boolean,
-  { query = '', used = false } = {},
+  { query = '', used = false, sync }: { query?: string; used?: boolean; sync: SyncShown },
   now = new Date(),
 ): string {
   const all = [...(state.documents ?? [])].sort((a, b) => changedAt(b) - changedAt(a));
@@ -199,7 +203,7 @@ export function documentsView(
   return `<section class="page studio-page doc-page">${studioHead(
     'Documents',
     native ? newMenu() : '',
-  )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${
+  )}<p class="page-lead">Write together with an agent. Each document has its own conversation, and you see every change as it happens.</p>${native ? syncSection(state, sync, now) : ''}${
     all.length
       ? `<div class="doc-filter"><input type="text" id="document-search" class="log-search" role="searchbox" aria-label="Search documents" placeholder="Search documents" autocomplete="off" value="${e(query)}">${toggle({ label: 'Used by agents', checked: used, attrs: { id: 'document-used' } })}</div>`
       : ''
@@ -207,7 +211,7 @@ export function documentsView(
     all.length && !documents.length
       ? '<p class="empty">No documents match.</p>'
       : documents.length
-        ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now)).join('')}</ul>`
+        ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now, sync)).join('')}</ul>`
         : native
           ? emptyDocuments(choices())
           : '<p class="empty">Open the desktop app to write documents.</p>'

@@ -23,6 +23,23 @@ export interface MonthUsage {
   /** Of the cloud computer, or -1 before the service said. */
   computerSeconds: number;
   limits?: AccountLimits | undefined;
+  /** Of synced documents, in bytes. Space is 0 before a pass said. */
+  documents?: { used: number; space: number } | undefined;
+}
+
+const size = (bytes: number) =>
+  bytes >= 1024 ** 3
+    ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
+    : `${Math.ceil(bytes / 1024 ** 2)} MB`;
+
+function documentRow({ documents }: MonthUsage): string {
+  if (!documents?.space) return '';
+  const { used, space } = documents;
+  return row(
+    'Synced documents',
+    `${size(used)} of ${size(space)} used.${warning(used, space)} One document on this computer can be up to 20 MB.`,
+    meter(used, space),
+  );
 }
 
 function duration(seconds: number): string {
@@ -89,6 +106,7 @@ export function monthSection(month: MonthUsage, now = new Date()): string {
         )
       : '') +
     creditRow(month) +
+    documentRow(month) +
     (limits ? `<div class="set-form"><p class="set-title">ChatGPT plan</p>${limits}</div>` : '');
   return (
     (rows

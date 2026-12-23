@@ -1,3 +1,4 @@
+import type { DocumentPass, DocumentSyncRequest } from '../ui/document-sync.js';
 import {
   decodeItems,
   decodeLines,
@@ -350,6 +351,16 @@ export async function cloudSync(workspace: Workspace): Promise<{
 }
 export async function cloudKeep(ticket: string): Promise<void> {
   await integrationRequest('POST', '/v1/account/keep', { ticket });
+}
+
+export async function documentsPass(request: DocumentSyncRequest): Promise<DocumentPass> {
+  const value = await integrationRequest('POST', '/v1/account/documents', request);
+  if (!record(value) || typeof value.ticket !== 'string' || !Array.isArray(value.changes))
+    return unexpected('documents');
+  return value as unknown as DocumentPass;
+}
+export async function documentsKeep(ticket: string, applied: boolean): Promise<void> {
+  await integrationRequest('POST', '/v1/account/documents-keep', { ticket, applied });
 }
 
 /** Seals a file and leaves it for another device. Gives the number of parts. */
