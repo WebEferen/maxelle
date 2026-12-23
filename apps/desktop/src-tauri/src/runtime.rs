@@ -21,6 +21,7 @@ const CODE: &str = "/v1/code/";
 const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
 const HIDDEN: &str = "/v1/hidden/";
+const SOCIAL: &str = "/v1/social/";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -291,6 +292,8 @@ fn route(method: &str, path: &str) -> Option<Method> {
     };
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "accounts", "limits"]) => Some(Method::GET),
+        ("GET", ["", "v1", "social"]) => Some(Method::GET),
+        ("POST", ["", "v1", "social", step]) if social_fields(step).is_some() => Some(Method::POST),
         ("GET", ["", "v1", "integrations" | "inbox" | "accounts" | "account"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
         ("POST", ["", "v1", "integrations", "find" | "access" | "program"]) => Some(Method::POST),
@@ -337,6 +340,48 @@ fn route(method: &str, path: &str) -> Option<Method> {
         }
         _ => None,
     }
+}
+
+/// Every step of posting with the fields it takes.
+fn social_fields(step: &str) -> Option<&'static [&'static str]> {
+    Some(match step {
+        "post" => &[
+            "id", "source", "account", "action", "parts", "pictures", "target", "when",
+        ],
+        "auto-post" => &[
+            "id",
+            "automation",
+            "instruction",
+            "source",
+            "account",
+            "parts",
+            "outside",
+        ],
+        "auto" => &[
+            "automation",
+            "instruction",
+            "source",
+            "perDay",
+            "monthly",
+            "paused",
+            "off",
+        ],
+        "cancel" => &["id"],
+        "look" => &["source", "target"],
+        _ => return None,
+    })
+}
+
+fn validate_social_request(path: &str, body: &Value) -> Result<(), String> {
+    let allowed = path
+        .strip_prefix(SOCIAL)
+        .and_then(social_fields)
+        .ok_or("Unsupported integration route.")?;
+    let given = body.as_object().ok_or("Expected a request.")?;
+    if given.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err("The request contains unsupported fields.".into());
+    }
+    Ok(())
 }
 
 fn is_model_route(path: &str) -> bool {
@@ -548,6 +593,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(CODE) {
         return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
+    }
+    if path.starts_with(SOCIAL) {
+        validate_social_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
     }
     if path.starts_with(HIDDEN) && method == Method::POST {
         validate_hidden_request(body.as_ref().ok_or("Expected a table.")?)?;
@@ -891,6 +939,15 @@ mod tests {
     }
 
     #[test]
+    fn a_post_takes_only_its_own_fields() {
+        let ok = |path: &str, body: Value| validate_social_request(path, &body).is_ok();
+        assert!(ok("/v1/social/post", serde_json::json!({"id":"a","parts":["x"]})));
+        assert!(!ok("/v1/social/post", serde_json::json!({"id":"a","automation":"b"})));
+        assert!(!ok("/v1/social/auto", serde_json::json!({"apiKey":"s"})));
+        assert!(!ok("/v1/social/post", serde_json::json!([])));
+    }
+
+    #[test]
     fn only_known_operations_can_reach_the_daemon() {
         for (verb, path) in [
             ("GET", "/v1/integrations"),
@@ -924,6 +981,9 @@ mod tests {
             ("GET", "/v1/files/a-1"),
             ("GET", "/v1/files/a-1/look"),
             ("POST", "/v1/files/a-1/reveal"),
+            ("GET", "/v1/social"),
+            ("POST", "/v1/social/post"),
+            ("POST", "/v1/social/auto"),
         ] {
             assert!(route(verb, path).is_some());
         }
@@ -951,6 +1011,8 @@ mod tests {
             ("GET", "/v1/inbox?token"),
             ("GET", "//v1/inbox"),
             ("PUT", "/v1/inbox"),
+            ("POST", "/v1/social/like"),
+            ("POST", "/v1/social/follow"),
         ] {
             assert!(route(verb, path).is_none());
         }

@@ -11,6 +11,7 @@ import {
   type JsonObject,
   type ConnectorDefinition,
   type ConnectorGateway,
+  type IntegrationRecord,
   type FoundProgram,
   type InstalledIntegration,
   type Program,
@@ -30,6 +31,8 @@ import { accessOf, createSignIns } from './sign-in.js';
 import { googleApp, hasGoogleApp } from './google-app.js';
 import { searchDirectory, type DirectoryProgram } from './directory.js';
 import { commandOf, createPrograms, installPages, type ProgramsOptions } from './local.js';
+import { createSocial } from './social.js';
+import type { Net } from './web-api.js';
 
 /** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
 export interface AccountControl {
@@ -100,6 +103,8 @@ export interface ServerOptions {
   voice?: LocalVoice;
   programs?: ProgramsOptions;
   directory?: typeof searchDirectory;
+  /** Stands in for X and Product Hunt in tests. */
+  social?: { net?: Net; now?: () => number; openPage?: (url: URL) => void; everyMs?: number };
 }
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
 interface AssistantEndpoints {
@@ -274,6 +279,7 @@ export async function startServer({
   voice,
   programs: programOptions,
   directory = searchDirectory,
+  social: socialOptions,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
@@ -288,6 +294,26 @@ export async function startServer({
     return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
   };
   const signIns = createSignIns({ read: store.secret, write: store.keepSecret }, { callback });
+  const social = createSocial({
+    ...socialOptions,
+    dir: dataDir,
+    sources: () =>
+      store.list().filter((item) => registry.get(item.provider) && builtIn(item.provider)),
+    read: store.secret,
+    write: store.keepSecret,
+    callback,
+    files,
+  });
+  const builtIn = (provider: string) => {
+    const manifest = registry.get(provider);
+    return manifest?.kind === 'mcp' && !!manifest.builtin;
+  };
+  const builtInClient =
+    (id: string): McpFactory =>
+    async (_source, token) =>
+      social.connection(store.get(id), token);
+  const credentialOf = (source: IntegrationRecord) =>
+    builtIn(source.provider) ? social.credential(source) : signIns.credential(source);
   const personal = openAccount?.({
     vault: store.vault,
     durable: vaultKey?.length === 32,
@@ -368,9 +394,10 @@ export async function startServer({
   const gateway = createGateway(
     store,
     registry,
-    signIns.credential,
+    credentialOf,
     createMcpClient,
     programClient,
+    (id) => (builtIn(store.get(id).provider) ? builtInClient(id) : undefined),
   );
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, { text: string; thought: string }>();
@@ -388,7 +415,8 @@ export async function startServer({
           let text = 'You are signed in. You can close this page and go back to Maxelle.';
           try {
             const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-            if (!(await personal?.finish(query))) await signIns.finish(query);
+            if (!(await personal?.finish(query)) && !(await social.finish(query)))
+              await signIns.finish(query);
           } catch (error) {
             text = error instanceof ApiError ? error.message : 'Signing in did not work.';
           }
@@ -420,6 +448,17 @@ export async function startServer({
           const made = store.install(asObject(await readBody(req, 65536)));
           if (made.integration.kind !== 'mcp') await personal?.tendHooks();
           return send(res, 200, { ...made, integration: present(made.integration) });
+        }
+        if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());
+        const posting = /^\/v1\/social\/(post|auto-post|auto|cancel|look)$/.exec(path)?.[1];
+        if (posting && req.method === 'POST') {
+          const body = asObject(await readBody(req, 65536));
+          if (posting === 'post') return send(res, 200, await social.publish(body));
+          if (posting === 'auto-post') return send(res, 200, await social.autoPublish(body));
+          if (posting === 'cancel') return send(res, 200, social.cancel(body));
+          if (posting === 'look') return send(res, 200, await social.look(body));
+          social.setAuto(body);
+          return send(res, 200, social.view());
         }
         if (path === '/v1/models/reply' && req.method === 'POST') {
           if (typeof modelReply !== 'function')
@@ -608,7 +647,9 @@ export async function startServer({
         if (!route?.[1]) throw new ApiError(404, 'Unknown local endpoint.');
         const [, id, operation] = route;
         if (req.method === 'DELETE' && !operation) {
-          const { kind } = store.get(id);
+          const found = store.get(id);
+          const { kind } = found;
+          if (builtIn(found.provider)) await social.forget(found);
           store.remove(id);
           await programs.remove(id);
           if (kind !== 'mcp') void personal?.tendHooks();
@@ -638,8 +679,9 @@ export async function startServer({
         }
         const manifest = mcpManifest(registry, source.provider);
         const program = source.provider === 'local';
-        const client = program ? programClient(id) : createMcpClient;
-        const credential = async () => (program ? undefined : signIns.credential(source));
+        const own = builtIn(source.provider);
+        const client = program ? programClient(id) : own ? builtInClient(id) : createMcpClient;
+        const credential = async () => (program ? undefined : credentialOf(source));
         if (program && operation === 'sign-in')
           throw new ApiError(400, 'A program on this computer has no sign-in.');
         if (
@@ -648,6 +690,12 @@ export async function startServer({
           !(await programs.wait(id, store.program(id), startingWait))
         )
           return send(res, 200, { ok: false, starting: true, detail: starting });
+        if (own && operation === 'test') return send(res, 200, await social.test(source));
+        if (own && operation === 'sign-in') {
+          if (source.provider !== 'x') throw new ApiError(400, 'This service takes a token.');
+          social.signIn(source, body.clientId);
+          return send(res, 200, { started: true });
+        }
         if (operation === 'sign-in') {
           const { clientId, clientSecret } = body;
           const own =
@@ -690,7 +738,7 @@ export async function startServer({
           200,
           await mcpOperation(
             source,
-            program ? undefined : (body.token ?? (await signIns.credential(source))),
+            program ? undefined : ((own ? undefined : body.token) ?? (await credentialOf(source))),
             operation,
             body,
             client,
@@ -716,6 +764,7 @@ export async function startServer({
       });
     });
   } catch (error) {
+    await social.close();
     store.close();
     throw error;
   }
@@ -725,6 +774,8 @@ export async function startServer({
     store.close();
     throw new Error('Expected a local TCP address.');
   }
+  // Only the process that got the port may touch posts that are waiting.
+  social.start();
   return {
     server,
     address,
@@ -736,6 +787,7 @@ export async function startServer({
         server.closeAllConnections();
       });
       await stopped;
+      await social.close();
       store.close();
     },
   };
