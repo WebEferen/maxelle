@@ -1,5 +1,5 @@
 import type { ChangeOffer, XOffer } from './act-offer.js';
-import type { Room } from './types.js';
+import type { Message, Room } from './types.js';
 
 export const xWrites = ['create_post', 'create_thread', 'reply_to_post', 'delete_post'] as const;
 
@@ -49,22 +49,29 @@ export function xOfferOf(
   };
 }
 
+const own = new Set<keyof Message>([
+  'id',
+  'role',
+  'agentId',
+  'text',
+  'createdAt',
+  'automated',
+  'act',
+]);
+
 /**
  * True when nothing in the conversation came from a page, a mail, a post, a file or another chat.
- * Only then may an automation publish without a click.
+ * Only then may an automation publish without a click. Anything not named here needs one.
  */
 export function ownWords(room: Room): boolean {
-  return room.messages.every(
-    (message) =>
-      !message.steps?.length &&
-      !message.sources?.length &&
-      !message.read &&
-      !message.control &&
-      !message.recall &&
-      !message.from &&
-      !message.outside &&
-      !message.ask &&
-      !message.mentions?.length &&
-      !message.files?.length,
-  );
+  return room.messages.every(({ work, ...message }) => {
+    if (work && (work.target || work.items.some(({ kind }) => kind !== 'thought'))) return false;
+    return Object.entries(message).every(
+      ([key, value]) =>
+        own.has(key as keyof Message) ||
+        value === undefined ||
+        value === false ||
+        (Array.isArray(value) && !value.length),
+    );
+  });
 }

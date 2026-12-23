@@ -49,7 +49,14 @@ test('the text of a reply can never make an X card', () => {
 
 test('only a conversation of own words may publish by itself', () => {
   assert.ok(ownWords(room(message(), message({ role: 'assistant' }))));
+  const thought = { seconds: 2, items: [{ kind: 'thought' as const, text: 'Hm' }] };
+  assert.ok(ownWords(room(message({ role: 'assistant', work: thought, automated: true }))));
   const outside: Partial<Message>[] = [
+    { work: { ...thought, target: 'browser' } },
+    { work: { seconds: 2, items: [{ kind: 'step', text: 'Opened a page' }] } },
+    { meeting: { id: 'm' } as unknown as Message['meeting'] },
+    { code: { id: 'c' } as unknown as Message['code'] },
+    { added: 'later' } as Partial<Message>,
     { steps: [{ connector: 'x', connectorName: 'X', tool: 'mentions', status: 'ok', detail: '' }] },
     {
       steps: [{ connector: 'web', connectorName: 'Web', tool: 'search', status: 'ok', detail: '' }],
