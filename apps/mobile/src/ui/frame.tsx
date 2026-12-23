@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router/stack';
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ServicesProvider, useStore } from '../services/context';
 import type { Services } from '../services/services';
 import { Button, Empty } from './controls';
@@ -47,16 +48,18 @@ export function Gate({
 export function Frame({ services, ready }: { services: Services; ready: boolean }) {
   const reduced = useReducedMotion();
   return (
-    <ServicesProvider services={services}>
-      <Gate ready={ready} retry={() => void services.start()}>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.background },
-            animation: reduced ? 'none' : 'default',
-          }}
-        />
-      </Gate>
-    </ServicesProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ServicesProvider services={services}>
+        <Gate ready={ready} retry={() => void services.start()}>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.background },
+              animation: reduced ? 'none' : 'default',
+            }}
+          />
+        </Gate>
+      </ServicesProvider>
+    </GestureHandlerRootView>
   );
 }

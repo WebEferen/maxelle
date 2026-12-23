@@ -11,9 +11,12 @@ import Plan from '../src/app/(tabs)/plan';
 import Team from '../src/app/(tabs)/team';
 import Add from '../src/app/add';
 import AgentForm from '../src/app/agent/[id]';
+import AutomationForm from '../src/app/automation';
+import Automations from '../src/app/automations';
 import Chat from '../src/app/chat/[id]';
 import Clash from '../src/app/clash';
 import Settings from '../src/app/settings';
+import Welcome from '../src/app/welcome';
 
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -40,8 +43,11 @@ export async function open(services: Services, path = '/') {
       'chat/[id]': Chat,
       'agent/[id]': AgentForm,
       add: Add,
+      automation: AutomationForm,
+      automations: Automations,
       clash: Clash,
       settings: Settings,
+      welcome: Welcome,
     },
     { initialUrl: path },
   );

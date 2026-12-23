@@ -1,6 +1,6 @@
 import { markRoomRead, undoPlan, type Message } from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -14,8 +14,10 @@ import { useReplies, useServices, useWorkspace } from '../../services/context';
 import { dayLabel } from '../../logic/views';
 import { Composer } from '../../ui/composer';
 import { Button, Card, Empty, Line, Notice, Round } from '../../ui/controls';
+import { useKeyboardOpen } from '../../ui/floating';
 import { useReducedMotion } from '../../ui/frame';
 import { Icon } from '../../ui/icon';
+import { Markdown } from '../../ui/markdown';
 import { Face } from '../../ui/portrait';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
@@ -32,6 +34,8 @@ export default function Chat() {
   const reduced = useReducedMotion();
   const say = useSay();
   const scroll = useRef<ScrollViewInstance>(null);
+  const keyboard = useKeyboardOpen();
+  const [composer, setComposer] = useState(0);
 
   const room = workspace.rooms.find((entry) => entry.id === id);
   const fresh = id === 'new';
@@ -80,68 +84,75 @@ export default function Chat() {
           </T>
         </View>
       </View>
-      <ScrollView
-        ref={scroll}
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.thread}
-        keyboardShouldPersistTaps="handled"
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !reduced })}
-      >
-        {!count ? (
-          <Empty
-            title={`Talk to ${members[0]?.name ?? 'your team'}`}
-            text="Ask for anything. Write @ and a name to bring in another agent."
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          ref={scroll}
+          style={{ flex: 1 }}
+          contentContainerStyle={[styles.thread, { paddingBottom: composer + 12 }]}
+          scrollIndicatorInsets={{ bottom: composer }}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !reduced })}
+        >
+          {!count ? (
+            <Empty
+              title={`Talk to ${members[0]?.name ?? 'your team'}`}
+              text="Ask for anything. Write @ and a name to bring in another agent."
+            />
+          ) : null}
+          {room?.messages.map((message, index) => (
+            <Bubble
+              key={message.id}
+              roomId={room.id}
+              message={message}
+              named={
+                message.role === 'assistant' &&
+                (room.agentIds.length > 1 || room.messages[index - 1]?.role !== 'assistant')
+              }
+            />
+          ))}
+          {replying ? (
+            <View style={{ gap: 8 }}>
+              <Speaker agentId={replying.agentId} />
+              {replying.draft ? (
+                <Markdown text={replying.draft} />
+              ) : (
+                <T kind="note" accessibilityLiveRegion="polite">
+                  Thinking…
+                </T>
+              )}
+            </View>
+          ) : null}
+          {trouble && room ? (
+            <View style={{ gap: 8, alignItems: 'flex-start' }}>
+              <Notice text={trouble.text} />
+              {trouble.needsKey ? (
+                <Button
+                  label="Open Settings"
+                  kind="secondary"
+                  onPress={() => router.push('/settings')}
+                />
+              ) : null}
+              {trouble.agentIds.length ? (
+                <Button
+                  label="Try again"
+                  kind="secondary"
+                  onPress={() => void replier.answer(room.id, trouble.agentIds)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+        </ScrollView>
+        <View
+          pointerEvents="box-none"
+          onLayout={({ nativeEvent }) => setComposer(nativeEvent.layout.height)}
+          style={[styles.composer, { paddingBottom: keyboard ? 8 : insets.bottom + 10 }]}
+        >
+          <Composer
+            placeholder="Message"
+            onSend={send}
+            {...(replying && room ? { onStop: () => replier.stop(room.id) } : {})}
           />
-        ) : null}
-        {room?.messages.map((message, index) => (
-          <Bubble
-            key={message.id}
-            roomId={room.id}
-            message={message}
-            named={
-              message.role === 'assistant' &&
-              (room.agentIds.length > 1 || room.messages[index - 1]?.role !== 'assistant')
-            }
-          />
-        ))}
-        {replying ? (
-          <View style={{ gap: 8 }}>
-            <Speaker agentId={replying.agentId} />
-            {replying.draft ? (
-              <T>{replying.draft}</T>
-            ) : (
-              <T kind="note" accessibilityLiveRegion="polite">
-                Thinking…
-              </T>
-            )}
-          </View>
-        ) : null}
-        {trouble && room ? (
-          <View style={{ gap: 8, alignItems: 'flex-start' }}>
-            <Notice text={trouble.text} />
-            {trouble.needsKey ? (
-              <Button
-                label="Open Settings"
-                kind="secondary"
-                onPress={() => router.push('/settings')}
-              />
-            ) : null}
-            {trouble.agentIds.length ? (
-              <Button
-                label="Try again"
-                kind="secondary"
-                onPress={() => void replier.answer(room.id, trouble.agentIds)}
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </ScrollView>
-      <View style={{ paddingHorizontal: 14, paddingBottom: insets.bottom + 10 }}>
-        <Composer
-          placeholder="Message"
-          onSend={send}
-          {...(replying && room ? { onStop: () => replier.stop(room.id) } : {})}
-        />
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -173,7 +184,7 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
   return (
     <View style={{ gap: 10 }}>
       {named ? <Speaker agentId={message.agentId} /> : null}
-      <T selectable>{message.text}</T>
+      <Markdown text={message.text} />
       {message.files?.length ? (
         <T kind="small">
           Files stay on the computer: {message.files.map((file) => file.name).join(', ')}
@@ -232,6 +243,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
   },
   thread: { padding: 18, gap: 14 },
+  composer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14 },
   speaker: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   mine: {
     alignSelf: 'flex-end',

@@ -1,4 +1,5 @@
 import { createWorkspace, type Workspace } from '@maxelle/core';
+import { finishIntro } from '../src/logic/onboarding';
 import { createServices, type Platform } from '../src/services/services';
 import type { Alarm } from '../src/logic/reminders';
 
@@ -71,6 +72,9 @@ export const day = (offset: number) => {
   date.setDate(date.getDate() + offset);
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 };
+
+/** A phone that has been through the introduction and holds nothing. */
+export const used = () => finishIntro(createWorkspace());
 
 export function sample(): Workspace {
   const now = new Date().toISOString();

@@ -1,32 +1,84 @@
 import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import type { IconName } from '../../../../packages/design-system/icons';
 import { useCloud, useServices } from '../services/context';
-import { Button, Field, Line, Notice, Row } from './controls';
+import { Button, Field, Line, Notice, Round, Row, SwitchRow } from './controls';
+import { Icon } from './icon';
 import { Scanner } from './scanner';
+import { Sheet } from './sheet';
 import { T } from './text';
-import { fonts } from './theme';
+import { colors, fonts } from './theme';
 import { useNow } from './use-now';
+import { useRun } from './use-run';
+
+/** Scan the sync code, or type it. */
+export function EnterCode({
+  run,
+  fail,
+}: {
+  run: (action: () => Promise<unknown>) => Promise<void>;
+  fail: (message: string) => void;
+}) {
+  const services = useServices();
+  const [code, setCode] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [, allowCamera] = useCameraPermissions();
+  return (
+    <>
+      <Button
+        label="Scan the code"
+        onPress={() =>
+          void run(async () => {
+            if (!(await allowCamera()).granted)
+              throw new Error(
+                'Maxelle may not use the camera. Allow it in the settings of your phone, or type the code.',
+              );
+            setScanning(true);
+          })
+        }
+      />
+      {scanning ? (
+        <Scanner
+          onClose={() => setScanning(false)}
+          onError={() => {
+            setScanning(false);
+            fail('The camera did not start. Type the code instead.');
+          }}
+          onCode={(scanned) => {
+            setScanning(false);
+            void run(() => services.cloud.enter(scanned));
+          }}
+        />
+      ) : null}
+      <Field
+        label="Sync code"
+        value={code}
+        onChangeText={setCode}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        autoComplete="off"
+        maxLength={60}
+        style={{ fontFamily: fonts.body }}
+      />
+      <Button
+        label="Continue"
+        kind="secondary"
+        disabled={!code.trim()}
+        onPress={() => void run(() => services.cloud.enter(code).then(() => setCode('')))}
+      />
+    </>
+  );
+}
 
 /** Everything about the account, in the state the sync is in. */
 export function SyncPanel() {
   const services = useServices();
   const cloud = useCloud();
   const now = useNow();
-  const [code, setCode] = useState('');
   const [shown, setShown] = useState('');
   const [erasing, setErasing] = useState(false);
-  const [error, setError] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [, allowCamera] = useCameraPermissions();
-
-  const run = async (action: () => Promise<unknown>) => {
-    setError('');
-    try {
-      await action();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'That did not work.');
-    }
-  };
+  const { error, setError, run } = useRun();
 
   if (!services.syncAvailable)
     return (
@@ -45,7 +97,7 @@ export function SyncPanel() {
       <>
         <Row
           title="Use Maxelle on more than one device"
-          hint="Optional. Conversations, tasks, calendar, agents and profile are encrypted on this phone before they leave."
+          hint="Optional. Conversations, tasks, calendar, agents, automations and profile are encrypted on this phone before they leave."
         />
         <Button label="Sign in" onPress={() => void run(() => services.cloud.act('sign-in'))} />
         {problem}
@@ -53,132 +105,182 @@ export function SyncPanel() {
     );
   if (cloud.state === 'signing-in') return <Row title="Finish signing in in your browser" />;
 
-  const erase = erasing ? (
-    <>
-      <T kind="note">
-        The encrypted copy is deleted from our servers and syncing stops on all your devices. What
-        is on each device stays there. This cannot be undone.
-      </T>
-      <Button label="Keep it" kind="secondary" onPress={() => setErasing(false)} />
-      <Button
-        label="Delete the copy"
-        onPress={() => void run(() => services.cloud.act('erase')).then(() => setErasing(false))}
-      />
-    </>
-  ) : (
-    <Button label="Delete the synced copy" kind="ghost" onPress={() => setErasing(true)} />
-  );
-  const leave = (
-    <Button
-      label="Sign out"
-      kind="ghost"
-      onPress={() => {
-        setShown('');
-        void run(() => services.cloud.act('leave'));
-      }}
-    />
-  );
-
-  if (cloud.state === 'code')
-    return (
-      <>
-        <Row
-          title="Enter your sync code"
-          hint="On your computer, open Settings, Account and sync, and choose Show code. It is never sent to us."
-        />
-        <Button
-          label="Scan the code"
-          onPress={() =>
-            void run(async () => {
-              if (!(await allowCamera()).granted)
-                throw new Error(
-                  'Maxelle may not use the camera. Allow it in the settings of your phone, or type the code.',
-                );
-              setScanning(true);
-            })
-          }
-        />
-        {scanning ? (
-          <Scanner
-            onClose={() => setScanning(false)}
-            onError={() => {
-              setScanning(false);
-              setError('The camera did not start. Type the code instead.');
-            }}
-            onCode={(scanned) => {
-              setScanning(false);
-              void run(() => services.cloud.enter(scanned));
-            }}
-          />
-        ) : null}
-        <Field
-          label="Sync code"
-          value={code}
-          onChangeText={setCode}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          autoComplete="off"
-          maxLength={60}
-          style={{ fontFamily: fonts.body }}
-        />
-        <Button
-          label="Continue"
-          kind="secondary"
-          disabled={!code.trim()}
-          onPress={() => void run(() => services.cloud.enter(code).then(() => setCode('')))}
-        />
-        {problem}
-        {leave}
-        {erase}
-      </>
-    );
-
   const minutes = cloud.last ? Math.floor((now.getTime() - Date.parse(cloud.last)) / 60_000) : 0;
+  const on = cloud.state === 'on';
+  const about = !on
+    ? 'Waiting for your sync code'
+    : cloud.syncing
+      ? 'Syncing…'
+      : !cloud.last
+        ? 'Not synced yet'
+        : minutes < 1
+          ? 'Synced a moment ago'
+          : `Synced ${minutes} min ago`;
+  const label = cloud.label || 'Signed in';
   return (
     <>
-      <Row
-        title={cloud.label || 'Signed in'}
-        hint={
-          cloud.syncing
-            ? 'Syncing…'
-            : !cloud.last
-              ? 'Not synced yet.'
-              : minutes < 1
-                ? 'Synced a moment ago.'
-                : `Synced ${minutes} min ago.`
-        }
-      >
-        <Button
-          label="Sync now"
-          kind="secondary"
-          disabled={cloud.syncing}
-          onPress={() => void run(services.cloud.now)}
-        />
-      </Row>
-      <Line />
-      <Row title="Sync code" hint="A new device asks for it. We never see it.">
-        <Button
-          label={shown ? 'Hide code' : 'Show code'}
-          kind="secondary"
-          onPress={() =>
-            shown ? setShown('') : void run(async () => setShown(await services.account.reveal()))
-          }
-        />
-      </Row>
-      {shown ? (
+      <View style={styles.person}>
+        <View style={styles.letter} aria-hidden>
+          <T kind="heading" maxFontSizeMultiplier={1.2}>
+            {label[0]?.toUpperCase()}
+          </T>
+        </View>
+        <View style={{ flex: 1 }}>
+          <T
+            kind="item"
+            numberOfLines={1}
+            ellipsizeMode="middle"
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+          >
+            {label}
+          </T>
+          <T kind="small" accessibilityLiveRegion="polite">
+            {about}
+          </T>
+        </View>
+        {on ? (
+          <Round
+            icon="reload"
+            label="Sync now"
+            disabled={cloud.syncing}
+            onPress={() => void run(services.cloud.now)}
+          />
+        ) : null}
+      </View>
+      {problem}
+      {on ? (
         <>
-          <T selectable style={{ fontFamily: fonts.strong }}>
+          <Line />
+          <SwitchRow
+            title="Sync API keys"
+            hint="Your OpenAI and Anthropic keys reach your other devices, encrypted with your sync code."
+            value={cloud.keys}
+            onChange={(value) => void run(() => services.cloud.act(value ? 'keys-on' : 'keys-off'))}
+          />
+          <Line />
+          <Action
+            icon="key"
+            title="Show sync code"
+            hint="A new device asks for it. We never see it."
+            onPress={() => void run(async () => setShown(await services.account.reveal()))}
+          />
+        </>
+      ) : (
+        <>
+          <T kind="note">
+            On your computer, open Settings, Account and sync, and choose Show code. It is never
+            sent to us.
+          </T>
+          <EnterCode run={run} fail={setError} />
+        </>
+      )}
+      <Line />
+      <Action
+        icon="open"
+        title="Sign out"
+        hint="Your data stays on this phone."
+        onPress={() => void run(() => services.cloud.act('leave'))}
+      />
+      <Line />
+      <Action
+        icon="close"
+        title="Delete the synced copy"
+        hint="Syncing stops on all your devices."
+        onPress={() => setErasing(true)}
+      />
+      {shown ? (
+        <Sheet onClose={() => setShown('')}>
+          <T kind="heading" accessibilityRole="header">
+            Your sync code
+          </T>
+          <T selectable style={styles.code}>
             {shown}
           </T>
-          <T kind="small">
+          <T kind="note">
             Keep it in your password manager. Anyone with this code and your sign-in can read your
             data.
           </T>
-        </>
+          <Button label="Done" style={styles.last} onPress={() => setShown('')} />
+        </Sheet>
       ) : null}
-      {problem}
-      {leave}
-      {erase}
+      {erasing ? (
+        <Sheet onClose={() => setErasing(false)}>
+          <T kind="heading" accessibilityRole="header">
+            Delete the synced copy?
+          </T>
+          <T kind="note">
+            The encrypted copy is deleted from our servers and syncing stops on all your devices.
+            What is on each device stays there. This cannot be undone.
+          </T>
+          <Button
+            label="Delete the copy"
+            style={styles.last}
+            onPress={() => {
+              setErasing(false);
+              void run(() => services.cloud.act('erase'));
+            }}
+          />
+          <Button label="Keep it" kind="secondary" onPress={() => setErasing(false)} />
+        </Sheet>
+      ) : null}
     </>
   );
 }
+
+/** One line to press, with what it does under its name. */
+function Action({
+  icon,
+  title,
+  hint,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  hint: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, pressed && { opacity: 0.7 }]}
+    >
+      <View style={styles.tile}>
+        <Icon name={icon} size={18} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <T kind="item">{title}</T>
+        <T kind="small">{hint}</T>
+      </View>
+      <Icon name="right" size={16} color={colors.dim} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
+  letter: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1,
+    borderColor: colors.edge,
+    backgroundColor: colors.raised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
+  tile: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: colors.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  code: { fontFamily: fonts.strong, fontSize: 18, lineHeight: 28, marginVertical: 8 },
+  last: { marginTop: 12 },
+});

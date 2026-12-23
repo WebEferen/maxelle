@@ -6,6 +6,7 @@ import {
   synchronize,
   type SyncAnswer,
   type SyncState,
+  type Vault,
 } from '../../../../packages/sync/engine.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
@@ -30,6 +31,8 @@ export interface AccountStatus {
   state: 'off' | 'signing-in' | 'code' | 'on';
   label: string;
   error: string;
+  /** Whether API keys are part of the encrypted copy. */
+  keys: boolean;
 }
 interface Session {
   user: string;
@@ -213,6 +216,7 @@ export function createAccount(options: AccountOptions) {
       state: signingIn ? 'signing-in' : !saved ? 'off' : (await read('code')) ? 'on' : 'code',
       label: saved?.label ?? '',
       error,
+      keys: (await read<boolean>('keys')) !== false,
     };
   }
 
@@ -315,8 +319,12 @@ export function createAccount(options: AccountOptions) {
 
   return {
     status,
-    async step(step: 'sign-in' | 'cancel' | 'leave' | 'erase'): Promise<AccountStatus> {
+    async step(
+      step: 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off',
+    ): Promise<AccountStatus> {
       if (step === 'sign-in') await signIn();
+      else if (step === 'keys-on') await drop('keys');
+      else if (step === 'keys-off') await write('keys', false);
       else if (step === 'leave') return leave();
       else if (step === 'erase') {
         await call('DELETE', '/api/account');
@@ -343,7 +351,15 @@ export function createAccount(options: AccountOptions) {
       error = '';
       return status();
     },
-    async sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace }> {
+    /** `held` are the API keys of this phone. The answer names those that changed elsewhere. */
+    async sync(
+      workspace: Workspace,
+      held: Vault,
+    ): Promise<{
+      ticket: string;
+      workspace?: Workspace;
+      apiKeys: Record<string, string | null>;
+    }> {
       const code = await read<string>('code');
       if (!code) throw new AccountError(409, 'Syncing is off.');
       try {
@@ -351,12 +367,20 @@ export function createAccount(options: AccountOptions) {
         const saved = await storage.read(stateKey);
         const before = saved === null ? freshState() : (JSON.parse(saved) as SyncState);
         const own = parseWorkspace(workspace);
-        const result = await synchronize(own, before, keys, send);
+        const shared = (await read<boolean>('keys')) !== false;
+        const result = await synchronize(own, before, keys, send, shared ? held : undefined);
         if ((await read<string>('code')) !== code) throw new AccountError(409, 'Syncing is off.');
         error = '';
         const ticket = base64url(options.random(16));
         pending = { ticket, state: result.state, workspace: result.workspace };
-        return { ticket, ...(result.workspace !== own ? { workspace: result.workspace } : {}) };
+        const changed = shared
+          ? held.names.filter((name) => held.values[name] !== result.vault[name])
+          : [];
+        return {
+          ticket,
+          ...(result.workspace !== own ? { workspace: result.workspace } : {}),
+          apiKeys: Object.fromEntries(changed.map((name) => [name, result.vault[name] ?? null])),
+        };
       } catch (reason) {
         if (reason instanceof AccountError) {
           if (reason.status === 409 && (await read('code'))) {

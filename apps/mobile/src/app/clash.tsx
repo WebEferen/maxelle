@@ -40,8 +40,7 @@ export default function Clash() {
   };
 
   return (
-    <Screen back>
-      <T kind="label">{dayLabel(event.date, now)}</T>
+    <Screen back title={dayLabel(event.date, now)}>
       <T kind="title">
         {other.title} and {event.title} overlap.
       </T>

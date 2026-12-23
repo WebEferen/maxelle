@@ -1,11 +1,16 @@
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { useCloud, usePhone, useWorkspace } from '../../services/context';
+import { useState } from 'react';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCloud, usePhone, useServices, useWorkspace } from '../../services/context';
+import { firstSteps } from '../../logic/onboarding';
 import { dayLabel, headline, nextUp } from '../../logic/views';
 import { Composer } from '../../ui/composer';
-import { Button, Card, Line, Notice, Round } from '../../ui/controls';
+import { Notice, Round } from '../../ui/controls';
+import { FirstSteps } from '../../ui/first-steps';
+import { useKeyboardOpen } from '../../ui/floating';
+import { HomeRow } from '../../ui/home-row';
 import { Icon } from '../../ui/icon';
-import { Portrait } from '../../ui/portrait';
+import { PixelPortrait } from '../../ui/pixel-portrait';
 import { Screen } from '../../ui/screen';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
@@ -15,18 +20,60 @@ import { useSay } from '../../ui/use-say';
 export default function Home() {
   const workspace = useWorkspace();
   const cloud = useCloud();
-  const { keys } = usePhone();
+  const { keys, stepsDismissed } = usePhone();
+  const services = useServices();
   const router = useRouter();
   const say = useSay();
   const now = useNow();
+  const keyboard = useKeyboardOpen();
+  const short = useWindowDimensions().height < 620;
+  const [room, setRoom] = useState({ width: 0, height: 0 });
   const [first, second] = headline(workspace, now);
-  const next = nextUp(workspace, now).slice(0, 3);
+  const next = nextUp(workspace, now);
+  const [soon] = next;
   const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : 'Synced';
+  const steps = firstSteps(workspace, {
+    keys,
+    syncing: cloud.state === 'on',
+    syncAvailable: services.syncAvailable,
+  });
+  const starting = !stepsDismissed;
+  // The portrait has an empty margin of its own, so it may be a little taller than its space.
+  const size = Math.round(Math.max(120, Math.min(room.height * 1.2, room.width, 340)));
 
   return (
     <Screen
       tabbed
-      footer={<Composer placeholder="Message Maxelle" onSend={(text) => say('', text)} />}
+      dense
+      footer={
+        <View style={{ gap: 12 }}>
+          {keyboard || !soon || (short && starting) ? null : (
+            <HomeRow
+              leading={<Icon name={soon.kind === 'task' ? 'tasks' : 'calendar'} />}
+              title={soon.title}
+              note={
+                dayLabel(soon.date, now) +
+                (soon.time ? ', ' + soon.time : '') +
+                (next.length > 1 ? ` and ${next.length - 1} more` : '')
+              }
+              label={
+                next.length > 1
+                  ? `Next up: ${soon.title}, and ${next.length - 1} more. Open the plan`
+                  : `Next up: ${soon.title}`
+              }
+              onPress={() =>
+                next.length > 1
+                  ? router.navigate('/plan')
+                  : router.push({ pathname: '/add', params: { kind: soon.kind, id: soon.id } })
+              }
+            />
+          )}
+          {keyboard || !starting ? null : (
+            <FirstSteps steps={steps} onHide={() => void services.dismissSteps()} />
+          )}
+          <Composer placeholder="Message Maxelle" onSend={(text) => say('', text)} />
+        </View>
+      }
     >
       <View style={styles.top}>
         <Pressable
@@ -42,51 +89,22 @@ export default function Home() {
         </Pressable>
         <Round icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
-      <T kind="hero" style={{ textAlign: 'center' }}>
+      <T kind="hero" style={[{ textAlign: 'center' }, short && styles.small]}>
         {first + '\n' + second}
       </T>
-      <View style={styles.art}>
-        <Portrait agent={{ id: 'maxelle', name: 'Maxelle' }} size={next.length ? 290 : 330} />
-      </View>
-      {keys.length ? null : (
-        <Card>
-          <T kind="heading">Add your model key</T>
-          <T kind="note">
-            This phone answers with your own OpenAI or Anthropic key. Tasks and your calendar work
-            without it.
-          </T>
-          <Button label="Add a key" onPress={() => router.push('/settings')} />
-        </Card>
-      )}
-      {next.length ? (
-        <Card>
-          <T kind="label" accessibilityRole="header">
-            Next up
-          </T>
-          {next.map((item, index) => (
-            <View key={item.kind + item.id}>
-              {index ? <Line /> : null}
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  router.push({ pathname: '/add', params: { kind: item.kind, id: item.id } })
-                }
-                style={styles.next}
-              >
-                <Icon name={item.kind === 'task' ? 'tasks' : 'calendar'} />
-                <View style={{ flex: 1 }}>
-                  <T kind="item">{item.title}</T>
-                  <T kind="small">
-                    {dayLabel(item.date, now)}
-                    {item.time ? ', ' + item.time : ''}
-                  </T>
-                </View>
-              </Pressable>
-            </View>
-          ))}
-        </Card>
-      ) : null}
       <Notice text={cloud.error} />
+      <View
+        testID="portrait-room"
+        style={styles.art}
+        onLayout={({ nativeEvent: { layout } }) =>
+          setRoom({ width: Math.round(layout.width), height: Math.round(layout.height) })
+        }
+      >
+        {/* Out of the flow, so its size never changes the space it was measured from. */}
+        <View pointerEvents="none" style={styles.centre}>
+          {room.height ? <PixelPortrait size={size} /> : null}
+        </View>
+      </View>
     </Screen>
   );
 }
@@ -104,13 +122,8 @@ const styles = StyleSheet.create({
     borderColor: colors.edge,
     backgroundColor: colors.raised,
   },
-  // The portrait's own empty margin may run under its neighbours.
-  art: {
-    alignItems: 'center',
-    flexGrow: 1,
-    justifyContent: 'center',
-    marginVertical: -24,
-    zIndex: -1,
-  },
-  next: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
+  small: { fontSize: 25, lineHeight: 29 },
+  // Takes what is left between the heading and the rows.
+  art: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minHeight: 120, zIndex: -1 },
+  centre: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, justifyContent: 'center' },
 });

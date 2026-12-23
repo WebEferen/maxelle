@@ -1,4 +1,4 @@
-import { setSettings } from '@maxelle/core';
+import { setSettings, type Workspace } from '@maxelle/core';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { isProvider, providers, type Options, type ProviderId } from '../logic/provider';
@@ -32,10 +32,14 @@ export interface PhoneState {
   /** Providers with a saved key. */
   keys: ProviderId[];
   hideTitles: boolean;
+  /** The person closed the list of first steps on Home. */
+  stepsDismissed: boolean;
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
 const prefsKey = 'prefs';
+/** The same rule as on the desktop, or a key saved here would be refused there. */
+const validKey = /^[\x21-\x7e]{12,400}$/;
 
 /** Everything the screens work with. The platform parts are handed in, so tests can fake them. */
 export function createServices(platform: Platform) {
@@ -66,12 +70,45 @@ export function createServices(platform: Platform) {
     };
   };
 
-  let state: PhoneState = { keys: [], hideTitles: false };
+  let state: PhoneState = { keys: [], hideTitles: false, stepsDismissed: false };
+  const savePrefs = (patch: Partial<PhoneState>) => {
+    const { hideTitles, stepsDismissed } = { ...state, ...patch };
+    return platform.storage.write({ [prefsKey]: JSON.stringify({ hideTitles, stepsDismissed }) });
+  };
   const phone = listeners(() => state);
   const publish = (patch: Partial<PhoneState>) => {
     state = { ...state, ...patch };
     phone.emit();
   };
+
+  /** The keys go with the data. One that was changed here meanwhile stays as it is. */
+  async function exchange(workspace: Workspace) {
+    const names = Object.keys(providers) as ProviderId[];
+    const values: Record<string, string> = {};
+    for (const name of names) {
+      const value = await key(name);
+      if (value) values[name] = value;
+    }
+    const { apiKeys, ...answer } = await account.sync(workspace, { names, values });
+    let kept = state.keys;
+    for (const name of names) {
+      const next = apiKeys[name];
+      if (next === undefined || ((await key(name)) ?? undefined) !== values[name]) continue;
+      if (next === null) await platform.secrets.delete(keyName(name));
+      else if (validKey.test(next)) await platform.secrets.set(keyName(name), next);
+      else continue;
+      kept = kept.filter((entry) => entry !== name).concat(next === null ? [] : name);
+    }
+    if (kept !== state.keys) publish({ keys: kept });
+    return answer;
+  }
+
+  /** A key that came from another device is used when the chosen provider has none. */
+  async function useSyncedKey(): Promise<void> {
+    const { provider } = store.view.workspace.settings;
+    if (state.keys[0] && !(state.keys as string[]).includes(provider))
+      await services.useProvider(state.keys[0]);
+  }
 
   let view: CloudView;
   const cloud = listeners(() => view);
@@ -79,8 +116,11 @@ export function createServices(platform: Platform) {
     status: () => account.status(),
     step: (step) => account.step(step),
     enter: (code) => account.enter(code),
-    sync: (workspace) => account.sync(workspace),
-    keep: (ticket) => account.keep(ticket),
+    sync: exchange,
+    keep: async (ticket) => {
+      await account.keep(ticket);
+      await useSyncedKey();
+    },
     current: () => store.view.workspace,
     replace: (before, next) => store.replace(before, next),
     changed: () => {
@@ -114,7 +154,12 @@ export function createServices(platform: Platform) {
     const keys: ProviderId[] = [];
     for (const provider of Object.keys(providers) as ProviderId[])
       if (await key(provider).catch(() => null)) keys.push(provider);
-    publish({ keys, hideTitles: saved ? JSON.parse(saved).hideTitles === true : false });
+    const prefs = saved ? JSON.parse(saved) : {};
+    publish({
+      keys,
+      hideTitles: prefs.hideTitles === true,
+      stepsDismissed: prefs.stepsDismissed === true,
+    });
     let last = store.view.workspace;
     store.subscribe(() => {
       if (store.view.workspace === last) return;
@@ -126,7 +171,7 @@ export function createServices(platform: Platform) {
     void sync.start();
   }
 
-  return {
+  const services = {
     store,
     replier,
     account,
@@ -146,16 +191,18 @@ export function createServices(platform: Platform) {
 
     async saveKey(provider: ProviderId, value: string): Promise<void> {
       const trimmed = value.trim();
-      if (!/^[\x21-\x7e]{8,400}$/.test(trimmed)) throw new Error('This does not look like a key.');
+      if (!validKey.test(trimmed)) throw new Error('This does not look like a key.');
       await platform.secrets.set(keyName(provider), trimmed);
       publish({ keys: [...new Set([...state.keys, provider])] });
-      await this.useProvider(provider);
+      sync.soon();
+      await services.useProvider(provider);
     },
     async removeKey(provider: ProviderId): Promise<void> {
       await platform.secrets.delete(keyName(provider));
       const keys = state.keys.filter((entry) => entry !== provider);
       publish({ keys });
-      if (keys[0]) await this.useProvider(keys[0]);
+      sync.soon();
+      if (keys[0]) await services.useProvider(keys[0]);
     },
     async useProvider(provider: ProviderId, model?: string): Promise<void> {
       await store.update((workspace) => {
@@ -177,10 +224,15 @@ export function createServices(platform: Platform) {
       await remind();
     },
     async setHideTitles(hideTitles: boolean): Promise<void> {
-      await platform.storage.write({ [prefsKey]: JSON.stringify({ hideTitles }) });
+      await savePrefs({ hideTitles });
       publish({ hideTitles });
       await remind();
     },
+    async dismissSteps(): Promise<void> {
+      await savePrefs({ stepsDismissed: true });
+      publish({ stepsDismissed: true });
+    },
   };
+  return services;
 }
 export type Services = ReturnType<typeof createServices>;

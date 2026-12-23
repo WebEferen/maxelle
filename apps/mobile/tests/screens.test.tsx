@@ -4,7 +4,7 @@ import { createCode } from '../../../packages/sync/seal';
 import { pairText } from '../../../packages/sync/pair';
 import { createServices } from '../src/services/services';
 import { controls, heightOf, nameOf, open, settle } from './app';
-import { day, fakePlatform, sample } from './fake';
+import { day, fakePlatform, sample, used } from './fake';
 
 const mockAllowed = jest.fn(async () => ({ granted: true }));
 jest.mock('expo-camera', () => ({
@@ -17,10 +17,10 @@ const press = async (name: string | RegExp) => {
   await settle();
 };
 
-describe('a new phone', () => {
+describe('an empty phone', () => {
   test('says what is empty and what is missing', async () => {
-    await open(fakePlatform().services);
-    expect(screen.getByText('Add your model key')).toBeTruthy();
+    await open(fakePlatform({ workspace: used() }).services);
+    expect(screen.getByRole('button', { name: /^Add a model key/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Not syncing/ })).toBeTruthy();
   });
 
@@ -29,12 +29,12 @@ describe('a new phone', () => {
     ['/plan', 'Nothing planned'],
     ['/activity', 'All quiet'],
   ])('%s is empty', async (path, title) => {
-    await open(fakePlatform().services, path);
+    await open(fakePlatform({ workspace: used() }).services, path);
     expect(screen.getByText(title)).toBeTruthy();
   });
 
   test('keeps the message when there is no key, and calls nobody', async () => {
-    const phone = fakePlatform();
+    const phone = fakePlatform({ workspace: used() });
     await open(phone.services);
     await fireEvent.changeText(screen.getByLabelText('Message'), 'Hello');
     await press('Send');
@@ -44,7 +44,7 @@ describe('a new phone', () => {
   });
 
   test('shows that syncing is not available yet', async () => {
-    await open(fakePlatform().services, '/settings');
+    await open(fakePlatform({ workspace: used() }).services, '/settings');
     expect(screen.getByText('Syncing is not available on the phone yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   });
@@ -132,6 +132,7 @@ describe('accessibility', () => {
     '/settings',
     '/clash',
     '/add',
+    '/welcome',
   ])('%s: everything to press has a name and is tall enough', async (path) => {
     await open(fakePlatform({ workspace: sample() }).services, path);
     const all = controls();
@@ -145,7 +146,7 @@ describe('accessibility', () => {
   });
 
   test('text fields are named', async () => {
-    await open(fakePlatform().services, '/add');
+    await open(fakePlatform({ workspace: used() }).services, '/add');
     for (const label of ['Title', 'Date (YYYY-MM-DD)', 'Time (HH:MM, optional)'])
       expect(screen.getByLabelText(label)).toBeTruthy();
   });
@@ -154,7 +155,7 @@ describe('accessibility', () => {
     const reduced = jest
       .mocked(AccessibilityInfo.isReduceMotionEnabled)
       .mockResolvedValueOnce(true);
-    await open(fakePlatform().services);
+    await open(fakePlatform({ workspace: used() }).services);
     expect(reduced).toHaveBeenCalled();
   });
 });

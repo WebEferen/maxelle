@@ -126,3 +126,18 @@ export function doing(workspace: Workspace, agentId: string): string {
   if (tasks[0]) return tasks.length === 1 ? tasks[0].title : `${tasks.length} open tasks`;
   return 'Nothing waiting';
 }
+
+/** Monday first, as numbers of Date. */
+export const weekDays = [1, 2, 3, 4, 5, 6, 0];
+export const weekDayName = (day: number, style: 'short' | 'long' = 'short') =>
+  // 2026-02-01 is a Sunday.
+  dayName(`2026-02-0${day + 1}`, { weekday: style });
+
+export function daysText(days: readonly number[]): string {
+  const chosen = weekDays.filter((day) => days.includes(day));
+  const key = chosen.join('');
+  if (key === '1234560') return 'Every day';
+  if (key === '12345') return 'Weekdays';
+  if (key === '60') return 'Weekends';
+  return chosen.map((day) => weekDayName(day)).join(', ');
+}

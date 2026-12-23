@@ -1,3 +1,4 @@
+import type { ComponentRef, Ref } from 'react';
 import { Text, type TextProps, type TextStyle } from 'react-native';
 import { colors, fonts } from './theme';
 
@@ -15,7 +16,11 @@ const kinds = {
 export type Kind = keyof typeof kinds;
 
 /** Text follows the size the person chose. Large headings stop growing earlier. */
-export function T({ kind = 'body', style, ...props }: TextProps & { kind?: Kind }) {
+export function T({
+  kind = 'body',
+  style,
+  ...props
+}: TextProps & { kind?: Kind; ref?: Ref<ComponentRef<typeof Text>> }) {
   const big = kind === 'hero' || kind === 'title';
   return (
     <Text

@@ -27,6 +27,7 @@ export default function Plan() {
   );
   const late =
     day === today ? workspace.tasks.filter((t) => !t.done && t.date && t.date < day) : [];
+  const active = workspace.automations?.filter((item) => item.enabled).length ?? 0;
   const edit = (kind: 'task' | 'event', id: string) =>
     router.push({ pathname: '/add', params: { kind, id } });
 
@@ -86,6 +87,20 @@ export default function Plan() {
           );
         })}
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Things your team does on a schedule"
+        onPress={() => router.push('/automations')}
+        style={({ pressed }) => [styles.more, pressed && { opacity: 0.7 }]}
+      >
+        <Icon name="automations" size={20} />
+        <View style={{ flex: 1 }}>
+          <T kind="item">Automations</T>
+          <T kind="small">{active ? `${active} on a schedule` : 'Let an agent do it for you'}</T>
+        </View>
+        <Icon name="right" size={16} color={colors.dim} />
+      </Pressable>
+      <Line />
       {!timed.length && !open.length && !late.length ? (
         <Empty title="Nothing planned" text="Add a task or an event, or ask your team to." />
       ) : null}
@@ -214,5 +229,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  more: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48 },
   done: { textDecorationLine: 'line-through', color: colors.muted },
 });

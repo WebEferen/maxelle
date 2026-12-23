@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Platform, StyleSheet, TextInput } from 'react-native';
-import { Glass, Round } from './controls';
+import { Round } from './controls';
+import { Surface } from './surface';
 import { colors, fonts } from './theme';
 
 export function Composer({
@@ -25,11 +26,12 @@ export function Composer({
     }
   };
   return (
-    <Glass radius={29} style={styles.bar}>
+    <Surface radius={29} style={styles.bar}>
       <TextInput
         accessibilityLabel="Message"
         placeholder={placeholder}
-        placeholderTextColor={colors.dim}
+        // Lighter than on a solid field: the glass can have something bright behind it.
+        placeholderTextColor="#d0d0d0"
         keyboardAppearance="dark"
         maxFontSizeMultiplier={2}
         maxLength={12000}
@@ -45,7 +47,7 @@ export function Composer({
       ) : (
         <Round icon="send" label="Send" solid disabled={!text.trim()} onPress={() => void send()} />
       )}
-    </Glass>
+    </Surface>
   );
 }
 

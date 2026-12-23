@@ -28,6 +28,8 @@ async function service() {
   return { db, sql };
 }
 
+const none = { names: ['openai', 'anthropic'], values: {} };
+
 function memory() {
   const data = new Map<string, string>();
   return {
@@ -111,6 +113,7 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
     state: 'on',
     label: 'ola@example.com',
     error: '',
+    keys: true,
   });
   const code = await account.reveal();
 
@@ -127,7 +130,7 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
       getRandomValues: (array) => webcrypto.getRandomValues(array),
       randomUUID,
     });
-    const { ticket } = await account.sync(onPhone);
+    const { ticket } = await account.sync(onPhone, none);
     await account.keep(ticket);
   } finally {
     Object.defineProperty(globalThis, 'crypto', real);
@@ -141,7 +144,7 @@ test('a desktop reads what the phone synced, and the phone reads its changes', a
 
   const next: Workspace = addTask(desktop.workspace, { id: 't2', title: 'Call the vet' });
   await synchronize(next, desktop.state, keys, send);
-  const back = await account.sync(onPhone);
+  const back = await account.sync(onPhone, none);
   assert.deepEqual(back.workspace?.tasks.map((task) => task.id).sort(), ['t1', 't2']);
 
   const stored = JSON.stringify((await db.query('select * from records')).rows);
@@ -155,7 +158,7 @@ test('a second phone needs the code, and a typing mistake is named', async () =>
   const first = phone(sql).account;
   await first.step('sign-in');
   const code = await first.reveal();
-  const sent = await first.sync(createWorkspace());
+  const sent = await first.sync(createWorkspace(), none);
   await first.keep(sent.ticket);
 
   const second = phone(sql).account;
@@ -165,4 +168,33 @@ test('a second phone needs the code, and a typing mistake is named', async () =>
   assert.equal((await second.step('leave')).state, 'off');
   assert.equal(await second.reveal(), '');
   await db.close();
+});
+
+test('API keys reach the phone sealed, and stay out when the switch is off', async () => {
+  const { sql } = await service();
+  const { account, seen } = phone(sql);
+  await account.step('sign-in');
+  const keys = await openKeys(await account.reveal());
+  const secret = 'sk-ant-from-the-computer';
+  const computer = (values: Record<string, string>) =>
+    synchronize(
+      createWorkspace(),
+      freshState(),
+      keys,
+      (request) => synchronizeAccount(sql, 'user_1', JSON.parse(JSON.stringify(request))),
+      { names: none.names, values },
+    );
+  await computer({ anthropic: secret });
+  assert.equal((await account.step('keys-off')).keys, false);
+  assert.deepEqual((await account.sync(createWorkspace(), none)).apiKeys, {});
+  assert.equal((await account.step('keys-on')).keys, true);
+  const answer = await account.sync(createWorkspace(), none);
+  assert.deepEqual(answer.apiKeys, { anthropic: secret });
+  await account.keep(answer.ticket);
+  await account.sync(createWorkspace(), {
+    names: none.names,
+    values: { anthropic: secret, openai: 'sk-from-the-phone' },
+  });
+  assert.equal((await computer({})).vault.openai, 'sk-from-the-phone');
+  assert.ok(!seen.some(({ body }) => /from-the/.test(body)));
 });

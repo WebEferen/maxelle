@@ -1,9 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Round } from './controls';
+import { useKeyboardOpen, useTabBarSpace } from './floating';
 import { T } from './text';
 import { colors } from './theme';
 
@@ -14,18 +15,26 @@ export function Screen({
   right,
   footer,
   tabbed = false,
+  dense = false,
   children,
 }: {
   title?: string;
   back?: boolean;
   right?: ReactNode;
   footer?: ReactNode;
-  /** The tab bar below already keeps clear of the home indicator. */
+  /** The tab bar floats over the bottom of the screen. */
   tabbed?: boolean;
+  /** Less air, for a screen that should fit without scrolling. */
+  dense?: boolean;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const keyboard = useKeyboardOpen();
+  const tabBar = useTabBarSpace();
+  const [footerHeight, setFooterHeight] = useState(0);
+  // What floats over the bottom, so the content can be scrolled clear of it.
+  const under = keyboard ? 0 : tabbed ? tabBar : insets.bottom;
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -38,20 +47,18 @@ export function Screen({
         end={{ x: 0.5, y: 1 }}
         style={styles.wash}
       />
-      {back ? (
-        <View style={styles.back}>
-          <Round
-            icon="left"
-            label="Back"
-            plain
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          />
-        </View>
-      ) : null}
-      {title || right ? (
-        <View style={styles.header}>
+      {back || title || right ? (
+        <View style={[styles.header, back && styles.pushed]}>
+          {back ? (
+            <Round
+              icon="left"
+              label="Back"
+              plain
+              onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            />
+          ) : null}
           {title ? (
-            <T kind="title" style={{ flex: 1 }}>
+            <T kind="title" numberOfLines={2} style={{ flex: 1 }}>
               {title}
             </T>
           ) : (
@@ -60,18 +67,37 @@ export function Screen({
           {right}
         </View>
       ) : null}
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.body}
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-      </ScrollView>
-      {footer ? (
-        <View style={[styles.footer, { paddingBottom: tabbed ? 10 : insets.bottom + 10 }]}>
-          {footer}
-        </View>
-      ) : null}
+      {/* Absolute children ignore the padding that makes room for the keyboard, so they need a box. */}
+      <View style={{ flex: 1 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={[
+            styles.body,
+            dense && styles.dense,
+            { paddingBottom: (dense ? 0 : 20) + under + (footer ? footerHeight : 0) },
+          ]}
+          scrollIndicatorInsets={{ bottom: under + (footer ? footerHeight : 0) }}
+          keyboardShouldPersistTaps="handled"
+        >
+          {children}
+        </ScrollView>
+        {footer ? (
+          <View
+            pointerEvents="box-none"
+            onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
+            style={[
+              styles.footer,
+              {
+                bottom: keyboard ? 0 : tabbed ? tabBar : insets.bottom,
+                paddingBottom: tabbed ? 4 : 10,
+              },
+              keyboard && { paddingBottom: 8 },
+            ]}
+          >
+            {footer}
+          </View>
+        ) : null}
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -79,7 +105,6 @@ export function Screen({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   wash: { position: 'absolute', top: 0, left: 0, right: 0, height: 320 },
-  back: { paddingHorizontal: 14, alignItems: 'flex-start' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -88,6 +113,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     minHeight: 48,
   },
+  pushed: { paddingLeft: 8, paddingRight: 14, gap: 4 },
   body: { padding: 20, gap: 14, flexGrow: 1 },
-  footer: { paddingHorizontal: 14, paddingTop: 8 },
+  dense: { paddingTop: 4, gap: 8 },
+  footer: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 14, paddingTop: 8 },
 });

@@ -70,7 +70,7 @@ export function phaseAt(seconds: number): number {
   return 1 - (at - whole - apart - grid) / together;
 }
 
-const vertex = `
+export const vertex = `
 attribute vec2 from;
 attribute vec2 to;
 attribute vec4 look;
@@ -89,7 +89,7 @@ void main() {
   gl_Position = vec4(at.x / area.x * 2.0 - 1.0, 1.0 - at.y / area.y * 2.0, 0.0, 1.0);
   gl_PointSize = radius * 2.0 + 2.0;
 }`;
-const fragment = `
+export const fragment = `
 precision mediump float;
 varying vec2 tone;
 varying float radius;

@@ -5,8 +5,10 @@ module.exports = {
   preset: 'jest-expo',
   roots: ['<rootDir>/tests'],
   testMatch: ['**/*.test.tsx'],
+  setupFiles: ['<rootDir>/tests/setup.js'],
+  resolver: 'react-native-reanimated/jest/resolver',
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(nent)?(-[a-z-]+)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-native-svg|standard-navigation|@noble/.*|@maxelle/.*)/)',
+    'node_modules/(?!((jest-)?react-native|react-native-gesture-handler|react-native-reanimated|react-native-worklets|@react-native(-community)?|expo(nent)?(-[a-z-]+)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-native-svg|standard-navigation|@noble/.*|@maxelle/.*)/)',
   ],
   moduleNameMapper: {
     '^@maxelle/core$': path.join(__dirname, '../../packages/core/index.ts'),
