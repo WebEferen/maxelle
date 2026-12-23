@@ -15,7 +15,7 @@ export const connectInstruction = [
   '```maxelle-connect',
   '{"service":"Notion","url":""}',
   '```',
-  'The app then finds the server, shows its address, opens the sign-in page or asks for a key in a protected field, and tests the connection. "service" is the plain name of the service. Fill "url" only with the public https address of an MCP server that the user gave you or that you are certain belongs to that service, otherwise leave it empty: the app searches by itself. Never ask the user to write a key, a token or a password in the conversation, and never repeat one: tell them that the protected field in the card is the place for it.',
+  'The app then finds the server, shows its address or the program it would run on this computer, opens the sign-in page or asks for a key in a protected field, and tests the connection. "service" is the plain name of the service. Fill "url" only with the public https address of an MCP server that the user gave you or that you are certain belongs to that service, otherwise leave it empty: the app searches by itself. Never ask the user to write a key, a token or a password in the conversation, and never repeat one: tell them that the protected field in the card is the place for it.',
 ].join('\n');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

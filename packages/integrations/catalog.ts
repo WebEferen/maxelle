@@ -85,6 +85,7 @@ export function createConnectorRegistry(
       !value ||
       typeof value.id !== 'string' ||
       value.id === 'custom' ||
+      value.id === 'local' ||
       !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(value.id) ||
       manifests.has(value.id)
     )

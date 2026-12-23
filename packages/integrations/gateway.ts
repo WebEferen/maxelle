@@ -18,7 +18,8 @@ export function mcpManifest(
   provider: string,
 ): McpManifest | undefined {
   const manifest = registry.get(provider);
-  if ((manifest && manifest.kind !== 'mcp') || (provider !== 'custom' && !manifest))
+  const own = provider === 'custom' || provider === 'local';
+  if ((manifest && manifest.kind !== 'mcp') || (!own && !manifest))
     throw new ApiError(409, 'Restore the connector manifest before using this integration.');
   return manifest;
 }
@@ -30,18 +31,21 @@ export function createGateway(
   registry: ConnectorRegistry,
   credential: (source: IntegrationRecord) => Promise<string | undefined>,
   createClient?: McpFactory,
+  local?: (id: string) => McpFactory,
 ): ConnectorGateway {
   const cache = new Map<string, { key: string; at: number; tools: Promise<Listed> }>();
 
   async function run(id: string, operation: 'tools' | 'call', input: Record<string, unknown>) {
     const source = store.get(id);
     if (source.kind !== 'mcp') throw new ApiError(400, 'This integration has no tools.');
+    // A program gets its settings in its environment, never as a token.
+    const program = source.provider === 'local';
     return mcpOperation(
       source,
-      await credential(source),
+      program ? undefined : await credential(source),
       operation,
       input,
-      createClient,
+      program ? local?.(id) : createClient,
       mcpManifest(registry, source.provider),
     );
   }
@@ -55,6 +59,11 @@ export function createGateway(
       'tools' in result ? result : { tools: [] },
     );
     cache.set(id, { key, at: Date.now(), tools });
+    // A program that was still starting must be asked again right away.
+    if (source.provider === 'local')
+      tools.catch(() => {
+        if (cache.get(id)?.tools === tools) cache.delete(id);
+      });
     return tools;
   }
 

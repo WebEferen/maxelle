@@ -11,7 +11,9 @@ import {
   type JsonObject,
   type ConnectorDefinition,
   type ConnectorGateway,
+  type FoundProgram,
   type InstalledIntegration,
+  type Program,
 } from './contracts.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -26,7 +28,8 @@ import { actCall, changeCall, ownSite, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
 import { accessOf, createSignIns } from './sign-in.js';
 import { googleApp, hasGoogleApp } from './google-app.js';
-import { searchDirectory } from './directory.js';
+import { searchDirectory, type DirectoryProgram } from './directory.js';
+import { commandOf, createPrograms, installPages, type ProgramsOptions } from './local.js';
 
 /** Vendor sign-in, handled by the runtime. No credential passes through these calls. */
 export interface AccountControl {
@@ -92,6 +95,8 @@ export interface ServerOptions {
   account?: (parts: AccountParts) => PersonalAccount;
   files?: FileStore;
   voice?: LocalVoice;
+  programs?: ProgramsOptions;
+  directory?: typeof searchDirectory;
 }
 /** Speech on this computer. */
 interface LocalVoice {
@@ -183,6 +188,35 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks, total);
 }
 
+const starting = 'Downloading and starting. The first time can take a few minutes.';
+/** How long one request waits for a program before saying it is still starting. */
+const startingWait = 1500;
+const toolWait = 15_000;
+
+/** Only the settings the program asked for, each within its limits. Values never reach an error. */
+function enteredSettings(program: Program, value: unknown): Record<string, string> {
+  const given = value ?? {};
+  if (
+    !isObject(given) ||
+    Object.keys(given).some((k) => !program.settings.some((s) => s.name === k))
+  )
+    throw new ApiError(400, 'This program did not ask for that setting.');
+  const entered: Record<string, string> = {};
+  for (const { name, required, choices } of program.settings) {
+    const text = Object.hasOwn(given, name) ? given[name] : '';
+    if (
+      typeof text !== 'string' ||
+      text.length > 4096 ||
+      /[\x00-\x1f\x7f]/.test(text) ||
+      (text && choices.length && !choices.includes(text))
+    )
+      throw new ApiError(400, `The setting ${name} is not valid.`);
+    if (required && !text) throw new ApiError(400, `Enter the setting ${name}.`);
+    if (text) entered[name] = text;
+  }
+  return entered;
+}
+
 const maxWorkspace = 32 * 1024 * 1024;
 const draftId = /^[0-9a-f-]{36}$/;
 
@@ -203,6 +237,8 @@ export async function startServer({
   account: openAccount,
   files,
   voice,
+  programs: programOptions,
+  directory = searchDirectory,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
@@ -267,7 +303,37 @@ export async function startServer({
       repository: details.repository ?? '',
     });
   }
-  const gateway = createGateway(store, registry, signIns.credential, createMcpClient);
+  const programs = createPrograms(join(dataDir, 'programs'), programOptions);
+  const programClient =
+    (id: string, ms = toolWait): McpFactory =>
+    () =>
+      programs.connection(id, store.program(id), ms);
+  /** What the directory showed. A program can be installed only from here. */
+  const offers = new Map<string, { program: Program; name: string }>();
+  function offered({ name, description, ...program }: DirectoryProgram): FoundProgram {
+    const offer = createHash('sha256').update(JSON.stringify(program)).digest('hex').slice(0, 32);
+    offers.delete(offer);
+    offers.set(offer, { program, name });
+    for (const old of offers.keys()) {
+      if (offers.size <= 200) break;
+      offers.delete(old);
+    }
+    return {
+      ...program,
+      offer,
+      name,
+      description,
+      command: commandOf(program).join(' '),
+      ...(programs.runner(program.registry) ? {} : { missing: installPages[program.registry] }),
+    };
+  }
+  const gateway = createGateway(
+    store,
+    registry,
+    signIns.credential,
+    createMcpClient,
+    programClient,
+  );
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, { text: string; thought: string }>();
   const modelRequest = async (req: IncomingMessage) => {
@@ -417,7 +483,23 @@ export async function startServer({
         }
         if (path === '/v1/integrations/find' && req.method === 'POST') {
           const { query } = asObject(await readBody(req, 4096));
-          return send(res, 200, { servers: await searchDirectory(String(query ?? '')) });
+          const found = await directory(String(query ?? ''));
+          return send(res, 200, { servers: found.servers, programs: found.programs.map(offered) });
+        }
+        if (path === '/v1/integrations/program' && req.method === 'POST') {
+          const { offer, settings } = asObject(await readBody(req, 65536));
+          const found = typeof offer === 'string' ? offers.get(offer) : undefined;
+          if (!found) throw new ApiError(410, 'This offer is no longer current. Ask again.');
+          const { program, name } = found;
+          const entered = enteredSettings(program, settings);
+          if (!programs.runner(program.registry)) {
+            const { runner, url } = installPages[program.registry];
+            throw new ApiError(
+              424,
+              `${runner} was not found on this computer. Install it from ${url}`,
+            );
+          }
+          return send(res, 200, store.installProgram(program, name, entered));
         }
         if (path === '/v1/integrations/access' && req.method === 'POST') {
           const { url } = asObject(await readBody(req, 4096));
@@ -432,6 +514,7 @@ export async function startServer({
         if (req.method === 'DELETE' && !operation) {
           const { kind } = store.get(id);
           store.remove(id);
+          await programs.remove(id);
           if (kind !== 'mcp') void personal?.tendHooks();
           return send(res, 200, { removed: true });
         }
@@ -458,6 +541,17 @@ export async function startServer({
           });
         }
         const manifest = mcpManifest(registry, source.provider);
+        const program = source.provider === 'local';
+        const client = program ? programClient(id) : createMcpClient;
+        const credential = async () => (program ? undefined : signIns.credential(source));
+        if (program && operation === 'sign-in')
+          throw new ApiError(400, 'A program on this computer has no sign-in.');
+        if (
+          program &&
+          operation === 'test' &&
+          !(await programs.wait(id, store.program(id), startingWait))
+        )
+          return send(res, 200, { ok: false, starting: true, detail: starting });
         if (operation === 'sign-in') {
           const { clientId, clientSecret } = body;
           const own =
@@ -485,10 +579,10 @@ export async function startServer({
           const change = body.kind === 'change';
           const done = await mcpOperation(
             source,
-            await signIns.credential(source),
+            await credential(),
             change ? 'change' : 'act',
             { ...(change ? changeCall(body) : actCall(manifest?.acts, body)) },
-            createMcpClient,
+            client,
             manifest,
           );
           const url =
@@ -500,10 +594,10 @@ export async function startServer({
           200,
           await mcpOperation(
             source,
-            body.token ?? (await signIns.credential(source)),
+            program ? undefined : (body.token ?? (await signIns.credential(source))),
             operation,
             body,
-            createMcpClient,
+            client,
             manifest,
           ),
         );
@@ -539,10 +633,12 @@ export async function startServer({
     server,
     address,
     close: async () => {
+      const stopped = programs.close();
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         server.closeAllConnections();
       });
+      await stopped;
       store.close();
     },
   };

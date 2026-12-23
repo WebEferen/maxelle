@@ -171,6 +171,30 @@ export function publicFetch(deadline: AbortSignal, check: (url: URL) => void): F
   };
 }
 
+const needsSdk =
+  'Install the optional @modelcontextprotocol/sdk dependency and restart the runtime.';
+
+export async function newClient(): Promise<SdkClient> {
+  let Client: typeof SdkClient;
+  try {
+    ({ Client } = await import('@modelcontextprotocol/sdk/client/index.js'));
+  } catch {
+    throw new ApiError(503, needsSdk);
+  }
+  return new Client(
+    { name: 'maxelle-desktop', version: '0.1.0' },
+    {
+      capabilities: {},
+      // One broken description would make the package drop every tool. Results are never trusted.
+      jsonSchemaValidator: {
+        getValidator:
+          <T>(): JsonSchemaValidator<T> =>
+          (input) => ({ valid: true, data: input as T, errorMessage: undefined }),
+      },
+    },
+  );
+}
+
 export async function openMcpClient(
   source: McpSource,
   token: string | undefined,
@@ -179,16 +203,13 @@ export async function openMcpClient(
   transportFetch: TransportFactory = endpointFetch,
 ): Promise<McpConnection> {
   if (manifest?.app) return openAppleApp(manifest.app);
-  let Client: typeof SdkClient, StreamableHTTPClientTransport: typeof SdkTransport;
+  const client = await newClient();
+  let StreamableHTTPClientTransport: typeof SdkTransport;
   try {
-    ({ Client } = await import('@modelcontextprotocol/sdk/client/index.js'));
     ({ StreamableHTTPClientTransport } =
       await import('@modelcontextprotocol/sdk/client/streamableHttp.js'));
   } catch {
-    throw new ApiError(
-      503,
-      'Install the optional @modelcontextprotocol/sdk dependency and restart the runtime.',
-    );
+    throw new ApiError(503, needsSdk);
   }
   const url = checkUrl(source.url);
   const headers: Record<string, string> = { ...manifest?.headers };
@@ -201,18 +222,6 @@ export async function openMcpClient(
     fetch: transportFetch(url, deadline),
     requestInit: { headers },
   });
-  const client = new Client(
-    { name: 'maxelle-desktop', version: '0.1.0' },
-    {
-      capabilities: {},
-      // One broken description would make the package drop every tool. Results are never trusted.
-      jsonSchemaValidator: {
-        getValidator:
-          <T>(): JsonSchemaValidator<T> =>
-          (input) => ({ valid: true, data: input as T, errorMessage: undefined }),
-      },
-    },
-  );
   try {
     await client.connect(transport, { timeout: 10000 });
     return client;
@@ -320,6 +329,34 @@ function problem(error: unknown): string {
   return 'MCP request failed. Check connectivity, credentials and endpoint compatibility.';
 }
 
+const unreachable =
+  /econnrefused|connection (?:was )?(?:refused|failed)|(?:could not|cannot|can't|unable to|failed to) (?:connect|reach)|not connected to/i;
+
+/** Some programs need something inside the app they control. Asks one tool that only reads. */
+async function cannotReach(
+  client: McpConnection,
+  tools: readonly ReadTool[],
+  signal: AbortSignal,
+): Promise<boolean> {
+  const probe = tools.find(
+    ({ name, inputSchema }) =>
+      /info|status|ping|health|connection|scene/i.test(name) &&
+      !(Array.isArray(inputSchema?.required) && inputSchema.required.length),
+  );
+  if (!probe) return false;
+  try {
+    const result = await client.callTool({ name: probe.name, arguments: {} }, undefined, {
+      signal,
+      timeout: 8000,
+    });
+    if (!isObject(result)) return false;
+    const text = spoken(result);
+    return (result.isError === true || text.length < 300) && unreachable.test(text);
+  } catch (error) {
+    return error instanceof Error && unreachable.test(error.message);
+  }
+}
+
 /** Shown only on the card the person approved, so it may carry the service's own words. */
 export const failedAct = (reason: string) =>
   `The service did not do it: ${reason.replace(/[\s\x00-\x1f\x7f]+/g, ' ').slice(0, 240)}`;
@@ -371,6 +408,16 @@ export async function mcpOperation(
       );
       if (isObject(tried) && tried.isError) throw new ApiError(502, spoken(tried));
     }
+    if (
+      operation === 'test' &&
+      source.provider === 'local' &&
+      (await cannotReach(client, found.tools, deadline))
+    )
+      return {
+        ok: true,
+        detail:
+          'It runs, but it cannot reach the app it controls. Follow the instructions in its repository.',
+      };
     if (operation === 'test')
       return { ok: true, detail: `Connected. ${tools.length} available read tools.` };
     if (operation === 'tools') return found;

@@ -12,6 +12,34 @@ export interface FoundServer {
   name: string;
   description: string;
 }
+/** A setting a local program reads from its environment. */
+export interface ProgramSetting {
+  name: string;
+  about: string;
+  required: boolean;
+  secret: boolean;
+  /** What the publisher suggests. The person sees it and can change it. */
+  value: string;
+  choices: string[];
+}
+/** A published package that runs on this computer and speaks MCP over its input and output. */
+export interface Program {
+  registry: 'npm' | 'pypi';
+  package: string;
+  version: string;
+  args: string[];
+  repository: string;
+  settings: ProgramSetting[];
+}
+export interface FoundProgram extends Program {
+  /** Names what the runtime itself found. Installing sends only this and the settings. */
+  offer: string;
+  name: string;
+  description: string;
+  command: string;
+  /** Set when this computer lacks the tool that would run it. */
+  missing?: { runner: string; url: string };
+}
 export type AppleApp = 'mail' | 'calendar' | 'reminders' | 'notes' | 'contacts';
 export type JsonObject = Record<string, unknown>;
 
@@ -149,6 +177,9 @@ export interface IntegrationRecord {
   nonce: string;
 }
 export interface InstalledIntegration extends Omit<IntegrationRecord, 'nonce'> {
+  /** Only for a program on this computer: what runs, and where it comes from. */
+  command?: string;
+  repository?: string;
   hasToken: boolean;
   webhookPath: string | null;
   /** Where other services reach this webhook, when the person is signed in to Maxelle. */
@@ -201,6 +232,13 @@ export interface IntegrationStore {
   get(id: string): IntegrationRecord;
   signingSecret(source: IntegrationRecord): string;
   install(input: JsonObject): InstallResult;
+  installProgram(
+    program: Program,
+    name: string,
+    settings: Record<string, string>,
+  ): { integration: InstalledIntegration; existed: boolean };
+  /** What to start for an installed program, with the settings the person entered. */
+  program(id: string): { program: Program; settings: Record<string, string> };
   remove(id: string): void;
   receive(
     source: IntegrationRecord,

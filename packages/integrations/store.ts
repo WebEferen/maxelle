@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID, createHmac, createHash } from 'node:crypto';
 import { ApiError, checkUrl } from './catalog.js';
 import { openVault } from './vault.js';
+import { commandOf } from './local.js';
 
 import {
   isObject,
@@ -25,6 +26,7 @@ import {
   type InboxEvent,
   type EventDetails,
   type InstallResult,
+  type Program,
 } from './contracts.js';
 
 function decodeSource(row: unknown): IntegrationRecord {
@@ -111,6 +113,7 @@ export function openStore(
     CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, provider TEXT NOT NULL, url TEXT NOT NULL, nonce TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inbox(seq INTEGER PRIMARY KEY, sourceId TEXT NOT NULL, deliveryId TEXT NOT NULL, digest TEXT NOT NULL, summary TEXT NOT NULL, receivedAt TEXT NOT NULL, payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS receipts(sourceId TEXT NOT NULL, deliveryId TEXT NOT NULL, digest TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(sourceId,deliveryId), UNIQUE(sourceId,digest));
+    CREATE TABLE IF NOT EXISTS programs(id TEXT PRIMARY KEY, spec TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS receipts_created ON receipts(created);`);
   const vault = openVault(db, vaultKey);
   function get(id: string): IntegrationRecord {
@@ -118,8 +121,62 @@ export function openStore(
     if (!source) throw new ApiError(404, 'Integration does not exist.');
     return decodeSource(source);
   }
+  function spec(id: string): Program {
+    const row = db.prepare('SELECT spec FROM programs WHERE id=?').get(id);
+    if (typeof row?.spec !== 'string') throw new ApiError(404, 'Integration does not exist.');
+    // Only installProgram writes this column.
+    return JSON.parse(row.spec) as Program;
+  }
+  function program(id: string): { program: Program; settings: Record<string, string> } {
+    const found = spec(id);
+    const saved = vault.get(id, get(id).url);
+    const settings = saved ? (JSON.parse(saved) as Record<string, string>) : {};
+    if (found.settings.some((item) => item.required && !settings[item.name]))
+      throw new ApiError(
+        409,
+        'The settings of this program were not kept. Remove it and add it again.',
+      );
+    return { program: found, settings };
+  }
+  function installProgram(found: Program, name: string, settings: Record<string, string>) {
+    const provider = 'local';
+    const url =
+      found.registry === 'npm'
+        ? `npm:${found.package}@${found.version}`
+        : `pypi:${found.package}==${found.version}`;
+    const prior = db.prepare('SELECT * FROM sources WHERE provider=? AND url=?').get(provider, url);
+    const previous = prior && decodeSource(prior);
+    if (!previous && Number(db.prepare('SELECT count(*) AS n FROM sources').get()?.n) >= 100)
+      throw new ApiError(409, 'Integration limit reached.');
+    const id = previous?.id ?? 'local-' + randomBytes(6).toString('hex');
+    const nonce = previous?.nonce ?? randomBytes(24).toString('hex');
+    // The description goes first: a listed source without one could not be shown.
+    db.prepare(
+      'INSERT INTO programs VALUES (?,?) ON CONFLICT(id) DO UPDATE SET spec=excluded.spec',
+    ).run(id, JSON.stringify(found));
+    db.prepare(
+      'INSERT INTO sources VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name',
+    ).run(id, name, 'mcp', provider, url, nonce);
+    if (Object.keys(settings).length) vault.set(id, url, JSON.stringify(settings));
+    else vault.delete(id);
+    return { integration: present(get(id)), existed: !!previous };
+  }
   function present(source: IntegrationRecord): InstalledIntegration {
     const { id, name, kind, provider, url } = source;
+    if (provider === 'local') {
+      const found = spec(id);
+      return {
+        id,
+        name,
+        kind,
+        provider,
+        url,
+        command: commandOf(found).join(' '),
+        repository: found.repository,
+        hasToken: false,
+        webhookPath: null,
+      };
+    }
     return {
       id,
       name,
@@ -191,6 +248,7 @@ export function openStore(
     try {
       for (const [table, column] of [
         ['sources', 'id'],
+        ['programs', 'id'],
         ['receipts', 'sourceId'],
         ['inbox', 'sourceId'],
       ])
@@ -252,6 +310,8 @@ export function openStore(
     get,
     signingSecret,
     install,
+    installProgram,
+    program,
     remove,
     receive,
     inbox,

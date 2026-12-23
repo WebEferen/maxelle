@@ -279,10 +279,11 @@ function plannerPrompt(
 }
 
 function mentions(text: string, source: Pick<ConnectorSource, 'name' | 'provider'>): boolean {
-  const words = `${source.name} ${source.provider === 'custom' ? '' : source.provider}`
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word.length > 2 && word !== 'mcp');
+  const words =
+    `${source.name} ${['custom', 'local'].includes(source.provider) ? '' : source.provider}`
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length > 2 && word !== 'mcp');
   return words.some((word) => text.includes(word));
 }
 
