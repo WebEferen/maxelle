@@ -7,6 +7,7 @@ import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeFileAsks } from './file-asks.js';
+import { decodeDocuments } from './documents.js';
 import { decodeMindAsks, decodeMinds } from './mind-share.js';
 import { decodeAutomationOffer, type MessageAutomation } from './automation-offer.js';
 import { decodeLearned, type MessageMemory } from './learning.js';
@@ -444,6 +445,7 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(v.minds === undefined ? {} : { minds: decodeMinds(v.minds) }),
     ...(v.mindAsks === undefined ? {} : { mindAsks: decodeMindAsks(v.mindAsks) }),
     ...(v.fileAsks === undefined ? {} : { fileAsks: decodeFileAsks(v.fileAsks) }),
+    ...(v.documents === undefined ? {} : { documents: decodeDocuments(v.documents) }),
     ...(v.automations === undefined
       ? {}
       : {

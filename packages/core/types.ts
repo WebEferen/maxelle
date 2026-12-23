@@ -1,3 +1,4 @@
+import type { WorkDocument } from './documents.js';
 import type { Proactive } from './proactive.js';
 import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
@@ -138,6 +139,8 @@ export interface Workspace {
   mindAsks?: MindAsk[];
   /** Files other devices want from the computer that holds them. */
   fileAsks?: FileAsk[];
+  /** Documents on this computer. They do not travel to other ones yet. */
+  documents?: WorkDocument[];
 }
 /** An instruction one agent gets at a set time while the app is open. */
 /** A computer of the person. */

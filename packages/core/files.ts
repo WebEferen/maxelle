@@ -147,11 +147,13 @@ export function earlierFile(messages: readonly Message[], name: string): Message
   return undefined;
 }
 
-const filesOf = (state: Workspace): MessageFile[] =>
-  state.rooms.flatMap((room) => room.messages.flatMap((message) => message.files ?? []));
+const filesOf = (state: Workspace): MessageFile[] => [
+  ...state.rooms.flatMap((room) => room.messages.flatMap((message) => message.files ?? [])),
+  ...(state.documents ?? []).flatMap(({ versions }) => versions.map(({ file }) => file)),
+];
 /** Files no message points to any more. */
 export function droppedFiles(before: Workspace, after: Workspace): string[] {
-  if (before.rooms === after.rooms) return [];
+  if (before.rooms === after.rooms && before.documents === after.documents) return [];
   const kept = new Set(filesOf(after).map((file) => file.id));
   return [...new Set(filesOf(before).map((file) => file.id))].filter((id) => !kept.has(id));
 }
