@@ -90,7 +90,7 @@ export function itemBody(item: Item, { theme, measure, images }: SvgOptions): st
   const top = pad + (item.valign === 'middle' ? spare / 2 : item.valign === 'bottom' ? spare : 0);
   const face = fonts[item.font];
   const room = w - 2 * pad - indent;
-  let body =
+  const body =
     item.fill === 'none'
       ? ''
       : `<rect width="${n(w)}" height="${n(h)}" rx="${n(Math.min(item.size * 0.35, h / 2))}" fill="${color(item.fill)}"/>`;

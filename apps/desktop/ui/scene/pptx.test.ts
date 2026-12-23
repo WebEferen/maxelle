@@ -116,6 +116,43 @@ test('a deck goes to pptx with its text, shapes, pictures and notes and comes ba
     [Math.round(shapes[2]!.rotation), Math.round(shapes[2]!.x), Math.round(shapes[2]!.width)],
     [45, 400, 200],
   );
+  const faded = applySceneOps(scene, [
+    { op: 'change', id: scene.pages[0]!.items.at(-2)!.id, set: { opacity: 0.4 } },
+    {
+      op: 'add',
+      page: 1,
+      item: {
+        type: 'text',
+        text: 'on a card',
+        x: 100,
+        y: 600,
+        width: 300,
+        height: 60,
+        fill: 'surface',
+      },
+    },
+    {
+      op: 'add',
+      page: 1,
+      item: { type: 'shape', shape: 'line', x: 100, y: 100, width: 200, height: 20, rotation: 200 },
+    },
+  ]).scene;
+  const again = (await importPptx(pptxBytes(faded, new Map()), async () => 'x')).scene.pages[0]!
+    .items;
+  assert.equal(again.find((i) => i.type === 'shape' && i.shape === 'ellipse')!.opacity, 0.4);
+  const card = again.find((i): i is TextItem => i.type === 'text' && i.text === 'on a card')!;
+  assert.deepEqual([card.fill, card.x, card.width], ['#eeece6', 100, 300]);
+  const line = again.at(-1) as Extract<Item, { type: 'shape' }>;
+  assert.deepEqual(
+    [
+      line.shape,
+      Math.round(line.x),
+      Math.round(line.y),
+      Math.round(line.width),
+      Math.round(line.rotation),
+    ],
+    ['line', 100, 100, 200, 200],
+  );
   const picture = back.scene.pages[1]!.items.at(-1)!;
   assert.deepEqual(
     [picture.type, Math.round(picture.x), Math.round(picture.width)],

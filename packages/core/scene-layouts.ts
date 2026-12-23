@@ -8,7 +8,7 @@ import {
   type TextRole,
   type ThemeName,
 } from './scene.js';
-import { fitText, roughMeasure, type Measure } from './scene-text.js';
+import { fitText, roughMeasure, textHeight, type Measure } from './scene-text.js';
 
 export const layouts = {
   title: 'Title',
@@ -88,6 +88,12 @@ export function layoutItems(
     });
     items.push(fitText(item, measure));
   };
+  /** Right under the words of the text before, whose box is drawn in around them. */
+  const follow = (gap: number, height: number) => {
+    const last = items.at(-1) as TextItem;
+    last.height = textHeight(last, measure);
+    return { y: last.y + last.height + at(gap), height: at(height) };
+  };
   const rule = (x: number, y: number) =>
     items.push({
       type: 'shape',
@@ -114,15 +120,10 @@ export function layoutItems(
   if (name === 'title') {
     rule(margin, at(0.3));
     put('title', content.title ?? 'Title', { y: at(0.35), height: at(0.28) });
-    put(
-      'subheading',
-      content.subtitle ?? content.text ?? 'Subtitle',
-      {
-        y: Math.max(at(0.66), items.at(-1)!.y + items.at(-1)!.height + at(0.02)),
-        height: at(0.14),
-      },
-      { bold: false, color: 'muted' },
-    );
+    put('subheading', content.subtitle ?? content.text ?? 'Subtitle', follow(0.04, 0.14), {
+      bold: false,
+      color: 'muted',
+    });
   } else if (name === 'section') {
     put(
       'title',
@@ -159,10 +160,7 @@ export function layoutItems(
       { y: at(0.3), height: at(0.4) },
       { bold: false },
     );
-    put('caption', content.subtitle ?? '', {
-      y: Math.max(at(0.75), items.at(-1)!.y + items.at(-1)!.height + at(0.03)),
-      height: at(0.08),
-    });
+    if (content.subtitle) put('caption', content.subtitle, follow(0.04, 0.08));
   } else if (name === 'picture') {
     heading();
     const half = Math.round((wide - 56 * scale) / 2);

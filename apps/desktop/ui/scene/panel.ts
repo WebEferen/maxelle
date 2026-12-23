@@ -69,7 +69,7 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
   const slides = scene.kind === 'slides';
   if (!item)
     return (
-      `<h3>${slides ? 'Slide' : 'Frame'}</h3>` +
+      `<h2>${slides ? 'Slide' : 'Frame'}</h2>` +
       `<label class="scn-pick"><span>Name</span><input class="jx-input" data-field="page.name" maxlength="200" value="${escapeText(page.name)}"></label>` +
       (slides
         ? ''
@@ -88,7 +88,7 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
   const row = (inner: string, label: string) =>
     `<div class="scn-row" role="group" aria-label="${label}">${inner}</div>`;
   return (
-    `<h3>${one ? escapeText(itemLabel(item)) : `${items.length} items`}</h3>` +
+    `<h2>${one ? escapeText(itemLabel(item)) : `${items.length} items`}</h2>` +
     (one
       ? `<div class="scn-grid">${number('x', 'X', item.x)}${number('y', 'Y', item.y)}${number('width', 'W', item.width, 'min="1" aria-label="Width"')}${number('height', 'H', item.height, 'min="1" aria-label="Height"')}${number('rotation', 'Turn', item.rotation, 'aria-label="Rotation in degrees"')}${number('opacity', 'Opacity', (item.opacity ?? 1) * 100, 'min="0" max="100" aria-label="Opacity in percent"')}</div>`
       : '') +
@@ -161,7 +161,7 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
         act('forward', 'Bring forward', drawn('M12 19V6M7 11l5-5 5 5')) +
         act('backward', 'Send backward', drawn('M12 5v13M7 13l5 5 5-5')) +
         act('back', 'Send to back', drawn('M4 4h12v12H4zM20 8v12H8')) +
-        act('duplicate', 'Duplicate', drawn('M9 9h11v11H9zM5 15H4V4h11v1')) +
+        act('duplicate', 'Duplicate', drawn('M5 5h14v14H5zM12 9v6M9 12h6')) +
         act('delete', 'Delete', drawn('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13')),
       'Arrange',
     )
@@ -174,6 +174,6 @@ export const layersView = (page: Page, selected: ReadonlySet<string>, active: st
     .toReversed()
     .map(
       (item) =>
-        `<li role="option" data-layer="${item.id}" aria-selected="${selected.has(item.id)}" tabindex="${item.id === active ? 0 : -1}">${escapeText(itemLabel(item))}<small>${item.type === 'shape' ? item.shape : item.type}</small></li>`,
+        `<li role="option" data-layer="${item.id}" aria-selected="${selected.has(item.id)}" tabindex="${item.id === active ? 0 : -1}"><span>${escapeText(itemLabel(item))}</span><small>${item.type === 'shape' ? item.shape : item.type}</small></li>`,
     )
     .join('');

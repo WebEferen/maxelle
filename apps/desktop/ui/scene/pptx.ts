@@ -6,6 +6,7 @@ import {
   resolveColor,
   textPadding,
   themes,
+  turn,
   xml,
   type Item,
   type Page,
@@ -61,8 +62,18 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
   const type = (part: string, kind: string) =>
     types.push(`<Override PartName="/${part}" ContentType="${office}${kind}+xml"/>`);
 
-  const transform = (item: Item, fit: Fit, box = item) =>
-    `<a:xfrm${item.rotation ? ` rot="${Math.round(item.rotation * 60_000)}"` : ''}><a:off x="${Math.round((fit.x + box.x * fit.scale) * emu)}" y="${Math.round((fit.y + box.y * fit.scale) * emu)}"/><a:ext cx="${Math.round(box.width * fit.scale * emu)}" cy="${Math.round(box.height * fit.scale * emu)}"/></a:xfrm>`;
+  const transform = (item: Item, fit: Fit) =>
+    `<a:xfrm${item.rotation ? ` rot="${Math.round(item.rotation * 60_000)}"` : ''}><a:off x="${Math.round((fit.x + item.x * fit.scale) * emu)}" y="${Math.round((fit.y + item.y * fit.scale) * emu)}"/><a:ext cx="${Math.round(item.width * fit.scale * emu)}" cy="${Math.round(item.height * fit.scale * emu)}"/></a:xfrm>`;
+
+  // A line is written by its two ends, which every program reads the same way.
+  const ends = (item: Item, fit: Fit) => {
+    const half = turn(item.width / 2, 0, item.rotation);
+    const at = (value: number) => Math.round(value * emu);
+    const x = at(fit.x + (item.x + item.width / 2 - Math.abs(half.x)) * fit.scale);
+    const y = at(fit.y + (item.y + item.height / 2 - Math.abs(half.y)) * fit.scale);
+    const flips = `${half.x < -1e-6 ? ' flipH="1"' : ''}${half.y < -1e-6 ? ' flipV="1"' : ''}`;
+    return `<a:xfrm${flips}><a:off x="${x}" y="${y}"/><a:ext cx="${at(Math.abs(half.x) * 2 * fit.scale)}" cy="${at(Math.abs(half.y) * 2 * fit.scale)}"/></a:xfrm>`;
+  };
 
   function shape(item: Item, id: number, fit: Fit, links: Map<string, string>): string {
     const name = xml(item.name ?? `${item.type} ${id}`);
@@ -86,8 +97,6 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
           ? '<a:ln><a:noFill/></a:ln>'
           : `<a:ln w="${Math.round(item.strokeWidth * fit.scale * emu)}">${color(item.stroke, opacity)}${item.shape === 'arrow' ? '<a:tailEnd type="triangle"/>' : ''}</a:ln>`;
       const open = item.shape === 'line' || item.shape === 'arrow';
-      // A line lies across the middle of its box.
-      const box = open ? { ...item, y: item.y + item.height / 2, height: 0 } : item;
       const round = item.shape === 'rect' && item.radius > 0;
       const preset = open
         ? 'line'
@@ -99,7 +108,7 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
       const guides = round
         ? `<a:gd name="adj" fmla="val ${Math.round((Math.min(item.radius, item.width / 2, item.height / 2) / Math.min(item.width, item.height)) * 100_000)}"/>`
         : '';
-      const body = `<p:spPr>${transform(item, fit, box)}<a:prstGeom prst="${preset}"><a:avLst>${guides}</a:avLst></a:prstGeom>${open ? '' : color(item.fill, opacity)}${line}</p:spPr>`;
+      const body = `<p:spPr>${open ? ends(item, fit) : transform(item, fit)}<a:prstGeom prst="${preset}"><a:avLst>${guides}</a:avLst></a:prstGeom>${open ? '' : color(item.fill, opacity)}${line}</p:spPr>`;
       return open
         ? `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>${body}</p:cxnSp>`
         : `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>${body}</p:sp>`;

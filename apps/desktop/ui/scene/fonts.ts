@@ -12,6 +12,7 @@ export const fontFile = (font: FontName, variant: string): string =>
   `./assets/${fonts[font].files}-${variant}.${fonts[font].ending}`;
 
 let loading: Promise<void> | undefined;
+let loaded = false;
 let pen: CanvasRenderingContext2D | null | undefined;
 const widths = new Map<string, number>();
 
@@ -29,14 +30,17 @@ export function loadSceneFonts(): Promise<void> {
         await face.load().catch(() => {});
       }),
     ),
-  ).then(() => widths.clear()));
+  ).then(() => {
+    loaded = true;
+  }));
 }
 
 export const fontString = (font: FontName, size: number, bold: boolean, italic: boolean) =>
   `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px '${fonts[font].family}', '${fonts[font].office}', ${fonts[font].fallback}`;
 
 export const measureText: Measure = (text, font, size, bold, italic) => {
-  if (typeof document === 'undefined') return roughMeasure(text, font, size, bold, italic);
+  // Before the faces are in, a guess on the wide side beats the width of another font.
+  if (!loaded) return roughMeasure(text, font, size, bold, italic);
   // Measured once at one size, so a growing or shrinking text asks the font only once.
   const key = `${font}${+bold}${+italic}${text}`;
   let width = widths.get(key);

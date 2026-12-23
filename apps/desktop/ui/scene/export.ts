@@ -130,7 +130,7 @@ async function pdf(
   // Points are three quarters of a pixel.
   const content = scene.pages.map((page) => ({
     pageSize: { width: page.width * 0.75, height: page.height * 0.75 },
-    pageMargins: 0,
+    pageMargins: [0, 0, 0, 0],
     section: [
       {
         svg: pageSvg(page, { theme: scene.theme, measure: measureText, images }),

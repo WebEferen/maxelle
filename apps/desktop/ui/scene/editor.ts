@@ -127,6 +127,9 @@ class SceneEditor implements SceneHandle {
   #guides: { x?: number; y?: number } = {};
   #nodes = new Map<string, SVGGElement>();
   #images = new Map<string, string>();
+  /** What the drawing was made of, so a change redraws only the items it touched. */
+  #drawn = { shape: '', items: new Map<string, Item>() };
+  #later: ReturnType<typeof setTimeout> | undefined;
   #asked = new Set<string>();
   #thumbs = new WeakMap<Page, string>();
   #clip: Item[] = [];
@@ -199,12 +202,29 @@ class SceneEditor implements SceneHandle {
       tool('zoom-in', 'Zoom in', drawn('M12 5v14M5 12h14')) +
       (slides ? tool('present', 'Present', drawn('M7 5v14l12-7z'), 'Present') : '') +
       '</div><div class="scn-body">' +
-      `<nav class="scn-pages" aria-label="${pages}"><ol></ol></nav>` +
+      `<nav class="scn-pages" aria-label="${pages}"><ol></ol>` +
+      (readOnly
+        ? ''
+        : `<div class="scn-page-tools" role="group" aria-label="${slides ? 'This slide' : 'This frame'}">` +
+          tool('page-up', 'Move earlier', drawn('M12 19V6M7 11l5-5 5 5')) +
+          tool('page-down', 'Move later', drawn('M12 5v13M7 13l5 5 5-5')) +
+          tool(
+            'page-copy',
+            slides ? 'Duplicate slide' : 'Duplicate frame',
+            drawn('M5 5h14v14H5zM12 9v6M9 12h6'),
+          ) +
+          tool(
+            'page-remove',
+            slides ? 'Delete slide' : 'Delete frame',
+            drawn('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'),
+          ) +
+          '</div>') +
+      '</nav>' +
       `<div class="scn-stage" tabindex="0" role="group" aria-describedby="scn-help">` +
       '<svg class="scn-view" aria-hidden="true"><g></g></svg><svg class="scn-over" aria-hidden="true"></svg>' +
       '<textarea class="scn-type" hidden aria-label="Text of the item" spellcheck="true"></textarea>' +
       '<p class="sr-only" id="scn-help">Tab moves through items, arrows move them, Enter edits text, Delete removes. The list of items beside this area does the same.</p></div>' +
-      '<aside class="scn-side" aria-label="Settings"><div class="scn-props"></div><h3 id="scn-items">Items</h3><ul class="scn-layers" role="listbox" aria-multiselectable="true" aria-labelledby="scn-items"></ul></aside>' +
+      '<aside class="scn-side" aria-label="Settings"><div class="scn-props"></div><h2 id="scn-items">Items</h2><ul class="scn-layers" role="listbox" aria-multiselectable="true" aria-labelledby="scn-items"></ul></aside>' +
       '</div>' +
       (slides
         ? `<textarea class="scn-notes" aria-label="Speaker notes" placeholder="Speaker notes" maxlength="10000"${readOnly ? ' readonly' : ''}></textarea>`
@@ -243,6 +263,7 @@ class SceneEditor implements SceneHandle {
   }
   set(scene: Scene, changedIds: readonly string[] = []): void {
     const next = decodeScene(scene);
+    if (this.#drag) this.#drawn.shape = '';
     this.#drag = undefined;
     this.#preview.clear();
     this.#guides = {};
@@ -251,6 +272,12 @@ class SceneEditor implements SceneHandle {
     this.#future = [];
     this.#burst.tag = '';
     this.#scene = next;
+    // Words being written into an item that is gone have no place left.
+    const writing = this.#editing?.id;
+    if (writing && !next.pages.some((page) => page.items.some(({ id }) => id === writing))) {
+      this.#editing = undefined;
+      this.#type.hidden = true;
+    }
     this.#changed = new Set(changedIds);
     // The page with the first change comes into view, unless the person is writing.
     const touched = next.pages.find(
@@ -275,6 +302,7 @@ class SceneEditor implements SceneHandle {
     this.#endShow?.();
     this.#observer.disconnect();
     cancelAnimationFrame(this.#frame);
+    clearTimeout(this.#later);
     this.#root.remove();
   }
 
@@ -312,6 +340,7 @@ class SceneEditor implements SceneHandle {
     this.#options.onChange(next);
   }
   #step(from: Scene[], to: Scene[], word: string): void {
+    if (this.#options.readOnly) return;
     this.#finishText();
     const next = from.pop();
     if (!next) return;
@@ -335,7 +364,7 @@ class SceneEditor implements SceneHandle {
     this.#askImages();
     this.#draw();
     this.#view();
-    this.#pagesView();
+    this.#pagesSoon();
     this.#panel();
     if (this.#notes && document.activeElement !== this.#notes) this.#notes.value = page.notes ?? '';
     const index = this.#scene.pages.indexOf(page);
@@ -371,30 +400,52 @@ class SceneEditor implements SceneHandle {
   #draw(): void {
     const look = this.#look;
     const shown = this.#canvas ? this.#scene.pages : [this.#page];
-    this.#world.innerHTML = shown
-      .map((page) => {
-        const { x, y } = this.#origin(page);
-        const background = resolveColor(page.background, this.#scene.theme);
-        return (
-          `<g data-page="${page.id}" transform="translate(${x} ${y})">` +
-          `<rect class="scn-paper" width="${page.width}" height="${page.height}" fill="${background === 'none' ? 'transparent' : background}"/>` +
-          page.items
-            .map(
-              (item) =>
-                `<g data-item="${item.id}" transform="${itemTransform(item)}" opacity="${item.opacity ?? 1}">${this.#body(item, look)}</g>`,
-            )
-            .join('') +
-          '</g>'
-        );
-      })
-      .join('');
-    this.#nodes = new Map(
-      [...this.#world.querySelectorAll<SVGGElement>('[data-item]')].map((node) => [
-        node.dataset.item!,
-        node,
-      ]),
-    );
+    const shape = JSON.stringify([
+      this.#scene.theme,
+      this.#images.size,
+      shown.map(({ items, notes: _, name: _name, ...page }) => [page, items.map(({ id }) => id)]),
+    ]);
+    if (shape === this.#drawn.shape && !this.#frameAt) {
+      for (const page of shown)
+        for (const item of page.items)
+          if (this.#drawn.items.get(item.id) !== item) this.#redraw(item, look);
+    } else {
+      this.#world.innerHTML = shown
+        .map((page) => {
+          const { x, y } = this.#origin(page);
+          const background = resolveColor(page.background, this.#scene.theme);
+          return (
+            `<g data-page="${page.id}" transform="translate(${x} ${y})">` +
+            `<rect class="scn-paper" width="${page.width}" height="${page.height}" fill="${background === 'none' ? 'transparent' : background}"/>` +
+            page.items
+              .map(
+                (item) =>
+                  `<g data-item="${item.id}" transform="${itemTransform(item)}" opacity="${item.opacity ?? 1}">${this.#body(item, look)}</g>`,
+              )
+              .join('') +
+            '</g>'
+          );
+        })
+        .join('');
+      this.#nodes = new Map(
+        [...this.#world.querySelectorAll<SVGGElement>('[data-item]')].map((node) => [
+          node.dataset.item!,
+          node,
+        ]),
+      );
+    }
+    this.#drawn = {
+      shape,
+      items: new Map(shown.flatMap((page) => page.items.map((item) => [item.id, item]))),
+    };
     if (this.#editing) this.#nodes.get(this.#editing.id)?.setAttribute('visibility', 'hidden');
+  }
+  #redraw(item: Item, look: SvgOptions): void {
+    const node = this.#nodes.get(item.id);
+    if (!node) return;
+    node.setAttribute('transform', itemTransform(item));
+    node.setAttribute('opacity', String(item.opacity ?? 1));
+    node.innerHTML = this.#body(item, look);
   }
   #body(item: Item, look: SvgOptions): string {
     // Thin things get a wider place to be caught at.
@@ -561,6 +612,20 @@ class SceneEditor implements SceneHandle {
     this.#over.innerHTML = svg;
   }
 
+  /** Small pictures of big pages cost time, so they follow a moment after a change. */
+  #pagesSoon(): void {
+    const buttons = [...this.#strip.querySelectorAll<HTMLElement>('[data-go]')];
+    const same =
+      buttons.length === this.#scene.pages.length &&
+      this.#scene.pages.every(
+        (page, i) =>
+          buttons[i]!.dataset.go === page.id &&
+          buttons[i]!.getAttribute('aria-current') === String(page.id === this.#pageId),
+      );
+    clearTimeout(this.#later);
+    if (same) this.#later = setTimeout(() => this.#pagesView(), 150);
+    else this.#pagesView();
+  }
   #pagesView(): void {
     const slides = !this.#canvas;
     const word = slides ? 'Slide' : 'Frame';
@@ -576,7 +641,7 @@ class SceneEditor implements SceneHandle {
         const on = page.id === this.#pageId;
         const changed =
           this.#changed.has(page.id) || page.items.some(({ id }) => this.#changed.has(id));
-        return `<li${changed ? ' data-changed' : ''}><button type="button" data-go="${page.id}" tabindex="${on ? 0 : -1}" aria-current="${on}" aria-label="${word} ${index + 1}: ${xml(page.name)}${changed ? ', changed' : ''}"><span class="scn-number-of" aria-hidden="true">${index + 1}</span><span class="scn-thumb" aria-hidden="true">${thumb}</span></button></li>`;
+        return `<li${changed ? ' data-changed' : ''}><span class="scn-number-of" aria-hidden="true">${index + 1}</span><span class="scn-thumb" aria-hidden="true">${thumb}</span><button type="button" data-go="${page.id}" tabindex="${on ? 0 : -1}" aria-current="${on}" aria-label="${word} ${index + 1}: ${xml(page.name)}${changed ? ', changed' : ''}"></button></li>`;
       })
       .join('');
     this.#strip.innerHTML = html;
@@ -786,7 +851,8 @@ class SceneEditor implements SceneHandle {
       this.#pageId = (this.#scene.pages[at + 1] ?? this.#scene.pages[at - 1] ?? page).id;
       this.#commit(removePage(this.#scene, page.id));
     } else this.#commit(movePage(this.#scene, page.id, at + (action === 'up' ? -1 : 1)));
-    this.#strip.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+    if (!(document.activeElement as HTMLElement | null)?.dataset.act?.startsWith('page-'))
+      this.#strip.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
   }
 
   // Writing in place.
@@ -894,7 +960,9 @@ class SceneEditor implements SceneHandle {
     });
     stage.addEventListener('pointercancel', () => this.#cancel());
     stage.addEventListener('dblclick', (event) => {
-      const id = (event.target as Element).closest<SVGElement>('[data-item]')?.dataset.item;
+      // The captured pointer makes the stage the target, so the item is looked up by place.
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      const id = under?.closest<SVGElement>('[data-item]')?.dataset.item;
       if (id) this.#write(id);
     });
     stage.addEventListener(
@@ -986,7 +1054,10 @@ class SceneEditor implements SceneHandle {
     else if (act === 'present') this.#present();
     else if (act === 'delete') this.#remove();
     else if (act === 'duplicate') this.#duplicate();
-    else if (act) this.#arrange(act);
+    else if (act?.startsWith('page-')) {
+      this.#finishText();
+      this.#pageAction(act.slice(5) as 'up' | 'down' | 'copy' | 'remove');
+    } else if (act) this.#arrange(act);
   }
   #choices(menu: string): Choice[] {
     if (menu === 'shape')
@@ -1103,8 +1174,10 @@ class SceneEditor implements SceneHandle {
       else if (key === '=' || key === '+') this.#zoomTo(this.#zoom * 1.2);
       else if (key === '-') this.#zoomTo(this.#zoom / 1.2);
       else if (key === '0') this.#fit();
-      else if (key === 'd') strip ? this.#pageAction('copy') : this.#duplicate();
-      else if (key === 'a') this.#pick(this.#page.items.map(({ id }) => id));
+      else if (key === 'd') {
+        if (strip) this.#pageAction('copy');
+        else this.#duplicate();
+      } else if (key === 'a') this.#pick(this.#page.items.map(({ id }) => id));
       else if (key === ']' || key === '}') this.#arrange(event.shiftKey ? 'front' : 'forward');
       else if (key === '[' || key === '{') this.#arrange(event.shiftKey ? 'back' : 'backward');
       else {
@@ -1127,7 +1200,13 @@ class SceneEditor implements SceneHandle {
     if (strip) {
       const at = this.#scene.pages.indexOf(this.#page);
       const by = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[key];
-      if (by && event.altKey) this.#pageAction(by < 0 ? 'up' : 'down');
+      if (by && event.shiftKey && this.#canvas && target.dataset.go) {
+        // Frames move over the surface from their list too.
+        const page = this.#page;
+        const across = key === 'ArrowLeft' || key === 'ArrowRight';
+        const patch = across ? { x: (page.x ?? 0) + by * 10 } : { y: (page.y ?? 0) + by * 10 };
+        this.#commit(changePage(this.#scene, page.id, patch), `frame ${page.id}`);
+      } else if (by && event.altKey) this.#pageAction(by < 0 ? 'up' : 'down');
       else if (by) {
         const page = this.#scene.pages[at + by];
         if (page) {
@@ -1398,7 +1477,10 @@ class SceneEditor implements SceneHandle {
           ?.setAttribute('transform', `translate(${this.#frameAt.x} ${this.#frameAt.y})`);
       } else if (drag.kind === 'move') {
         drag.moved = true;
-        if (event.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
+        if (event.shiftKey) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
         const stuck = snap(
           { ...drag.box, x: drag.box.x + dx, y: drag.box.y + dy },
           drag.lines,
@@ -1485,6 +1567,7 @@ class SceneEditor implements SceneHandle {
     this.#guides = {};
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
+    this.#drawn.shape = '';
     this.#draw();
     this.#overlay();
   }
@@ -1493,9 +1576,11 @@ class SceneEditor implements SceneHandle {
     this.#drag = undefined;
     this.#guides = {};
     const changed = [...this.#preview.values()];
+    for (const item of changed) this.#drawn.items.delete(item.id);
     const frameAt = this.#frameAt;
     this.#preview.clear();
     this.#frameAt = undefined;
+    if (drag?.kind === 'frame') this.#drawn.shape = '';
     if (drag?.kind === 'frame' && frameAt)
       this.#commit(changePage(this.#scene, drag.page.id, frameAt));
     else if (changed.length) {

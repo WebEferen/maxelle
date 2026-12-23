@@ -61,31 +61,52 @@
   min-height: 0;
 }
 .scn-pages {
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   padding: 8px;
   border-right: 1px solid var(--jx-edge-soft);
 }
+.scn-page-tools {
+  display: flex;
+  justify-content: center;
+  padding-top: 6px;
+}
+.scn-page-tools .scn-tool {
+  min-width: 30px;
+}
 .scn-pages ol {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  align-content: start;
   display: grid;
   gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.scn-pages button {
+.scn-pages li {
+  position: relative;
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
-  width: 100%;
   padding: 4px;
   border-radius: 8px;
   color: var(--jx-ink-muted);
   font-size: 11px;
 }
-.scn-pages button[aria-current='true'] {
+.scn-pages li:has([aria-current='true']) {
   background: var(--jx-pressed);
   color: var(--jx-ink);
+}
+.scn-pages li button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: 8px;
 }
 .scn-thumb {
   display: block;
@@ -200,7 +221,7 @@ circle.scn-handle {
   padding: 12px;
   border-left: 1px solid var(--jx-edge-soft);
 }
-.scn-side h3 {
+.scn-side h2 {
   overflow: hidden;
   margin: 0;
   font-size: 12px;
@@ -249,6 +270,13 @@ circle.scn-handle {
   color: var(--jx-ink);
   font-size: 12px;
 }
+.scn-number input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.scn-number input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+}
 .scn-row {
   display: flex;
   flex-wrap: wrap;
@@ -284,11 +312,13 @@ circle.scn-handle {
   outline: 2px solid #fff;
   outline-offset: 1px;
 }
-.scn-colors input {
+.scn .scn-colors input {
   width: 28px;
+  min-height: 0;
   height: 24px;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--jx-edge);
+  border-radius: 6px;
   background: none;
 }
 .scn-layers {
@@ -307,6 +337,10 @@ circle.scn-handle {
   white-space: nowrap;
   cursor: default;
 }
+.scn-layers li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .scn-layers li small {
   color: var(--jx-ink-muted);
 }
@@ -323,6 +357,7 @@ circle.scn-handle {
   padding: 10px 14px;
   border: 0;
   border-top: 1px solid var(--jx-edge-soft);
+  border-radius: 0;
   background: transparent;
   color: var(--jx-ink);
   font-size: 13px;
@@ -427,6 +462,9 @@ circle.scn-handle {
     grid-auto-flow: column;
     grid-auto-columns: 112px;
   }
+  .scn-page-tools {
+    display: none;
+  }
   .scn-thumb svg {
     max-height: 60px;
   }
@@ -443,7 +481,7 @@ circle.scn-handle {
 }
 @media (prefers-reduced-motion: no-preference) {
   .scn-tool,
-  .scn-pages button {
+  .scn-pages li {
     transition: background-color 140ms ease;
   }
 }

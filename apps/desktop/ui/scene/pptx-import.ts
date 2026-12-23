@@ -229,6 +229,12 @@ export async function importPptx(
       return 'sans';
     };
 
+    const opacity = (from: Element | undefined): number | undefined => {
+      const alpha = one(from, 'solidFill')?.children[0];
+      const value = one(alpha, 'alpha')?.attrs.val;
+      return value === undefined ? undefined : Number(value) / 100_000;
+    };
+
     /** The same placeholder on the layout and on the master, which fill in what a slide leaves open. */
     const inherited = (placeholder: Element | undefined): Element[] => {
       if (!placeholder) return [];
@@ -270,7 +276,13 @@ export async function importPptx(
     const text = (
       body: Element,
       box: ReturnType<typeof px>,
-      extra: { rotation: number; fill: string; holder: Element | undefined; from: Element[] },
+      extra: {
+        rotation: number;
+        fill: string;
+        holder: Element | undefined;
+        from: Element[];
+        opacity: number | undefined;
+      },
     ): void => {
       const { holder } = extra;
       const kind = holder ? (holder.attrs.type ?? 'body') : '';
@@ -345,9 +357,27 @@ export async function importPptx(
       const runColor =
         color(one(run, 'solidFill')) ??
         levels.map((level) => color(one(level, 'defRPr', 'solidFill'))).find(Boolean);
+      // Without a fill the margins inside a box only move the words, so the box takes them.
+      const inset = (name: string, usual: number) =>
+        Number(
+          properties.map((from) => from?.attrs[name]).find((value) => value !== undefined) ?? usual,
+        ) * scale;
+      const [left, top, right, bottom] =
+        extra.fill === 'none'
+          ? [
+              inset('lIns', 91_440),
+              inset('tIns', 45_720),
+              inset('rIns', 91_440),
+              inset('bIns', 45_720),
+            ]
+          : [0, 0, 0, 0];
       found.push({
         type: 'text',
-        ...box,
+        x: box.x + left,
+        y: box.y + top,
+        width: Math.max(1, box.width - left - right),
+        height: Math.max(1, box.height - top - bottom),
+        ...(extra.opacity === undefined ? {} : { opacity: extra.opacity }),
         rotation: extra.rotation,
         text: lines.join('\n'),
         size: sz * shrink * points,
@@ -406,12 +436,17 @@ export async function importPptx(
           if (one(properties, 'custGeom') && plain) lose('custom shapes (drawn as rectangles)');
           else if (preset && !/^(?:rect|roundRect|ellipse)$/.test(preset) && plain)
             lose('special shapes (drawn as rectangles)');
+          const textBox = one(node, 'nvSpPr', 'cNvSpPr')?.attrs.txBox === '1';
           const wordsFill =
-            words && (preset === undefined || preset === 'rect') && stroke === 'none';
+            words &&
+            stroke === 'none' &&
+            (preset === undefined || preset === 'rect' || (textBox && preset === 'roundRect'));
+          const solid = opacity(properties) ?? opacity(line);
           if (plain && !wordsFill)
             found.push({
               type: 'shape',
               shape: preset === 'ellipse' ? 'ellipse' : 'rect',
+              ...(solid === undefined ? {} : { opacity: solid }),
               ...box,
               rotation: turned(xfrm),
               fill: background,
@@ -421,6 +456,7 @@ export async function importPptx(
             });
           if (words)
             text(body!, box, {
+              opacity: wordsFill ? solid : opacity(every(body!, 'rPr')[0]),
               rotation: turned(xfrm),
               fill: wordsFill ? background : 'none',
               holder,
@@ -495,7 +531,14 @@ export async function importPptx(
             );
             files.set(target, file);
           }
-          found.push({ type: 'image', file, ...px(raw), rotation: turned(xfrm) });
+          const alpha = one(node, 'blipFill', 'blip', 'alphaModFix')?.attrs.amt;
+          found.push({
+            type: 'image',
+            file,
+            ...px(raw),
+            rotation: turned(xfrm),
+            ...(alpha === undefined ? {} : { opacity: Number(alpha) / 100_000 }),
+          });
         } else if (node.name === 'grpSp' && depth < 20) {
           const xfrm = one(properties, 'xfrm');
           const [off, ext, from, of] = ['off', 'ext', 'chOff', 'chExt'].map(
