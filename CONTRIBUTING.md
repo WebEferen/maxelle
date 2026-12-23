@@ -42,6 +42,10 @@ npm run web -w @maxelle/mobile       # a preview in the browser: not encrypted, 
 
 `npm test` covers its logic and renders its screens. Signing in uses the addresses and the public key in [`packages/sync/cloud.ts`](packages/sync/cloud.ts).
 
+### Payments
+
+A local or preview server takes only a Stripe test key: a live one is refused outside production. Keep the test key in `.env.local`, which Git ignores, and name the accounts that may pay in `BILLING_TESTERS`. `node scripts/stripe-setup.ts` creates the products, prices and portal in the mode of the key it gets. In production everybody can buy only once `BILLING_OPEN=1` is set.
+
 ## Before you send a change
 
 ```sh

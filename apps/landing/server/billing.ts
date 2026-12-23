@@ -20,7 +20,8 @@ export const handledEvents = [
 
 export interface Settings {
   stripe?: Stripe;
-  liveKey: boolean;
+  /** Everyone may buy. Without it only the testers may, also with real money. */
+  onSale: boolean;
   testers: ReadonlySet<string>;
   automaticTax: boolean;
   webhookSecret?: string;
@@ -29,11 +30,15 @@ export interface Settings {
 
 export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
   const key = env.STRIPE_SECRET_KEY;
+  const live = /^(sk|rk)_live_/.test(key ?? '');
+  // Real money only ever moves on the production site, never from a preview or a local server.
+  if (live && env.VERCEL_ENV !== 'production')
+    throw new Error('A live Stripe key works only in production. Use a test key here.');
   return {
     ...(key
       ? { stripe: new Stripe(key, { apiVersion, maxNetworkRetries: 1, timeout: 8000 }) }
       : {}),
-    liveKey: /^(sk|rk)_live_/.test(key ?? ''),
+    onSale: live && env.BILLING_OPEN === '1',
     testers: new Set((env.BILLING_TESTERS ?? '').split(/[\s,]+/).filter(Boolean)),
     automaticTax: ['1', 'true'].includes(env.STRIPE_AUTOMATIC_TAX ?? ''),
     ...(env.STRIPE_WEBHOOK_SECRET ? { webhookSecret: env.STRIPE_WEBHOOK_SECRET } : {}),
@@ -41,9 +46,9 @@ export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
   };
 }
 
-/** With a test key anyone could pay with a test card, so only listed testers may. */
+/** With a test key anyone could pay with a test card, so it is never on sale. */
 const openFor = (settings: Settings, user: string) =>
-  !!settings.stripe && (settings.liveKey || settings.testers.has(user));
+  !!settings.stripe && (settings.onSale || settings.testers.has(user));
 
 const idOf = (value: string | { id: string } | null | undefined): string | undefined =>
   typeof value === 'string' ? value : value?.id;
