@@ -11,7 +11,7 @@ export function computerParts(): ComputerParts | undefined {
   if (!key || key.length < 32) return undefined;
   return {
     database: withDatabase,
-    plan: (user) => planFor(user),
+    plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
     key,
     boxes: vercelBoxes({
       program: () => readFile(new URL('../computer/program.mjs', import.meta.url)),

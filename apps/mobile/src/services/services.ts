@@ -7,6 +7,7 @@ import {
   type MessageFile,
   type Workspace,
 } from '@maxelle/core';
+import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import type { FileStore, Picked } from '../logic/attachments';
 import { Fetcher } from '../logic/fetcher';
@@ -43,6 +44,8 @@ export interface Platform {
   files: FileStore;
   clientId: string;
   redirectUri: string;
+  /** Set by tests only. The switch lives in packages/sync/cloud.ts. */
+  emailSignIn?: boolean;
   visible(): boolean;
 }
 
@@ -74,6 +77,7 @@ export function createServices(platform: Platform) {
     authorize: platform.authorize,
     random: platform.random,
     request: platform.fetch,
+    emailSignIn: platform.emailSignIn,
   });
 
   const fetcher = new Fetcher({
@@ -152,6 +156,8 @@ export function createServices(platform: Platform) {
     status: () => account.status(),
     step: (step) => account.step(step),
     enter: (code) => account.enter(code),
+    email: (address) => account.email(address),
+    otp: (code) => account.otp(code),
     sync: exchange,
     keep: async (ticket) => {
       await account.keep(ticket);
@@ -301,6 +307,8 @@ export function createServices(platform: Platform) {
       ...cloud,
       act: sync.act.bind(sync),
       enter: sync.enter.bind(sync),
+      email: sync.email.bind(sync),
+      otp: sync.otp.bind(sync),
       now: () => sync.run(true),
       returned: () => sync.returned(),
     },
@@ -319,6 +327,7 @@ export function createServices(platform: Platform) {
     encrypted: () => platform.encrypted(),
     remindersAvailable: platform.notifier.available,
     syncAvailable: platform.clientId !== '',
+    emailSignIn: platform.emailSignIn ?? emailSignIn,
 
     async saveKey(provider: ProviderId, value: string): Promise<void> {
       const trimmed = value.trim();

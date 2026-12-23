@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 import { cloud } from '../../../packages/sync/cloud.ts';
 import { dollar, offers, topUp, type Billing, type PaidPlan } from '../../../packages/sync/plan.ts';
 import { inTransaction, ServiceError, type Sql } from '../../../packages/sync/service.ts';
-import { clerkPeople, type People } from './plan.ts';
+import { databasePeople, type People } from './plan.ts';
 
 export const apiVersion = '2026-12-16.endive';
 export const donePage = cloud.origin + '/billing?done=1';
@@ -24,7 +24,7 @@ export interface Settings {
   testers: ReadonlySet<string>;
   automaticTax: boolean;
   webhookSecret?: string;
-  people: People;
+  people(sql: Sql): People;
 }
 
 export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
@@ -37,7 +37,7 @@ export function settingsFrom(env: NodeJS.ProcessEnv = process.env): Settings {
     testers: new Set((env.BILLING_TESTERS ?? '').split(/[\s,]+/).filter(Boolean)),
     automaticTax: ['1', 'true'].includes(env.STRIPE_AUTOMATIC_TAX ?? ''),
     ...(env.STRIPE_WEBHOOK_SECRET ? { webhookSecret: env.STRIPE_WEBHOOK_SECRET } : {}),
-    people: clerkPeople(env.CLERK_SECRET_KEY),
+    people: databasePeople,
   };
 }
 
@@ -68,7 +68,9 @@ async function subscriptionsOf(stripe: Stripe, customer: string): Promise<Stripe
 }
 
 const storedCustomer = async (sql: Sql, user: string): Promise<string | undefined> => {
-  const { rows } = await sql.query('select stripe_id from customers where user_id = $1', [user]);
+  const { rows } = await sql.query('select stripe_id from maxelle.customers where user_id = $1', [
+    user,
+  ]);
   return rows[0] ? String(rows[0].stripe_id) : undefined;
 };
 
@@ -87,15 +89,15 @@ async function ensureCustomer(
     });
     if (found && !found.deleted) return held;
   }
-  const email = (await settings.people.read(user))?.email;
+  const email = (await settings.people(sql).read(user))?.email;
   const made = await stripe.customers.create({
     ...(email ? { email } : {}),
     metadata: { user },
   });
   await sql.query(
     held
-      ? 'update customers set stripe_id = $2 where user_id = $1'
-      : 'insert into customers (user_id, stripe_id) values ($1, $2) on conflict (user_id) do nothing',
+      ? 'update maxelle.customers set stripe_id = $2 where user_id = $1'
+      : 'insert into maxelle.customers (user_id, stripe_id) values ($1, $2) on conflict (user_id) do nothing',
     [user, made.id],
   );
   return (await storedCustomer(sql, user))!;
@@ -210,7 +212,7 @@ export async function billingState(settings: Settings, sql: Sql, user: string): 
   const { stripe } = settings;
   if (!stripe) return { open: false, subscribed: false, credits: 0 };
   const { rows } = await sql.query(
-    'select coalesce(sum(amount), 0) as balance from credits where user_id = $1',
+    'select coalesce(sum(amount), 0) as balance from maxelle.credits where user_id = $1',
     [user],
   );
   const customer = await storedCustomer(sql, user);
@@ -235,7 +237,7 @@ const rank = (plan: PaidPlan | undefined) => (plan === 'ultimate' ? 2 : plan ? 1
 
 /** Writes what the subscriptions say now. A plan granted by hand stays underneath. */
 async function syncPlan(
-  settings: Settings,
+  people: People,
   stripe: Stripe,
   customer: string,
   user: string,
@@ -245,13 +247,13 @@ async function syncPlan(
     const plan = planOfPrice(itemOf(subscription)!.price);
     if (keeps.has(subscription.status) && rank(plan) > rank(bought)) bought = plan;
   }
-  const person = await settings.people.read(user);
+  const person = await people.read(user);
   if (!person || (!person.billing && !bought)) return;
   const hand =
     !person.billing || person.plan !== person.billing.wrote ? person.plan : person.billing.hand;
   const next = rank(hand) > rank(bought) ? hand : bought;
   if (person.billing && next === person.plan && next === person.billing.wrote) return;
-  await settings.people.write(user, next ?? null, hand ?? null);
+  await people.write(user, next ?? null, hand ?? null);
 }
 
 async function grant(
@@ -263,7 +265,7 @@ async function grant(
   ref?: string,
 ): Promise<void> {
   await sql.query(
-    `insert into credits (user_id, source, amount, kind, ref) values ($1, $2, $3, $4, $5)
+    `insert into maxelle.credits (user_id, source, amount, kind, ref) values ($1, $2, $3, $4, $5)
      on conflict (source) do nothing`,
     [user, source, amount, kind, ref ?? null],
   );
@@ -316,9 +318,9 @@ async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): 
   const charge = intent.latest_charge;
   if (typeof charge !== 'object' || !charge?.amount_refunded || !charge.amount) return;
   await sql.query(
-    `insert into credits (user_id, source, amount, kind, ref)
+    `insert into maxelle.credits (user_id, source, amount, kind, ref)
      select user_id, 'refund:' || $1::text, -round(amount::numeric * $2 / $3)::bigint, 'refund', $1::text
-     from credits where ref = $1::text and amount > 0
+     from maxelle.credits where ref = $1::text and amount > 0
      on conflict (source) do update set amount = least(credits.amount, excluded.amount)`,
     [payment, charge.amount_refunded, charge.amount],
   );
@@ -336,7 +338,8 @@ async function apply(
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object;
-      if (session.mode === 'subscription') return syncPlan(settings, stripe, customer, user);
+      if (session.mode === 'subscription')
+        return syncPlan(settings.people(sql), stripe, customer, user);
       const payment = idOf(session.payment_intent);
       if (session.payment_status === 'paid' && payment) await settle(stripe, sql, user, payment);
       return;
@@ -344,7 +347,7 @@ async function apply(
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
-      return syncPlan(settings, stripe, customer, user);
+      return syncPlan(settings.people(sql), stripe, customer, user);
     case 'invoice.paid': {
       const invoice = await stripe.invoices.retrieve(event.data.object.id!);
       if (!invoice.parent?.subscription_details) return;
@@ -352,7 +355,7 @@ async function apply(
       const payment = idOf(data.find(({ status }) => status === 'paid')?.payment.payment_intent);
       if (payment) await settle(stripe, sql, user, payment);
       else await monthly(stripe, sql, user, invoice);
-      return syncPlan(settings, stripe, customer, user);
+      return syncPlan(settings.people(sql), stripe, customer, user);
     }
     case 'charge.refunded': {
       const payment = idOf(event.data.object.payment_intent);
@@ -387,21 +390,24 @@ export async function webhook(
     return answer(200, { ignored: true });
   try {
     return await database(async (sql) => {
-      const { rows } = await sql.query('select user_id from customers where stripe_id = $1', [
-        customer,
-      ]);
+      const { rows } = await sql.query(
+        'select user_id from maxelle.customers where stripe_id = $1',
+        [customer],
+      );
       const user = rows[0] ? String(rows[0].user_id) : undefined;
       // Not recorded, so it can be sent again once the person is listed.
       if (!user || (!event.livemode && !settings.testers.has(user)))
         return answer(200, { ignored: true });
       await inTransaction(sql, async () => {
         const fresh = await sql.query(
-          'insert into billing_events (id) values ($1) on conflict (id) do nothing returning id',
+          'insert into maxelle.billing_events (id) values ($1) on conflict (id) do nothing returning id',
           [event.id],
         );
         if (!fresh.rows.length) return;
         // Events of one person take turns, so an older reading is never written last.
-        await sql.query('select 1 from customers where stripe_id = $1 for update', [customer]);
+        await sql.query('select 1 from maxelle.customers where stripe_id = $1 for update', [
+          customer,
+        ]);
         await apply(settings, stripe, sql, user, customer, event);
       });
       return answer(200, { received: true });

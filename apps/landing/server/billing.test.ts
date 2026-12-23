@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import Stripe from 'stripe';
 import { dollar, type PaidPlan } from '../../../packages/sync/plan.js';
-import { removeAccount, schema, type Sql } from '../../../packages/sync/service.js';
+import { removeAccount, type Sql } from '../../../packages/sync/service.js';
 import { billingState, billingStep, webhook, type Settings } from './billing.js';
 import type { Person } from './plan.js';
+import { schema } from '../../../packages/sync/testing.js';
 
 const secret = 'whsec_test';
 const signer = new Stripe('sk_test_fake').webhooks;
@@ -18,7 +19,7 @@ const prices: Record<string, { lookup_key: string; unit_amount: number }> = {
 const priceOf = (id: string) => ({ id, metadata: {}, ...prices[id]! });
 const periodEnd = 1_800_000_000;
 
-/** Stripe and Clerk as one stand-in, holding what the real ones would hold now. */
+/** Stripe and the accounts as one stand-in, holding what the real ones would hold now. */
 async function world({ live = false } = {}) {
   const db = new PGlite();
   await db.exec(schema);
@@ -38,7 +39,7 @@ async function world({ live = false } = {}) {
   const expired: string[] = [];
   const people = new Map<string, Person>();
   const writes: unknown[] = [];
-  let clerkDown = false;
+  let peopleDown = false;
 
   const stripe = {
     webhooks: signer,
@@ -119,10 +120,10 @@ async function world({ live = false } = {}) {
     testers: new Set(['ann']),
     automaticTax: false,
     webhookSecret: secret,
-    people: {
+    people: () => ({
       read: (user) => Promise.resolve(structuredClone(people.get(user) ?? {})),
       write: (user, plan, hand) => {
-        if (clerkDown) return Promise.reject(new Error('Clerk answered 500'));
+        if (peopleDown) return Promise.reject(new Error('The database is down'));
         writes.push([user, plan, hand]);
         people.set(user, {
           ...(plan ? { plan } : {}),
@@ -130,7 +131,7 @@ async function world({ live = false } = {}) {
         });
         return Promise.resolve();
       },
-    },
+    }),
   };
 
   let count = 0;
@@ -158,7 +159,9 @@ async function world({ live = false } = {}) {
   /** A person who has been to Checkout once. */
   const customerOf = async (user: string) => {
     await step(user, { step: 'credits' });
-    const { rows } = await sql.query('select stripe_id from customers where user_id = $1', [user]);
+    const { rows } = await sql.query('select stripe_id from maxelle.customers where user_id = $1', [
+      user,
+    ]);
     return String(rows[0]!.stripe_id);
   };
   const subscribe = (customer: string, plan: PaidPlan, status = 'active', extra = {}) => {
@@ -215,13 +218,14 @@ async function world({ live = false } = {}) {
   const balance = async (user = 'ann') =>
     Number(
       (
-        await sql.query('select coalesce(sum(amount), 0) as n from credits where user_id = $1', [
-          user,
-        ])
+        await sql.query(
+          'select coalesce(sum(amount), 0) as n from maxelle.credits where user_id = $1',
+          [user],
+        )
       ).rows[0]!.n,
     ) / dollar;
   const recorded = async () =>
-    (await sql.query('select id from billing_events')).rows.map((row) => String(row.id));
+    (await sql.query('select id from maxelle.billing_events')).rows.map((row) => String(row.id));
 
   return {
     sql,
@@ -242,7 +246,7 @@ async function world({ live = false } = {}) {
     bill,
     balance,
     recorded,
-    clerkFails: (down: boolean) => (clerkDown = down),
+    clerkFails: (down: boolean) => (peopleDown = down),
   };
 }
 

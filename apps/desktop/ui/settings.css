@@ -342,6 +342,20 @@
 .set-problem {
   color: var(--jx-danger, #ffb4a8);
 }
+.cloud-providers,
+.cloud-email {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cloud-email {
+  align-items: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid #2c2c2c;
+}
+.cloud-email .jx-field {
+  flex: 1 1 220px;
+}
 .set-link {
   color: #fff;
   text-decoration: underline;

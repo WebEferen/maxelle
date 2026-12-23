@@ -253,10 +253,20 @@ export interface CloudAccount {
   keys: boolean;
   plan: Plan;
   billing?: Billing;
+  /** Set while the code from an email is awaited. */
+  mail?: { email: string; resendAt: number };
   /** This computer, as synced automations know it. */
   device?: Device;
 }
-export type CloudStep = 'sign-in' | 'cancel' | 'leave' | 'erase' | 'keys-on' | 'keys-off';
+export type CloudStep =
+  | 'google'
+  | 'github'
+  | 'cancel'
+  | 'leave'
+  | 'erase'
+  | 'delete'
+  | 'keys-on'
+  | 'keys-off';
 export type BillingStep = 'checkout' | 'credits' | 'portal';
 function billingPart(value: unknown): { billing?: Billing } {
   const billing = billingOf(value);
@@ -264,7 +274,7 @@ function billingPart(value: unknown): { billing?: Billing } {
 }
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
-  const { state, label, error, keys, device } = value;
+  const { state, label, error, keys, device, mail } = value;
   if (state !== 'off' && state !== 'signing-in' && state !== 'code' && state !== 'on')
     return unexpected('account');
   return {
@@ -274,13 +284,24 @@ function cloudAccount(value: unknown): CloudAccount {
     keys: keys !== false,
     plan: planOf(value.plan),
     ...billingPart(value.billing),
+    ...(record(mail)
+      ? { mail: { email: String(mail.email), resendAt: Number(mail.resendAt) || 0 } }
+      : {}),
     ...(record(device) ? { device: { id: String(device.id), name: String(device.name) } } : {}),
   };
 }
 export const cloudStatus = async (): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('GET', '/v1/account'));
 export const cloudStep = async (step: CloudStep): Promise<CloudAccount> =>
-  cloudAccount(await integrationRequest('POST', '/v1/account/' + step));
+  cloudAccount(
+    step === 'google' || step === 'github'
+      ? await integrationRequest('POST', '/v1/account/sign-in', { provider: step })
+      : await integrationRequest('POST', '/v1/account/' + step),
+  );
+export const cloudEmail = async (email: string): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/email', { email }));
+export const cloudOtp = async (code: string): Promise<CloudAccount> =>
+  cloudAccount(await integrationRequest('POST', '/v1/account/otp', { code }));
 /** Opens a page of Stripe in the system browser. */
 export const cloudBilling = async (step: BillingStep, plan?: PaidPlan): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/' + step, plan ? { plan } : {}));

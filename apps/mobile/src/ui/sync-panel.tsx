@@ -8,6 +8,7 @@ import { Icon } from './icon';
 import { Scanner } from './scanner';
 import { fromPress, type Origin } from './origin';
 import { Sheet, useSheet } from './sheet';
+import { SignIn } from './sign-in';
 import { T } from './text';
 import { colors, fonts } from './theme';
 import { useNow } from './use-now';
@@ -79,9 +80,11 @@ export function SyncPanel() {
   const now = useNow();
   const [shown, setShown] = useState('');
   const [erasing, setErasing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [origin, setOrigin] = useState<Origin>();
   const code = useSheet(() => setShown(''));
   const erase = useSheet(() => setErasing(false));
+  const remove = useSheet(() => setDeleting(false));
   const { error, setError, run } = useRun();
 
   if (!services.syncAvailable)
@@ -103,7 +106,7 @@ export function SyncPanel() {
           title="Use Maxelle on more than one device"
           hint="Optional. Conversations, tasks, calendar, agents, automations, profile and what Maxelle knows are encrypted before they leave a device."
         />
-        <Button label="Sign in" onPress={() => void run(() => services.cloud.act('sign-in'))} />
+        <SignIn run={run} onProvider={(provider) => void run(() => services.cloud.act(provider))} />
         {problem}
       </>
     );
@@ -203,6 +206,18 @@ export function SyncPanel() {
           })
         }
       />
+      <Line />
+      <Action
+        icon="close"
+        title="Delete account"
+        hint="Your account and the synced copy, on all your devices."
+        onPress={(event) =>
+          fromPress(event, (from) => {
+            setOrigin(from);
+            setDeleting(true);
+          })
+        }
+      />
       {shown ? (
         <Sheet ref={code.ref} origin={origin} onClose={() => setShown('')}>
           <T kind="heading" accessibilityRole="header">
@@ -236,6 +251,26 @@ export function SyncPanel() {
             }}
           />
           <Button label="Keep it" kind="secondary" onPress={erase.close} />
+        </Sheet>
+      ) : null}
+      {deleting ? (
+        <Sheet ref={remove.ref} origin={origin} onClose={() => setDeleting(false)}>
+          <T kind="heading" accessibilityRole="header">
+            Delete your account?
+          </T>
+          <T kind="note">
+            Your account and the encrypted copy are deleted from our servers and you are signed out
+            on every device. What is on each device stays there. This cannot be undone.
+          </T>
+          <Button
+            label="Delete my account"
+            style={styles.last}
+            onPress={() => {
+              setDeleting(false);
+              void run(() => services.cloud.act('delete'));
+            }}
+          />
+          <Button label="Keep it" kind="secondary" onPress={remove.close} />
         </Sheet>
       ) : null}
     </>

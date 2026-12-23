@@ -7,7 +7,22 @@ import {
   type Device,
   type Workspace,
 } from '../core/index.js';
-import { cloud } from '../sync/cloud.js';
+import {
+  authorizeUrl,
+  codeOf,
+  emailOf,
+  exchangeCode,
+  providers,
+  renew,
+  resendMs,
+  sendCode,
+  signOut,
+  SignInError,
+  verifyCode,
+  type Send,
+  type Tokens,
+} from '../sync/auth.js';
+import { cloud, emailSignIn } from '../sync/cloud.js';
 import {
   freshState,
   synchronize,
@@ -29,6 +44,7 @@ import type { AccountParts, PersonalAccount } from '../integrations/server.js';
 export interface AccountOptions extends AccountParts {
   openPage?: (url: URL) => void;
   request?: typeof fetch;
+  emailSignIn?: boolean;
 }
 /** `code` means another device already synced and this one needs its code. */
 export interface AccountState {
@@ -39,6 +55,8 @@ export interface AccountState {
   keys: boolean;
   plan: Plan;
   billing?: Billing;
+  /** Set while the code from an email is awaited. */
+  mail?: { email: string; resendAt: number };
   /** Tells which computer runs a synced automation. Stays the same after signing out. */
   device?: Device;
 }
@@ -48,6 +66,8 @@ interface Session {
   access: string;
   refresh: string;
   expires: number;
+  /** Missing on a session from before the move, which Clerk still renews. */
+  provider?: 'supabase';
 }
 
 const attemptMs = 10 * 60_000;
@@ -87,6 +107,12 @@ function heldKeys(value: unknown): ApiKeys | undefined {
   };
 }
 
+/** A refusal of the sign-in service is not a refusal of the local runtime. */
+function asApiError(reason: unknown): never {
+  if (!(reason instanceof SignInError)) throw reason;
+  throw new ApiError(reason.status === 401 ? 400 : reason.status, reason.message);
+}
+
 /** The token came straight from the issuer over TLS, so its signature adds nothing here. */
 function claims(token: unknown): JsonObject {
   if (typeof token !== 'string') return {};
@@ -109,6 +135,7 @@ export function createAccount({
   hooks,
   openPage = openInBrowser,
   request = fetch,
+  emailSignIn: offersEmail = emailSignIn,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & {
   status(): AccountState;
   /** The cloud computer of this account on the service. */
@@ -117,6 +144,7 @@ export function createAccount({
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
   let renewal: Promise<Session> | undefined;
+  let mail: { email: string; resendAt: number } | undefined;
   let running = false;
   /** The window stops asking once it hears anything other than `signing-in`. */
   let finishing = false;
@@ -136,12 +164,14 @@ export function createAccount({
     drop('code', 'state', 'alerts');
   };
 
-  async function token(body: Record<string, string>): Promise<JsonObject> {
+  const send: Send = (url, init, ms) => request(url, { ...init, signal: AbortSignal.timeout(ms) });
+
+  async function clerkToken(body: Record<string, string>): Promise<JsonObject> {
     let response: Response;
     try {
-      response = await request(cloud.issuer + '/oauth/token', {
+      response = await request(cloud.clerk.issuer + '/oauth/token', {
         method: 'POST',
-        body: new URLSearchParams({ client_id: cloud.desktopClient, ...body }),
+        body: new URLSearchParams({ client_id: cloud.clerk.desktopClient, ...body }),
         redirect: 'error',
         signal: AbortSignal.timeout(20_000),
       });
@@ -155,13 +185,26 @@ export function createAccount({
     return answer;
   }
 
-  function keepSession(answer: JsonObject, before?: Session): Session {
+  function keepTokens(tokens: Tokens, before?: Session): Session {
+    const session: Session = {
+      user: tokens.user || (before?.user ?? ''),
+      label: tokens.email || (before?.label ?? ''),
+      access: tokens.access,
+      refresh: tokens.refresh,
+      expires: Date.now() + tokens.lasts * 1000,
+      provider: 'supabase',
+    };
+    write('session', session);
+    return session;
+  }
+
+  function keepClerkSession(answer: JsonObject, before: Session): Session {
     const person = claims(answer.id_token);
     const session: Session = {
-      user: String(person.sub ?? before?.user ?? ''),
-      label: String(person.email ?? before?.label ?? '').slice(0, 200),
+      user: String(person.sub ?? before.user),
+      label: String(person.email ?? before.label).slice(0, 200),
       access: String(answer.access_token),
-      refresh: String(answer.refresh_token ?? before?.refresh ?? ''),
+      refresh: String(answer.refresh_token ?? before.refresh),
       expires: Date.now() + (Number(answer.expires_in) || 3600) * 1000,
     };
     write('session', session);
@@ -173,14 +216,28 @@ export function createAccount({
     const saved = read<Session>('session');
     if (!saved) throw new ApiError(401, 'Sign in to sync.');
     if (saved.expires - early > Date.now()) return saved;
-    renewal ??= token({ grant_type: 'refresh_token', refresh_token: saved.refresh })
-      .then((answer) => {
-        if (read<Session>('session')?.refresh !== saved.refresh)
-          throw new ApiError(401, 'Sign in to sync.');
-        return keepSession(answer, saved);
+    const mine = () => read<Session>('session')?.refresh === saved.refresh;
+    const next = async (): Promise<() => Session> => {
+      if (!saved.provider) {
+        const answer = await clerkToken({
+          grant_type: 'refresh_token',
+          refresh_token: saved.refresh,
+        });
+        return () => keepClerkSession(answer, saved);
+      }
+      const tokens = await renew(send, saved.refresh).catch((reason: unknown) => {
+        const over = reason instanceof SignInError && reason.status === 401;
+        throw over ? new ApiError(401, reason.message) : new ApiError(503, offline);
+      });
+      return () => keepTokens(tokens, saved);
+    };
+    renewal ??= next()
+      .then((keep) => {
+        if (!mine()) throw new ApiError(401, 'Sign in to sync.');
+        return keep();
       })
       .catch((reason: unknown) => {
-        if (reason instanceof ApiError && reason.status === 401) {
+        if (reason instanceof ApiError && reason.status === 401 && mine()) {
           drop('session');
           error = reason.message;
         }
@@ -193,7 +250,7 @@ export function createAccount({
   }
 
   async function call(method: string, path: string, body?: unknown, ms = 40_000): Promise<unknown> {
-    const { access } = await session();
+    const { access, provider } = await session();
     let response: Response;
     let answer: unknown;
     try {
@@ -218,10 +275,15 @@ export function createAccount({
       error = 'The synced copy was deleted. Everything on this device is still here.';
       throw new ApiError(410, error);
     }
+    // The old sign-in was turned off, so only a new one helps.
+    if (response.status === 401 && !provider) {
+      drop('session');
+      error = 'Sign in again to keep syncing.';
+    }
     const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : offline;
     throw new ApiError(response.status, said.slice(0, 200));
   }
-  const send = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
+  const push = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
   function device(): Device | undefined {
     if (!durable) return undefined;
@@ -251,6 +313,7 @@ export function createAccount({
       keys: read('keys') !== false,
       plan: planOf(read('plan')),
       ...billing(),
+      ...(mail && !saved ? { mail } : {}),
       ...(here ? { device: here } : {}),
     };
   }
@@ -268,13 +331,39 @@ export function createAccount({
     return planOf(read('plan'));
   }
 
-  /** Without a copy on the service this is the first device, so it makes the code. */
-  async function settle(): Promise<void> {
-    const { exists } = (await call('GET', '/api/account')) as { exists: boolean };
-    if (!exists) {
-      forgetCopy();
-      write('code', await createCode());
+  /**
+   * Whose copy this device holds is told by the id of the account, which stays the same when the
+   * way of signing in changes.
+   */
+  async function welcome(tokens: Tokens): Promise<void> {
+    try {
+      const next = keepTokens(tokens);
+      const answer = (await call('GET', '/api/account')) as { exists: boolean; id?: string };
+      const owner = answer.id ?? next.user;
+      // A code and a history of another person must not touch this one's copy.
+      if (read<string>('owner') !== owner) forgetCopy();
+      write('owner', owner);
+      // Without a copy on the service this is the first device, so it makes the code.
+      if (!read('code') && !answer.exists) {
+        forgetCopy();
+        write('code', await createCode());
+      }
+      mail = undefined;
+      error = '';
+    } catch (reason) {
+      drop('session');
+      error = 'Signing in did not work. Try again.';
+      throw reason instanceof ApiError ? new ApiError(reason.status, error) : reason;
     }
+  }
+
+  function needStore(): void {
+    if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
+  }
+
+  function needEmail(): void {
+    if (!offersEmail) throw new ApiError(404, 'Unknown local endpoint.');
+    needStore();
   }
 
   /** Tells the service when to wake the phone. What the reminder says is sealed. */
@@ -360,27 +449,51 @@ export function createAccount({
   }
 
   const steps: Record<string, (body: JsonObject) => unknown> = {
-    'sign-in'() {
-      if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
+    'sign-in'(body) {
+      needStore();
+      const provider = providers.find((name) => name === body.provider);
+      if (!provider) throw new ApiError(400, 'Choose Google or GitHub.');
       const verifier = randomBytes(48).toString('base64url');
       const state = randomBytes(24).toString('base64url');
-      const url = new URL(cloud.issuer + '/oauth/authorize');
-      url.search = new URLSearchParams({
-        response_type: 'code',
-        client_id: cloud.desktopClient,
-        redirect_uri: callback(),
-        scope: 'openid profile email offline_access',
-        state,
-        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-        code_challenge_method: 'S256',
-      }).toString();
-      openPage(url);
+      const challenge = createHash('sha256').update(verifier).digest('base64url');
+      openPage(new URL(authorizeUrl(provider, callback() + '?state=' + state, challenge)));
       attempt = { state, verifier, ends: Date.now() + attemptMs };
+      mail = undefined;
       error = '';
       return status();
     },
+    async email(body) {
+      needEmail();
+      try {
+        const email = emailOf(body.email);
+        const wait = mail?.email === email ? mail.resendAt - Date.now() : 0;
+        if (wait > 0)
+          throw new ApiError(429, `Wait ${Math.ceil(wait / 1000)} seconds before a new code.`);
+        await sendCode(send, email);
+        attempt = undefined;
+        mail = { email, resendAt: Date.now() + resendMs };
+        error = '';
+        return status();
+      } catch (reason) {
+        return asApiError(reason);
+      }
+    },
+    async otp(body) {
+      needEmail();
+      const sent = mail;
+      if (!sent) throw new ApiError(400, 'Ask for a new code.');
+      try {
+        const tokens = await verifyCode(send, sent.email, codeOf(body.code));
+        if (mail !== sent) throw new ApiError(409, 'Signing in was cancelled.');
+        await welcome(tokens);
+        return status();
+      } catch (reason) {
+        return asApiError(reason);
+      }
+    },
     cancel() {
       attempt = undefined;
+      mail = undefined;
       return status();
     },
     /** For the person to write down. Asked for by a click, never sent anywhere. */
@@ -391,7 +504,7 @@ export function createAccount({
         throw new ApiError(400, 'This is not a sync code. Check it for a typing mistake.');
       });
       try {
-        await send({ proof: keys.proof, cursor: 0, push: [] });
+        await push({ proof: keys.proof, cursor: 0, push: [] });
       } catch (reason) {
         if (reason instanceof ApiError && reason.status === 409)
           throw new ApiError(400, 'This code belongs to a different account.');
@@ -414,7 +527,7 @@ export function createAccount({
         const held = read('keys') === false ? undefined : heldKeys(body.apiKeys);
         const here = device();
         const claim = (next: Workspace) => (here ? claimAutomations(next, here) : next);
-        let result = await synchronize(claim(workspace), before, keys, send, held);
+        let result = await synchronize(claim(workspace), before, keys, push, held);
         const claimed = claim(result.workspace);
         // One made on the phone just arrived, and the other devices should know who runs it.
         if (claimed !== result.workspace)
@@ -422,7 +535,7 @@ export function createAccount({
             claimed,
             result.state,
             keys,
-            send,
+            push,
             held && { names: held.names, values: result.vault },
           );
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
@@ -501,25 +614,40 @@ export function createAccount({
     async leave() {
       const saved = read<Session>('session');
       attempt = undefined;
+      mail = undefined;
       error = '';
       forgetCopy();
       planChecked = 0;
       boxed = '';
       payingUntil = 0;
       drop('session', 'owner', 'plan', 'billing', 'hooks');
-      if (saved)
-        await request(cloud.issuer + '/oauth/token/revoke', {
-          method: 'POST',
-          body: new URLSearchParams({ client_id: cloud.desktopClient, token: saved.refresh }),
-          signal: AbortSignal.timeout(5000),
-        }).catch(() => {});
+      if (saved) await revoke(saved).catch(() => {});
       return status();
     },
     async erase() {
       await call('DELETE', '/api/account');
       return steps.leave!({});
     },
+    async delete() {
+      await call('DELETE', '/api/account?everything=1');
+      return steps.leave!({});
+    },
   };
+
+  /** Ends the session of this device only. The others stay signed in. */
+  async function revoke(saved: Session): Promise<void> {
+    if (!saved.provider) {
+      await request(cloud.clerk.issuer + '/oauth/token/revoke', {
+        method: 'POST',
+        body: new URLSearchParams({ client_id: cloud.clerk.desktopClient, token: saved.refresh }),
+        signal: AbortSignal.timeout(5000),
+      });
+      return;
+    }
+    const access =
+      saved.expires > Date.now() ? saved.access : (await renew(send, saved.refresh)).access;
+    await signOut(send, access);
+  }
 
   return {
     status,
@@ -543,27 +671,18 @@ export function createAccount({
         throw new ApiError(400, 'This sign-in is no longer waiting. Start again in Maxelle.');
       const code = query.get('code');
       if (!code) {
-        error = 'Signing in was cancelled.';
+        error =
+          query.get('error') === 'access_denied'
+            ? 'Signing in was cancelled.'
+            : 'Signing in did not work. Try again.';
         throw new ApiError(400, error);
       }
       finishing = true;
       try {
-        const next = keepSession(
-          await token({
-            grant_type: 'authorization_code',
-            code,
-            redirect_uri: callback(),
-            code_verifier: mine.verifier,
-          }),
-        );
-        // A code and a history of another person must not touch this one's copy.
-        if (read<string>('owner') !== next.user) forgetCopy();
-        write('owner', next.user);
-        if (!read('code')) await settle();
+        await welcome(await exchangeCode(send, code, mine.verifier));
       } catch (reason) {
-        drop('session');
         error = 'Signing in did not work. Try again.';
-        throw reason instanceof ApiError ? new ApiError(reason.status, error) : reason;
+        throw reason instanceof SignInError ? new ApiError(400, error) : reason;
       } finally {
         finishing = false;
       }
