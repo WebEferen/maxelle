@@ -11,6 +11,7 @@ import {
   type Page,
   type Scene,
   type TextItem,
+  units,
 } from '@maxelle/core';
 import { escapeText } from '@maxelle/design-system';
 
@@ -163,6 +164,12 @@ export function propertiesView(scene: Scene, page: Page, items: readonly Item[])
         act('forward', 'Bring forward', drawn('M12 19V6M7 11l5-5 5 5')) +
         act('backward', 'Send backward', drawn('M12 5v13M7 13l5 5 5-5')) +
         act('back', 'Send to back', drawn('M4 4h12v12H4zM20 8v12H8')) +
+        (units(items).length > 1
+          ? act('group', 'Group', drawn('M4 4h7v7H4zM13 13h7v7h-7zM4 15v5h5M20 9V4h-5'))
+          : '') +
+        (items.some((item) => item.groups?.length)
+          ? act('ungroup', 'Ungroup', drawn('M3 3h8v8H3zM13 13h8v8h-8z'))
+          : '') +
         act('duplicate', 'Duplicate', drawn('M5 5h14v14H5zM12 9v6M9 12h6')) +
         act('delete', 'Delete', drawn('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13')),
       'Arrange',
@@ -197,12 +204,27 @@ export function wordsView(scene: Scene, item: TextItem, [a, b]: [number, number]
   );
 }
 
-/** The topmost item comes first, as it lies on the page. */
-export const layersView = (page: Page, selected: ReadonlySet<string>, active: string): string =>
-  page.items
-    .toReversed()
-    .map(
-      (item) =>
-        `<li role="option" data-layer="${item.id}" aria-selected="${selected.has(item.id)}" tabindex="${item.id === active ? 0 : -1}"><span>${escapeText(itemLabel(item))}</span><small>${item.type === 'shape' ? item.shape : item.type}</small></li>`,
-    )
-    .join('');
+/** The topmost item comes first, as it lies on the page. A group heads its parts. */
+export function layersView(page: Page, selected: ReadonlySet<string>, active: string): string {
+  const rows: string[] = [];
+  const row = (key: string, on: boolean, depth: number, name: string, kind: string) =>
+    rows.push(
+      `<li role="option" data-layer="${key}" aria-selected="${on}" tabindex="${key === active ? 0 : -1}"${depth ? ` style="padding-left:${8 + depth * 14}px"` : ''}><span>${escapeText(name)}</span><small>${kind}</small></li>`,
+    );
+  const walk = (items: readonly Item[], depth: number) => {
+    for (const unit of units(items, depth).toReversed()) {
+      const group = unit[0]!.groups?.[depth];
+      if (group === undefined) {
+        const item = unit[0]!;
+        const kind = item.type === 'shape' ? item.shape : item.type;
+        row(item.id, selected.has(item.id), depth, itemLabel(item), kind);
+      } else {
+        const on = unit.every((item) => selected.has(item.id));
+        row(group, on, depth, `Group of ${unit.length}`, 'group');
+        walk(unit, depth + 1);
+      }
+    }
+  };
+  walk(page.items, 0);
+  return rows.join('');
+}

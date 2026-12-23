@@ -1,4 +1,5 @@
 /** The data of presentations and canvases, and the pure operations on it. */
+import { gather, mostGroupDepth, tidyGroups, units } from './scene-groups.js';
 import { decodeRuns, type Run } from './scene-runs.js';
 
 export type SceneKind = 'slides' | 'canvas';
@@ -28,6 +29,8 @@ interface Placed {
   /** Degrees, clockwise, around the middle. */
   rotation: number;
   opacity?: number;
+  /** The groups it is in, the outermost first. See scene-groups.ts. */
+  groups?: string[];
 }
 export interface TextItem extends Placed {
   type: 'text';
@@ -229,6 +232,10 @@ export function decodeItem(value: unknown, id?: string): Item | undefined {
   if (name) placed.name = name;
   const opacity = number(from.opacity, 1, 0, 1);
   if (opacity < 1) placed.opacity = opacity;
+  const groups = Array.isArray(from.groups)
+    ? [...new Set(from.groups.filter(isSceneId))].slice(0, mostGroupDepth)
+    : [];
+  if (groups.length) placed.groups = groups;
   if (from.type === 'text') {
     if (typeof from.text !== 'string') return undefined;
     const words = text(from.text, sceneLimits.text);
@@ -318,7 +325,7 @@ export function decodeScene(value: unknown): Scene {
             y: number(page.y, 0, -sceneLimits.far, sceneLimits.far),
           }
         : {}),
-      items,
+      items: tidyGroups(gather(items)),
     });
   }
   if (!pages.length) pages.push(blankPage(kind, 'p1'));
@@ -344,8 +351,13 @@ export const sceneWords = (scene: Scene): string =>
     )
     .join('\n\n');
 
-export function idMaker(scene: Scene): (prefix: 'i' | 'p') => string {
-  const used = new Set(scene.pages.flatMap((page) => [page.id, ...page.items.map(({ id }) => id)]));
+export function idMaker(scene: Scene): (prefix: 'i' | 'p' | 'g') => string {
+  const used = new Set(
+    scene.pages.flatMap((page) => [
+      page.id,
+      ...page.items.flatMap(({ id, groups }) => [id, ...(groups ?? [])]),
+    ]),
+  );
   let next = 0;
   return (prefix) => {
     while (used.has(prefix + ++next));
@@ -354,7 +366,7 @@ export function idMaker(scene: Scene): (prefix: 'i' | 'p') => string {
   };
 }
 
-const onPage = (scene: Scene, pageId: string, change: (page: Page) => Page): Scene => {
+export const onPage = (scene: Scene, pageId: string, change: (page: Page) => Page): Scene => {
   let same = true;
   const pages = scene.pages.map((page) => {
     if (page.id !== pageId) return page;
@@ -398,34 +410,46 @@ export function changeItems(
 export function removeItems(scene: Scene, pageId: string, ids: ReadonlySet<string>): Scene {
   return onPage(scene, pageId, (page) => {
     const items = page.items.filter(({ id }) => !ids.has(id));
-    return items.length === page.items.length ? page : { ...page, items };
+    return items.length === page.items.length ? page : { ...page, items: tidyGroups(items) };
   });
 }
 export type Order = 'front' | 'back' | 'forward' | 'backward';
-/** The last item is drawn on top. */
+/** The last item is drawn on top. A group moves as one, inside the groups of `path`. */
 export function reorderItems(
   scene: Scene,
   pageId: string,
   ids: ReadonlySet<string>,
   to: Order,
+  path: readonly string[] = [],
 ): Scene {
   return onPage(scene, pageId, (page) => {
-    const items = [...page.items];
+    const depth = path.length;
+    const within = (item: Item) => path.every((id, i) => item.groups?.[i] === id);
+    const inner = page.items.filter(within);
+    const parts = units(inner, depth);
+    const picked = (unit: Item[]) => unit.some((item) => ids.has(item.id));
     if (to === 'front' || to === 'back') {
-      const picked = items.filter(({ id }) => ids.has(id));
-      const rest = items.filter(({ id }) => !ids.has(id));
-      return { ...page, items: to === 'front' ? [...rest, ...picked] : [...picked, ...rest] };
-    }
-    const step = to === 'forward' ? 1 : -1;
-    for (let n = 0; n < items.length; n++) {
-      const index = step === 1 ? items.length - 1 - n : n;
-      const [item, other] = [items[index]!, items[index + step]];
-      if (ids.has(item.id) && other && !ids.has(other.id)) {
-        items[index] = other;
-        items[index + step] = item;
+      const moved = parts.filter(picked);
+      const rest = parts.filter((unit) => !picked(unit));
+      parts.splice(
+        0,
+        parts.length,
+        ...(to === 'front' ? [...rest, ...moved] : [...moved, ...rest]),
+      );
+    } else {
+      const step = to === 'forward' ? 1 : -1;
+      for (let n = 0; n < parts.length; n++) {
+        const index = step === 1 ? parts.length - 1 - n : n;
+        const [unit, other] = [parts[index]!, parts[index + step]];
+        if (picked(unit) && other && !picked(other)) {
+          parts[index] = other;
+          parts[index + step] = unit;
+        }
       }
     }
-    return { ...page, items };
+    const ordered = parts.flat();
+    let next = 0;
+    return { ...page, items: page.items.map((item) => (within(item) ? ordered[next++]! : item)) };
   });
 }
 export function changePage(
@@ -564,12 +588,26 @@ export const alignments = [
   'space-down',
 ] as const;
 export type Alignment = (typeof alignments)[number];
-/** New places for the items. One item alone aligns to the page. */
-export function align(items: readonly Item[], how: Alignment, page: Box): Map<string, ItemPatch> {
+/**
+ * New places for the items. One alone aligns to the page. A group counts as one, seen from inside
+ * the groups of `path`.
+ */
+export function align(
+  items: readonly Item[],
+  how: Alignment,
+  page: Box,
+  path: readonly string[] = [],
+): Map<string, ItemPatch> {
   const moves = new Map<string, ItemPatch>();
   if (!items.length) return moves;
-  const boxes = items.map((item) => ({ item, box: bounds(item) }));
-  const whole = items.length === 1 ? page : around(boxes.map(({ box }) => box));
+  const boxes = units(items, path.length).map((unit) => ({
+    unit,
+    box: around(unit.map(bounds)),
+  }));
+  const whole = boxes.length === 1 ? page : around(boxes.map(({ box }) => box));
+  const move = (unit: Item[], at: 'x' | 'y', by: number) => {
+    for (const item of unit) moves.set(item.id, { [at]: item[at] + by });
+  };
   if (how === 'space-across' || how === 'space-down') {
     const [at, size] =
       how === 'space-across' ? (['x', 'width'] as const) : (['y', 'height'] as const);
@@ -578,8 +616,8 @@ export function align(items: readonly Item[], how: Alignment, page: Box): Map<st
     const gap =
       (whole[size] - boxes.reduce((sum, { box }) => sum + box[size], 0)) / (boxes.length - 1);
     let next = whole[at];
-    for (const { item, box } of boxes) {
-      moves.set(item.id, { [at]: item[at] + next - box[at] });
+    for (const { unit, box } of boxes) {
+      move(unit, at, next - box[at]);
       next += box[size] + gap;
     }
     return moves;
@@ -587,9 +625,7 @@ export function align(items: readonly Item[], how: Alignment, page: Box): Map<st
   const across = how === 'left' || how === 'center' || how === 'right';
   const [at, size] = across ? (['x', 'width'] as const) : (['y', 'height'] as const);
   const share = how === 'left' || how === 'top' ? 0 : how === 'right' || how === 'bottom' ? 1 : 0.5;
-  for (const { item, box } of boxes)
-    moves.set(item.id, {
-      [at]: item[at] + whole[at] + (whole[size] - box[size]) * share - box[at],
-    });
+  for (const { unit, box } of boxes)
+    move(unit, at, whole[at] + (whole[size] - box[size]) * share - box[at]);
   return moves;
 }

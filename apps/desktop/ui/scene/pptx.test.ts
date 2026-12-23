@@ -215,3 +215,39 @@ test('styles and links of words go to pptx and come back', async () => {
     runs!.map((run) => ({ ...run, ...(run.size ? { size: Math.round(run.size) } : {}) }));
   assert.deepEqual(near(now!.runs), near(was!.runs));
 });
+
+test('groups go to pptx and come back', async () => {
+  const rect = (x: number, groups?: string[]) => ({
+    op: 'add',
+    page: 1,
+    item: {
+      type: 'shape',
+      shape: 'rect',
+      x,
+      y: 100,
+      width: 100,
+      height: 80,
+      ...(groups ? { groups } : {}),
+    },
+  });
+  const { scene } = applySceneOps(blankScene('slides'), [
+    rect(100, ['a', 'b']),
+    rect(250, ['a', 'b']),
+    rect(400, ['a']),
+    rect(600),
+  ]);
+  const data = pptxBytes(scene, new Map());
+  assert.equal(strFromU8(unzipSync(data)['ppt/slides/slide1.xml']!).split('<p:grpSp>').length, 3);
+  const { scene: back, leftOut } = await importPptx(data, async () => 'x');
+  assert.deepEqual(leftOut, []);
+  const items = back.pages[0]!.items;
+  assert.deepEqual(
+    items.map((i) => i.x),
+    [100, 250, 400, 600],
+  );
+  assert.deepEqual(
+    items.map((i) => i.groups?.length ?? 0),
+    [2, 2, 1, 0],
+  );
+  assert.equal(items[0]!.groups![1], items[1]!.groups![1]);
+});

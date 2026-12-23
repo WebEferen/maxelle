@@ -39,6 +39,7 @@ import {
   type LayoutContent,
   type LayoutName,
 } from './scene-layouts.js';
+import { groupItems, ungroupItems, units, wholeUnits } from './scene-groups.js';
 import { parseMarks, toMarks, withoutStyle } from './scene-runs.js';
 import { fitText, roughMeasure, type Measure } from './scene-text.js';
 
@@ -91,7 +92,7 @@ export function sceneInstruction(title: string, kind: SceneKind): string {
     '  {"op":"remove","id":"i4"}',
     ']',
     '~~~~',
-    `Operations: layout (replaces what is on a ${page}), add-page (optional "after": number, "id": your own name for it), remove-page, move-page ("page", "to"), page ("page", "set": name, notes, background), add ("page", "item"), change ("id", "set"), remove ("id"), order ("id", "to": front or back), align ("ids", "to": ${alignments.join(', ')}), arrange ("ids", "as": row, column or grid, "gap", "columns"), theme ("name": ${Object.keys(themes).join(', ')}).`,
+    `Operations: layout (replaces what is on a ${page}), add-page (optional "after": number, "id": your own name for it), remove-page, move-page ("page", "to"), page ("page", "set": name, notes, background), add ("page", "item"), change ("id", "set"), remove ("id"), order ("id", "to": front or back), group and ungroup ("ids"), align ("ids", "to": ${alignments.join(', ')}), arrange ("ids", "as": row, column or grid, "gap", "columns"), theme ("name": ${Object.keys(themes).join(', ')}).`,
     'Inside any text: **bold**, *italic*, [words](https://address) and [words]{accent size=40} for a colour and a size. A backslash keeps a sign as it is.',
     `Layouts: ${Object.keys(layouts).join(', ')}. Their fields: title, subtitle, text, bullets (list of strings), left, right. Use layouts whenever they fit: they align things and size the text so it fits.`,
     `An item is {"type":"text"|"shape"|"image","x","y","width","height",...}. Text: "text", "role" (${Object.keys(typeScale).join(', ')}), "align", "color", "fill", "bold", "bullets". Shape: "shape" (rect, ellipse, line, arrow), "fill", "stroke", "strokeWidth", "radius". Colors are ${colorTokens.join(', ')}, none or #rrggbb. Prefer the named colors, they follow the theme. Without x and y an item goes below what is there. An image can only be one that is already in the ${what}.`,
@@ -114,7 +115,8 @@ export function sceneText(scene: Scene, marker: string): string {
             : item.type === 'shape'
               ? `${item.shape} fill ${item.fill}`
               : `image ${item.file}`;
-        return `  ${item.id}: ${about} at ${r(item.x)},${r(item.y)} ${r(item.width)}x${r(item.height)}${item.rotation ? ` rotated ${r(item.rotation)}` : ''}`;
+        const grouped = item.groups ? ` in group ${item.groups.join(' ')}` : '';
+        return `  ${item.id}${grouped}: ${about} at ${r(item.x)},${r(item.y)} ${r(item.width)}x${r(item.height)}${item.rotation ? ` rotated ${r(item.rotation)}` : ''}`;
       }),
       ...(page.notes ? [`  notes: ${JSON.stringify(page.notes.slice(0, 2000))}`] : []),
     ];
@@ -155,6 +157,9 @@ export interface SceneEdited {
   /** Why an operation did nothing, for the person and the agent. */
   skipped: string[];
 }
+
+const hasGroup = (page: Page, id: unknown): boolean =>
+  page.items.some((item) => item.groups?.includes(String(id)));
 
 export function applySceneOps(
   before: Scene,
@@ -291,6 +296,10 @@ export function applySceneOps(
       else if (op.op === 'remove-page' && scene.pages.length > 1)
         scene = removePage(scene, page.id);
       else skip('not possible');
+    } else if (op.op === 'remove' && scene.pages.some((p) => hasGroup(p, op.id))) {
+      const page = scene.pages.find((p) => hasGroup(p, op.id))!;
+      const gone = page.items.filter((item) => item.groups?.includes(String(op.id)));
+      scene = removeItems(scene, page.id, new Set(gone.map(({ id }) => id)));
     } else if (op.op === 'change' || op.op === 'remove' || op.op === 'order') {
       const found = find(op.id);
       if (!found) {
@@ -329,17 +338,41 @@ export function applySceneOps(
           scene = changeItems(scene, page.id, new Map([[item.id, patch as ItemPatch]]));
         }
       }
-    } else if (op.op === 'align' || op.op === 'arrange') {
-      const found = (Array.isArray(op.ids) ? op.ids.slice(0, 200) : []).flatMap(
-        (id) => find(id) ?? [],
-      );
+    } else if (
+      op.op === 'align' ||
+      op.op === 'arrange' ||
+      op.op === 'group' ||
+      op.op === 'ungroup'
+    ) {
+      const found = (Array.isArray(op.ids) ? op.ids.slice(0, 200) : []).flatMap((id) => {
+        const group = scene.pages.find((page) =>
+          page.items.some((item) => item.groups?.includes(String(itemAlias.get(String(id)) ?? id))),
+        );
+        const key = String(itemAlias.get(String(id)) ?? id);
+        return group
+          ? group.items
+              .filter((i) => i.groups?.includes(key))
+              .map((item) => ({ page: group, item }))
+          : (find(id) ?? []);
+      });
       const page = found[0]?.page;
-      const items = found.filter((entry) => entry.page.id === page?.id).map(({ item }) => item);
+      // A group counts with all its parts.
+      const picked = new Set(found.filter((e) => e.page.id === page?.id).map((e) => e.item.id));
+      const items = page ? wholeUnits(page.items, picked).flat() : [];
       if (!page || !items.length) {
         skip('no items');
         continue;
       }
-      if (op.op === 'align') {
+      if (op.op === 'group' || op.op === 'ungroup') {
+        const id = newId('g');
+        const next =
+          op.op === 'group'
+            ? groupItems(scene, page.id, picked, id)
+            : ungroupItems(scene, page.id, picked);
+        if (next === scene) skip('nothing to do');
+        else if (op.op === 'group' && isSceneId(op.id)) itemAlias.set(op.id, id);
+        scene = next;
+      } else if (op.op === 'align') {
         if (!alignments.includes(op.to as Alignment)) skip('unknown alignment');
         else
           scene = changeItems(
@@ -353,29 +386,30 @@ export function applySceneOps(
             }),
           );
       } else {
-        const whole = around(items.map(bounds));
+        const parts = units(items);
+        const boxes = parts.map((unit) => around(unit.map(bounds)));
+        const whole = around(boxes);
         const gap = typeof op.gap === 'number' ? Math.max(0, Math.min(400, op.gap)) : 24;
         const columns =
           op.as === 'row'
-            ? items.length
+            ? parts.length
             : op.as === 'column'
               ? 1
               : Math.max(
                   1,
                   Math.min(
-                    items.length,
-                    Math.round(Number(op.columns) || Math.ceil(Math.sqrt(items.length))),
+                    parts.length,
+                    Math.round(Number(op.columns) || Math.ceil(Math.sqrt(parts.length))),
                   ),
                 );
-        const wide = Math.max(...items.map((item) => item.width));
-        const tall = Math.max(...items.map((item) => item.height));
+        const wide = Math.max(...boxes.map((box) => box.width));
+        const tall = Math.max(...boxes.map((box) => box.height));
         const moves = new Map<string, ItemPatch>();
-        items.forEach((item, i) =>
-          moves.set(item.id, {
-            x: whole.x + (i % columns) * (wide + gap),
-            y: whole.y + Math.floor(i / columns) * (tall + gap),
-          }),
-        );
+        parts.forEach((unit, i) => {
+          const dx = whole.x + (i % columns) * (wide + gap) - boxes[i]!.x;
+          const dy = whole.y + Math.floor(i / columns) * (tall + gap) - boxes[i]!.y;
+          for (const item of unit) moves.set(item.id, { x: item.x + dx, y: item.y + dy });
+        });
         scene = changeItems(scene, page.id, moves);
       }
     } else if (op.op === 'theme') {

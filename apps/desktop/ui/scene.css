@@ -164,8 +164,13 @@
   stroke: #4c8dff;
   stroke-width: 1.5;
 }
-.scn-group {
+.scn-group,
+.scn-entered {
   stroke-dasharray: 4 3;
+}
+.scn-entered {
+  fill: none;
+  stroke: var(--jx-ink-muted);
 }
 .scn-changed {
   stroke: #7aa7ff;

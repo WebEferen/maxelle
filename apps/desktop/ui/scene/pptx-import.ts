@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import {
   decodeScene,
   sceneLimits,
+  turn,
   type FontName,
   type Item,
   type Page,
@@ -414,6 +415,7 @@ export async function importPptx(
       });
     };
 
+    let grouped = 0;
     const walk = async (
       tree: Element,
       space: Space,
@@ -471,6 +473,7 @@ export async function importPptx(
               strokeWidth: Number(line?.attrs.w ?? 9525) * scale,
               radius: preset === 'roundRect' ? Math.min(box.width, box.height) * 0.16 : 0,
             });
+          const before = found.length;
           if (words)
             text(body!, box, {
               opacity: wordsFill ? solid : opacity(every(body!, 'rPr')[0]),
@@ -480,6 +483,11 @@ export async function importPptx(
               from,
               links,
             });
+          // A shape and its words stay together.
+          if (plain && !wordsFill && found.length > before) {
+            const group = `g${index + 1}-${++grouped}`;
+            for (const item of found.slice(before - 1)) item.groups = [group];
+          }
         } else if (connector) {
           const xfrm = one(properties, 'xfrm');
           const raw = boxOf(xfrm, space);
@@ -564,7 +572,10 @@ export async function importPptx(
           );
           const sx = Number(ext?.cx) / Number(of?.cx) || 1;
           const sy = Number(ext?.cy) / Number(of?.cy) || 1;
-          if (turned(xfrm)) lose('the turn of grouped items');
+          if (xfrm?.attrs.flipH === '1' || xfrm?.attrs.flipV === '1')
+            lose('the mirroring of groups');
+          const first = found.length;
+          const group = `g${index + 1}-${++grouped}`;
           await walk(
             node,
             (box) =>
@@ -577,6 +588,34 @@ export async function importPptx(
             links,
             depth + 1,
           );
+          const members = found.slice(first);
+          const angle = turned(xfrm);
+          const outer =
+            angle && off && ext
+              ? px(
+                  space({
+                    x: Number(off.x),
+                    y: Number(off.y),
+                    width: Number(ext.cx),
+                    height: Number(ext.cy),
+                  }),
+                )
+              : undefined;
+          for (const item of members) {
+            // A turned group turns each of its parts around its middle.
+            if (outer) {
+              const [cx, cy] = [outer.x + outer.width / 2, outer.y + outer.height / 2];
+              const centre = turn(
+                item.x! + item.width! / 2 - cx,
+                item.y! + item.height! / 2 - cy,
+                angle,
+              );
+              item.x = cx + centre.x - item.width! / 2;
+              item.y = cy + centre.y - item.height! / 2;
+              item.rotation = (item.rotation ?? 0) + angle;
+            }
+            item.groups = [group, ...(item.groups ?? [])];
+          }
         } else if (node.name === 'graphicFrame') {
           const table = every(node, 'tbl')[0];
           const raw = boxOf(one(node, 'xfrm'), space);

@@ -1,6 +1,8 @@
 // A presentation as a PowerPoint file, with text and shapes that stay editable.
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import {
+  around,
+  bounds,
   bulletIndent,
   fonts,
   resolveColor,
@@ -8,6 +10,7 @@ import {
   textSpans,
   themes,
   turn,
+  units,
   xml,
   type Item,
   type Page,
@@ -162,9 +165,23 @@ export function pptxBytes(scene: Scene, pictures: ReadonlyMap<string, Picture>):
     };
     const links = new Map<string, string>();
     const addresses = new Map<string, string>();
-    const shapes = page.items
-      .map((item, at) => shape(item, at + 2, fit, links, addresses))
-      .join('');
+    let next = 1;
+    const nested = (items: readonly Item[], depth: number): string =>
+      units(items, depth)
+        .map((unit) => {
+          if (unit[0]!.groups?.[depth] === undefined)
+            return shape(unit[0]!, ++next, fit, links, addresses);
+          const box = around(unit.map(bounds));
+          const id = ++next;
+          const [x, y] = [fit.x + box.x * fit.scale, fit.y + box.y * fit.scale];
+          const [w, h] = [box.width * fit.scale, box.height * fit.scale];
+          // The parts keep their places on the slide, so both spaces of the group are the same.
+          const at = `x="${Math.round(x * emu)}" y="${Math.round(y * emu)}"`;
+          const size = `cx="${Math.round(w * emu)}" cy="${Math.round(h * emu)}"`;
+          return `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off ${at}/><a:ext ${size}/><a:chOff ${at}/><a:chExt ${size}/></a:xfrm></p:grpSpPr>${nested(unit, depth + 1)}</p:grpSp>`;
+        })
+        .join('');
+    const shapes = nested(page.items, 0);
     put(
       `ppt/slides/slide${number}.xml`,
       `${head}<p:sld ${names}><p:cSld name="${xml(page.name)}"><p:bg><p:bgPr>${color(page.background)}<a:effectLst/></p:bgPr></p:bg>${tree(shapes)}</p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`,
