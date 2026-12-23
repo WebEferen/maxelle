@@ -17,7 +17,10 @@ import {
   modelFor,
   modelStaysHere,
   planInstruction,
+  postInstruction,
   recallInstruction,
+  arrivedHere,
+  type ChatRef,
   searchInstruction,
   visibleMemory,
   type ActTarget,
@@ -149,6 +152,7 @@ export function conversationContext(
     offers = false,
     code = false,
     knowledge,
+    chats,
   }: {
     now?: Date;
     excerpts?: string;
@@ -170,6 +174,8 @@ export function conversationContext(
     code?: boolean;
     /** Documents shared with this agent. */
     knowledge?: KnowledgeContext | undefined;
+    /** Other chats the person named: their text, and where a reply may offer to write. */
+    chats?: { data?: string | undefined; targets: readonly ChatRef[] };
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -195,6 +201,7 @@ export function conversationContext(
       ? [codeInstruction]
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
+    ...(chats?.targets.length && !task && !meeting ? [postInstruction(chats.targets)] : []),
     ...(document ? [(document.sheet ? sheetInstruction : editInstruction)(document.title)] : []),
     ...(knowledge && !meeting && !task ? [knowledge.instruction] : []),
     ...(searches && !task && !excerpts && !meeting ? [searchInstruction] : []),
@@ -230,6 +237,16 @@ export function conversationContext(
     if (asked) asked.content += '\n\n' + data;
     else history.push({ role: 'user', content: data });
   }
+  if (chats?.data && !task && !meeting) {
+    if (asked) asked.content += '\n\n' + chats.data;
+    else history.push({ role: 'user', content: chats.data });
+  }
+  // A model is not asked to continue the message another chat sent here.
+  if (arrivedHere(room) && history.at(-1)?.role === 'assistant')
+    history.push({
+      role: 'user',
+      content: 'The message above was sent here from another chat. Reply to it.',
+    });
   if (excerpts) history.push({ role: 'user', content: excerpts });
   if (task) history.push({ role: 'user', content: 'Carry this out now: ' + task });
   return [{ role: 'system', content: instruction }, ...history];

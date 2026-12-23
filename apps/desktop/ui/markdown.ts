@@ -1,5 +1,5 @@
 import { button, escapeText } from '@maxelle/design-system';
-import { highlightMentions } from './mention-text.js';
+import { highlightChats, highlightMentions } from './mention-text.js';
 
 /**
  * Model text is untrusted. Everything is escaped before any tag is added, only the tags
@@ -178,13 +178,21 @@ export function renderMarkdown(text: string, id: string, names: readonly string[
 }
 
 /** The person's own words stay literal; only runs of blank lines collapse. */
-export function renderPlain(text: string, names: readonly string[] = []): string {
+export function renderPlain(
+  text: string,
+  names: readonly string[] = [],
+  chats: Parameters<typeof highlightChats>[1] = [],
+): string {
   return text
     .trim()
     .split(/\n(?:[ \t\r]*\n)+/)
     .map(
       (part) =>
-        '<p>' + withLinks(escapeText(part), (text) => highlightMentions(text, names)) + '</p>',
+        '<p>' +
+        withLinks(escapeText(part), (text) =>
+          highlightChats(highlightMentions(text, names), chats),
+        ) +
+        '</p>',
     )
     .join('');
 }

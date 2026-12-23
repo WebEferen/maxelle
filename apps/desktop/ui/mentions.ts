@@ -1,6 +1,6 @@
 import type { Agent } from '@maxelle/core';
 import { escapeText as e } from '@maxelle/design-system';
-import { matchingAgents, mentionQuery } from './mention-text.js';
+import { chatQuery, matchingAgents, mentionQuery } from './mention-text.js';
 import { slashQuery } from './slash-text.js';
 import { agentArt } from './view-helpers.js';
 
@@ -14,6 +14,9 @@ export interface Choice {
   insert?: string;
   /** Or an entry of the composer's own menu to run. */
   command?: string;
+  picked?(): void;
+  /** Entries of one section stand together under its name. */
+  section?: string;
 }
 
 function agentChoice(agent: Agent, members: readonly string[]): Choice {
@@ -32,13 +35,15 @@ function agentChoice(agent: Agent, members: readonly string[]): Choice {
 
 interface Sources {
   agents(): readonly Agent[];
+  /** Other chats and groups that "#" can name. */
+  chats(field: HTMLTextAreaElement, query: string): Choice[];
   commands(query: string): Choice[];
   run(command: string, form: HTMLFormElement): void;
   announce(text: string): void;
 }
 
-/** The "@" and "/" lists over a composer. One is open at a time. */
-export function createMentions({ agents, commands, run, announce }: Sources) {
+/** The "@", "#" and "/" lists over a composer. One is open at a time. */
+export function createMentions({ agents, chats, commands, run, announce }: Sources) {
   let open: { field: HTMLTextAreaElement; start: number; found: Choice[]; index: number } | null =
     null;
 
@@ -56,11 +61,22 @@ export function createMentions({ agents, commands, run, announce }: Sources) {
   function draw() {
     const list = open && listOf(open.field);
     if (!open || !list) return;
-    list.innerHTML = open.found
-      .map(
-        (choice, index) =>
-          `<div role="option" class="mention-option" id="${e(list.id + '-' + index)}" data-index="${index}" aria-selected="${index === open?.index}">${choice.art}<span><strong>${e(choice.title)}</strong><small>${e(choice.detail)}</small></span>${choice.hint ? `<em>${e(choice.hint)}</em>` : ''}</div>`,
-      )
+    const found = open.found;
+    list.innerHTML = found
+      .map((choice, index) => {
+        const option = `<div role="option" class="mention-option" id="${e(list.id + '-' + index)}" data-index="${index}" aria-selected="${index === open?.index}">${choice.art}<span><strong>${e(choice.title)}</strong><small>${e(choice.detail)}</small></span>${choice.hint ? `<em>${e(choice.hint)}</em>` : ''}</div>`;
+        const { section } = choice;
+        if (!section) return option;
+        const starts = found[index - 1]?.section !== section;
+        const ends = found[index + 1]?.section !== section;
+        return (
+          (starts
+            ? `<div role="group" aria-label="${e(section)}"><div class="mention-head" aria-hidden="true">${e(section)}</div>`
+            : '') +
+          option +
+          (ends ? '</div>' : '')
+        );
+      })
       .join('');
     list.hidden = false;
     const active = list.id + '-' + open.index;
@@ -70,6 +86,10 @@ export function createMentions({ agents, commands, run, announce }: Sources) {
 
   function suggestions(field: HTMLTextAreaElement) {
     if (field.selectionStart !== field.selectionEnd) return null;
+    const chat = chatQuery(field.value, field.selectionStart);
+    if (chat) return { start: chat.start, found: chats(field, chat.query) };
+    // The instruction of an automation names chats only.
+    if (field.name === 'instruction') return null;
     const command = slashQuery(field.value, field.selectionStart);
     if (command) return { start: command.start, found: commands(command.query) };
     const typed = mentionQuery(field.value, field.selectionStart);
@@ -102,6 +122,7 @@ export function createMentions({ agents, commands, run, announce }: Sources) {
     if (!open || !choice) return;
     const { field, start } = open;
     close();
+    choice.picked?.();
     field.setRangeText(choice.insert ?? '', start, field.selectionStart, 'end');
     field.focus();
     field.dispatchEvent(new Event('input', { bubbles: true }));
