@@ -20,7 +20,7 @@ const widest = size.width;
 /** Frames on their way to one viewer at most. */
 const inFlight = 3;
 /** Frames in a second. Data out of the sandbox costs, so only taking over is smooth. */
-const rateOf = (width: number, held: boolean) => (held ? 12 : width <= 640 ? 3 : 5);
+const rateOf = (width: number, held: boolean) => (held ? 20 : width <= 640 ? 3 : 5);
 /** What the helper of the desktop does for an agent. */
 const operations: Record<string, readonly string[]> = {
   look: [],
@@ -129,7 +129,7 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
   function cast(): void {
     const watching = [...viewers].filter((viewer) => viewer.watching);
     const width = Math.min(widest, Math.max(0, ...watching.map((viewer) => viewer.width)));
-    const picture = { width, quality, rate: rateOf(width, !!holder) };
+    const picture = { width, quality, rate: rateOf(width, !!holder), pointer: !holder };
     const wanted = width ? JSON.stringify(picture) : '';
     if (wanted === filming) return watching.forEach(deliver);
     cut();
@@ -287,6 +287,20 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
   /** One thing at a time, so letters arrive in order and control changes between them. */
   let queue: Promise<unknown> = Promise.resolve();
   const next = (work: () => unknown) => (queue = queue.then(work).catch(() => {}));
+  /** The last move that still waits. A newer one takes its place, so the pointer never lags behind. */
+  let moving: { viewer: Viewer; input: Input } | undefined;
+  function enter(viewer: Viewer, input: Input): void {
+    if (input.kind === 'move' && moving?.viewer === viewer) {
+      moving.input = input;
+      return;
+    }
+    const entry = { viewer, input };
+    moving = input.kind === 'move' ? entry : undefined;
+    void next(() => {
+      if (moving === entry) moving = undefined;
+      return holder === viewer ? act(entry.input) : undefined;
+    });
+  }
 
   function watch(socket: Peer): void {
     const viewer: Viewer = {
@@ -339,8 +353,7 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       } else if (message.t === 'give') {
         void next(() => (holder === viewer ? give() : undefined));
       } else if (message.t === 'input' && isObject(message.input)) {
-        const { input } = message;
-        void next(() => (holder === viewer ? act(input) : undefined));
+        enter(viewer, message.input);
       }
     });
     socket.on('close', () => {

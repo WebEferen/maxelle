@@ -153,10 +153,22 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   assert.ok(!browser.sent.includes('Browser.setDownloadBehavior:allow'));
   viewer.take();
   await until(() => held);
-  assert.deepEqual(inputs, []);
+  assert.equal(inputs.length, 0);
   assert.ok(browser.sent.includes('Browser.setDownloadBehavior:allow'));
   // Taking over makes the picture smooth.
   assert.ok(desktop.pictures.at(-1)!.rate > desktop.pictures[0]!.rate);
+  // The person sees their own pointer, so the picture has none.
+  assert.deepEqual([desktop.pictures[0]!.pointer, desktop.pictures.at(-1)!.pointer], [true, false]);
+  // Moves that wait are skipped, but never one before a click.
+  for (let step = 1; step <= 40; step++) viewer.input({ kind: 'move', x: step / 100, y: 0 });
+  viewer.input({ kind: 'down', x: 0.4, y: 0 });
+  viewer.input({ kind: 'move', x: 0.9, y: 0 });
+  await until(() => inputs.some((input) => input.kind === 'move' && input.x === 0.9));
+  const kinds = inputs.map((input) => input.kind);
+  assert.equal(kinds.at(-2), 'down');
+  assert.deepEqual(inputs.at(-3), { kind: 'move', x: 0.4, y: 0 });
+  assert.ok(inputs.length <= 42);
+  inputs.splice(0);
   const before = browser.sent.length;
   await assert.rejects(agent.send('Page.captureScreenshot', {}, 'S1'), /in control/);
   assert.equal(browser.sent.length, before);

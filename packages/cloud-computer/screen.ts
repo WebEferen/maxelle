@@ -12,6 +12,8 @@ export interface Picture {
   quality: number;
   /** Pictures in a second at most. A screen that stands still gives none. */
   rate: number;
+  /** Off while the person is in control: their own pointer is there already, and never late. */
+  pointer: boolean;
 }
 /** The desktop: its picture, its keys and pointer, and the helper that reads the apps. */
 export interface Screen {
@@ -114,7 +116,7 @@ function xdotool(args: string[], text?: string): Promise<void> {
   });
 }
 
-function film({ width, quality, rate }: Picture, onFrame: (jpeg: Uint8Array) => void) {
+function film({ width, quality, rate, pointer }: Picture, onFrame: (jpeg: Uint8Array) => void) {
   let child: ChildProcess | undefined;
   let ended = false;
   let again: NodeJS.Timeout | undefined;
@@ -123,6 +125,7 @@ function film({ width, quality, rate }: Picture, onFrame: (jpeg: Uint8Array) => 
       'ffmpeg',
       [
         ...['-loglevel', 'error', '-f', 'x11grab', '-framerate', String(rate)],
+        ...['-draw_mouse', pointer ? '1' : '0'],
         ...['-video_size', `${size.width}x${size.height}`, '-i', display],
         ...['-vf', `scale=${width & ~1}:-2`, '-fps_mode', 'passthrough'],
         ...['-c:v', 'mjpeg', '-q:v', String(Math.round((75 - quality) / 4))],
