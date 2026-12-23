@@ -790,3 +790,108 @@
   width: 13px;
   height: 13px;
 }
+
+/* The overview of a project. */
+.code-overview section {
+  margin-top: 30px;
+}
+.code-overview h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.code-scripts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.code-scripts .jx-button {
+  gap: 6px;
+  font:
+    12px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+.code-scripts svg {
+  width: 13px;
+  height: 13px;
+}
+.code-scripts + .code-none {
+  margin: 8px 0 0;
+}
+.code-todos,
+.code-recent {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.code-todos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+.code-todos li + li {
+  border-top: 1px solid var(--studio-rule);
+}
+.code-todos li[data-state='done'] strong {
+  color: var(--studio-muted);
+  text-decoration: line-through;
+}
+.code-todo {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.code-todo strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.code-todo small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--studio-muted);
+  font-size: 12.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.code-todos .jx-menu__trigger::after {
+  display: none;
+}
+.code-task-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+.code-task-add input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.code-task-add textarea {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 38px;
+  resize: vertical;
+}
+.code-overview textarea {
+  width: 100%;
+  resize: vertical;
+}
+.code-task-add textarea {
+  width: auto;
+}
+.code-overview .code-answers {
+  margin-top: 0;
+}
+.code-recent .code-nav {
+  padding-inline: 0;
+}
+.code-last {
+  color: var(--studio-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}

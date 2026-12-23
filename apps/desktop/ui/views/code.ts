@@ -4,9 +4,11 @@ import type {
   CodeAsk,
   CodeChat,
   CodeChatState,
+  CodeFolder,
   CodeGoal,
   CodeMessage,
   CodeProject,
+  CodeTodo,
   CodeTodoState,
 } from '../../../../packages/code/types.js';
 import type { Plan } from '../../../../packages/sync/plan.js';
@@ -86,14 +88,23 @@ function busyLine(project: CodeProject): string {
     .join('');
 }
 
-export function projectList(projects: readonly CodeProject[] | undefined): string {
+/** A long path keeps its start and its end. */
+export const cutMiddle = (path: string, most = 52) =>
+  path.length <= most
+    ? path
+    : `${path.slice(0, Math.floor(most / 3))}…${path.slice(Math.floor(most / 3) + 1 - most)}`;
+
+export function projectList(
+  projects: readonly CodeProject[] | undefined,
+  now = new Date(),
+): string {
   if (!projects) return '<p class="code-none" role="status">Loading your projects…</p>';
   if (!projects.length) return emptyCode;
   return `<ul class="code-projects">${projects
-    .map(
-      (project) =>
-        `<li data-key="project:${e(project.id)}"><button type="button" class="code-project" data-action="code-project" data-id="${e(project.id)}"><span class="code-project-name">${e(project.name)}</span><span class="code-path">${e(project.path)}${project.branch ? `, on ${e(project.branch)}` : ''}</span><span class="code-project-busy">${busyLine(project)}</span></button></li>`,
-    )
+    .map((project) => {
+      const last = project.chats[0]?.updatedAt;
+      return `<li data-key="project:${e(project.id)}"><button type="button" class="code-project" data-action="code-project" data-id="${e(project.id)}"><span class="code-project-name">${e(project.name)}</span><span class="code-path" title="${e(project.path)}">${e(cutMiddle(project.shortPath))}${project.branch ? `, on ${e(project.branch)}` : ''}</span><span class="code-project-busy">${busyLine(project)}<span class="code-last">${last ? e(relativeTime(last, now)) : 'No chats yet'}</span></span></button></li>`;
+    })
     .join('')}</ul>`;
 }
 
@@ -203,8 +214,8 @@ function bubble(
 ): string {
   const names = agents.map((agent) => agent.name);
   const own = message.role === 'user';
-  const agent = agents.find((entry) => entry.name === message.agent);
   const author = message.agent || 'Maxelle';
+  const agent = agents.find((entry) => entry.name === author);
   const tools =
     !live && message.text
       ? `<div class="msg-tools">${time(message.at)}${button({ variant: 'icon', icon: icon('copy'), attrs: { 'data-action': 'code-copy', 'data-id': message.id, 'aria-label': 'Copy message', title: 'Copy' } })}</div>`
@@ -356,9 +367,105 @@ export function composerArea(config: {
   );
 }
 
-export function overview(project: CodeProject): string {
-  return `<div class="code-overview"><dl class="code-facts"><dt>Folder</dt><dd>${e(project.path)}</dd>${project.branch ? `<dt>Branch</dt><dd>${e(project.branch)}</dd>` : ''}</dl></div>`;
+/** What the person has typed on the overview and not saved yet. */
+export interface OverviewDraft {
+  title: string;
+  details: string;
+  instructions: string | undefined;
 }
+
+function folderLine(project: CodeProject, folder: CodeFolder | undefined, now: Date): string {
+  const git = !project.branch
+    ? 'Not a git repository'
+    : folder?.uncommitted === undefined
+      ? ''
+      : folder.uncommitted
+        ? `${folder.uncommitted} uncommitted ${folder.uncommitted === 1 ? 'file' : 'files'}`
+        : 'Nothing uncommitted';
+  const commit = folder?.commit;
+  return `<dl class="code-facts"><dt>Folder</dt><dd title="${e(project.path)}">${e(project.shortPath)}</dd>${
+    project.branch ? `<dt>Branch</dt><dd>${e(project.branch)}</dd>` : ''
+  }${git ? `<dt>Git</dt><dd>${e(git)}</dd>` : ''}${
+    commit
+      ? `<dt>Last commit</dt><dd>${e(commit.subject)}, ${e(relativeTime(commit.at, now))}</dd>`
+      : ''
+  }</dl>`;
+}
+
+function taskRow(task: CodeTodo): string {
+  const main =
+    task.chat && task.state !== 'done'
+      ? btn('code-chat', 'Open chat', { id: task.chat })
+      : task.state === 'todo'
+        ? btn('code-task-start', 'Start', { id: task.id, variant: 'primary' })
+        : '';
+  const items = [
+    ...(task.state === 'done'
+      ? [{ label: 'Open again', action: 'code-task-done', id: task.id }]
+      : [{ label: 'Mark as done', action: 'code-task-done', id: task.id }]),
+    ...(task.state === 'todo'
+      ? [{ label: 'Work until done', action: 'code-task-until', id: task.id }]
+      : []),
+    ...(task.chat && task.state === 'done'
+      ? [{ label: 'Open its chat', action: 'code-chat', id: task.chat }]
+      : []),
+    { label: 'Edit', action: 'code-task-edit', id: task.id },
+    { label: 'Remove', action: 'code-task-remove', id: task.id },
+  ];
+  return `<li data-key="todo:${e(task.id)}" data-state="${task.state}"><span class="code-todo"><strong>${e(task.title)}</strong>${task.details ? `<small>${e(task.details)}</small>` : ''}</span>${badge(task.state, todoNames[task.state])}${main}${menu({ label: '', icon: icon('more'), attrs: { 'aria-label': `Options for ${task.title}`, title: 'Options' }, items })}</li>`;
+}
+
+export function overview(
+  project: CodeProject,
+  folder: CodeFolder | undefined,
+  agents: readonly Agent[],
+  draft: OverviewDraft,
+  now: Date,
+): string {
+  const scripts = folder?.scripts ?? [];
+  const tasks = [...project.tasks].sort(
+    (a, b) => Number(a.state === 'done') - Number(b.state === 'done'),
+  );
+  const chats = project.chats.slice(0, 5);
+  return `<div class="code-overview">${folderLine(project, folder, now)}
+    <section aria-labelledby="code-run-h"><h3 id="code-run-h">Run</h3>${
+      scripts.length
+        ? `<div class="code-scripts">${scripts.map((script) => btn('code-run', script, { id: script, pictogram: 'play' })).join('')}</div><p class="code-none">It runs in a copy, and asks first.</p>`
+        : `<p class="code-none">${folder ? 'No scripts found in this project.' : 'Looking for scripts…'}</p>`
+    }</section>
+    <section aria-labelledby="code-todo-h"><h3 id="code-todo-h">Tasks</h3>${
+      tasks.length ? `<ul class="code-todos">${tasks.map(taskRow).join('')}</ul>` : ''
+    }<form id="code-task-add" class="code-task-add"><input class="jx-input" name="title" aria-label="New task" placeholder="Add a task" maxlength="200" autocomplete="off" value="${e(draft.title)}"><textarea class="jx-input" name="details" aria-label="Details of the new task" placeholder="Details (optional)" rows="1" maxlength="4000">${e(draft.details)}</textarea><button type="submit" class="jx-button jx-button--secondary">Add</button></form></section>
+    ${
+      chats.length
+        ? `<section aria-labelledby="code-recent-h"><h3 id="code-recent-h">Last chats</h3><ul class="code-recent">${chats
+            .map(
+              (chat) =>
+                `<li><button type="button" class="code-nav" data-action="code-chat" data-id="${e(chat.id)}"><span class="code-nav-title">${e(chat.title)}</span><span class="code-nav-about">${badge(chat.state, stateNames[chat.state]) || e(relativeTime(chat.updatedAt, now))}</span></button></li>`,
+            )
+            .join('')}</ul></section>`
+        : ''
+    }
+    <section aria-labelledby="code-how-h"><h3 id="code-how-h">Instructions</h3><form id="code-instructions" class="code-form"><textarea class="jx-input" name="instructions" aria-label="Instructions for every chat of this project" placeholder="What the agent should know in every chat of this project" rows="4" maxlength="4000">${e(draft.instructions ?? project.instructions)}</textarea><div class="code-answers">${
+      draft.instructions !== undefined && draft.instructions !== project.instructions
+        ? '<button type="submit" class="jx-button jx-button--primary primary">Save</button>'
+        : ''
+    }</div></form></section>
+    <section aria-labelledby="code-who-h"><h3 id="code-who-h">New chats start with</h3>${select({
+      name: 'codeDefaultAgent',
+      options: agents.map((agent) => ({ value: agent.id, label: agent.name })),
+      value: project.agent || agents[0]?.id || '',
+      attrs: { 'aria-label': 'Agent of new chats' },
+    })}</section>
+    <section aria-labelledby="code-may-h"><h3 id="code-may-h">Commands that run without asking</h3>${
+      project.rules.length
+        ? `<ul class="code-rules">${project.rules.map((rule) => `<li><code>${e(rule)}</code></li>`).join('')}</ul>${btn('code-forget', 'Ask again for all', { id: project.id })}`
+        : '<p class="code-none">None. It asks before each command.</p>'
+    }</section></div>`;
+}
+
+export const taskBody = (task: CodeTodo): string =>
+  `<form id="code-task-edit" class="code-form" data-task="${e(task.id)}"><label class="field jx-field"><span class="jx-field__label">Task</span><input class="jx-input" name="title" required maxlength="200" value="${e(task.title)}"></label><label class="field jx-field"><span class="jx-field__label">Details</span><textarea class="jx-input" name="details" rows="5" maxlength="4000">${e(task.details)}</textarea></label><div class="form-actions"><button type="submit" class="jx-button jx-button--primary primary">Save</button></div></form>`;
 
 export const consentBody = (project: string, provider: string): string =>
   `<p>To work on it, the agent sends parts of the files in <strong>${e(project)}</strong>, and what commands print, to <strong>${e(provider)}</strong>. Files that look like secrets are not read.</p>` +

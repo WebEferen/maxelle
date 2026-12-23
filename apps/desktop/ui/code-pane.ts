@@ -195,6 +195,11 @@ export class CodePane {
       state.open = true;
       if (!state.chosen) state.tab = 'changes';
     }
+    // A script the person ran is looked at, so its output shows.
+    if (chat.script && chat.processes.length && !state.state && wide && !state.closed) {
+      state.open = true;
+      state.tab = 'processes';
+    }
     state.state = chat.state;
     for (const process of chat.processes) {
       const { url } = process;

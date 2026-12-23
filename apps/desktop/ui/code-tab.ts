@@ -6,6 +6,7 @@ import type {
   CodeChatSummary,
   CodeDraft,
   CodeFile,
+  CodeFolder,
   CodeProject,
   CodeState,
 } from '../../../packages/code/types.js';
@@ -81,6 +82,10 @@ export class CodeTab {
   #goals = new Map<string, view.GoalDraft>();
   #agents = new Map<string, string>();
   #checks: string[] = [];
+  #folder: CodeFolder | undefined;
+  #overview: view.OverviewDraft = { title: '', details: '', instructions: undefined };
+  /** The task a new chat is being written for. */
+  #forTask = new Map<string, string>();
   #unfolded = new Set<string>();
   #scrolls = new Map<string, number>();
   #follow = new ThreadFollow();
@@ -146,7 +151,13 @@ export class CodeTab {
     );
     root.addEventListener('input', ({ target }) => this.#typed(target));
     root.addEventListener('change', ({ target }) => {
-      if (!(target instanceof HTMLSelectElement) || target.name !== 'codeAgent') return;
+      if (!(target instanceof HTMLSelectElement)) return;
+      if (target.name === 'codeDefaultAgent')
+        return void this.#update('project-settings', {
+          project: this.#project,
+          agent: target.value,
+        }).catch(context.fail);
+      if (target.name !== 'codeAgent') return;
       this.#agents.set(this.#key, target.value);
       this.#patch();
       root.querySelector<HTMLSelectElement>('select[name=codeAgent]')?.focus();
@@ -156,6 +167,13 @@ export class CodeTab {
   #typed(target: EventTarget | null): void {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     if (target.id === 'code-input') return void this.#drafts.set(this.#key, target.value);
+    if (target.form?.id === 'code-task-add' && target.name !== '')
+      return void (this.#overview[target.name as 'title' | 'details'] = target.value);
+    if (target.form?.id === 'code-instructions') {
+      this.#overview.instructions = target.value;
+      // The button to save appears with the first change.
+      return this.#patch();
+    }
     if (!target.closest('.code-goal')) return;
     const goal = this.#goal;
     if (target.name === 'check' || target.name === 'done') goal[target.name] = target.value;
@@ -320,7 +338,14 @@ export class CodeTab {
         this.#pane.open(this.#open),
       );
     if (name === 'pane') return chat ? this.#pane.html(chat) : '';
-    if (name === 'overview') return view.overview(project);
+    if (name === 'overview')
+      return view.overview(
+        project,
+        this.#folder,
+        this.#context.current().agents,
+        this.#overview,
+        new Date(),
+      );
     const state = this.#context.current();
     const agent = this.agentId;
     if (name === 'thread') return view.thread(state, chat, agent, this.#unfolded);
@@ -352,24 +377,23 @@ export class CodeTab {
     let drawn = false;
     for (const name of names) {
       const html = this.#html(name, project!);
-      if (html === this.#parts.get(name)) continue;
+      if (unnumbered(html) === unnumbered(this.#parts.get(name)!)) continue;
       const box = root.querySelector<HTMLElement>(`[data-code-part="${name}"]`);
       if (!box) return this.#context.render();
       this.#parts.set(name, html);
       const active = document.activeElement;
       const inside = active instanceof HTMLElement && box.contains(active) ? active : null;
       const held = inside ? selectorOf(inside) : '';
-      const caret =
-        inside instanceof HTMLTextAreaElement
-          ? ([inside.selectionStart, inside.selectionEnd] as const)
-          : undefined;
+      const caret = isField(inside)
+        ? ([inside.selectionStart, inside.selectionEnd] as const)
+        : undefined;
       box.innerHTML = html;
       drawn = true;
       this.#scroll(box);
       if (!held) continue;
       const next = box.querySelector<HTMLElement>(held);
       next?.focus({ preventScroll: true });
-      if (caret && next instanceof HTMLTextAreaElement) next.setSelectionRange(...caret);
+      if (caret && isField(next)) next.setSelectionRange(...caret);
     }
     if (!drawn) return;
     const form = root.querySelector<HTMLFormElement>('#code-compose');
@@ -494,10 +518,27 @@ export class CodeTab {
 
   async #enter(project: string, open = 'overview'): Promise<void> {
     this.#checks = [];
+    this.#folder = undefined;
+    this.#overview = { title: '', details: '', instructions: undefined };
     this.#show(project, open);
-    const { checks } = await this.#bridge.step<{ checks: string[] }>('scripts', { project });
+    await this.#look(project);
+  }
+
+  /** What the folder of the project holds now. */
+  async #look(project: string): Promise<void> {
+    const [{ checks }, folder] = await Promise.all([
+      this.#bridge.step<{ checks: string[] }>('scripts', { project }),
+      this.#bridge.step<CodeFolder>('project', { project }),
+    ]);
     if (this.#project !== project) return;
     this.#checks = checks;
+    this.#folder = folder;
+    this.#patch();
+  }
+
+  /** A step that answers with the new state. */
+  async #update(step: string, body: object): Promise<void> {
+    this.#state = await this.#bridge.step<CodeState>(step, body);
     this.#patch();
   }
 
@@ -556,14 +597,62 @@ export class CodeTab {
       case 'code-chat':
         return this.#show(this.#project, id);
       case 'code-overview':
-        return this.#show(this.#project, 'overview');
+        this.#show(this.#project, 'overview');
+        return this.#look(this.#project);
       case 'code-column':
         this.#context.root.querySelector('.code-work')?.toggleAttribute('data-column', true);
         return this.#context.root.querySelector<HTMLElement>('.code-new')?.focus();
       case 'code-task': {
         const task = this.#projectNow()?.tasks.find((entry) => entry.id === id);
         if (task?.chat) return this.#show(this.#project, task.chat);
+        return this.#show(this.#project, 'overview');
+      }
+      case 'code-task-start': {
+        const task = this.#taskOf(id);
+        if (!task) return;
+        const { agent, turn } = this.#model();
+        return this.#send({
+          project: this.#project,
+          task: id,
+          text: taskText(task),
+          ...turn,
+          agent: agent.id,
+          agentName: agent.name,
+          instructions: agent.instructions,
+        });
+      }
+      case 'code-task-until': {
+        const task = this.#taskOf(id);
+        if (!task) return;
+        const key = 'new:' + this.#project;
+        this.#drafts.set(key, taskText(task));
+        this.#forTask.set(key, id);
+        this.#goals.set(key, { ...noGoal(), on: true, check: this.#checks[0] ?? '' });
+        this.#show(this.#project, 'new');
+        return this.#context.root.querySelector<HTMLElement>('.code-goal [name=check]')?.focus();
+      }
+      case 'code-task-done':
+        return this.#update('task-edit', { task: id, done: this.#taskOf(id)?.state !== 'done' });
+      case 'code-task-edit': {
+        const task = this.#taskOf(id);
+        if (task) this.#context.modal('Edit the task', view.taskBody(task));
         return;
+      }
+      case 'code-task-remove':
+        return this.#context.modal(
+          'Remove this task?',
+          view.confirmBody('Its chat stays.', 'code-task-remove-yes', id, 'Remove'),
+        );
+      case 'code-task-remove-yes':
+        this.#context.close();
+        return this.#update('task-remove', { task: id });
+      case 'code-run': {
+        const { chat: ran } = await this.#bridge.step<{ chat: string }>('run', {
+          project: this.#project,
+          script: id,
+        });
+        this.#state = await this.#bridge.step<CodeState>('state');
+        return this.#show(this.#project, ran);
       }
       case 'code-offer-in':
         return this.#draftIn(id);
@@ -605,7 +694,7 @@ export class CodeTab {
       }
       case 'code-forget':
         await this.#bridge.step('forget-rules', { project: id });
-        this.#context.close();
+        if (document.querySelector('#dialog[open]')) this.#context.close();
         return this.refresh();
       case 'code-remove': {
         const project = this.#projectNow();
@@ -677,6 +766,10 @@ export class CodeTab {
     }
   }
 
+  #taskOf(id: string) {
+    return this.#projectNow()?.tasks.find((task) => task.id === id);
+  }
+
   /** The model of the agent, as the person chose it for conversations too. */
   #model() {
     const state = this.#context.current();
@@ -709,6 +802,7 @@ export class CodeTab {
       const goal = this.#goal;
       const agent = this.agentId;
       this.#drafts.delete(from);
+      this.#forTask.delete(from);
       this.#goals.delete(from);
       this.#agents.delete(from);
       this.#context.files.sent(box);
@@ -725,6 +819,26 @@ export class CodeTab {
   async submit(form: HTMLFormElement): Promise<void> {
     if (form.id === 'code-add-form')
       return this.#add(String(new FormData(form).get('path') ?? '').trim());
+    const value = (name: string) => String(new FormData(form).get(name) ?? '').trim();
+    if (form.id === 'code-task-add') {
+      const title = value('title');
+      if (!title) return form.querySelector<HTMLInputElement>('[name=title]')?.focus();
+      const details = value('details');
+      this.#overview.title = this.#overview.details = '';
+      await this.#update('task-add', { project: this.#project, title, details });
+      return this.#context.announce('Task added.');
+    }
+    if (form.id === 'code-task-edit') {
+      const body = { task: form.dataset.task, title: value('title'), details: value('details') };
+      this.#context.close();
+      return this.#update('task-edit', body);
+    }
+    if (form.id === 'code-instructions') {
+      const instructions = value('instructions');
+      this.#overview.instructions = undefined;
+      await this.#update('project-settings', { project: this.#project, instructions });
+      return this.#context.announce('Saved.');
+    }
     if (form.id === 'code-preview-form')
       return this.#pane.go(String(new FormData(form).get('address') ?? ''));
     if (form.id !== 'code-compose') return;
@@ -745,6 +859,7 @@ export class CodeTab {
     await this.#send({
       project: project.id,
       ...(chat ? { chat: chat.id } : {}),
+      ...(this.#forTask.has(this.#key) ? { task: this.#forTask.get(this.#key) } : {}),
       text,
       ...(files.length ? { files: files.map(({ id, name, size }) => ({ id, name, size })) } : {}),
       ...turn,
@@ -757,6 +872,16 @@ export class CodeTab {
     });
   }
 }
+
+/** A menu gets a new number each time it is drawn, which is no change. */
+const unnumbered = (html: string) => html.replace(/jx-menu-\d+/g, 'jx-menu');
+
+const taskText = (task: { title: string; details: string }) =>
+  task.details ? `${task.title}\n\n${task.details}` : task.title;
+
+const isField = (element: unknown): element is HTMLTextAreaElement | HTMLInputElement =>
+  element instanceof HTMLTextAreaElement ||
+  (element instanceof HTMLInputElement && element.type === 'text');
 
 function selectorOf(element: HTMLElement): string {
   if (element.id) return '#' + CSS.escape(element.id);
