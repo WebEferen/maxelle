@@ -62,7 +62,7 @@ export interface DialogContext {
   native: boolean;
   modal(title: string, body: string): void;
   close(): void;
-  notice(message: string): void;
+  notice(message: string, openId?: undefined, kind?: 'info' | 'error'): void;
   render(): void;
 }
 export interface IntegrationContext extends DialogContext {

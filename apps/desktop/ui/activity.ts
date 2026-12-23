@@ -1,6 +1,7 @@
 import * as core from '@maxelle/core';
 import type { HelpKind, RoutineTiming } from '@maxelle/emotion';
 import { learnedOf } from './proactive.js';
+import { markDock } from './navigation.js';
 import type { Brief, Workspace } from '@maxelle/core';
 import type { Assistant } from './assistant.js';
 import type { DialogContext, Page } from './types.js';
@@ -146,7 +147,11 @@ async function approveClash(ctx: ActivityContext, id: string) {
     await ctx.commit((state) => core.approveOverlap(state, shown, new Date()));
   } catch (error) {
     ctx.render();
-    ctx.notice(error instanceof Error ? error.message : 'This meeting could not be moved.');
+    ctx.notice(
+      error instanceof Error ? error.message : 'This meeting could not be moved.',
+      undefined,
+      'error',
+    );
     return;
   }
   if (eventId)
@@ -480,10 +485,8 @@ export function activityRendered(ctx: ActivityContext, page: Page) {
     }
   }
   if (foreground && (page === 'activity' || page === 'home')) recordShown(ctx);
-  const link = document.querySelector('.dock-link[data-id="activity"]');
   const unseen = keys.some((key) => !seen.has(key));
-  link?.toggleAttribute('data-unread', unseen);
-  link?.setAttribute('aria-label', unseen ? 'Activity, something new' : 'Activity');
+  markDock('activity', unseen, unseen ? 'Activity, something new' : 'Activity');
   const fresh = items.filter((item) => keys.includes(item.key) && !announced.has(item.key));
   for (const item of fresh) announced.add(item.key);
   const region = document.getElementById('announce');

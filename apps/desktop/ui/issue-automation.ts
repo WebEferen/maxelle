@@ -163,6 +163,8 @@ export async function ruleAction(name: string, id: string, ctx: IntegrationConte
     if (!row)
       ctx.notice(
         'This delivery is no longer in the live inbox. Its source summary is saved with the task.',
+        undefined,
+        'info',
       );
   }
 }

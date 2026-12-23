@@ -31,7 +31,7 @@ export interface FlowHost {
   state(): Workspace;
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   render(background?: boolean): void;
-  notice(message: string): void;
+  notice(message: string, openId?: undefined, kind?: 'info' | 'error'): void;
   modal(title: string, body: string): void;
   close(): void;
   fail(error: unknown): void;
@@ -150,7 +150,7 @@ export function createFlowEditor(host: FlowHost) {
       at.kind === 'automation' &&
       !host.state().automations?.find((item) => item.id === at.id)?.enabled
     )
-      host.notice('Turned off until every block is complete.');
+      host.notice('Turned off until every block is complete.', undefined, 'info');
   }
   async function changeBlocks(blocks: Block[]) {
     runs.delete(target ? idOf(target) : '');
@@ -174,7 +174,7 @@ export function createFlowEditor(host: FlowHost) {
           .sort();
         if (days.length) return save({ days });
         element.checked = true;
-        host.notice('Pick at least one day, or start it only by hand.');
+        host.notice('Pick at least one day, or start it only by hand.', undefined, 'info');
       }
       return;
     }
