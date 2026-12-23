@@ -17,21 +17,71 @@ const taxCode = 'txcd_10103000';
 interface Wanted {
   id: 'premium' | 'ultimate' | 'credits';
   name: string;
+  description: string;
+  points: string[];
+  /** On the card statement. */
+  statement?: string;
   usd: number;
   lookupKey: string;
   monthly: boolean;
 }
+const hours = (count: number) => `${count} hours of cloud computer each month`;
+const desktop = 'A whole desktop with a browser and apps your agents can use';
 const wanted: Wanted[] = [
-  { id: 'premium', name: 'Maxelle Premium', ...offers.premium, monthly: true },
-  { id: 'ultimate', name: 'Maxelle Ultimate', ...offers.ultimate, monthly: true },
-  { id: 'credits', name: `Maxelle model credits ($${topUp.modelsUsd})`, ...topUp, monthly: false },
+  {
+    id: 'premium',
+    name: 'Maxelle Premium',
+    description: `A cloud computer for your agents, ${offers.premium.hours} hours a month. You use your own model key or plan.`,
+    points: [
+      hours(offers.premium.hours),
+      desktop,
+      'Watch your agents work, stop them or take over',
+      'Your own model key or plan',
+    ],
+    statement: 'MAXELLE PREMIUM',
+    ...offers.premium,
+    monthly: true,
+  },
+  {
+    id: 'ultimate',
+    name: 'Maxelle Ultimate',
+    description: `A cloud computer for your agents, ${offers.ultimate.hours} hours a month, with models included.`,
+    points: [
+      hours(offers.ultimate.hours),
+      desktop,
+      'Watch your agents work, stop them or take over',
+      'Models included, no key needed',
+      'Add model credits when you need more',
+    ],
+    statement: 'MAXELLE ULTIMATE',
+    ...offers.ultimate,
+    monthly: true,
+  },
+  {
+    id: 'credits',
+    name: `Maxelle model credits ($${topUp.modelsUsd})`,
+    description: `Adds $${topUp.modelsUsd} of model use to your Maxelle account. A one-time payment, not a subscription.`,
+    points: [],
+    ...topUp,
+    monthly: false,
+  },
 ];
 
 async function price(stripe: Stripe, item: Wanted): Promise<{ product: string; price: string }> {
   const product = 'maxelle_' + item.id;
-  await stripe.products.retrieve(product).catch(async (error: unknown) => {
+  const about = {
+    name: item.name,
+    description: item.description,
+    images: [cloud.origin + '/icon-512.png'],
+    url: cloud.origin,
+    marketing_features: item.points.map((name) => ({ name })),
+    tax_code: taxCode,
+    metadata: { maxelle: item.id },
+    ...(item.statement ? { statement_descriptor: item.statement } : {}),
+  };
+  await stripe.products.update(product, about).catch(async (error: unknown) => {
     if ((error as { code?: unknown }).code !== 'resource_missing') throw error;
-    await stripe.products.create({ id: product, name: item.name, tax_code: taxCode });
+    await stripe.products.create({ id: product, ...about });
   });
   const { data } = await stripe.prices.list({
     lookup_keys: [item.lookupKey],

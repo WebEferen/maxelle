@@ -24,9 +24,9 @@ function fakeStripe() {
     Promise.resolve(Object.assign(list.find((entry) => entry.id === id)!, value));
   const stripe = {
     products: {
-      retrieve: (id: string) =>
+      update: (id: string, value: object) =>
         kept.products.some((entry) => entry.id === id)
-          ? Promise.resolve({ id })
+          ? change(kept.products, id, value)
           : Promise.reject(Object.assign(new Error('none'), { code: 'resource_missing' })),
       create: (value: object) => keep(kept.products, value),
     },
@@ -81,6 +81,11 @@ test('setting up twice makes everything once, and the secret only reaches the fi
       ['maxelle_credits_10', 1000, 'inclusive'],
     ],
   );
+  for (const { description, images, statement_descriptor } of kept.products) {
+    assert.ok(description);
+    assert.deepEqual(images, ['https://maxelle.ai/icon-512.png']);
+    assert.ok(String(statement_descriptor ?? '').length <= 22);
+  }
   assert.equal(kept.endpoints[0]!.url, 'https://maxelle.ai/api/stripe');
   assert.equal((kept.endpoints[0]!.enabled_events as string[]).length, 7);
   // An existing file is never overwritten, and then no endpoint is made either.
