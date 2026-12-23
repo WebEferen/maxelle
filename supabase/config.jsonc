@@ -1,0 +1,72 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "maxelle",
+  // No table is served over the Data API. Ours are in a private schema on top of that.
+  "api": {
+    "enabled": false
+  },
+  "auth": {
+    "enabled": true,
+    "site_url": "https://maxelle.ai",
+    "additional_redirect_urls": [
+      "http://127.0.0.1:*/oauth/callback",
+      // The desktop app adds the state of one attempt.
+      "http://127.0.0.1:*/oauth/callback?state=*",
+      "maxelle://sign-in"
+    ],
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "jwt_expiry": 3600,
+    "minimum_password_length": 32,
+    // Passwords cannot be switched off, so the database refuses to issue a token for one.
+    "hook": {
+      "custom_access_token": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/maxelle/no_password"
+      }
+    },
+    "email": {
+      "enabled": true,
+      "enable_confirmations": true,
+      "max_frequency": "60s",
+      "otp_length": 6,
+      "otp_expiry": 600,
+      "smtp": {
+        "enabled": true,
+        "host": "smtp.send.io",
+        "port": 587,
+        "user": "env(SMTP_USER)",
+        "pass": "env(SMTP_PASS)",
+        "admin_email": "env(SMTP_USER)",
+        "sender_name": "Maxelle"
+      },
+      "template": {
+        "magic_link": {
+          "subject": "Your Maxelle code: {{ .Token }}",
+          "content_path": "./supabase/templates/code.html"
+        },
+        "confirmation": {
+          "subject": "Your Maxelle code: {{ .Token }}",
+          "content_path": "./supabase/templates/code.html"
+        }
+      }
+    },
+    "external": {
+      "google": {
+        "enabled": true,
+        "client_id": "env(GOOGLE_WEB_CLIENT_ID)",
+        "secret": "env(GOOGLE_WEB_CLIENT_SECRET)"
+      },
+      "github": {
+        "enabled": true,
+        "client_id": "env(GITHUB_CLIENT_ID)",
+        "secret": "env(GITHUB_CLIENT_SECRET)"
+      }
+    },
+    "rate_limit": {
+      "email_sent": 60
+    }
+  }
+}
