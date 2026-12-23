@@ -33,6 +33,7 @@ function catalogEntry(value: unknown): value is ConnectorCatalogEntry {
     (value.tokenHelp === undefined || typeof value.tokenHelp === 'string') &&
     (value.logo === undefined || isLogo(value.logo)) &&
     (value.icon === undefined || isConnectorIcon(value.icon)) &&
+    (value.acts === undefined || Array.isArray(value.acts)) &&
     (value.guide === undefined || connectorGuide(value.guide))
   );
 }

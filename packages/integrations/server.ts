@@ -14,6 +14,7 @@ import { ApiError, createConnectorRegistry } from './catalog.js';
 export { ApiError };
 import { openStore } from './store.js';
 import { mcpOperation, type McpFactory } from './mcp.js';
+import { actCall, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
 import { accessOf, createSignIns } from './sign-in.js';
 import { googleApp, hasGoogleApp } from './google-app.js';
@@ -368,7 +369,7 @@ export async function startServer({
           return send(res, 200, { access: await accessOf(String(url ?? '')) });
         }
         const route =
-          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|sign-in))?$/.exec(
+          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|act|sign-in))?$/.exec(
             path,
           );
         if (!route?.[1]) throw new ApiError(404, 'Unknown local endpoint.');
@@ -382,6 +383,7 @@ export async function startServer({
           (operation !== 'test' &&
             operation !== 'tools' &&
             operation !== 'call' &&
+            operation !== 'act' &&
             operation !== 'sign-in')
         )
           throw new ApiError(405, 'Unsupported method.');
@@ -409,6 +411,17 @@ export async function startServer({
                 : undefined;
           await signIns.start(source, own, manifest?.scope);
           return send(res, 200, { started: true });
+        }
+        if (operation === 'act') {
+          const done = await mcpOperation(
+            source,
+            await signIns.credential(source),
+            'act',
+            { ...actCall(manifest?.acts, body) },
+            createMcpClient,
+            manifest,
+          );
+          return send(res, 200, { done: true, url: 'result' in done ? pageOf(done.result) : '' });
         }
         return send(
           res,

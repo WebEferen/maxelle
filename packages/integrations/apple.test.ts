@@ -19,6 +19,11 @@ afterEach(() => setPlatform(platform));
 const calls: { app: AppleApp; name: string; args: JsonObject }[] = [
   { app: 'calendar', name: 'list_calendars', args: {} },
   { app: 'calendar', name: 'list_events', args: { from: '2026-03-01', to: '2026-03-02' } },
+  {
+    app: 'calendar',
+    name: 'add_event',
+    args: { title: 'a', start: '2026-01-05T10:00:00', end: '2026-01-05T11:00:00' },
+  },
   { app: 'reminders', name: 'list_lists', args: {} },
   { app: 'reminders', name: 'list_reminders', args: {} },
   { app: 'notes', name: 'search_notes', args: { query: 'a' } },
@@ -26,6 +31,7 @@ const calls: { app: AppleApp; name: string; args: JsonObject }[] = [
   { app: 'mail', name: 'list_mailboxes', args: {} },
   { app: 'mail', name: 'search_mail', args: {} },
   { app: 'mail', name: 'read_mail', args: { id: '7' } },
+  { app: 'mail', name: 'write_mail', args: { body: 'Hi' } },
   { app: 'contacts', name: 'search_contacts', args: { query: 'a' } },
 ];
 
@@ -50,7 +56,7 @@ async function capture(app: AppleApp, name: string, args: JsonObject) {
   return { ...result, seen };
 }
 
-test('every tool is listed as read-only', async () => {
+test('every tool is listed, and only the two that change something are not read-only', async () => {
   for (const app of ['mail', 'calendar', 'reminders', 'notes', 'contacts'] as const) {
     const listed = await openAppleApp(app).listTools(
       {},
@@ -65,7 +71,11 @@ test('every tool is listed as read-only', async () => {
       tools.map((t) => t.name),
       calls.filter((c) => c.app === app).map((c) => c.name),
     );
-    assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));
+    assert.ok(
+      tools.every(
+        (t) => t.annotations.readOnlyHint === !['add_event', 'write_mail'].includes(t.name),
+      ),
+    );
   }
 });
 

@@ -81,7 +81,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Connected services',
-          'The app talks directly to the services you connect and only reads from them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
+          'The app talks directly to the services you connect. Agents only read there. A mail, a draft or an event is made only when you see it whole and click to approve it. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
         ],
         [
           'An account and syncing',

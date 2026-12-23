@@ -312,7 +312,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             Some(Method::POST)
         }
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
-        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call" | "sign-in"])
+        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call" | "act" | "sign-in"])
             if valid_id(id) =>
         {
             Some(Method::POST)
@@ -684,6 +684,7 @@ mod tests {
             ("POST", "/v1/integrations/a-1/test"),
             ("POST", "/v1/integrations/a-1/tools"),
             ("POST", "/v1/integrations/a-1/call"),
+            ("POST", "/v1/integrations/a-1/act"),
             ("POST", "/v1/integrations/a-1/sign-in"),
             ("POST", "/v1/integrations/find"),
             ("POST", "/v1/integrations/access"),

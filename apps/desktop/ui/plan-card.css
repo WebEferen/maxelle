@@ -213,3 +213,53 @@
   color: #a9a9a9;
   font-size: 12.5px;
 }
+
+/* A mail or an event an agent prepared. Everything that would leave is visible. */
+.act-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px 0;
+}
+.act-head strong {
+  min-width: 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.act-head small {
+  margin-left: auto;
+  color: #a9a9a9;
+}
+.act-card dl {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+.act-card dl div {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+}
+.act-card dt {
+  color: #a9a9a9;
+}
+.act-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.act-text {
+  max-height: 320px;
+  margin: 0;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.act-card .connect-problem {
+  padding: 0 14px 12px;
+}

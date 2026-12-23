@@ -474,7 +474,7 @@ function connectorPart(service: Service, part: Part): string {
         : (part.role === 'events'
             ? '<p class="small muted">Signed deliveries arrive as they happen. You get a secret and a route to set up at the source.</p>'
             : entry?.category === 'mac'
-              ? '<p class="small muted">macOS asks for permission on the first read. Agents only read, they change nothing.</p>'
+              ? '<p class="small muted">macOS asks for permission on the first read. Agents only read. A mail or an event they prepare waits for your click.</p>'
               : '<p class="small muted">No account or token needed.</p>') +
             `<div class="integration-detail-actions">${button('install', part.role === 'events' ? 'Install' : 'Install and test', id, 'primary', off)}</div>`,
     );

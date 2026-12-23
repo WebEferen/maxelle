@@ -10,6 +10,7 @@ import {
   type Workspace,
 } from '@maxelle/core';
 import { planOf, type Plan } from '../../../packages/sync/plan.js';
+import type { ActTarget } from '@maxelle/core';
 import type { ModelTurn } from '@maxelle/providers/registry';
 
 interface HostApi {
@@ -275,12 +276,21 @@ export async function cloudSendFile(id: string): Promise<number> {
   return record(value) && typeof value.parts === 'number' ? value.parts : unexpected('file');
 }
 
-export async function connectedToolNames(): Promise<string[]> {
+/** The connected services, and what a person can approve in each. */
+export async function connectedTools(): Promise<ActTarget[]> {
   const value = await integrationRequest('GET', '/v1/integrations');
   if (!record(value) || !Array.isArray(value.integrations)) return unexpected('integrations');
-  return value.integrations.flatMap((entry: unknown) =>
-    record(entry) && entry.kind === 'mcp' && typeof entry.name === 'string' ? [entry.name] : [],
-  );
+  const catalog: unknown[] = Array.isArray(value.catalog) ? value.catalog : [];
+  return value.integrations.flatMap((entry: unknown) => {
+    if (!record(entry) || entry.kind !== 'mcp') return [];
+    if (typeof entry.name !== 'string' || typeof entry.id !== 'string') return [];
+    const known = catalog.find((item) => record(item) && item.id === entry.provider);
+    const acts: unknown[] = record(known) && Array.isArray(known.acts) ? known.acts : [];
+    const verbs = (['mail-draft', 'mail-send', 'event'] as const).filter((verb) =>
+      acts.includes(verb),
+    );
+    return [{ id: entry.id, name: entry.name, verbs }];
+  });
 }
 
 export type AccountProvider = 'codex-sdk' | 'claude-sdk';
