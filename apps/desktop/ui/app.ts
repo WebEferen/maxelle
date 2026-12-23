@@ -79,7 +79,7 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, readyModel, type ChooserState } from './views/models.js';
+import { listedProvider, providerNames, readyModel, type ChooserState } from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -125,6 +125,7 @@ import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { monthSection } from './views/usage.js';
+import { addList, defaultReady, keyForm } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
@@ -415,6 +416,14 @@ const modelPanel = createModelPanel({
   async save(agentId, choice) {
     await commit((s) => core.setAgentModel(s, agentId, choice));
     render();
+  },
+  async saveDefault({ provider, model }) {
+    await commit((s) => core.setSettings(s, { provider, model }));
+    settingsModel = undefined;
+    // The dialog asked the accounts itself, so the page may know less than it.
+    void accounts.refresh();
+    render();
+    notice('Default model saved.');
   },
   async saveDefaultEffort(effort) {
     await commit((s) => core.setSettings(s, { effort }));
@@ -949,6 +958,7 @@ async function saveKey(key: string) {
   cloud.soon();
   accounts.forget('openai');
 }
+let localAsked = false;
 let computerSeconds = -1;
 let computerAsked = 0;
 function loadComputerHours() {
@@ -974,6 +984,7 @@ const chooserState = (): ChooserState => ({
   limits: accounts.limits,
   models: accounts.models,
   hasKey: ui.hasKey,
+  localAsked,
 });
 function settingsDraft(): ModelDraft {
   const { provider, model } = store.current.settings;
@@ -1002,17 +1013,51 @@ function showModels() {
   if (!chooser) {
     settingsModel = undefined;
     modelTouched = false;
+    localAsked = false;
   }
   accounts.show({
     chooser,
     provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
     visible: document.visibilityState === 'visible',
   });
+  // Whether a model on this computer is connected is only known from its list.
+  if (chooser && native && !onboardingDraft() && !accounts.models.has('ollama'))
+    void accounts.load('ollama');
+}
+/** A newly connected provider becomes the default only while there is none that can answer. */
+function takesDefault(provider: string): boolean {
+  const saved = store.current.settings;
+  if (!onboardingDraft() && defaultReady(saved, chooserState())) return false;
+  const draft = modelDraft();
+  if (draft.provider !== provider) chooseProvider(draft, provider, saved);
+  modelTouched = true;
+  return true;
+}
+/** The button that was pressed is gone, so stay with the same provider. */
+function focusProvider(id: string) {
+  (
+    app.querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`) ??
+    app.querySelector<HTMLElement>(`[data-provider="${id}"] button`) ??
+    app.querySelector<HTMLElement>('[data-action="provider-add"], [data-action="panel-default"]')
+  )?.focus({ preventScroll: true });
+}
+async function providerAction(action: string, id: string) {
+  if (action === 'provider-add') return modal('Add provider', addList(chooserState()));
+  if (action === 'provider-key') return modal(`Add your ${providerNames[id]}`, keyForm());
+  if (action !== 'provider-local') return;
+  localAsked = true;
+  close();
+  if (takesDefault(id)) modelDraft().model = '';
+  const loading = accounts.load(id);
+  focusProvider(id);
+  await loading;
+  // The row had nothing to focus while it was looking.
+  if (!document.activeElement?.closest('[data-provider]')) focusProvider(id);
 }
 async function modelAction(action: string, id: string) {
   const draft = modelDraft();
   const saved = store.current.settings;
-  if (/^(?:model-(?:choose|local|cloud)|account-login)$/.test(action)) modelTouched = true;
+  if (/^model-(?:choose|local|cloud)$/.test(action)) modelTouched = true;
   switch (action) {
     case 'model-choose':
       if (draft.provider !== id) chooseProvider(draft, id, saved);
@@ -1042,14 +1087,16 @@ async function modelAction(action: string, id: string) {
     case 'account-logout': {
       if (id !== 'codex-sdk' && id !== 'claude-sdk') return;
       if (action === 'account-login') {
-        if (draft.provider !== id) chooseProvider(draft, id, saved);
-        await accounts.login(id);
-      } else if (action === 'account-cancel') await accounts.cancel(id);
-      else await accounts.logout(id);
-      // The button that was pressed is gone, so stay on the same card.
-      app
-        .querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`)
-        ?.focus({ preventScroll: true });
+        close();
+        takesDefault(id);
+        const signingIn = accounts.login(id);
+        focusProvider(id);
+        await signingIn;
+      } else if (action === 'account-cancel') {
+        await accounts.cancel(id);
+        if (!onboardingDraft()) settingsModel = undefined;
+      } else await accounts.logout(id);
+      focusProvider(id);
       return;
     }
   }
@@ -1183,7 +1230,6 @@ function render(background = false) {
     loadComputerHours();
     body = views.settingsView(
       store.current,
-      settingsDraft(),
       chooserState(),
       permissions.state,
       new Date(),
@@ -2620,6 +2666,10 @@ async function handleAction(
   if (action.startsWith('panel-')) return modelPanel.action(action, id);
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
+  if (action.startsWith('provider-')) {
+    button.focus({ preventScroll: true });
+    return providerAction(action, id);
+  }
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
     case 'update-check':
@@ -2977,6 +3027,7 @@ async function connectOutside(form: HTMLFormElement) {
   const assistant = otherAssistant(form.id.slice('outside-'.length));
   if (!assistant) return;
   const data = new FormData(form);
+      focusProvider('openai');
   const key = form.querySelector<HTMLInputElement>('input[name="key"]');
   await assistants.connect(assistant.id, String(data.get('address')), String(data.get('key')));
   if (key) key.value = '';
@@ -3136,9 +3187,6 @@ async function handleForm(form: HTMLFormElement) {
       notice('Task added.');
       break;
     }
-    case 'provider-form':
-      await keepModel();
-      break;
     case 'key-form':
       await saveKey(get('key'));
       form.reset();
@@ -3154,8 +3202,11 @@ function voiceContext(): VoiceContext {
     hasKey: ui.hasKey,
     modal,
     close,
+      takesDefault('openai');
     notice,
+      close();
     render,
+      focusProvider('openai');
     announce: (message) => {
       requiredElement<HTMLElement>('#announce').textContent = message;
     },
@@ -3199,6 +3250,8 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('compositionend', (ev) => {
   if (
+  if (input.closest('#model-panel') && input instanceof HTMLInputElement)
+    return modelPanel.typed(input);
     ev.target instanceof HTMLInputElement &&
     (ev.target.id === 'room-search' || ev.target.id === 'document-search')
   )
@@ -3350,7 +3403,7 @@ const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
   End: [0, Infinity],
 };
 document.addEventListener('keydown', (ev) => {
-  if (mentions.keydown(ev)) return;
+  if (mentions.keydown(ev) || modelPanel.keydown(ev)) return;
   if (!dialog.open && flowEditor.keydown(ev)) return;
   if (ev.key === 'Escape' && voiceEscape()) {
     ev.preventDefault();

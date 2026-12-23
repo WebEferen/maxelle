@@ -3,8 +3,8 @@ import { escapeText as e, input, field, select, titleBlock } from '@maxelle/desi
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
-import { modelChooser, providerNames, readyModel, type ChooserState } from './models.js';
-import type { ModelDraft } from '../accounts.js';
+import type { ChooserState } from './models.js';
+import { providersView } from './providers.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
 import type { Plan } from '../../../../packages/sync/plan.js';
@@ -32,49 +32,12 @@ const panel = (body: string) => `<div class="set-panel">${body}</div>`;
 const save = (label: string) =>
   `<div class="set-save"><button type="submit" class="jx-button jx-button--secondary act">${label}</button></div>`;
 
-/** Said only while the choice on screen is not the one in use. */
-function stillUsing(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
-  const { provider } = s.settings;
-  if (!draft.provider || draft.provider === provider || readyModel(draft, chooser)) return '';
-  const until =
-    draft.provider === 'openai'
-      ? 'until you save a key'
-      : draft.provider === 'ollama'
-        ? 'until a model is ready here'
-        : 'until you sign in';
-  return `<p class="hint" role="status">Replies come from ${e(providerNames[provider] ?? provider)} ${until}.</p>`;
-}
-
-function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
-  const key = chooser.native
-    ? panel(
-        '<form class="set-form" id="key-form"><p class="set-title">OpenAI key</p><p class="set-hint">' +
-          (chooser.hasKey
-            ? 'Stored in your system credential store.'
-            : 'No key saved. It is kept in your system credential store, never in the workspace.') +
-          '</p>' +
-          field(
-            'API key',
-            input({
-              type: 'password',
-              name: 'key',
-              attrs: { maxlength: 512, autocomplete: 'off', required: true },
-            }),
-          ) +
-          '<div class="set-save">' +
-          (chooser.hasKey ? act('forget-key', 'Remove key', { variant: 'ghost' }) : '') +
-          '<button type="submit" class="jx-button jx-button--secondary act">Save key</button></div></form>',
-      )
-    : '';
-  // The key has its own form, so it sits beside the model form instead of inside it.
+function modelSection(s: Workspace, chooser: ChooserState): string {
   return section(
     'model',
     'Default model',
-    `<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p><form id="provider-form" class="set-model">` +
-      modelChooser(draft, chooser, { settings: true }) +
-      stillUsing(s, draft, chooser) +
-      '</form>' +
-      (draft.provider === 'openai' && !draft.local ? key : ''),
+    '<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p>' +
+      `<div class="set-model" data-chooser data-key="providers">${providersView(s.settings, chooser)}</div>`,
   );
 }
 
@@ -322,7 +285,6 @@ function notificationSection(s: Workspace, now: Date): string {
 
 export function settingsView(
   s: Workspace,
-  draft: ModelDraft,
   chooser: ChooserState,
   system: SystemPermissions = { platform: '', permissions: [] },
   now = new Date(),
@@ -369,7 +331,7 @@ export function settingsView(
     ) +
     section('account', 'Account and sync', account) +
     section('usage', 'Usage', month + daysSection(s, now)) +
-    modelSection(s, draft, chooser) +
+    modelSection(s, chooser) +
     section('assistants', 'Other assistants', assistants) +
     section('code', 'Code', code) +
     dictationSection(s) +

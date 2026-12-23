@@ -150,6 +150,54 @@
 .set-model {
   display: grid;
   gap: 12px;
+  min-width: 0;
+}
+.set-model > h3 {
+  margin-top: 0;
+}
+.row-list {
+  margin: 0;
+  list-style: none;
+}
+#dialog .row-list {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.row-compact .set-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+.row-compact .row-alert {
+  flex-basis: 100%;
+}
+.row-alert {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.set-model > .row-add {
+  justify-self: start;
+}
+.model-now {
+  flex-wrap: wrap;
+}
+.model-now .set-copy {
+  flex-basis: 220px;
+}
+.model-current {
+  max-width: 100%;
+}
+.model-current span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-current svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 .model-chooser {
   display: grid;
