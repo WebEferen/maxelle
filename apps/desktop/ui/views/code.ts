@@ -21,6 +21,7 @@ import { switchRow } from './switches.js';
 
 export const stateNames: Record<CodeChatState, string> = {
   idle: '',
+  queued: 'Waiting its turn',
   running: 'Working',
   waiting: 'Needs you',
   paused: 'Paused',
@@ -77,7 +78,7 @@ const emptyCode = guide({
 /** What of a project is working or needs the person, in a few words. */
 function busyLine(project: CodeProject): string {
   const count = (state: CodeChatState) => project.chats.filter((c) => c.state === state).length;
-  return (['waiting', 'running', 'review'] as const)
+  return (['waiting', 'running', 'queued', 'review'] as const)
     .flatMap((state) => {
       const found = count(state);
       return found ? [badge(state, `${found} ${stateNames[state].toLowerCase()}`)] : [];
@@ -131,7 +132,12 @@ export function projectColumn(project: CodeProject, open: string, now: Date): st
     <h2>Tasks</h2>${tasks ? `<ul>${tasks}</ul>` : '<p class="code-none">No open tasks.</p>'}</div>`;
 }
 
-export function mainHead(project: CodeProject, title: string, chat: CodeChat | undefined): string {
+export function mainHead(
+  project: CodeProject,
+  title: string,
+  chat: CodeChat | undefined,
+  side: boolean,
+): string {
   const items = [
     ...(project.rules.length
       ? [{ label: 'Allowed commands', action: 'code-rules', id: project.id }]
@@ -139,9 +145,16 @@ export function mainHead(project: CodeProject, title: string, chat: CodeChat | u
     ...(chat ? [{ label: 'Remove this chat', action: 'code-delete', id: chat.id }] : []),
     { label: 'Remove project', action: 'code-remove', id: project.id },
   ];
-  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><h2 title="${e(title)}">${e(title)}</h2>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${menu(
-    { label: '', icon: icon('more'), attrs: { 'aria-label': 'Options', title: 'Options' }, items },
-  )}`;
+  return `<button type="button" class="jx-button jx-button--icon jx-button--ghost code-to-column" data-action="code-column" data-id="" aria-label="Chats and tasks">${icon('left')}</button><h2 title="${e(title)}">${e(title)}</h2>${chat ? badge(chat.state, stateNames[chat.state]) : ''}${
+    chat
+      ? `<button type="button" class="jx-button jx-button--ghost code-side-toggle" data-action="code-pane" data-id="" aria-pressed="${side}" aria-label="Changes and preview" title="Changes and preview">${icon('sidebar')}<span>Changes and preview</span></button>`
+      : ''
+  }${menu({
+    label: '',
+    icon: icon('more'),
+    attrs: { 'aria-label': 'Options', title: 'Options' },
+    items,
+  })}`;
 }
 
 const changeCount = (count: number) => `${count} ${count === 1 ? 'file' : 'files'} changed`;
@@ -191,6 +204,7 @@ function bubble(
   const names = agents.map((agent) => agent.name);
   const own = message.role === 'user';
   const agent = agents.find((entry) => entry.name === message.agent);
+  const author = message.agent || 'Maxelle';
   const tools =
     !live && message.text
       ? `<div class="msg-tools">${time(message.at)}${button({ variant: 'icon', icon: icon('copy'), attrs: { 'data-action': 'code-copy', 'data-id': message.id, 'aria-label': 'Copy message', title: 'Copy' } })}</div>`
@@ -198,7 +212,7 @@ function bubble(
   return `<article class="msg is-start ${own ? 'is-self' : 'is-agent'}${latest ? ' is-latest' : ''}" data-message="${e(message.id)}">${
     own
       ? '<span class="sr-only">You</span>'
-      : `${face(agent ?? ({ name: message.agent ?? 'Agent', id: '' } as Agent))}<div class="msg-head"><strong>${e(message.agent ?? 'Agent')}</strong></div>`
+      : `${face(agent ?? ({ name: author, id: '' } as Agent))}<div class="msg-head"><strong>${e(author)}</strong></div>`
   }${own ? '' : stepsOf(message, !!live, open)}${
     live
       ? `<div class="turn-live" data-live="${e(live)}"><p class="live-thought"></p><div class="msg-body"></div><div class="live-files"></div></div>`
@@ -224,8 +238,9 @@ function askCard(ask: CodeAsk): string {
 /** The end of a chat: what it asks, why it stopped, what waits to be looked at. */
 function ending(chat: CodeChat, agent: string): string {
   if (chat.state === 'running')
-    return `<div class="turn-wait" role="status"><img class="speaking-art" src="${e(agentArt(agent))}" alt=""><span class="sr-only">Working…</span></div>${btn('code-stop', 'Stop', { className: 'studio-text' })}`;
-  if (chat.ask) return askCard(chat.ask) + btn('code-stop', 'Stop', { className: 'studio-text' });
+    return `<div class="turn-wait" role="status"><img class="speaking-art" src="${e(agentArt(agent))}" alt=""><span class="sr-only">Working…</span></div>`;
+  if (chat.ask) return askCard(chat.ask);
+  if (chat.state === 'queued') return `<p class="code-changed" role="status">${e(chat.reason)}</p>`;
   const pending = chat.changes.filter((change) => change.state !== 'accepted').length;
   const again =
     chat.state === 'failed' || chat.state === 'interrupted' || chat.state === 'stopped'
@@ -234,9 +249,14 @@ function ending(chat: CodeChat, agent: string): string {
         ? 'Keep going'
         : '';
   return (
-    (pending ? `<p class="code-changed">${changeCount(pending)}</p>` : '') +
+    (pending
+      ? btn('code-changes', changeCount(pending), {
+          className: 'studio-text code-changed',
+          pictogram: 'right',
+        })
+      : '') +
     (chat.reason
-      ? `<div class="reply-error" role="status"><span>${e(chat.reason)}</span>${again ? btn('code-continue', again, { className: 'studio-text' }) : ''}</div>`
+      ? `<div class="reply-error" role="status"><span>${e(chat.reason)}</span>${again ? btn(chat.script ? 'code-again' : 'code-continue', again, { className: 'studio-text' }) : ''}</div>`
       : '')
   );
 }
@@ -316,6 +336,7 @@ export function composerArea(config: {
       tray: config.tray,
       mic: config.mic,
       busy: config.busy,
+      ...(config.busy ? { stop: 'code-stop' } : {}),
       items: [
         {
           label: 'Attach files',

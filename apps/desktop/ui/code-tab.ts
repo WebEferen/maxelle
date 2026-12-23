@@ -1,5 +1,5 @@
 import * as core from '@maxelle/core';
-import { codeAddFolder, codeStep } from '@maxelle/desktop-platform';
+import { codeAddFolder, codeStep, native, openLink, webPreview } from '@maxelle/desktop-platform';
 import { otherAssistant } from '@maxelle/providers/catalog';
 import type {
   CodeChat,
@@ -11,6 +11,7 @@ import type {
 } from '../../../packages/code/types.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { GrowingReply } from './growing-reply.js';
+import { CodePane } from './code-pane.js';
 import { modelLine } from './model-line.js';
 import { ThreadFollow } from './thread-follow.js';
 import * as view from './views/code.js';
@@ -61,7 +62,7 @@ const host: CodeBridge = {
 const enabledKey = 'maxelle.code';
 const fast = 800;
 const slow = 3000;
-const busy = (state: string) => state === 'running' || state === 'waiting';
+const busy = (state: string) => ['running', 'waiting', 'queued'].includes(state);
 const noGoal = (): view.GoalDraft => ({ on: false, check: '', done: '', rounds: 12, minutes: 60 });
 
 /** The Code tab. Its projects and chats live on this computer and never enter the workspace. */
@@ -89,6 +90,7 @@ export class CodeTab {
   #known = new Map<string, string>();
   #asked = '';
   #pending: Record<string, unknown> | undefined;
+  #pane: CodePane;
   on: boolean;
 
   constructor(context: Context, bridge: CodeBridge = host) {
@@ -99,13 +101,36 @@ export class CodeTab {
       this.#follow,
     );
     this.on = globalThis.localStorage?.getItem(enabledKey) === 'true';
+    this.#pane = new CodePane(
+      {
+        step: (name, body) => bridge.step(name, body),
+        chat: () => (this.#chat?.id === this.#open ? this.#chat : undefined),
+        here: () => context.here(),
+        root: context.root,
+        render: () => context.render(),
+        patch: () => this.#patch(),
+        refresh: () => this.refresh(),
+        modal: context.modal,
+        close: context.close,
+        notice: context.notice,
+        announce: context.announce,
+        fail: context.fail,
+      },
+      { native, show: webPreview, outside: openLink },
+    );
     const { root } = context;
     root.addEventListener(
       'scroll',
       ({ target }) => {
         if (!(target instanceof HTMLElement)) return;
         if (target.id === 'code-thread') this.#follow.read(target);
-        else if (target.dataset.scroll) this.#scrolls.set(target.dataset.scroll, target.scrollTop);
+        else if (target.dataset.scroll) {
+          const end = target.scrollHeight - target.clientHeight - target.scrollTop < 4;
+          // Output that is read at its end keeps following it.
+          if (end && target.hasAttribute('data-end')) this.#scrolls.delete(target.dataset.scroll);
+          else this.#scrolls.set(target.dataset.scroll, target.scrollTop);
+          if (target.dataset.scroll !== 'column') this.#pane.place();
+        }
       },
       { capture: true, passive: true },
     );
@@ -245,6 +270,7 @@ export class CodeTab {
       this.#project = '';
       this.#chat = undefined;
       this.#release();
+      this.#pane.drop();
       await this.#bridge.step('close');
     }
     this.#context.render();
@@ -262,9 +288,14 @@ export class CodeTab {
       this.#open === 'overview'
         ? `<div class="code-scroll">${part('overview', '')}</div>`
         : `<div class="chat-thread" id="code-thread" role="log" aria-label="Messages">${part('thread', 'code-thread-inner')}</div>${part('compose', 'code-compose')}`;
-    return `<section class="code-work" data-key="page:code:${project.id}" data-open="${this.#open === 'overview' ? 'overview' : 'chat'}">
+    const side = this.#pane.open(this.#open);
+    return `<section class="code-work" data-key="page:code:${project.id}" data-open="${this.#open === 'overview' ? 'overview' : 'chat'}"${side ? ` data-pane style="--code-pane:${this.#pane.size}px"` : ''}>
       <nav aria-label="Project">${part('column', 'code-column')}</nav>
-      <div class="code-main"><header class="code-head">${part('head', 'code-head-inner')}</header>${main}</div></section>`;
+      <div class="code-main"><header class="code-head">${part('head', 'code-head-inner')}</header>${main}</div>${
+        side
+          ? `<div class="code-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Width of the side pane" aria-valuemin="340" aria-valuemax="1000" aria-valuenow="${this.#pane.size}"></div><aside class="code-pane" aria-label="Changes, preview, files and processes">${part('pane', 'code-pane-inner')}</aside>`
+          : ''
+      }</section>`;
   }
 
   /** The open chat is here to draw. */
@@ -286,7 +317,9 @@ export class CodeTab {
         project,
         this.#open === 'overview' ? 'Overview' : (chat?.title ?? 'New chat'),
         chat,
+        this.#pane.open(this.#open),
       );
+    if (name === 'pane') return chat ? this.#pane.html(chat) : '';
     if (name === 'overview') return view.overview(project);
     const state = this.#context.current();
     const agent = this.agentId;
@@ -332,6 +365,7 @@ export class CodeTab {
           : undefined;
       box.innerHTML = html;
       drawn = true;
+      this.#scroll(box);
       if (!held) continue;
       const next = box.querySelector<HTMLElement>(held);
       next?.focus({ preventScroll: true });
@@ -342,14 +376,26 @@ export class CodeTab {
     if (form) this.#context.fit(form);
     if (log && at !== undefined) this.#follow.settle(log, at);
     this.#growing.rendered(root, this.#context.current().agents);
+    this.#pane.place();
+  }
+
+  #scroll(within: HTMLElement): void {
+    for (const box of within.querySelectorAll<HTMLElement>('[data-scroll]'))
+      box.scrollTop =
+        this.#scrolls.get(box.dataset.scroll!) ??
+        (box.hasAttribute('data-end') ? box.scrollHeight : 0);
   }
 
   /** The app drew the page again: the boxes that scroll go back to where they were. */
   rendered(): void {
-    if (!this.#context.here()) return this.#release();
+    if (!this.#context.here()) {
+      this.#pane.place();
+      return this.#release();
+    }
     const root = this.#context.root;
-    for (const box of root.querySelectorAll<HTMLElement>('[data-scroll]'))
-      box.scrollTop = this.#scrolls.get(box.dataset.scroll!) ?? 0;
+    this.#scroll(root);
+    if (root.querySelector('.code-pane')) this.#pane.resize(this.#pane.size);
+    requestAnimationFrame(() => this.#pane.place());
     const log = root.querySelector<HTMLElement>('#code-thread');
     if (log) {
       const shown = `${this.#open}:${this.#chat?.messages.findLast((m) => m.role === 'user')?.id}`;
@@ -382,6 +428,8 @@ export class CodeTab {
       chat = await this.#bridge.step<CodeChat>('chat', { chat: open });
       if (this.#open !== open) return;
       this.#chat = chat;
+      if (await this.#pane.update(chat)) this.#context.render();
+      if (this.#open !== open) return;
     }
     const chats = this.#state.projects.flatMap((project) => project.chats);
     for (const item of chats) this.#tell(item);
@@ -576,6 +624,7 @@ export class CodeTab {
         const { files } = await this.#bridge.step<{ files: CodeFile[] }>('remove', { project: id });
         this.#context.files.drop(files.map((file) => file.id));
         this.#context.close();
+        this.#pane.drop();
         this.#project = '';
         this.#release();
         this.#context.render();
@@ -597,6 +646,7 @@ export class CodeTab {
         });
         this.#context.files.drop(files.map((file) => file.id));
         this.#context.close();
+        this.#pane.drop();
         this.#show(this.#project, 'overview');
         return;
       }
@@ -605,6 +655,9 @@ export class CodeTab {
         return this.refresh();
       case 'code-answer':
         await step('answer', { ask: this.#chat?.ask?.id, answer: id });
+        return this.refresh();
+      case 'code-again':
+        await this.#bridge.step('run', { project: this.#project, script: this.#chat?.script });
         return this.refresh();
       case 'code-continue': {
         const { agent, turn } = this.#model();
@@ -619,6 +672,8 @@ export class CodeTab {
           'continue',
         );
       }
+      default:
+        await this.#pane.action(action, id);
     }
   }
 
@@ -670,6 +725,8 @@ export class CodeTab {
   async submit(form: HTMLFormElement): Promise<void> {
     if (form.id === 'code-add-form')
       return this.#add(String(new FormData(form).get('path') ?? '').trim());
+    if (form.id === 'code-preview-form')
+      return this.#pane.go(String(new FormData(form).get('address') ?? ''));
     if (form.id !== 'code-compose') return;
     const project = this.#projectNow();
     if (!project) return;
