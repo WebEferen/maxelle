@@ -14,6 +14,7 @@ function setup(patch: Partial<CloudHost> = {}) {
       status: () => Promise.resolve(on),
       step: () =>
         Promise.resolve({ state: 'off', label: '', error: '', keys: true, plan: 'basic' }),
+      pay: () => Promise.resolve(on),
       enter: () => Promise.resolve(on),
       sync: () => Promise.resolve({ ticket: 'ticket-' + ++box.syncs }),
       keep: (ticket) => Promise.resolve(void box.kept.push(ticket)),

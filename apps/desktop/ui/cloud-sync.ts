@@ -1,12 +1,15 @@
 import type { Workspace } from '@maxelle/core';
-import type { Plan } from '../../../packages/sync/plan.js';
-import type { CloudAccount, CloudStep } from '../bridge/platform.js';
+import type { Billing, PaidPlan, Plan } from '../../../packages/sync/plan.js';
+import type { BillingStep, CloudAccount, CloudStep } from '../bridge/platform.js';
 
 export interface CloudHost {
   status(): Promise<CloudAccount>;
   step(step: CloudStep): Promise<CloudAccount>;
+  pay(step: BillingStep, plan?: PaidPlan): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
-  sync(workspace: Workspace): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan }>;
+  sync(
+    workspace: Workspace,
+  ): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan; billing?: Billing }>;
   keep(ticket: string): Promise<void>;
   current(): Workspace;
   /** Saves the merged workspace, unless the person changed something since `before`. */
@@ -100,8 +103,17 @@ export class CloudSync {
     clearTimeout(this.timer);
     await this.running;
     const account = await this.host.step(step);
-    this.set({ ...account, ...(account.state === 'off' ? { last: '' } : {}) });
+    this.set({
+      ...account,
+      billing: account.billing,
+      ...(account.state === 'off' ? { last: '' } : {}),
+    });
     this.plan(0);
+  }
+
+  /** Nothing syncs here: the plan is looked up when the person comes back from the browser. */
+  async pay(step: BillingStep, plan?: PaidPlan): Promise<void> {
+    this.set(await this.host.pay(step, plan));
   }
 
   async enter(code: string): Promise<void> {
@@ -128,8 +140,8 @@ export class CloudSync {
     try {
       for (let attempt = 0; attempt < attempts; attempt++) {
         const before = this.host.current();
-        const { ticket, workspace, plan } = await this.host.sync(before);
-        if (plan) this.set({ plan });
+        const { ticket, workspace, plan, billing } = await this.host.sync(before);
+        if (plan) this.set({ plan, ...(billing ? { billing } : {}) });
         if (workspace && !(await this.host.replace(before, workspace))) continue;
         await this.host.keep(ticket);
         // Something was typed meanwhile, so it goes with the next round.

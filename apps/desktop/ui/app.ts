@@ -20,6 +20,7 @@ import {
   webViewForget,
   appVersion,
   cloudCode,
+  cloudBilling,
   cloudEnterCode,
   cloudKeep,
   cloudStatus,
@@ -278,6 +279,7 @@ const updates = new Updates({
 const cloud = new CloudSync({
   status: cloudStatus,
   step: cloudStep,
+  pay: cloudBilling,
   enter: cloudEnterCode,
   sync: async (workspace) => {
     const answer = await cloudSync(workspace);
@@ -685,6 +687,13 @@ function threadContext(): ThreadContext {
     go,
     openRoom,
   };
+}
+async function billingAction(action: string, id: string): Promise<void> {
+  if (action === 'billing-checkout')
+    await cloud.pay('checkout', id === 'ultimate' ? 'ultimate' : 'premium');
+  else await cloud.pay(action === 'billing-credits' ? 'credits' : 'portal');
+  close();
+  notice('Finish in your browser.');
 }
 function modal(title: string, body: string) {
   if (!dialog.open) {
@@ -1706,7 +1715,8 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
-  if (action === 'premium') return modal('Maxelle Premium', premiumDialog());
+  if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
+  if (action.startsWith('billing-')) return billingAction(action, id);
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);
   if (action.startsWith('plan-')) return planAction(action, id);

@@ -15,7 +15,7 @@ import {
   type SyncState,
   type Vault as ApiKeys,
 } from '../sync/engine.js';
-import { planOf, type Plan } from '../sync/plan.js';
+import { billingOf, paymentHosts, planOf, type Billing, type Plan } from '../sync/plan.js';
 import { sendParcel } from '../sync/parcel.js';
 import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
 import { hookLimits, type HookDelivery, type HookMail } from '../sync/hooks.js';
@@ -38,6 +38,7 @@ export interface AccountState {
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
   plan: Plan;
+  billing?: Billing;
   /** Tells which computer runs a synced automation. Stays the same after signing out. */
   device?: Device;
 }
@@ -52,6 +53,26 @@ interface Session {
 const attemptMs = 10 * 60_000;
 const early = 60_000;
 const offline = 'Maxelle could not reach the sync service. It tries again later.';
+
+/** After a payment page was opened the plan can change at any moment. */
+const payingMs = 30 * 60_000;
+
+/** Only a payment page of Stripe is ever opened in the browser. */
+function paymentPage(value: unknown): URL | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (paymentHosts as readonly string[]).includes(url.hostname)
+      ? url
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The host adds the keys from the credential store. Nothing means there is none yet. */
 function heldKeys(value: unknown): ApiKeys | undefined {
@@ -210,6 +231,11 @@ export function createAccount({
     return { id, name: name || 'Computer' };
   }
 
+  function billing(): { billing?: Billing } {
+    const held = billingOf(read('billing'));
+    return held ? { billing: held } : {};
+  }
+
   function status(): AccountState {
     const here = device();
     const saved = read<Session>('session');
@@ -220,17 +246,20 @@ export function createAccount({
       error,
       keys: read('keys') !== false,
       plan: planOf(read('plan')),
+      ...billing(),
       ...(here ? { device: here } : {}),
     };
   }
 
-  /** Looked up at most once an hour. Without an answer the last known plan stays. */
+  /** Looked up at most once an hour, except while someone is paying. Without an answer it stays. */
   let planChecked = 0;
+  let payingUntil = 0;
   async function plan(): Promise<Plan> {
-    if (Date.now() - planChecked > 60 * 60_000) {
+    if (Date.now() < payingUntil || Date.now() - planChecked > 60 * 60_000) {
       planChecked = Date.now();
       const answer = await call('GET', '/api/account').catch(() => undefined);
       if (isObject(answer) && answer.plan !== undefined) write('plan', planOf(answer.plan));
+      if (isObject(answer) && answer.billing !== undefined) write('billing', answer.billing);
     }
     return planOf(read('plan'));
   }
@@ -317,6 +346,15 @@ export function createAccount({
     if (!wanted.length) drop('hooks');
   }
 
+  async function pay(body: object) {
+    const answer = await call('POST', '/api/billing', body);
+    const url = paymentPage(isObject(answer) ? answer.url : undefined);
+    if (!url) throw new ApiError(502, 'The payment page was not safe to open.');
+    openPage(url);
+    payingUntil = Date.now() + payingMs;
+    return status();
+  }
+
   const steps: Record<string, (body: JsonObject) => unknown> = {
     'sign-in'() {
       if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
@@ -394,6 +432,7 @@ export function createAccount({
           ticket,
           changed,
           plan: await plan(),
+          ...billing(),
           ...(changed ? { workspace: result.workspace } : {}),
           ...(newKeys.length
             ? {
@@ -440,6 +479,13 @@ export function createAccount({
       const post = (request: object) => call('POST', '/api/files', request);
       return { parts: await sendParcel(await openKeys(code), post, id, data) };
     },
+    checkout(body) {
+      if (body.plan !== 'premium' && body.plan !== 'ultimate')
+        throw new ApiError(400, 'Choose a plan.');
+      return pay({ step: 'checkout', plan: body.plan });
+    },
+    credits: () => pay({ step: 'credits' }),
+    portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');
       return status();
@@ -455,7 +501,8 @@ export function createAccount({
       forgetCopy();
       planChecked = 0;
       boxed = '';
-      drop('session', 'owner', 'plan', 'hooks');
+      payingUntil = 0;
+      drop('session', 'owner', 'plan', 'billing', 'hooks');
       if (saved)
         await request(cloud.issuer + '/oauth/token/revoke', {
           method: 'POST',

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
   mediaFiles,
+  renderBilling,
   renderChangelog,
   renderLanding,
   renderMissing,
@@ -57,6 +58,7 @@ export async function buildLanding() {
     const pages: Record<string, string> = {
       'index.html': renderLanding(template, media, roadmap, releases[0]),
       '404.html': renderMissing(),
+      'billing.html': renderBilling(),
       ...(releases.length ? { 'changelog.html': renderChangelog(releases) } : {}),
       ...Object.fromEntries(
         textPages(operator).map((page) => [
