@@ -218,3 +218,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 Every build, including one from a fork, uses the engine package in `vendor`. Its source is private and there is no substitute for it, so the app does not build without that file.
 
 [Architecture](docs/architecture.md) explains storage, trust boundaries and how the app decides to act.
+
+## License
+
+Maxelle is open source under the [MIT License](LICENSE). The engine package in `vendor` is not part of it: you may use it and pass it on unchanged as a part of Maxelle, under [its own terms](vendor/LICENSE).
