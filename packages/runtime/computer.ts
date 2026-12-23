@@ -1,6 +1,6 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { socketAddress, subprotocol, ViewerClient } from '../cloud-computer/protocol.js';
-import type { Input, Role } from '../cloud-computer/protocol.js';
+import type { Input, Role, Tab } from '../cloud-computer/protocol.js';
 import { Cdp } from '../control/cdp.js';
 import type { Turns } from '../control/cloud.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -13,6 +13,8 @@ export interface CloudView {
   /** Seconds of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
+  tabs: Tab[];
+  shown: string;
 }
 export interface CloudOptions {
   service(body: JsonObject, ms?: number): Promise<unknown>;
@@ -47,11 +49,13 @@ export function createCloudComputer({
   let beat: NodeJS.Timeout | undefined;
   let lapse: NodeJS.Timeout | undefined;
   let watching = 0;
+  let tabs: Tab[] = [];
+  let shown = '';
   let picture = { seq: 0, width: 0, height: 0, data: '' };
   const changed = new Set<() => void>();
   const freed = new Set<() => void>();
 
-  const view = (): CloudView => ({ state, held, secondsLeft, error });
+  const view = (): CloudView => ({ state, held, secondsLeft, error, tabs, shown });
   const wake = () => [...changed].forEach((resolve) => resolve());
   const release = () =>
     [...freed].splice(0).forEach((resolve) => (freed.delete(resolve), resolve()));
@@ -84,6 +88,8 @@ export function createCloudComputer({
     state = 'off';
     held = false;
     watching = 0;
+    tabs = [];
+    shown = '';
     picture = { seq: picture.seq, width: 0, height: 0, data: '' };
     release();
     wake();
@@ -119,6 +125,11 @@ export function createCloudComputer({
         if (me && !held) taken++;
         held = me;
         if (!held) release();
+        wake();
+      },
+      tabs: (open, now) => {
+        tabs = open;
+        shown = now;
         wake();
       },
       closed: () => {

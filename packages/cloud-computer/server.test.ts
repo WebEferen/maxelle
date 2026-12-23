@@ -5,7 +5,7 @@ import test from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
-import { socketAddress, subprotocol, ViewerClient } from './protocol.js';
+import { socketAddress, subprotocol, ViewerClient, type Tab } from './protocol.js';
 import { createComputer } from './server.js';
 import { signToken } from './token.js';
 
@@ -79,9 +79,11 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   await agent.send('Page.enable', {}, 'S1');
 
   let held = false;
+  let open: Tab[] = [];
   const viewer = new ViewerClient(base, viewerToken, {
     frame() {},
     control: (_somebody, mine) => (held = mine),
+    tabs: (tabs) => (open = tabs),
     closed() {},
   });
   await viewer.ready;
@@ -91,12 +93,32 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   };
   // Input without control does nothing.
   viewer.input({ kind: 'text', text: 'ignored' });
+  viewer.input({ kind: 'open', url: 'https://example.com/' });
   viewer.take();
   await until(() => held);
   assert.ok(!browser.sent.includes('Input.insertText'));
+  assert.ok(!browser.sent.includes('Page.navigate'));
+  // Only a public address opens, also for the person.
+  viewer.input({ kind: 'open', url: 'http://169.254.169.254/' });
+  viewer.input({ kind: 'open', url: 'file:///etc/passwd' });
+  viewer.input({ kind: 'open', url: 'https://example.com/' });
+  await until(() => browser.sent.includes('Page.navigate'));
+  assert.equal(browser.sent.filter((method) => method === 'Page.navigate').length, 1);
   const before = browser.sent.length;
   await assert.rejects(agent.send('Page.captureScreenshot', {}, 'S1'), /in control/);
   assert.equal(browser.sent.length, before);
+  browser.emit({
+    method: 'Target.targetInfoChanged',
+    params: { targetInfo: { targetId: 'T1', title: 'Example', url: 'https://example.com/' } },
+  });
+  await until(() => open[0]?.title === 'Example');
+  assert.deepEqual(open, [{ id: 'T1', title: 'Example', url: 'https://example.com/' }]);
+  got.splice(0);
+  // The last tab gets a new one before it closes, or the browser would end.
+  viewer.input({ kind: 'tab', id: 'other', what: 'close' });
+  viewer.input({ kind: 'tab', id: 'T1', what: 'close' });
+  await until(() => browser.sent.includes('Target.closeTarget'));
+  assert.deepEqual(browser.sent.slice(-2), ['Target.createTarget', 'Target.closeTarget']);
   viewer.input({ kind: 'text', text: secretText });
   await until(() => browser.sent.includes('Input.insertText'));
   browser.emit({
@@ -107,8 +129,10 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   await pause(50);
   assert.deepEqual(got, []);
   viewer.give();
-  await until(() => !held && got.length > 0);
-  assert.deepEqual(got, [{ targetInfo: { url: 'https://x.test/?q=[typed by the person]' } }]);
+  await until(() => !held && got.length > 1);
+  assert.deepEqual(got.slice(-1), [
+    { targetInfo: { url: 'https://x.test/?q=[typed by the person]' } },
+  ]);
   const { frameTree } = await agent.send('Page.getFrameTree', {}, 'S1');
   assert.equal(frameTree, undefined);
   const read = await agent.send('Runtime.evaluate', { expression: '1', contextId: 1 }, 'S1');

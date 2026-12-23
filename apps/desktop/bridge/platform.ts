@@ -604,6 +604,8 @@ export interface CloudComputerView {
   /** Of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
+  tabs: { id: string; title: string; url: string }[];
+  shown: string;
   /** Only from a view request: the newest picture. */
   seq: number;
   width: number;
@@ -633,6 +635,14 @@ export async function cloudComputer(
     held: value.held === true,
     secondsLeft: number(value.secondsLeft, -1),
     error: typeof value.error === 'string' ? value.error : '',
+    tabs: (Array.isArray(value.tabs) ? (value.tabs as unknown[]) : []).filter(
+      (tab): tab is CloudComputerView['tabs'][number] =>
+        record(tab) &&
+        typeof tab.id === 'string' &&
+        typeof tab.title === 'string' &&
+        typeof tab.url === 'string',
+    ),
+    shown: typeof value.shown === 'string' ? value.shown : '',
     seq: number(value.seq, 0),
     width: number(value.width, 0),
     height: number(value.height, 0),

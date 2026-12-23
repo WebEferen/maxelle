@@ -2,13 +2,17 @@ import { createServer, type Server } from 'node:http';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
+import { refusedUrl } from './address.js';
 import { allowedEvents, checkCommand, Private } from './filter.js';
 import {
   packFrame,
   subprotocol,
+  type BrowserInput,
   type ControlMessage,
   type Input,
   type Role,
+  type Tab,
+  type TabsMessage,
   type ViewerMessage,
 } from './protocol.js';
 import { verifyToken } from './token.js';
@@ -74,6 +78,7 @@ export async function createComputer({
   const viewers = new Set<Viewer>();
   const agents = new Set<Agent>();
   const pages = new Map<string, string>();
+  const tabs = new Map<string, Tab>();
   let active = '';
   let holder: Viewer | undefined;
   let buttons = 0;
@@ -142,9 +147,25 @@ export async function createComputer({
         );
     }));
 
+  function tellTabs(to: Iterable<Viewer> = viewers): void {
+    const message: TabsMessage = { t: 'tabs', tabs: [...tabs.values()], shown: active };
+    for (const viewer of to) viewer.socket.send(JSON.stringify(message));
+  }
+  function describe(info: JsonObject): void {
+    const id = String(info.targetId);
+    if (!pages.has(id)) return;
+    const text = (value: unknown, most: number) =>
+      typeof value === 'string' ? value.slice(0, most) : '';
+    const tab = { id, title: text(info.title, 200), url: text(info.url, 2000) };
+    if (JSON.stringify(tab) === JSON.stringify(tabs.get(id))) return;
+    tabs.set(id, tab);
+    tellTabs();
+  }
+
   function show(target: string): void {
     if (!pages.has(target) || target === active) return;
     active = target;
+    tellTabs();
     void cast();
   }
   cdp.on('Page.screencastFrame', (params, session) => {
@@ -172,16 +193,34 @@ export async function createComputer({
     if (info.type !== 'page') return;
     const session = String(params.sessionId);
     pages.set(String(info.targetId), session);
+    describe(info);
     void run('Page.enable', {}, session);
     void run('Page.setInterceptFileChooserDialog', { enabled: true }, session);
     show(String(info.targetId));
   });
-  cdp.on('Target.detachedFromTarget', (params) => {
-    for (const [target, session] of pages) if (session === params.sessionId) pages.delete(target);
+  cdp.on('Target.targetInfoChanged', ({ targetInfo }) => {
+    if (isObject(targetInfo)) describe(targetInfo);
+  });
+  function gone(target: string): void {
+    if (!pages.delete(target)) return;
+    tabs.delete(target);
     if (!pages.has(active)) {
       active = [...pages.keys()].at(-1) ?? '';
       void cast();
     }
+    tellTabs();
+  }
+  cdp.on('Target.detachedFromTarget', (params) => {
+    for (const [target, session] of [...pages]) if (session === params.sessionId) gone(target);
+  });
+  // A title that changes alone is not announced.
+  cdp.on('Page.loadEventFired', (_params, session) => {
+    const target = [...pages].find(([, own]) => own === session)?.[0];
+    if (target)
+      void cdp
+        .send('Target.getTargetInfo', { targetId: target })
+        .then(({ targetInfo }) => isObject(targetInfo) && describe(targetInfo))
+        .catch(() => {});
   });
   // With an agent at work it answers dialogs itself and tells the model about them.
   cdp.on('Page.javascriptDialogOpening', (params, session) => {
@@ -190,6 +229,7 @@ export async function createComputer({
     void run('Page.handleJavaScriptDialog', { accept }, session);
   });
   await cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+  await cdp.send('Target.setDiscoverTargets', { discover: true });
   await cdp.send('Target.setAutoAttach', {
     autoAttach: true,
     waitForDebuggerOnStart: false,
@@ -213,7 +253,44 @@ export async function createComputer({
     return isObject(result) && typeof result.value === 'string' ? result.value : '';
   }
 
+  async function go(where: 'back' | 'forward' | 'reload'): Promise<void> {
+    if (where === 'reload') return void (await run('Page.reload'));
+    const { entries, currentIndex } = await run('Page.getNavigationHistory');
+    const at = Number(currentIndex) + (where === 'back' ? -1 : 1);
+    const entry: unknown = Array.isArray(entries) ? entries[at] : undefined;
+    if (isObject(entry)) await run('Page.navigateToHistoryEntry', { entryId: entry.id });
+  }
+  async function newTab(): Promise<void> {
+    await cdp.send('Target.createTarget', { url: 'about:blank' });
+  }
+  async function browse(input: BrowserInput): Promise<void> {
+    typed = '';
+    if (input.kind === 'open') {
+      if (!refusedUrl(input.url)) await run('Page.navigate', { url: input.url });
+    } else if (input.kind === 'go') await go(input.where);
+    else if (input.kind === 'new-tab') await newTab();
+    else {
+      if (!pages.has(input.id)) return;
+      if (input.what === 'show') {
+        await cdp.send('Target.activateTarget', { targetId: input.id });
+        show(input.id);
+      } else {
+        // The browser ends with its last tab, and the computer with it.
+        if (pages.size === 1) await newTab();
+        await cdp.send('Target.closeTarget', { targetId: input.id });
+        gone(input.id);
+      }
+    }
+  }
+
   async function act(input: Input): Promise<void> {
+    if (
+      input.kind === 'open' ||
+      input.kind === 'go' ||
+      input.kind === 'tab' ||
+      input.kind === 'new-tab'
+    )
+      return browse(input);
     if (input.kind === 'text') {
       hidden.add(input.text);
       await run('Input.insertText', { text: input.text });
@@ -341,6 +418,7 @@ export async function createComputer({
         void next(() => {
           holder ??= viewer;
           tell();
+          tellTabs([viewer]);
         });
       } else if (message.t === 'give') {
         void next(() => (holder === viewer ? give() : undefined));
