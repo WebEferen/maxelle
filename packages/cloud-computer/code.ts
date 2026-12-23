@@ -18,7 +18,8 @@ const sudo = (...args: string[]) =>
   });
 
 /**
- * A mount namespace with a /tmp of its own, which hides the sockets of the desktop, then the user.
+ * A mount namespace with a /tmp of its own, which hides the sockets of the desktop, and processes
+ * of its own, so commands without a network cannot reach into those with one. Then the user.
  * `offline` adds a network namespace with nothing in it but its own loopback.
  */
 export function agentCommand(offline: boolean, node = process.execPath): string[] {
@@ -27,6 +28,10 @@ export function agentCommand(offline: boolean, node = process.execPath): string[
   return [
     'unshare',
     '--mount',
+    '--pid',
+    '--fork',
+    '--mount-proc',
+    '--kill-child',
     ...(offline ? ['--net'] : []),
     'sh',
     '-c',
