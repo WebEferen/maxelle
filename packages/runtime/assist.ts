@@ -376,12 +376,14 @@ export function createAssist(
       failed()
         .map((source) => `${source.name} is installed but unavailable: ${source.error}`)
         .join('\n');
+    // With text of a document in the history, only what the person wrote may name a service.
+    const own = typeof input.guarded === 'string' ? input.guarded.toLowerCase() : undefined;
     const asked =
-      history.findLast((message) => message.role === 'user')?.content.toLowerCase() ?? '';
+      own ?? history.findLast((message) => message.role === 'user')?.content.toLowerCase() ?? '';
     // Text in a result can steer later arguments. Once results are in context, only the
     // connectors already used or named by the user may be opened or receive another call.
     const reachable = (source: Pick<ConnectorSource, 'id' | 'name' | 'provider'>) =>
-      !steps.length ||
+      (own === undefined && !steps.length) ||
       steps.some((step) => step.connector === source.id) ||
       mentions(asked, source);
     // What the person names is opened right away, which saves asking the model about it.
