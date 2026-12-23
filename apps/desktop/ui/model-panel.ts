@@ -1,5 +1,5 @@
 import type { Effort, ModelChoice, Room, Workspace } from '@maxelle/core';
-import { button, escapeText as e, field, select } from '@maxelle/design-system';
+import { button, escapeText as e } from '@maxelle/design-system';
 import {
   accountLimits,
   accountStatuses,
@@ -11,9 +11,12 @@ import {
 } from '@maxelle/desktop-platform';
 import { otherAssistant } from '@maxelle/providers/catalog';
 import { onlyYourWords } from './assistants.js';
-import { pickModel, type ModelList } from './accounts.js';
+import type { ModelList } from './accounts.js';
 import { effortNames, modelLine, nameOf } from './model-line.js';
 import { limitsView } from './views/limits.js';
+import { modelList, shortName } from './views/model-list.js';
+import { providerIds } from './views/models.js';
+import { focusSelector, restoreFocus } from './focus.js';
 import { contextUsage, type ContextUsage } from './conversation-context.js';
 
 /** Dots that grow to the right. The bright copy is cut at the chosen level. */
@@ -92,25 +95,23 @@ export interface ModelPanelContext {
   modal(title: string, body: string): void;
   /** Without a choice the agent goes back to the default. */
   save(agentId: string, choice?: ModelChoice): Promise<void>;
+  saveDefault(choice: ModelChoice): Promise<void>;
   saveDefaultEffort(effort: Effort | undefined): Promise<void>;
 }
-/** Whose model the open dialog changes: an agent's, or a form's before it is saved. */
+/** Whose model the open dialog changes: the default, an agent's, or a form's before it is saved. */
 interface Target {
   own(): ModelChoice | undefined;
   save(choice?: ModelChoice): Promise<void>;
   form: boolean;
+  main?: boolean;
 }
-
-const useDefault = 'default';
-const providers = ['codex-sdk', 'claude-sdk', 'openai', 'gemini', 'ollama'] as const;
 
 export function createModelPanel(ctx: ModelPanelContext) {
   const lists = new Map<string, ModelList>();
-  /** The model each provider had when it was last left. */
-  const last = new Map<string, string>();
   let statuses: AccountStatuses | undefined;
   let limits: AccountLimits | undefined;
-  let provider = '';
+  /** Until the accounts were asked, nothing is known to be ready. */
+  let asked = false;
   let target: Target = { own: () => undefined, save: async () => {}, form: false };
   let draft: ModelChoice | undefined;
   const root = () => document.getElementById('model-panel');
@@ -126,32 +127,47 @@ export function createModelPanel(ctx: ModelPanelContext) {
   }
 
   const shared = (): ModelChoice => ctx.getState().settings;
-  function modelPart(): string {
-    if (provider === useDefault)
-      return `<p class="hint">Uses the default from Settings, now ${e(modelLine(ctx.getState(), ''))}.</p>`;
-    const why = reason(provider);
-    if (why)
-      return `<p class="hint">${e(why)}</p>${native ? button({ label: 'Open Settings', attrs: { 'data-action': 'go', 'data-id': 'settings' } }) : ''}`;
+
+  /** A local model is offered only when there is one, or when it is the choice already made. */
+  function groups() {
+    return providerIds
+      .filter((id) => !reason(id))
+      .filter((id) => {
+        const list = lists.get(id);
+        if (id !== 'ollama' || list?.state === 'loading') return true;
+        return (list?.state === 'ready' && list.models.length > 0) || target.own()?.provider === id;
+      })
+      .map((id) => ({ provider: id, name: nameOf(id), list: lists.get(id) }));
+  }
+
+  const openSettings = () =>
+    target.main
+      ? ''
+      : button({ label: 'Open Settings', attrs: { 'data-action': 'go', 'data-id': 'settings' } });
+
+  /** The default with the name from its list, once that is here. */
+  function defaultLine(): string {
+    const { provider, model } = shared();
     const list = lists.get(provider);
-    if (!list || list.state === 'loading')
-      return '<p class="hint" role="status">Loading models…</p>';
-    if (list.state === 'failed')
-      return `<p class="hint" role="alert">Could not load models: ${e(list.error)}</p>${button({ label: 'Retry', attrs: { 'data-action': 'panel-retry', 'data-id': provider } })}`;
-    const choice = target.own();
-    const own = provider === choice?.provider;
-    const options = list.models.map((model) => ({ value: model.id, label: model.name }));
-    if (own && !options.some((option) => option.value === choice.model))
-      options.unshift({ value: choice.model, label: choice.model });
-    if (!own) options.unshift({ value: '', label: 'Choose a model' });
-    return field(
-      'Model',
-      select({ options, value: own ? choice.model : '', attrs: { id: 'panel-model' } }),
-    );
+    const known = list?.state === 'ready' ? list.models.find(({ id }) => id === model) : undefined;
+    return known ? `${nameOf(provider)} · ${shortName(known)}` : modelLine(ctx.getState(), '');
+  }
+
+  function modelPart(): string {
+    if (!native) return `<p class="hint">${reason('')}</p>`;
+    if (!asked) return '<p class="hint" role="status">Loading models…</p>';
+    const own = target.own();
+    const why = own ? reason(own.provider) : '';
+    const ready = groups();
+    const note = why ? `<p class="hint">${e(why)}</p>${openSettings()}` : '';
+    if (!ready.length)
+      return note || `<p class="hint">No provider is connected yet.</p>${openSettings()}`;
+    return note + modelList(ready, own, target.main ? '' : defaultLine());
   }
 
   function effortPart(): string {
-    const choice = provider === useDefault && !target.form ? shared() : target.own();
-    if (!choice || (provider !== useDefault && provider !== choice.provider)) return '';
+    const choice = target.own() ?? (target.form ? undefined : shared());
+    if (!choice) return '';
     const list = lists.get(choice.provider);
     if (list?.state !== 'ready') return '';
     return (
@@ -165,25 +181,62 @@ export function createModelPanel(ctx: ModelPanelContext) {
   }
 
   function limitPart(): string {
-    const paid = provider === useDefault ? shared().provider : provider;
-    if (!native || target.form || reason(paid)) return '';
+    const paid = (target.own() ?? shared()).provider;
+    if (!native || !asked || target.form || reason(paid)) return '';
     if (paid === 'codex-sdk') return limitsView(limits);
     return paid === 'ollama'
       ? ''
       : '<p class="hint">You pay for what you use, so there is no plan limit to show.</p>';
   }
 
-  function draw() {
+  const inner = () => modelPart() + effortPart() + limitPart();
+  const valueOf = (id: string) =>
+    root()?.querySelector<HTMLInputElement | HTMLSelectElement>('#' + id)?.value;
+
+  /** Hides what does not match, so typing never redraws the list. */
+  function filter(query: string) {
     const box = root();
     if (!box) return;
-    for (const tab of box.querySelectorAll<HTMLElement>('[data-action="panel-provider"]'))
-      tab.setAttribute('aria-pressed', String(tab.dataset.id === provider));
-    // Moving the slider changes the page but must not replace the slider itself.
-    const focused = document.activeElement?.id;
-    const part = box.querySelector('.panel-model');
-    if (part) part.innerHTML = modelPart() + effortPart() + limitPart();
-    if (focused === 'effort' || focused === 'panel-model')
-      document.getElementById(focused)?.focus();
+    const wanted = query.trim().toLowerCase();
+    let found = false;
+    for (const item of box.querySelectorAll<HTMLElement>('.model-option')) {
+      const group = item.closest('.model-group')?.querySelector('p')?.textContent ?? '';
+      item.hidden = !`${group} ${item.textContent}`.toLowerCase().includes(wanted);
+      found ||= !item.hidden;
+    }
+    for (const group of box.querySelectorAll<HTMLElement>('.model-group'))
+      group.hidden = !!wanted && !group.querySelector('.model-option:not([hidden])');
+    const none = box.querySelector<HTMLElement>('.model-none');
+    if (none) none.hidden = !wanted || found;
+  }
+
+  function draw() {
+    const part = root()?.querySelector('.panel-model');
+    if (!part) return;
+    // What the person typed, opened, scrolled to and focused stays through a redraw.
+    const held = part.contains(document.activeElement) ? focusSelector(document.activeElement) : '';
+    const query = valueOf('model-search') ?? '';
+    const name = valueOf('model-other-name') ?? '';
+    const from = valueOf('model-other-provider');
+    const opened = part.querySelector<HTMLDetailsElement>('.model-other')?.open;
+    const scrolled = part.querySelector('.model-options')?.scrollTop ?? 0;
+    const chosen = !!part.querySelector('.model-option[aria-pressed="true"]');
+    part.innerHTML = inner();
+    const search = part.querySelector<HTMLInputElement>('#model-search');
+    if (search) search.value = query;
+    const typed = part.querySelector<HTMLInputElement>('#model-other-name');
+    if (typed) typed.value = name;
+    const select = part.querySelector<HTMLSelectElement>('#model-other-provider');
+    if (select && from) select.value = from;
+    const other = part.querySelector<HTMLDetailsElement>('.model-other');
+    if (other) other.open = !!opened;
+    filter(query);
+    const options = part.querySelector('.model-options');
+    if (options) options.scrollTop = scrolled;
+    // The list of the choice already made can arrive after the others.
+    if (!chosen)
+      options?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    restoreFocus(part, held);
   }
 
   async function load(id: string, again = false) {
@@ -202,17 +255,9 @@ export function createModelPanel(ctx: ModelPanelContext) {
   }
 
   function chooser(): string {
-    provider = target.own()?.provider ?? useDefault;
-    last.clear();
+    asked = false;
     for (const [id, list] of lists) if (list.state !== 'ready') lists.delete(id);
-    const tabs = [useDefault, ...providers].map((id) =>
-      button({
-        label: id === useDefault ? 'Default' : nameOf(id),
-        variant: 'ghost',
-        attrs: { 'data-action': 'panel-provider', 'data-id': id, 'aria-pressed': id === provider },
-      }),
-    );
-    return `<div class="segmented-control panel-providers" role="group" aria-label="Provider">${tabs.join('')}</div><div class="panel-model">${modelPart()}${effortPart()}${limitPart()}</div>`;
+    return `<div class="panel-model">${inner()}</div>`;
   }
 
   async function open() {
@@ -237,6 +282,22 @@ export function createModelPanel(ctx: ModelPanelContext) {
     await fill();
   }
 
+  async function openDefault() {
+    target = {
+      own: () => {
+        const { provider, model, effort } = ctx.getState().settings;
+        return { provider, model, ...(effort ? { effort } : {}) };
+      },
+      save: async (choice) => {
+        if (choice) await ctx.saveDefault(choice);
+      },
+      form: false,
+      main: true,
+    };
+    ctx.modal('Default model', `<div id="model-panel">${chooser()}</div>`);
+    await fill();
+  }
+
   async function fill() {
     if (!native) return;
     accountLimits()
@@ -247,11 +308,32 @@ export function createModelPanel(ctx: ModelPanelContext) {
       });
     // Until this answers, an account counts as signed in and its list says otherwise.
     statuses = await accountStatuses().catch(() => statuses);
-    await load(provider === useDefault ? shared().provider : provider);
+    asked = true;
+    draw();
+    await Promise.all(providerIds.map((id) => load(id)));
   }
+
+  async function pick(choice?: ModelChoice) {
+    const own = target.own();
+    if (own?.provider === choice?.provider && own?.model === choice?.model) return;
+    await target.save(choice);
+    draw();
+  }
+
+  async function use() {
+    const provider = valueOf('model-other-provider');
+    const model = valueOf('model-other-name')?.trim();
+    if (!provider || !model) throw new Error('Enter a model name.');
+    await pick({ provider, model });
+  }
+
+  const visible = () => [
+    ...(root()?.querySelectorAll<HTMLElement>('.model-option:not([hidden])') ?? []),
+  ];
 
   return {
     open,
+    openDefault,
     /** The same choice inside a form. It counts once the form is saved. */
     field(agentId: string): string {
       draft = ctx.getState().agents.find(({ id }) => id === agentId)?.model;
@@ -260,34 +342,40 @@ export function createModelPanel(ctx: ModelPanelContext) {
         save: async (choice) => void (draft = choice),
         form: true,
       };
-      return `<fieldset id="model-panel"><legend>Provider</legend>${chooser()}</fieldset>`;
+      return `<fieldset id="model-panel"><legend>Model</legend>${chooser()}</fieldset>`;
     },
     fill,
     chosen: () => draft,
     async action(name: string, id: string): Promise<void> {
       if (name === 'panel-open') return open();
+      if (name === 'panel-default') return openDefault();
       if (name === 'panel-retry') return load(id, true);
-      if (name === 'panel-provider') {
-        const before = target.own();
-        if (before) last.set(before.provider, before.model);
-        provider = id;
-        if (id === useDefault) {
-          if (before) await target.save();
-          draw();
-          return load(shared().provider);
-        }
-        draw();
-        await load(id);
-        const list = lists.get(id);
-        // The tab reads as chosen, so messages must really go there.
-        if (provider !== id || id === target.own()?.provider) return;
-        if (reason(id) || list?.state !== 'ready' || !list.models.length) return;
-        const model =
-          last.get(id) ??
-          (id === shared().provider ? shared().model : pickModel(list.models, '', false).value);
-        await target.save({ provider: id, model });
-        draw();
+      if (name === 'panel-use') return use();
+      if (name !== 'panel-pick') return;
+      const [provider, ...model] = id.split('|');
+      await pick(id ? { provider, model: model.join('|') } : undefined);
+    },
+    typed(input: HTMLInputElement) {
+      if (input.id === 'model-search') filter(input.value);
+    },
+    /** Enter must not send the form around the list, and arrows walk the list. */
+    keydown(event: KeyboardEvent): boolean {
+      const from = event.target;
+      if (!(from instanceof HTMLElement) || !from.closest('#model-panel')) return false;
+      const search = from.id === 'model-search';
+      if (event.key === 'Enter' && (search || from.id === 'model-other-name')) {
+        event.preventDefault();
+        if (search) visible()[0]?.click();
+        else root()?.querySelector<HTMLElement>('[data-action="panel-use"]')?.click();
+        return true;
       }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+      if (!search && !from.classList.contains('model-option')) return false;
+      const items = visible();
+      const at = items.indexOf(from);
+      event.preventDefault();
+      items[event.key === 'ArrowDown' ? at + 1 : Math.max(0, at - 1)]?.focus();
+      return true;
     },
     /** While dragging: only the picture and the words follow. */
     slide(input: HTMLInputElement) {
@@ -302,8 +390,9 @@ export function createModelPanel(ctx: ModelPanelContext) {
     async changed(input: HTMLInputElement | HTMLSelectElement): Promise<void> {
       if (input.id === 'effort' && input instanceof HTMLInputElement) {
         const level = (input.dataset.levels ?? '').split(',')[Number(input.value)] as Effort | '';
-        if (provider === useDefault) return ctx.saveDefaultEffort(level || undefined);
         const choice = target.own();
+        if (target.main || (!choice && !target.form))
+          return ctx.saveDefaultEffort(level || undefined);
         if (!choice) return;
         return target.save({
           provider: choice.provider,
@@ -311,9 +400,6 @@ export function createModelPanel(ctx: ModelPanelContext) {
           ...(level ? { effort: level } : {}),
         });
       }
-      if (input.id !== 'panel-model' || !input.value) return;
-      await target.save({ provider, model: input.value });
-      draw();
     },
   };
 }

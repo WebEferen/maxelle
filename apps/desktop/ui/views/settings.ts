@@ -3,22 +3,17 @@ import { escapeText as e, input, field, select, titleBlock } from '@maxelle/desi
 import { act, plural, sourceNames } from './activity.js';
 import { clockTime, relativeTime } from '../relative-time.js';
 import { learnableSources, switchRow } from './switches.js';
-import {
-  modelChooser,
-  providerNames,
-  readyModel,
-  savedKey,
-  takesKey,
-  type ChooserState,
-} from './models.js';
-import type { ModelDraft } from '../accounts.js';
+import type { ChooserState } from './models.js';
+import { providersView } from './providers.js';
 import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
 import type { Plan } from '../../../../packages/sync/plan.js';
+import { daysSection } from './usage.js';
 
 export const settingsSections = [
   ['profile', 'Profile'],
   ['account', 'Account and sync'],
+  ['usage', 'Usage'],
   ['model', 'Model'],
   ['assistants', 'Other assistants'],
   ['code', 'Code'],
@@ -37,51 +32,12 @@ const panel = (body: string) => `<div class="set-panel">${body}</div>`;
 const save = (label: string) =>
   `<div class="set-save"><button type="submit" class="jx-button jx-button--secondary act">${label}</button></div>`;
 
-/** Said only while the choice on screen is not the one in use. */
-function stillUsing(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
-  const { provider } = s.settings;
-  if (!draft.provider || draft.provider === provider || readyModel(draft, chooser)) return '';
-  const until = takesKey(draft.provider)
-    ? 'until you save a key'
-    : draft.provider === 'ollama'
-      ? 'until a model is ready here'
-      : 'until you sign in';
-  return `<p class="hint" role="status">Replies come from ${e(providerNames[provider] ?? provider)} ${until}.</p>`;
-}
-
-function modelSection(s: Workspace, draft: ModelDraft, chooser: ChooserState): string {
-  const paid = draft.provider === 'gemini' ? 'gemini' : 'openai';
-  const saved = savedKey(paid, chooser);
-  const key = chooser.native
-    ? panel(
-        // Keyed by provider, so a key typed for one is never saved for the other.
-        `<form class="set-form" id="key-form" data-key="key:${paid}"><input type="hidden" name="provider" value="${paid}"><p class="set-title">${paid === 'gemini' ? 'Gemini' : 'OpenAI'} key</p><p class="set-hint">` +
-          (saved
-            ? 'Stored in your system credential store.'
-            : 'No key saved. It is kept in your system credential store, never in the workspace.') +
-          '</p>' +
-          field(
-            'API key',
-            input({
-              type: 'password',
-              name: 'key',
-              attrs: { maxlength: 512, autocomplete: 'off', required: true },
-            }),
-          ) +
-          '<div class="set-save">' +
-          (saved ? act('forget-key', 'Remove key', { id: paid, variant: 'ghost' }) : '') +
-          '<button type="submit" class="jx-button jx-button--secondary act">Save key</button></div></form>',
-      )
-    : '';
-  // The key has its own form, so it sits beside the model form instead of inside it.
+function modelSection(s: Workspace, chooser: ChooserState): string {
   return section(
     'model',
     'Default model',
-    `<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p><form id="provider-form" class="set-model">` +
-      modelChooser(draft, chooser, { settings: true }) +
-      stillUsing(s, draft, chooser) +
-      '</form>' +
-      (takesKey(draft.provider) && !draft.local ? key : ''),
+    '<p class="set-lead">For every agent without a model of its own. You choose one in Team, or in a conversation under Model and context.</p>' +
+      `<div class="set-model" data-chooser data-key="providers">${providersView(s.settings, chooser)}</div>`,
   );
 }
 
@@ -329,7 +285,6 @@ function notificationSection(s: Workspace, now: Date): string {
 
 export function settingsView(
   s: Workspace,
-  draft: ModelDraft,
   chooser: ChooserState,
   system: SystemPermissions = { platform: '', permissions: [] },
   now = new Date(),
@@ -338,6 +293,7 @@ export function settingsView(
   cloud?: CloudSetting,
   assistants = '',
   code = '',
+  month = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -374,7 +330,8 @@ export function settingsView(
       ),
     ) +
     section('account', 'Account and sync', account) +
-    modelSection(s, draft, chooser) +
+    section('usage', 'Usage', month + daysSection(s, now)) +
+    modelSection(s, chooser) +
     section('assistants', 'Other assistants', assistants) +
     section('code', 'Code', code) +
     dictationSection(s) +

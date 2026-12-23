@@ -19,6 +19,8 @@ export interface ChooserState {
   models: ReadonlyMap<string, ModelList>;
   hasKey: boolean;
   hasGeminiKey?: boolean;
+  /** A model on this computer was asked for in Settings. */
+  localAsked?: boolean;
 }
 
 export const takesKey = (provider: string): provider is KeyProvider =>
@@ -45,6 +47,12 @@ const cards = [
   ['openai', 'Pay as you go with a key from your OpenAI account.'],
   ['gemini', 'Pay as you go with a Gemini API key from Google AI Studio.'],
 ] as const;
+/** Every provider, in the order they are offered. The local one has no card of its own. */
+export const providerIds: readonly string[] = [...cards.map(([id]) => id), 'ollama'];
+export const providerPayers: Record<string, string> = Object.fromEntries([
+  ...cards,
+  ['ollama', 'Free. Runs on this computer.'],
+]);
 const payers = {
   'codex-sdk': 'uses your plan',
   'claude-sdk': 'billed to your API account',
@@ -74,11 +82,7 @@ interface AccountRow {
   action?: string;
   alert?: string;
 }
-function accountRow(
-  provider: 'codex-sdk' | 'claude-sdk',
-  state: ChooserState,
-  settings: boolean,
-): AccountRow {
+function accountRow(provider: 'codex-sdk' | 'claude-sdk', state: ChooserState): AccountRow {
   if (!state.native) return { note: 'Signing in needs the desktop app.' };
   if (!state.statuses) return { note: 'Checking sign-in…' };
   const status = state.statuses[provider];
@@ -87,13 +91,6 @@ function accountRow(
     case 'signed-in':
       return {
         line: `Signed in${status.label ? ' · ' + e(status.label) : ''} · ${payers[provider]}`,
-        action: settings
-          ? act('account-logout', 'Sign out', {
-              id: provider,
-              variant: 'ghost',
-              aria: 'Sign out of ' + providerNames[provider],
-            })
-          : '',
       };
     case 'waiting':
       return {
@@ -161,11 +158,11 @@ export function modelPicker(draft: ModelDraft, state: ChooserState): string {
   );
 }
 
-/** Accounts with the local model one step aside. Shared by setup and Settings. */
+/** Accounts with the local model one step aside, as setup shows them. */
 export function modelChooser(
   draft: ModelDraft,
   state: ChooserState,
-  { settings = false, keyField = '' } = {},
+  { keyField = '' } = {},
 ): string {
   if (draft.local)
     return (
@@ -183,7 +180,7 @@ export function modelChooser(
   const list = cards
     .map(([id, hint]) => {
       const on = id === chosen;
-      const row = isAccountProvider(id) ? accountRow(id, state, settings) : {};
+      const row = isAccountProvider(id) ? accountRow(id, state) : {};
       const limits =
         id === 'codex-sdk' && state.statuses?.[id].state === 'signed-in' ? state.limits : undefined;
       const note = row.note || (on ? '' : reachedLine(limits));

@@ -81,7 +81,13 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, readyModel, takesKey, type ChooserState } from './views/models.js';
+import {
+  listedProvider,
+  providerNames,
+  readyModel,
+  takesKey,
+  type ChooserState,
+} from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -127,12 +133,14 @@ import { Updates } from './updates.js';
 import { CloudSync } from './cloud-sync.js';
 import { accountSection, codeDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
+import { monthSection } from './views/usage.js';
+import { addList, defaultReady, keyForm } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
 import { WaitingLine } from './waiting.js';
 import { otherAssistant, searchesWeb } from '@maxelle/providers/catalog';
 import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
-import { assistantsSection } from './views/assistants.js';
+import { assistantDialog, assistantsSection } from './views/assistants.js';
 import { movable } from './movable.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
@@ -489,6 +497,14 @@ const modelPanel = createModelPanel({
   async save(agentId, choice) {
     await commit((s) => core.setAgentModel(s, agentId, choice));
     render();
+  },
+  async saveDefault({ provider, model }) {
+    await commit((s) => core.setSettings(s, { provider, model }));
+    settingsModel = undefined;
+    // The dialog asked the accounts itself, so the page may know less than it.
+    void accounts.refresh();
+    render();
+    notice('Default model saved.');
   },
   async saveDefaultEffort(effort) {
     await commit((s) => core.setSettings(s, { effort }));
@@ -1046,6 +1062,26 @@ async function saveKey(key: string, provider: KeyProvider) {
   cloud.soon();
   accounts.forget(provider);
 }
+let localAsked = false;
+let computerSeconds = -1;
+let computerAsked = 0;
+function loadComputerHours() {
+  if (!hasCloudComputer()) {
+    computerSeconds = -1;
+    computerAsked = 0;
+    return;
+  }
+  // The runtime asks the service at most twice a minute.
+  if (Date.now() - computerAsked < 30_000) return;
+  computerAsked = Date.now();
+  cloudComputer('status')
+    .then(({ secondsLeft }) => {
+      if (secondsLeft === computerSeconds) return;
+      computerSeconds = secondsLeft;
+      render(true);
+    })
+    .catch(() => {});
+}
 const chooserState = (): ChooserState => ({
   native,
   statuses: accounts.statuses,
@@ -1053,6 +1089,7 @@ const chooserState = (): ChooserState => ({
   models: accounts.models,
   hasKey: ui.hasKey,
   hasGeminiKey: ui.hasGeminiKey,
+  localAsked,
 });
 function settingsDraft(): ModelDraft {
   const { provider, model } = store.current.settings;
@@ -1081,17 +1118,52 @@ function showModels() {
   if (!chooser) {
     settingsModel = undefined;
     modelTouched = false;
+    localAsked = false;
   }
   accounts.show({
     chooser,
     provider: chooser ? listedProvider(modelDraft(), chooserState()) : '',
     visible: document.visibilityState === 'visible',
   });
+  // Whether a model on this computer is connected is only known from its list.
+  if (chooser && native && !onboardingDraft() && !accounts.models.has('ollama'))
+    void accounts.load('ollama');
+}
+/** A newly connected provider becomes the default only while there is none that can answer. */
+function takesDefault(provider: string): boolean {
+  const saved = store.current.settings;
+  if (!onboardingDraft() && defaultReady(saved, chooserState())) return false;
+  const draft = modelDraft();
+  if (draft.provider !== provider) chooseProvider(draft, provider, saved);
+  modelTouched = true;
+  return true;
+}
+/** The button that was pressed is gone, so stay with the same provider. */
+function focusProvider(id: string) {
+  (
+    app.querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`) ??
+    app.querySelector<HTMLElement>(`[data-provider="${id}"] button`) ??
+    app.querySelector<HTMLElement>('[data-action="provider-add"], [data-action="panel-default"]')
+  )?.focus({ preventScroll: true });
+}
+async function providerAction(action: string, id: string) {
+  if (action === 'provider-add') return modal('Add provider', addList(chooserState()));
+  if (action === 'provider-key')
+    return takesKey(id) ? modal(`Add your ${providerNames[id]}`, keyForm(id)) : undefined;
+  if (action !== 'provider-local') return;
+  localAsked = true;
+  close();
+  if (takesDefault(id)) modelDraft().model = '';
+  const loading = accounts.load(id);
+  focusProvider(id);
+  await loading;
+  // The row had nothing to focus while it was looking.
+  if (!document.activeElement?.closest('[data-provider]')) focusProvider(id);
 }
 async function modelAction(action: string, id: string) {
   const draft = modelDraft();
   const saved = store.current.settings;
-  if (/^(?:model-(?:choose|local|cloud)|account-login)$/.test(action)) modelTouched = true;
+  if (/^model-(?:choose|local|cloud)$/.test(action)) modelTouched = true;
   switch (action) {
     case 'model-choose':
       if (draft.provider !== id) chooseProvider(draft, id, saved);
@@ -1122,14 +1194,16 @@ async function modelAction(action: string, id: string) {
     case 'account-logout': {
       if (id !== 'codex-sdk' && id !== 'claude-sdk') return;
       if (action === 'account-login') {
-        if (draft.provider !== id) chooseProvider(draft, id, saved);
-        await accounts.login(id);
-      } else if (action === 'account-cancel') await accounts.cancel(id);
-      else await accounts.logout(id);
-      // The button that was pressed is gone, so stay on the same card.
-      app
-        .querySelector<HTMLElement>(`[data-action="model-choose"][data-id="${id}"]`)
-        ?.focus({ preventScroll: true });
+        close();
+        takesDefault(id);
+        const signingIn = accounts.login(id);
+        focusProvider(id);
+        await signingIn;
+      } else if (action === 'account-cancel') {
+        await accounts.cancel(id);
+        if (!onboardingDraft()) settingsModel = undefined;
+      } else await accounts.logout(id);
+      focusProvider(id);
       return;
     }
   }
@@ -1261,9 +1335,9 @@ function render(background = false) {
   else if (ui.page === 'mind') body = mindView(store.current, assistant);
   else if (ui.page === 'settings') {
     assistants.load();
+    loadComputerHours();
     body = views.settingsView(
       store.current,
-      settingsDraft(),
       chooserState(),
       permissions.state,
       new Date(),
@@ -1280,6 +1354,14 @@ function render(background = false) {
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
       codeTab?.settings() ?? codeSettings('basic', false, false),
+      monthSection({
+        plan: cloud.view.plan,
+        signedIn: cloud.view.state === 'on',
+        billing: cloud.view.billing,
+        minutes: cloud.view.minutes,
+        computerSeconds,
+        limits: accounts.limits,
+      }),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -2835,6 +2917,10 @@ async function handleAction(
   if (action.startsWith('panel-')) return modelPanel.action(action, id);
   if (action.startsWith('integration-')) return integrationAction(action, id, integrationContext());
   if (action.startsWith('voice-')) return voiceAction(action, id, voiceContext());
+  if (action.startsWith('provider-')) {
+    button.focus({ preventScroll: true });
+    return providerAction(action, id);
+  }
   if (/^(?:model|models|account)-/.test(action)) return modelAction(action, id);
   switch (action) {
     case 'update-check':
@@ -3069,12 +3155,23 @@ async function handleAction(
       if (draft) await stopAssistantReply(draft);
       return;
     }
+    case 'outside-open': {
+      // WebKit does not focus a clicked button, and the dialog returns to what had the focus.
+      button.focus({ preventScroll: true });
+      const entry = assistants.view?.find(({ assistant }) => assistant.id === id);
+      if (entry) modal(entry.assistant.name, assistantDialog(entry));
+      break;
+    }
     case 'outside-remove':
       await assistants.disconnect(id);
+      render();
+      close();
       notice('Disconnected.');
       break;
     case 'copy-code':
       await copyText(button.parentElement?.querySelector('code')?.textContent ?? '');
+      // The toast lies under an open dialog, so the button says it.
+      if (dialog.open) button.textContent = 'Copied';
       break;
     case 'save-memory':
       await saveToMemory(id);
@@ -3184,6 +3281,7 @@ async function handleAction(
       cloud.soon();
       render();
       notice('API key removed.');
+      focusProvider(id);
       break;
     case 'close':
       close();
@@ -3198,6 +3296,7 @@ async function connectOutside(form: HTMLFormElement) {
   const key = form.querySelector<HTMLInputElement>('input[name="key"]');
   await assistants.connect(assistant.id, String(data.get('address')), String(data.get('key')));
   if (key) key.value = '';
+  close();
   if (!store.current.agents.some((agent) => agent.model?.provider === assistant.id))
     await commit((s) =>
       core.addAgent(s, {
@@ -3358,15 +3457,17 @@ async function handleForm(form: HTMLFormElement) {
       notice('Task added.');
       break;
     }
-    case 'provider-form':
-      await keepModel();
-      break;
-    case 'key-form':
-      await saveKey(get('key'), get('provider') === 'gemini' ? 'gemini' : 'openai');
+    case 'key-form': {
+      const provider = get('provider') === 'gemini' ? 'gemini' : 'openai';
+      await saveKey(get('key'), provider);
       form.reset();
+      takesDefault(provider);
       render();
+      close();
       notice('API key saved.');
+      focusProvider(provider);
       break;
+    }
   }
 }
 function voiceContext(): VoiceContext {
@@ -3409,6 +3510,8 @@ document.addEventListener('input', (ev) => {
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
   if (input.id === 'integration-search') return filterIntegrations(app, input.value);
   if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
+  if (input.closest('#model-panel') && input instanceof HTMLInputElement)
+    return modelPanel.typed(input);
   if (input.id === 'model-name') modelDraft().model = input.value.trim();
   if (input.id === 'quick-task') ui.drafts.set('quick-task', input.value);
   if (input.form?.id === 'automation-form' && input instanceof HTMLTextAreaElement)
@@ -3574,7 +3677,7 @@ const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
   End: [0, Infinity],
 };
 document.addEventListener('keydown', (ev) => {
-  if (mentions.keydown(ev)) return;
+  if (mentions.keydown(ev) || modelPanel.keydown(ev)) return;
   if (!dialog.open && flowEditor.keydown(ev)) return;
   if (ev.key === 'Escape' && voiceEscape()) {
     ev.preventDefault();

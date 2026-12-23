@@ -72,6 +72,20 @@ function parse(text: string): Record<string, unknown> {
   }
 }
 
+/** Whether anything answers there. The key is not sent. */
+export async function assistantAnswers(address: string): Promise<boolean> {
+  try {
+    const response = await fetch(address + '/v1/models', {
+      redirect: 'error',
+      signal: AbortSignal.timeout(2000),
+    });
+    await response.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fails unless the address speaks the API and takes the key. */
 export async function checkAssistant(target: AssistantTarget): Promise<void> {
   const response = await send(target, '/v1/models');

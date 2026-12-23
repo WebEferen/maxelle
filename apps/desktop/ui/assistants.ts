@@ -41,6 +41,7 @@ export interface AssistantsBridge {
 export class OtherAssistants {
   private statuses: AssistantStatus[] | undefined;
   private loading = false;
+  private asked = 0;
   private readonly bridge: AssistantsBridge | undefined;
   private readonly changed: () => void;
 
@@ -49,7 +50,9 @@ export class OtherAssistants {
     this.changed = changed;
   }
 
-  get view(): { assistant: OtherAssistant; address: string; connected: boolean }[] | undefined {
+  get view():
+    | { assistant: OtherAssistant; address: string; connected: boolean; reachable: boolean }[]
+    | undefined {
     if (!this.bridge) return undefined;
     return otherAssistants.map((assistant) => {
       const status = this.statuses?.find(({ id }) => id === assistant.id);
@@ -57,13 +60,14 @@ export class OtherAssistants {
         assistant,
         address: status?.address || assistant.address,
         connected: status?.connected === true,
+        reachable: status?.reachable !== false,
       };
     });
   }
 
-  /** Asks once. Opening Settings calls it every time the page is drawn. */
+  /** Settings calls it every time the page is drawn, so it asks again only after a while. */
   load(): void {
-    if (this.statuses || this.loading || !this.bridge) return;
+    if (this.loading || !this.bridge || Date.now() - this.asked < 30_000) return;
     this.loading = true;
     this.refresh()
       .catch(() => {})
@@ -71,8 +75,11 @@ export class OtherAssistants {
   }
 
   private async refresh(): Promise<void> {
-    this.statuses = await this.bridge!.statuses();
-    this.changed();
+    this.asked = Date.now();
+    const next = await this.bridge!.statuses();
+    const same = JSON.stringify(next) === JSON.stringify(this.statuses);
+    this.statuses = next;
+    if (!same) this.changed();
   }
 
   async connect(id: string, address: string, key: string): Promise<void> {

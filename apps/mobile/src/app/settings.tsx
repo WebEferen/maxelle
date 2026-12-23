@@ -9,6 +9,8 @@ import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Screen } from '../ui/screen';
 import { SyncPanel } from '../ui/sync-panel';
 import { T } from '../ui/text';
+import { UsageTiles } from '../ui/usage-tiles';
+import { useNow } from '../ui/use-now';
 import { useRun } from '../ui/use-run';
 
 export default function Settings() {
@@ -18,6 +20,7 @@ export default function Settings() {
   const { error, run } = useRun();
   const router = useRouter();
   const plan = usePlan();
+  const now = useNow();
   const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
 
   return (
@@ -46,6 +49,7 @@ export default function Settings() {
         ) : null}
       </Card>
       {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
+      <UsageTiles workspace={workspace} now={now} />
       <T kind="label" accessibilityRole="header">
         Model on this phone
       </T>

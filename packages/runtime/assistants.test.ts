@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -114,7 +114,7 @@ test('a wrong key is refused and nothing is kept', async (t) => {
     /Hermes Agent did not accept the key/,
   );
   assert.equal(vault.held.size, 0);
-  assert.equal(assistants.list()[0]!.connected, false);
+  assert.equal((await assistants.list())[0]!.connected, false);
   await assert.rejects(
     assistants.reply('hermes', ask, running(), () => {}),
     /Connect this assistant/,
@@ -128,7 +128,19 @@ test('disconnecting forgets the key', async (t) => {
   await assistants.connect('openclaw', { address, key: '' });
   assistants.disconnect('openclaw');
   assert.equal(vault.held.size, 0);
-  assert.deepEqual(assistants.list()[1], { id: 'openclaw', address: '', connected: false });
+  assert.deepEqual((await assistants.list())[1], { id: 'openclaw', address: '', connected: false });
+});
+
+test('a connected assistant that stopped is listed as out of reach, without sending the key', async (t) => {
+  const { address, seen } = await fake(t, (res) => res.end(done));
+  const { assistants, vault, dataDir } = await setup(t);
+  await assistants.connect('hermes', { address, key: 'secret-key' });
+  seen.length = 0;
+  assert.equal((await assistants.list())[0]!.reachable, true);
+  assert.equal(seen[0]!.headers.authorization, undefined);
+  vault.set('assistant:hermes', 'http://127.0.0.1:1', 'secret-key');
+  await writeFile(join(dataDir, 'assistants.json'), '{"hermes":"http://127.0.0.1:1"}');
+  assert.equal((await assistants.list())[0]!.reachable, false);
 });
 
 test('a failed run and a cut stream are errors', async (t) => {
