@@ -18,7 +18,7 @@ export function exportChoices(kind: KindId, name: string): ExportChoice[] {
       pdf,
       { id: 'png', label: 'PNG pictures' },
       { id: 'svg', label: 'SVG drawing' },
-      { id: 'svg-small', label: 'Small SVG without fonts' },
+      { id: 'svg-small', label: 'SVG without fonts' },
     ];
   if (kind === 'text') return [file(/\.txt$/i.test(name) ? 'Text file' : 'Markdown file'), pdf];
   if (kind === 'web') return [file('HTML file')];
