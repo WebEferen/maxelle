@@ -419,6 +419,7 @@ export class SheetGrid {
     data.setData('text/plain', copied.text);
   }
   #paste(text: string): void {
+    this.#last = undefined;
     const clean = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
     if (!clean) return;
     const own = copied?.text === clean ? copied : undefined;
@@ -462,6 +463,7 @@ export class SheetGrid {
   }
 
   #key(event: KeyboardEvent): void {
+    this.#last = undefined;
     const command = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
     const at = event.shiftKey ? this.#to : this.#at;
@@ -614,6 +616,7 @@ export class SheetGrid {
   }
 
   #act(action: string): void {
+    this.#last = undefined;
     const { book } = this.#context;
     this.#stop(true);
     if (action === 'undo') this.#context.undo();
@@ -675,6 +678,8 @@ export class SheetGrid {
       if (!over || !this.#grid.contains(over)) return;
       const to = spot(over);
       if (to.row === this.#to.row && to.col === this.#to.col) return;
+      // A drag is not the first half of a double click.
+      this.#last = undefined;
       this.#to = to;
       this.draw();
     };
@@ -686,6 +691,7 @@ export class SheetGrid {
     addEventListener('pointerup', up);
   }
   #resize(event: PointerEvent, col: number): void {
+    this.#last = undefined;
     event.preventDefault();
     const sheet = this.sheet;
     const before = sheet.widths.get(col);
