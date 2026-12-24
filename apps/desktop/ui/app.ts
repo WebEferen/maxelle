@@ -4153,6 +4153,8 @@ async function signInSubmit(form: HTMLFormElement): Promise<void> {
 }
 document.addEventListener('input', (ev) => {
   const input = ev.target;
+  if (input instanceof HTMLElement && !(ev as InputEvent).isComposing && flowEditor.typed(input))
+    return;
   // A typed or pasted code goes by itself once it is whole.
   if (input instanceof HTMLInputElement && input.form?.id === 'cloud-otp-form') {
     const digits = input.value.replace(/\D/g, '').slice(0, codeLength);
