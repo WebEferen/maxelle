@@ -47,7 +47,9 @@ export type ViewerMessage =
   /** From a computer of the person: what proves a phone may watch. It replaces its own list. */
   | { t: 'phones'; computer: string; keys: string[] }
   /** From a computer of the person: ends what phones see now. */
-  | { t: 'stop-phones' };
+  | { t: 'stop-phones' }
+  /** A phone's answer to what it was asked before its tap or key goes through. */
+  | { t: 'answer'; id: number; yes: boolean };
 
 /** Why a phone is turned away: nothing was handed over yet, no permission, or it was stopped. */
 export type Refusal = 'none' | 'not-allowed' | 'stopped';
@@ -56,7 +58,11 @@ export type ComputerMessage =
   | ControlMessage
   /** To the computers of the person: how many phones see the screen. */
   | { t: 'watched'; phones: number }
-  | { t: 'refused'; why: Refusal };
+  | { t: 'refused'; why: Refusal }
+  /** To a phone: this step stays, so it happens only after a yes. */
+  | { t: 'ask'; id: number; text: string }
+  /** To a phone: why nothing happened. */
+  | { t: 'note'; text: string };
 
 /** `held`: somebody has taken over. `mine`: it is this viewer. */
 export interface ControlMessage {
@@ -98,6 +104,8 @@ export interface ViewerEvents {
   closed(): void;
   watched?(phones: number): void;
   refused?(why: Refusal): void;
+  ask?(id: number, text: string): void;
+  note?(text: string): void;
 }
 
 export class ViewerClient {
@@ -131,6 +139,8 @@ export class ViewerClient {
       if (message.t === 'control') events.control(message.held, message.mine);
       else if (message.t === 'watched') events.watched?.(message.phones);
       else if (message.t === 'refused') events.refused?.(message.why);
+      else if (message.t === 'ask') events.ask?.(message.id, message.text);
+      else if (message.t === 'note') events.note?.(message.text);
     });
   }
 
@@ -144,5 +154,6 @@ export class ViewerClient {
   input = (input: Input) => this.#send({ t: 'input', input });
   phones = (computer: string, keys: string[]) => this.#send({ t: 'phones', computer, keys });
   stopPhones = () => this.#send({ t: 'stop-phones' });
+  answer = (id: number, yes: boolean) => this.#send({ t: 'answer', id, yes });
   close = () => this.#socket.close();
 }

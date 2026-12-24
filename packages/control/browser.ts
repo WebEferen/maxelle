@@ -1,6 +1,6 @@
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ToolError, type ControlContext, type ControlTool, type ToolOutput } from './contracts.js';
-import { isSecretField, looksLasting } from './guard.js';
+import { isSecretField, lastingStep } from './guard.js';
 import { pause, text, type PageView } from './page.js';
 
 interface Place {
@@ -76,8 +76,7 @@ export class Browser {
   }
 
   async #permit(context: ControlContext, place: Place, enter = false): Promise<void> {
-    const sends = (place.submits || enter) && place.method === 'post' && place.fields > 1;
-    if (!sends && !(looksLasting(place.name) && !(enter && place.role === 'textbox'))) return;
+    if (!lastingStep(place, enter)) return;
     const host = URL.parse(place.url)?.host;
     const allowed = await context.ask({
       kind: 'approve',

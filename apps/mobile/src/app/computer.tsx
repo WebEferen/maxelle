@@ -38,7 +38,7 @@ export default function Computer() {
     if (may === false) live.close();
   }, [may, live]);
 
-  const { phase, mine, held, picture, note } = state;
+  const { phase, mine, held, picture, ask, note } = state;
   return (
     <Screen back title="Cloud computer">
       {may === false ? (
@@ -97,6 +97,15 @@ export default function Computer() {
               <T kind="note">Waiting for the first picture.</T>
             )}
           </Pressable>
+          {ask ? (
+            <Card>
+              <T accessibilityRole="alert">{ask.text}</T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button label="Go on" onPress={() => live.answer(true)} />
+                <Button label="Cancel" kind="secondary" onPress={() => live.answer(false)} />
+              </View>
+            </Card>
+          ) : null}
           {mine ? (
             <Card>
               <Field

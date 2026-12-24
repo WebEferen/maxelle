@@ -13,6 +13,7 @@ export interface ComputerLink {
   take(): void;
   give(): void;
   input(input: Input): void;
+  answer(id: number, yes: boolean): void;
   close(): void;
 }
 export type Connect = (
@@ -35,6 +36,8 @@ export interface LiveState {
   mine: boolean;
   held: boolean;
   picture?: { uri: string; width: number; height: number };
+  /** A step that waits for a second yes. */
+  ask?: { id: number; text: string };
   note: string;
 }
 
@@ -95,7 +98,7 @@ export function createLiveView({
     link = undefined;
     if (state.mine) open?.give();
     open?.close();
-    set({ phase: 'closed', mine: false, held: false, picture: undefined, note });
+    set({ phase: 'closed', mine: false, held: false, picture: undefined, ask: undefined, note });
   }
 
   const asked = async (step: 'start' | 'status' | 'token', using?: boolean) =>
@@ -122,7 +125,13 @@ export function createLiveView({
           if (link === made) set({ picture: encoded(frame) });
         },
         control: (held, own) => {
-          if (link === made) set({ held, mine: own });
+          if (link === made) set({ held, mine: own, ...(own ? {} : { ask: undefined }) });
+        },
+        ask: (id, text) => {
+          if (link === made) set({ ask: { id, text }, note: '' });
+        },
+        note: (note) => {
+          if (link === made) set({ ask: undefined, note });
         },
         closed: () => {
           if (link === made)
@@ -160,7 +169,10 @@ export function createLiveView({
   /** Only what is done while this phone is in control reaches the computer. */
   function send(...inputs: Input[]): void {
     touched = now();
-    if (state.mine) for (const input of inputs) link?.input(input);
+    if (!state.mine) return;
+    // Anything else done now takes the place of what was asked.
+    if (state.ask || state.note) set({ ask: undefined, note: '' });
+    for (const input of inputs) link?.input(input);
   }
 
   return {
@@ -178,6 +190,13 @@ export function createLiveView({
       await computer('stop').catch((error: unknown) =>
         set({ note: error instanceof Error ? error.message : String(error) }),
       );
+    },
+    answer(yes: boolean) {
+      touched = now();
+      const asked = state.ask;
+      if (!asked) return;
+      set({ ask: undefined });
+      link?.answer(asked.id, yes);
     },
     take() {
       touched = now();

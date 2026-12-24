@@ -3,8 +3,10 @@ import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { WebSocketServer, type RawData, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
+import { pageAgent } from '../control/page-script.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { allowedEvents, checkCommand, Private } from './filter.js';
+import { createPhoneInput, type Target } from './phone-input.js';
 import { createPhones } from './phones.js';
 import {
   packFrame,
@@ -37,6 +39,8 @@ const operations: Record<string, readonly string[]> = {
   screenshot: [],
 };
 const world = 'maxelle-private';
+/** A page that does not say in this time cannot be checked. */
+const lookMs = 2000;
 async function share(folder: string): Promise<void> {
   for (const name of await readdir(folder).catch(() => []))
     await chmod(join(folder, name), 0o664).catch(() => {});
@@ -74,6 +78,7 @@ interface Viewer {
   socket: Peer;
   /** The key a phone proved itself with. None for a computer of the person. */
   phone?: string;
+  guard?: ReturnType<typeof createPhoneInput>;
   width: number;
   watching: boolean;
   /** The number of the last frame sent. */
@@ -241,6 +246,24 @@ export function createComputer({
       }),
     );
   }
+  /** What a tap at this point, or a key, reaches in the pages that are visible. */
+  async function lookAt(at?: { x: number; y: number }): Promise<Target[]> {
+    const asked = at
+      ? `__maxelle.under(${Number(at.x) * size.width}, ${Number(at.y) * size.height})`
+      : '__maxelle.focused()';
+    const expression = `(${pageAgent.toString()})(); JSON.stringify(${asked})`;
+    let late: NodeJS.Timeout | undefined;
+    const unknown = new Promise<(string | undefined)[]>((resolve) => {
+      late = setTimeout(() => resolve([undefined]), lookMs);
+    });
+    const values = await Promise.race([inPages(expression), unknown]);
+    clearTimeout(late);
+    return values.flatMap((value) => {
+      if (value === undefined) return [{ blind: true as const, url: '' }];
+      const target = JSON.parse(value) as Target | null;
+      return target ? [target] : [];
+    });
+  }
   /** What goes into a web page stays private. A page that does not answer counts as one. */
   async function markTyped(text = ''): Promise<void> {
     for (const value of await inPages(markField)) {
@@ -358,7 +381,8 @@ export function createComputer({
     moving = input.kind === 'move' ? entry : undefined;
     void next(() => {
       if (moving === entry) moving = undefined;
-      return holder === viewer ? act(entry.input) : undefined;
+      if (holder !== viewer) return undefined;
+      return viewer.guard ? viewer.guard.input(entry.input) : act(entry.input);
     });
   }
 
@@ -371,6 +395,12 @@ export function createComputer({
       sent: 0,
       flying: new Map(),
     };
+    if (phone)
+      viewer.guard = createPhoneInput({
+        look: lookAt,
+        act,
+        say: (message) => say(socket, message),
+      });
     viewers.add(viewer);
     socket.on('message', (data) => {
       let message: ViewerMessage;
@@ -418,6 +448,9 @@ export function createComputer({
         void next(() => (holder === viewer ? give() : undefined));
       } else if (message.t === 'input' && isObject(message.input)) {
         enter(viewer, message.input);
+      } else if (message.t === 'answer') {
+        const { id, yes } = message;
+        void next(() => (holder === viewer ? viewer.guard?.answer(id, yes === true) : undefined));
       } else if (message.t === 'phones' && !phone) {
         phones.set(message.computer, message.keys);
         for (const other of viewers)
