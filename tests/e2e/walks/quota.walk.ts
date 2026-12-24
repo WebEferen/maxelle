@@ -46,7 +46,7 @@ walk('a plan answers without a key, hands hard work over and counts it', async (
     await page.getByRole('button', { name: 'Usage', exact: true }).click();
     // No reply may take more than was set aside for it, so a price that is wrong costs little.
     await page.getByText(/[\d,]+ of 2,000 left for models\. New on/).waitFor();
-    await page.getByRole('button', { name: 'Add credits' }).waitFor();
+    await page.locator('#set-usage').getByRole('button', { name: 'Add credits' }).waitFor();
   } finally {
     await cloud.close();
   }

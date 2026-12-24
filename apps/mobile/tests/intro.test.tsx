@@ -117,7 +117,7 @@ describe('a new phone', () => {
     const phone = fakePlatform();
     await open(phone.services);
     await toChoice();
-    await fireEvent.press(radio(/^On this phone, with my own key/));
+    await fireEvent.press(radio(/^Only on this phone/));
     await press('Continue');
     expect(JSON.parse(phone.stored.get('prefs')!).works).toBe('phone');
     await press('Not now');

@@ -668,7 +668,7 @@ dialog form.pd-add {
   background: #262626;
 }
 .doc-more .jx-menu__trigger::after,
-.doc-more,
+.doc-menus .doc-more,
 #document-pane header .doc-scene-print,
 #document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-tools {
   display: none;
@@ -680,20 +680,24 @@ dialog form.pd-add {
   background: #ececec;
   color: #111;
 }
-@container document (max-width: 640px) {
+@container document (max-width: 860px) {
   #document-pane[data-kind] header .doc-secondary,
   .doc-state:empty {
     display: none;
   }
-  .doc-more {
+  .doc-menus .doc-more {
     display: inline-flex;
-  }
-  #document-pane header {
-    flex-wrap: nowrap;
   }
   .doc-state {
     min-width: 0;
   }
+}
+@container document (min-width: 641px) {
+  .doc-more [data-id^='tool:'] {
+    display: none;
+  }
+}
+@container document (max-width: 640px) {
   /* These are in the menu of the header here, and the widths mean nothing in so little room. */
   .doc-tools :is([data-tool^='list.'], [data-tool='table.insert'], .doc-print),
   .tx-bar

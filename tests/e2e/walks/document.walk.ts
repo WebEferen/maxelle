@@ -58,3 +58,23 @@ walk('every kind of document is in the menu, which fits the window', async (open
     await page.keyboard.press('Escape');
   }
 });
+
+walk('the header of a document stays on one line at every width', async (open) => {
+  const { page } = await open({ workspace: ready() });
+  await newDocument(page, 'Document');
+  const header = page.locator('#document-pane header');
+  await page.locator('#document-pane:not([data-loading])').waitFor();
+  for (let width = 1700; width >= 700; width -= 100) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.screenshot({ path: `.build/scratch/header-${width}.png` });
+    const { height, spill, pane } = await header.evaluate((element) => ({
+      height: element.clientHeight,
+      spill: element.scrollWidth - element.clientWidth,
+      pane: element.clientWidth,
+    }));
+    assert.ok(height < 60 && spill <= 0, `${width} (pane ${pane}): ${height} high, ${spill} out`);
+    // What has no room in the line is in the menu.
+    const inLine = await header.getByRole('button', { name: 'Versions' }).isVisible();
+    assert.equal(await header.getByRole('button', { name: 'More' }).isVisible(), !inLine);
+  }
+});
