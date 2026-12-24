@@ -702,7 +702,7 @@ dialog form.pd-add {
 }
 .doc-more .jx-menu__trigger::after,
 .doc-more,
-.doc-scene-print,
+#document-pane header .doc-scene-print,
 #document-pane:is([data-kind='slides'], [data-kind='canvas']) .doc-tools {
   display: none;
 }
