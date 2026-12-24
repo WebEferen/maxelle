@@ -1,9 +1,17 @@
 import type { JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/server.js';
-import { geminiLive, type VoiceEvent, type VoiceSession } from '../sync/voice.js';
+import {
+  geminiLive,
+  renewSeconds,
+  voiceSays,
+  type VoiceEvent,
+  type VoiceSession,
+} from '../sync/voice.js';
 
-/** Ask for the next block this long before the token runs out. */
-const renewMs = 45_000;
+/** Ask for the next token this long before the running one ends, when the service gives more time. */
+const renewMs = (renewSeconds - 1) * 1000;
+/** With no quiet moment the next connection takes over this long before the running one ends. */
+const forceMs = 2000;
 
 interface Granted {
   id: string;
@@ -34,6 +42,19 @@ export function createLiveCalls({
   now = Date.now,
   idleMs = 15_000,
 }: LiveCallParts) {
+  /** The next connection of a call, opened while the running one still serves. */
+  interface Next {
+    voice?: VoiceSession;
+    events: VoiceEvent[];
+    ends: number;
+    left: number;
+    say?: string;
+    /** Asked for more time, not only for another voice. */
+    late: boolean;
+    /** Sound heard while no connection could take it. */
+    buffer: string[];
+    failed?: string;
+  }
   let call:
     | {
         id: string;
@@ -41,10 +62,11 @@ export function createLiveCalls({
         events: VoiceEvent[];
         ends: number;
         left: number;
-        /** No further block is to be had. */
+        /** No further time is to be had. */
         last: boolean;
         seen: number;
         watch: ReturnType<typeof setInterval>;
+        next?: Next | undefined;
       }
     | undefined;
 
@@ -54,6 +76,7 @@ export function createLiveCalls({
     call = undefined;
     clearInterval(mine.watch);
     mine.voice.end();
+    mine.next?.voice?.end();
     // Without an answer the service charges what it held.
     const answer = await service({ do: 'end', id: mine.id }).catch(() => undefined);
     return answer ? { left: (answer as { left: number }).left } : {};
@@ -64,11 +87,7 @@ export function createLiveCalls({
     body: JsonObject,
     events: VoiceEvent[],
   ): Promise<VoiceSession> {
-    const voice: VoiceSession = session((event) => {
-      // What an earlier session still says is dropped.
-      if (call && call.voice !== voice) return;
-      events.push(event);
-    });
+    const voice = session((event) => void events.push(event));
     await voice.start(granted.token, {
       instruction: word(body.instruction, 60_000),
       voice: word(body.voice, 40),
@@ -86,6 +105,18 @@ export function createLiveCalls({
     left: mine.left,
   });
 
+  function take(mine: NonNullable<typeof call>, next: Next & { voice: VoiceSession }): void {
+    mine.voice.end();
+    mine.voice = next.voice;
+    mine.events = next.events;
+    mine.last = next.late && next.ends <= mine.ends + 1000;
+    mine.ends = next.ends;
+    mine.left = next.left;
+    mine.next = undefined;
+    next.buffer.forEach((chunk) => mine.voice.audio(chunk));
+    if (next.say) mine.voice.say(next.say);
+  }
+
   const steps: Record<string, (body: JsonObject) => Promise<unknown>> = {
     async open(body) {
       word(body.instruction, 60_000);
@@ -98,7 +129,7 @@ export function createLiveCalls({
         voice = await connect(granted, body, events);
       } catch {
         await service({ do: 'end', id: granted.id }).catch(() => {});
-        throw new ApiError(502, 'Maxelle voice could not be reached.');
+        throw new ApiError(502, voiceSays.offline);
       }
       const watch = setInterval(() => {
         if (call && now() - call.seen > idleMs) void close();
@@ -118,40 +149,65 @@ export function createLiveCalls({
     },
     async step(body) {
       const mine = own(body);
-      if (typeof body.audio === 'string' && body.audio) mine.voice.audio(word(body.audio, 100_000));
+      const audio = typeof body.audio === 'string' && body.audio ? word(body.audio, 100_000) : '';
+      if (audio && mine.next && mine.ends <= now()) {
+        if (mine.next.buffer.length < 100) mine.next.buffer.push(audio);
+      } else if (audio) mine.voice.audio(audio);
+      if (body.pause === true) mine.voice.pause();
       if (body.say !== undefined) mine.voice.say(word(body.say, 4000));
       const answer = body.answer as JsonObject | undefined;
       if (answer)
         mine.voice.answer(word(answer.id, 200), word(answer.name, 64), word(answer.result, 8000));
       const events = mine.events.splice(0);
       const lost = events.some((event) => event.type === 'lost');
-      const over = mine.ends <= now();
-      const at = state(mine);
-      if (!lost && !over) return { events, ...at, renew: !mine.last && at.ms < renewMs };
+      let swapped = false;
+      let failed: string | undefined;
+      const next = mine.next;
+      if (next?.failed) {
+        failed = next.failed;
+        if (next.late) mine.last = true;
+        mine.next = undefined;
+      } else if (next?.voice && (body.swap === true || lost || mine.ends - now() < forceMs)) {
+        take(mine, { ...next, voice: next.voice });
+        swapped = true;
+      }
+      const at = { ...state(mine), ...(swapped ? { swapped } : {}), ...(failed ? { failed } : {}) };
+      const over = !mine.next && mine.ends <= now();
+      // A connection that Google closed is no news while the next one is on its way.
+      if (!over && (!lost || swapped || mine.next))
+        return { events, ...at, renew: !mine.last && !mine.next && at.ms < renewMs };
       const closed = await close();
       return { events, ...at, ...closed, ended: over ? 'minutes' : 'lost' };
     },
-    /** A new connection: the next block of minutes, or another agent and its voice. */
-    async switch(body) {
+    /** Opens the next connection: more time, or another agent and its voice. */
+    async prepare(body) {
       const mine = own(body);
       word(body.instruction, 60_000);
-      const granted = (await service({ do: 'token', id: mine.id })) as Granted;
-      const events: VoiceEvent[] = [];
-      const next = await connect(granted, body, events).catch(() => {
-        throw new ApiError(502, 'Maxelle voice could not be reached.');
+      word(body.voice, 40);
+      // A newer wish replaces the one on its way, as when another agent is addressed.
+      mine.next?.voice?.end();
+      const next: Next = {
+        events: [],
+        buffer: [],
+        ends: 0,
+        left: 0,
+        late: mine.ends - now() < renewMs,
+        ...(body.say === undefined ? {} : { say: word(body.say, 4000) }),
+      };
+      mine.next = next;
+      void (async () => {
+        const granted = (await service({ do: 'token', id: mine.id })) as Granted;
+        const ends = now() + granted.ms;
+        const voice = await connect(granted, body, next.events).catch(() => {
+          throw new ApiError(502, voiceSays.offline);
+        });
+        if (call !== mine || mine.next !== next) return voice.end();
+        next.ends = ends;
+        next.left = granted.left;
+        next.voice = voice;
+      })().catch((error: unknown) => {
+        next.failed = error instanceof ApiError ? error.message : voiceSays.offline;
       });
-      if (call !== mine) {
-        next.end();
-        throw new ApiError(409, 'This call has ended.');
-      }
-      mine.voice.end();
-      mine.voice = next;
-      // The new session writes into its own list from here on.
-      mine.events = events;
-      mine.ends = now() + granted.ms;
-      mine.left = granted.left;
-      mine.last = granted.ms < renewMs * 2;
-      if (body.say !== undefined) next.say(word(body.say, 4000));
       return state(mine);
     },
     async close(body) {

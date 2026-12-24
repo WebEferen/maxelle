@@ -6,6 +6,7 @@ export interface FakeVoice extends VoiceSession {
   heard: string[];
   said: string[];
   answered: string[];
+  paused: number;
   ended: boolean;
 }
 
@@ -23,12 +24,14 @@ export function fakeVoices() {
         heard: [],
         said: [],
         answered: [],
+        paused: 0,
         ended: false,
         async start(token) {
           if (all.fail) throw new Error('unreachable');
           voice.token = token;
         },
         audio: (chunk) => void voice.heard.push(chunk),
+        pause: () => void voice.paused++,
         say: (words) => void voice.said.push(words),
         answer: (_id, _name, result) => void voice.answered.push(result),
         end: () => void (voice.ended = true),
