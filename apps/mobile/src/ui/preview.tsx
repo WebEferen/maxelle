@@ -84,15 +84,15 @@ function Picture({ name, uri }: { name: string; uri: string }) {
   );
 }
 
-function Table({ text }: { text: string }) {
-  const table = parseCsv(text, rows + 1);
+/** Rows of a sheet. It scrolls sideways within itself, never the whole screen. */
+export function Grid({ table }: { table: string[][] }) {
   const columns = Math.min(
     50,
     table.reduce((most, row) => Math.max(most, row.length), 0),
   );
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={{ padding: 16 }}>
-      <ScrollView horizontal>
+    <View>
+      <ScrollView horizontal tabIndex={0}>
         <View>
           {table.slice(0, rows).map((row, index) => (
             <View key={index} style={[styles.row, index ? styles.below : null]}>
@@ -106,7 +106,7 @@ function Table({ text }: { text: string }) {
         </View>
       </ScrollView>
       {table.length > rows ? <T kind="small">Only the first {rows} rows are shown.</T> : null}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -121,7 +121,12 @@ function Written({ file, kind }: { file: MessageFile; kind: string }) {
   }, [file.id]);
   if (text === undefined) return null;
   if (text === null) return <Without>This file could not be read.</Without>;
-  if (kind === 'csv') return <Table text={text} />;
+  if (kind === 'csv')
+    return (
+      <ScrollView style={styles.fill} contentContainerStyle={{ padding: 16 }}>
+        <Grid table={parseCsv(text, rows + 1)} />
+      </ScrollView>
+    );
   return (
     <ScrollView style={styles.fill} contentContainerStyle={{ padding: 18, gap: 10 }}>
       {kind === 'md' ? (

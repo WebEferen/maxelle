@@ -89,7 +89,7 @@ function Timeline({ overlap }: { overlap: Overlap }) {
           importantForAccessibility="no-hide-descendants"
           style={[styles.hour, { top: index * hour }]}
         >
-          <T kind="small" style={{ width: 46 }} maxFontSizeMultiplier={1.3}>
+          <T kind="small" style={{ width: 46 }} numberOfLines={1} maxFontSizeMultiplier={1.1}>
             {value}:00
           </T>
           <View style={styles.rule} />

@@ -35,6 +35,8 @@ import { Icon } from '../../ui/icon';
 import { Markdown } from '../../ui/markdown';
 import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
+import { FolderWork, Sources } from '../../ui/reply-extras';
+import { TaskList } from '../../ui/task-list';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
 import { useNow } from '../../ui/use-now';
@@ -83,7 +85,7 @@ export default function Chat() {
 
   if (!room && !fresh)
     return (
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View role="main" style={[styles.screen, { paddingTop: insets.top }]}>
         <Empty title="This conversation is gone" text="It may have been removed on another device.">
           <Button label="Back to chats" onPress={() => router.replace('/chats')} />
         </Empty>
@@ -93,6 +95,7 @@ export default function Chat() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      role="main"
       style={[styles.screen, { paddingTop: insets.top + 8 }]}
     >
       <View style={styles.header}>
@@ -155,6 +158,7 @@ export default function Chat() {
               }
             />
           ))}
+          {room?.list ? <TaskList list={room.list} /> : null}
           {openQuestions(workspace)
             .filter((question) => question.roomId === room?.id)
             .map((question) => (
@@ -310,7 +314,9 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
     <View style={{ gap: 10 }}>
       {named ? <Speaker agentId={message.agentId} /> : null}
       {message.from ? <T kind="small">{'From #' + message.from.title}</T> : null}
+      <FolderWork message={message} />
       <Markdown text={message.text} />
+      <Sources message={message} />
       {message.post ? (
         <T kind="small">
           {message.post.state === 'sent'

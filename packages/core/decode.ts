@@ -255,6 +255,7 @@ function ask(value: unknown): MessageAsk {
     at: instant(v.at),
     ...(v.by === undefined ? {} : { by: device(v.by) }),
     ...(v.error === undefined ? {} : { error: string(v.error, 'message.ask', 300) }),
+    ...(v.document === undefined ? {} : { document: id(v.document) }),
   };
 }
 export function parseOutside(value: unknown): OutsideReply {

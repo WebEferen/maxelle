@@ -92,6 +92,10 @@ const stateKey = 'sync';
 const pushKey = 'push';
 const deviceKey = 'device';
 const seenKey = 'documents.seen';
+/** The words of documents as the person last read them, to show what changed since. */
+const readKey = 'documents.read';
+const mostRead = 20;
+const mostWords = 100_000;
 
 const base64url = (value: Uint8Array) =>
   btoa(String.fromCharCode(...value))
@@ -126,7 +130,7 @@ export function createAccount(options: AccountOptions) {
     pending = undefined;
     planned = '';
     await drop('code');
-    await storage.write({ [stateKey]: null, [pushKey]: null, [seenKey]: null });
+    await storage.write({ [stateKey]: null, [pushKey]: null, [seenKey]: null, [readKey]: null });
   };
 
   async function limited(url: string, init: RequestInit, time: number): Promise<Response> {
@@ -533,8 +537,8 @@ export function createAccount(options: AccountOptions) {
       const older = found.documents.length - documents.length;
       return { documents, untrusted: found.untrusted + older };
     },
-    /** The file of one document, without the pictures that travel with it. */
-    async documentFile(document: RemoteDocument): Promise<Uint8Array> {
+    /** The file of one document, with the pictures that travel with it. */
+    async documentFile(document: RemoteDocument) {
       const { keys, post } = await reading();
       const get = async (url: string) => {
         if (!url.startsWith(cloud.storage + '/'))
@@ -544,7 +548,39 @@ export function createAccount(options: AccountOptions) {
         return new Uint8Array(await response.arrayBuffer());
       };
       const content = await documentContent(keys, { post, get }, document);
-      return readBundle(content)?.main ?? content;
+      const bundle = readBundle(content);
+      return {
+        main: bundle?.main ?? content,
+        images: bundle?.images ?? [],
+        anonymised: bundle?.anonymised === true,
+      };
+    },
+    /**
+     * Keeps what was just read, and gives the words of the version read before this one, when
+     * that was an older one.
+     */
+    async documentRead(id: string, n: number, words: string): Promise<string | undefined> {
+      const all = JSON.parse((await storage.read(readKey)) ?? '[]') as {
+        id: string;
+        n: number;
+        words: string;
+        before?: string;
+      }[];
+      const known = all.find((entry) => entry.id === id);
+      // Opened again, the same version still says what it changed.
+      const before = known && known.n < n ? known.words : known?.before;
+      const entry = {
+        id,
+        n,
+        words: words.slice(0, mostWords),
+        ...(before === undefined ? {} : { before }),
+      };
+      await storage.write({
+        [readKey]: JSON.stringify(
+          [entry, ...all.filter((other) => other.id !== id)].slice(0, mostRead),
+        ),
+      });
+      return before;
     },
     /** A file the computer left for this phone, as base64. Nothing means it is gone. */
     async takeFile(id: string, parts: number): Promise<string | undefined> {

@@ -136,6 +136,10 @@ export interface SyncedDocument {
   access?: 'all' | string[];
   anonymised?: true;
   source?: string;
+  /** When the newest version was made, by whom, and in which conversation the document lives. */
+  at?: string;
+  by?: string;
+  roomId?: string;
 }
 export type DocumentChange =
   | {
@@ -153,9 +157,13 @@ export type DocumentChange =
   | { kind: 'remove'; id: string; keepUntil: string };
 
 function synced(state: Workspace, document: WorkDocument): SyncedDocument {
-  const { id, title, images, access, anonymised, source } = document;
-  const { id: fileId, name } = newestVersion(document).file;
+  const { id, title, images, access, anonymised, source, roomId } = document;
+  const { file, at, by } = newestVersion(document);
+  const { id: fileId, name } = file;
   return {
+    at,
+    by,
+    ...(roomId ? { roomId } : {}),
     id,
     title,
     file: { id: fileId, name },
@@ -170,8 +178,13 @@ export const documentsToSync = (state: Workspace): SyncedDocument[] =>
   (state.documents ?? []).map((document) => synced(state, document));
 
 /** Changes when anything that travels with the document does. */
-export const documentMark = ({ stays: _, ...document }: SyncedDocument): string =>
-  JSON.stringify(document);
+export const documentMark = ({
+  stays: _,
+  at: __,
+  by: ___,
+  roomId: ____,
+  ...document
+}: SyncedDocument): string => JSON.stringify(document);
 
 /** Nothing that arrived may replace what was changed here since the pass read it. */
 export function canApplyChanges(

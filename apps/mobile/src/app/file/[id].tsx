@@ -21,6 +21,7 @@ export default function FilePage() {
   const uri = file ? files.uri(file) : null;
   return (
     <View
+      role="main"
       style={[styles.screen, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 10 }]}
     >
       <View style={styles.header}>

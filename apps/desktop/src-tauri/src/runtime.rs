@@ -349,6 +349,9 @@ fn validate_documents_request(path: &str, body: &Value) -> Result<(), String> {
                             "access",
                             "anonymised",
                             "source",
+                            "at",
+                            "by",
+                            "roomId",
                         ],
                     ) && only(&document["file"], &["id", "name"])
                 })
@@ -967,7 +970,7 @@ mod tests {
         assert!(route("POST", DOCUMENTS_KEEP).is_some());
         assert!(route("GET", DOCUMENTS).is_none());
         let valid = serde_json::json!({
-            "documents": [{"id":"a","title":"Plan","file":{"id":"f","name":"a.md"},"stays":true,"images":["i"],"access":"all","anonymised":true,"source":"b"}],
+            "documents": [{"id":"a","title":"Plan","file":{"id":"f","name":"a.md"},"stays":true,"images":["i"],"access":"all","anonymised":true,"source":"b","at":"2026-12-24T10:00:00Z","by":"maxelle","roomId":"r"}],
             "holds": ["f"], "deleted": [], "edited": [], "fetch": [], "answers": {"remove": [], "keep": []}
         });
         assert!(validate_documents_request(DOCUMENTS, &valid).is_ok());

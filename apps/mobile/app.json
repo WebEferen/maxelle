@@ -2,7 +2,7 @@
   "expo": {
     "name": "Maxelle",
     "slug": "maxelle",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "maxelle",
     "icon": "./assets/icon.png",
@@ -33,6 +33,7 @@
         "expo-image-picker",
         {
           "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",
+          "photosPermission": "Maxelle reads only the pictures you choose to send.",
           "microphonePermission": false
         }
       ],

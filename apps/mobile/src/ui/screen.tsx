@@ -41,6 +41,7 @@ export function Screen({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      role="main"
       style={[styles.screen, { paddingTop: insets.top + 8 }]}
     >
       <LinearGradient
@@ -61,7 +62,14 @@ export function Screen({
             />
           ) : null}
           {title ? (
-            <T kind="title" numberOfLines={2} style={{ flex: 1 }}>
+            <T
+              kind="title"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              maxFontSizeMultiplier={1.25}
+              style={{ flex: 1 }}
+            >
               {title}
             </T>
           ) : (
