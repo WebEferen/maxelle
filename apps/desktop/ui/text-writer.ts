@@ -324,6 +324,17 @@ export class TextWriter {
     if (!(target instanceof Element) || target.closest('textarea')) return;
     if (target.closest('.tx-add')) return this.#add();
     const block = target.closest<HTMLElement>('.tx-block');
+    // The empty paper under the words is a place to write as well.
+    if (target === this.#page) {
+      // The page may still wait to be drawn after what was just written.
+      if (!this.#editing) this.#drawPage();
+      const last = this.#blocks.length - 1;
+      if (last < 0) return this.#add();
+      const words = this.#page.querySelector(`[data-block="${last}"]`);
+      if (words && event.clientY > words.getBoundingClientRect().bottom)
+        this.#edit(last, this.#blocks[last]!.end - this.#blocks[last]!.start);
+      return;
+    }
     if (!block) return;
     const index = Number(block.dataset.block);
     if (target instanceof HTMLInputElement && target.classList.contains('tx-task')) {

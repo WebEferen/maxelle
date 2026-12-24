@@ -108,7 +108,7 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
       pointerEvents="box-none"
       style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}
     >
-      <Surface radius={32}>
+      <Surface radius={32} clear>
         {tint ? (
           <LinearGradient
             testID="plan-tint"

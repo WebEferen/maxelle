@@ -101,7 +101,7 @@ export async function buildPhoneEditor(out = editorPage): Promise<string> {
 <title>Editor</title>
 <style>${style}</style>
 </head>
-<body data-print-view>
+<body>
 <section id="document-pane" aria-label="Document"></section>
 <template id="licenses">${licenses.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</template>
 ${held}<script type="module">${script}</script>

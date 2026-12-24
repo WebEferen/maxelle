@@ -123,3 +123,20 @@ walk('the person gives the conversation or the document more room', async (open)
   await page.setViewportSize({ width: 1000, height: 800 });
   await handle.waitFor({ state: 'hidden' });
 });
+
+walk('the empty paper of a text is a place to write', async (open) => {
+  const app = await open({ workspace: ready() });
+  const { page } = app;
+  await newDocument(page, 'Text');
+  const paper = (await page.locator('.tx-page').boundingBox())!;
+  const tap = () => page.mouse.click(paper.x + paper.width / 2, paper.y + paper.height - 40);
+  await tap();
+  await page.keyboard.type('Buy bread');
+  await tap();
+  await page.keyboard.type(' and milk');
+  await waitFor(async () => {
+    const id = app.workspace().documents![0]!.versions.at(-1)!.file.id;
+    const { data } = await app.api('GET', `/v1/files/${id}`);
+    return Buffer.from(String(data), 'base64').toString().trim() === 'Buy bread and milk';
+  }, 'The words are not in one line.');
+});

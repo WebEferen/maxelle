@@ -137,7 +137,7 @@ const bar = () =>
       value: 'Normal',
       attrs: { 'aria-label': 'Paragraph style', class: 'doc-style' },
     },
-  )}${tool('text.bold', 'Bold', '<b>B</b>')}${tool('text.italic', 'Italic', '<em>I</em>')}${tool('text.underline', 'Underline', '<u>U</u>')}${tool('list.bullet', 'Bulleted list', icon('bullets'))}${tool('list.numbered', 'Numbered list', icon('numbers'))}${tool('table.insert', 'Insert a table', icon('table'))}${button({ label: 'Full size', variant: 'ghost', className: 'doc-zoom', attrs: { 'aria-pressed': 'false' } })}</div>`;
+  )}${tool('text.bold', 'Bold', '<b>B</b>')}${tool('text.italic', 'Italic', '<em>I</em>')}${tool('text.underline', 'Underline', '<u>U</u>')}${tool('list.bullet', 'Bulleted list', icon('bullets'))}${tool('list.numbered', 'Numbered list', icon('numbers'))}${tool('table.insert', 'Insert a table', icon('table'))}${button({ label: 'Full size', variant: 'ghost', className: 'doc-zoom', attrs: { 'aria-pressed': 'false' } })}${button({ label: 'Print view', variant: 'ghost', attrs: { 'data-document': 'print', 'aria-pressed': 'false' } })}</div>`;
 
 /** The page is as wide as paper, so it is scaled to the phone until the person asks for more. */
 function fit(shown: Writer, full: boolean): void {
@@ -155,6 +155,7 @@ function toolbar(pane: HTMLElement, shown: Writer): () => void {
   tools.addEventListener('click', (event) => {
     const found = event.target instanceof Element ? event.target.closest('button') : null;
     if (!found) return;
+    if (found.dataset.document) return;
     if (found.dataset.tool) return shown.use(found.dataset.tool as Tool);
     full = !full;
     found.ariaPressed = String(full);
@@ -173,6 +174,17 @@ function toolbar(pane: HTMLElement, shown: Writer): () => void {
       else if (name !== 'table.insert') found.ariaPressed = String(on.includes(name));
     }
   };
+}
+
+let printed = false;
+/** Only the screen changes. The file always keeps its own colours. */
+function print(on: boolean): void {
+  printed = on;
+  document.body.toggleAttribute('data-print-view', on);
+  writer?.place.classList.toggle('dark', !on);
+  if (writer?.kind === 'scene') writer.print(on);
+  for (const found of document.querySelectorAll('[data-document="print"]'))
+    found.ariaPressed = String(on);
 }
 
 async function open(message: EditorOpen): Promise<void> {
@@ -231,6 +243,7 @@ async function open(message: EditorOpen): Promise<void> {
     moved();
   }
   if (next.kind === 'sheet') next.shown();
+  print(printed);
   pane.removeAttribute('data-loading');
   // A new document exists from here on, also when nothing is written in it.
   if (fresh) saved(bytes);
@@ -270,6 +283,9 @@ function receive(event: Event): void {
 }
 window.addEventListener('message', receive);
 document.addEventListener('message', receive);
+document.addEventListener('click', ({ target }) => {
+  if (target instanceof Element && target.closest('[data-document="print"]')) print(!printed);
+});
 // A link in a document leads nowhere from here.
 document.addEventListener(
   'click',
