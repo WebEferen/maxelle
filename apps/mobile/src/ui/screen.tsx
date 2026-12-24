@@ -62,7 +62,7 @@ export function Screen({
             />
           ) : null}
           {title ? (
-            <T kind="title" numberOfLines={2} style={{ flex: 1 }}>
+            <T kind="title" numberOfLines={2} maxFontSizeMultiplier={1.25} style={{ flex: 1 }}>
               {title}
             </T>
           ) : (

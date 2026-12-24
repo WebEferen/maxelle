@@ -85,7 +85,7 @@ export default function Chat() {
 
   if (!room && !fresh)
     return (
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View role="main" style={[styles.screen, { paddingTop: insets.top }]}>
         <Empty title="This conversation is gone" text="It may have been removed on another device.">
           <Button label="Back to chats" onPress={() => router.replace('/chats')} />
         </Empty>
@@ -95,6 +95,7 @@ export default function Chat() {
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      role="main"
       style={[styles.screen, { paddingTop: insets.top + 8 }]}
     >
       <View style={styles.header}>

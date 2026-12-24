@@ -103,6 +103,7 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
   if (keyboard) return null;
   return (
     <View
+      role="navigation"
       pointerEvents="box-none"
       style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, 12) }]}
     >

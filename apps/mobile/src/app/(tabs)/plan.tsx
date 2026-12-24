@@ -63,13 +63,13 @@ export default function Plan() {
         </>
       }
     >
-      <View style={styles.week}>
+      <View accessibilityRole="tablist" style={styles.week}>
         {week.map((key) => {
           const active = key === day;
           return (
             <Pressable
               key={key}
-              accessibilityRole="button"
+              accessibilityRole="tab"
               accessibilityLabel={dayName(key, { weekday: 'long', month: 'long', day: 'numeric' })}
               accessibilityState={{ selected: active }}
               aria-selected={active}
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
   },
   today: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.ink },
   slot: { flexDirection: 'row', gap: 14 },
-  time: { width: 46, paddingTop: 13, color: colors.inkSoft },
+  time: { minWidth: 46, paddingTop: 13, color: colors.inkSoft },
   entry: {
     flex: 1,
     minHeight: target,
