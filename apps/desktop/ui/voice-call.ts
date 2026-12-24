@@ -57,6 +57,10 @@ export interface CallState {
   reply: { agentId: string; text: string };
   voiced: boolean;
   message: string;
+  /** Said once, calmly: minutes are low, or the voice changed. */
+  note?: string;
+  /** Something waits for approval in the conversation. */
+  card?: boolean;
 }
 
 export const consentText =
@@ -250,8 +254,19 @@ export function bundledVoice(agentId: string, agentIds: readonly string[]): numb
 const messageOf = (error: unknown) =>
   String(error instanceof Error ? error.message : error).slice(0, 200);
 
+/** A call as the window sees it, with the voice of this computer or of the cloud. */
+export interface CallSession {
+  readonly state: CallState;
+  start(): Promise<void>;
+  mute(): void;
+  stopTalking(): void;
+  consent(): Promise<void>;
+  retry(): void;
+  end(): void;
+}
+
 /** One call: listen, transcribe, post, speak the replies, listen again. */
-export class VoiceCall {
+export class VoiceCall implements CallSession {
   state: CallState = {
     phase: 'starting',
     muted: false,

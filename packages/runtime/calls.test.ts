@@ -5,6 +5,18 @@ import { geminiLive, type VoiceEvent } from '../sync/voice.js';
 import { fakeVoices } from '../sync/voice-testing.js';
 import { createLiveCalls } from './calls.js';
 
+/** What a client of the Live API sends. */
+interface Message {
+  setup?: {
+    model: string;
+    systemInstruction: { parts: { text: string }[] };
+    generationConfig: {
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: string } } };
+    };
+  };
+  realtimeInput?: { text?: string; audio?: unknown };
+  toolResponse?: unknown;
+}
 interface Peer {
   on(event: 'message', listener: (data: Buffer) => void): void;
   send(data: Buffer): void;
@@ -27,12 +39,12 @@ async function liveServer() {
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const tokens: string[] = [];
-  const got: Record<string, any>[] = [];
+  const got: Message[] = [];
   server.on('connection', (socket, request) => {
     tokens.push(new URL(request.url!, 'http://local').searchParams.get('access_token')!);
     const send = (message: object) => socket.send(Buffer.from(JSON.stringify(message)));
     socket.on('message', (data) => {
-      const message = JSON.parse(String(data)) as Record<string, any>;
+      const message = JSON.parse(String(data)) as Message;
       got.push(message);
       if (message.setup) send({ setupComplete: {} });
       if (message.realtimeInput?.text) {
@@ -64,7 +76,7 @@ test('the Live protocol: setup, sound both ways, text, a tool, an interruption',
   let at = 1000;
   const voice = geminiLive((event) => events.push(event), { url: live.url, now: () => at });
   await voice.start('auth_tokens/a b', { instruction: 'Be brief.', voice: 'Kore' });
-  const { setup } = live.got[0]!;
+  const setup = live.got[0]!.setup!;
   assert.equal(live.tokens[0], 'auth_tokens/a b');
   assert.equal(setup.model, 'models/gemini-3.8-live');
   assert.equal(setup.systemInstruction.parts[0].text, 'Be brief.');
@@ -75,7 +87,7 @@ test('the Live protocol: setup, sound both ways, text, a tool, an interruption',
   voice.audio('UElDTQ==');
   voice.say('go');
   await until(() => events.some((event) => event.type === 'turn'));
-  assert.deepEqual(live.got[1]!.realtimeInput.audio, {
+  assert.deepEqual(live.got[1]!.realtimeInput!.audio, {
     data: 'UElDTQ==',
     mimeType: 'audio/pcm;rate=16000',
   });
@@ -118,7 +130,8 @@ function held({ ms = 300_000 } = {}) {
     session: voices.session,
     now: () => at,
   });
-  const act = (body: Record<string, unknown>) => calls.act(body as never) as Promise<any>;
+  const act = (body: Record<string, unknown>) =>
+    calls.act(body as never) as Promise<{ events: unknown[]; renew: boolean; ended: string }>;
   const open = () => act({ do: 'open', instruction: 'x', voice: 'Kore' });
   return { act, open, asked, voices, granted, calls, pass: (by: number) => (at += by) };
 }

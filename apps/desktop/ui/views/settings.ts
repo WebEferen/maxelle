@@ -19,6 +19,7 @@ export const settingsSections = [
   ['assistants', 'Other assistants'],
   ['code', 'Code'],
   ['dictation', 'Dictation'],
+  ['voice', 'Voice'],
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
   ['notifications', 'Notifications'],
@@ -296,6 +297,7 @@ export function settingsView(
   code = '',
   month = '',
   local = '',
+  voice = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -343,6 +345,7 @@ export function settingsView(
     section('assistants', 'Other assistants', assistants) +
     section('code', 'Code', code) +
     dictationSection(s) +
+    section('voice', 'Voice', voice) +
     learningSection(s) +
     permissionSection(s, now, system, cloud) +
     notificationSection(s, now) +

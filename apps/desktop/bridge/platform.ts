@@ -288,7 +288,7 @@ export type CloudStep =
   | 'delete'
   | 'keys-on'
   | 'keys-off';
-export type BillingStep = 'checkout' | 'credits' | 'portal';
+export type BillingStep = 'checkout' | 'credits' | 'minutes' | 'portal';
 function billingPart(value: unknown): { billing?: Billing } {
   const billing = billingOf(value);
   return billing ? { billing } : {};
@@ -1013,6 +1013,23 @@ export async function voiceSay(
   if (!record(value) || typeof value.audio !== 'string') return unexpected('voice');
   return Uint8Array.from(atob(value.audio), (char) => char.charCodeAt(0)).buffer;
 }
+
+/** Opens the microphone for a call with the cloud voice. */
+export async function voiceStreamStart(): Promise<void> {
+  await call('voice_stream_start');
+}
+
+/** What the microphone heard since the last take. */
+export async function voiceStreamTake(): Promise<{ audio: string; level: number }> {
+  const value = await call('voice_stream_take');
+  if (!record(value) || typeof value.audio !== 'string' || typeof value.level !== 'number')
+    return unexpected('voice_stream_take');
+  return { audio: value.audio, level: value.level };
+}
+
+/** A step of the call with the cloud voice that the local service holds. */
+export const voiceLive = (body: object): Promise<unknown> =>
+  integrationRequest('POST', '/v1/voice/live', body);
 
 export async function voiceTranscribe(
   engine: VoiceEngine = 'openai',

@@ -263,3 +263,44 @@
     backdrop-filter: none;
   }
 }
+.call-cloud,
+.call-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.call-note:empty {
+  display: none;
+}
+.call-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.call-card[hidden] {
+  display: none;
+}
+.call-expand {
+  display: none;
+}
+/* Out of the way, so a card in the conversation can be read and approved. */
+.call-window.is-small {
+  position: fixed;
+  inset: 12px 12px auto auto;
+  z-index: 40;
+  width: min(280px, calc(100vw - 24px));
+  height: auto;
+  padding: 12px;
+  border: 1px solid #ffffff24;
+  border-radius: 14px;
+  background: #101010;
+}
+.is-small .call-stage {
+  flex: none;
+}
+.is-small :is(.call-people, .call-you, .call-captions, .call-card, .call-cloud, .call-head p) {
+  display: none;
+}
+.is-small .call-expand {
+  display: inline-flex;
+}
