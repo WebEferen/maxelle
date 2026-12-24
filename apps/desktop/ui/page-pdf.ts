@@ -996,8 +996,8 @@ export function sheetOf(
       ? (item.top + item.bottom) / 2 >= top && (item.top + item.bottom) / 2 < until
       : item.bottom > top && item.top < until,
   );
-  const id = `p${++ids}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(width)} ${n(height)}"><rect width="${n(width)}" height="${n(height)}" fill="${colour(background).rgb}"/><g transform="translate(${n(-left)} ${n(margin - top)})"><clipPath id="${id}"><rect x="${n(left)}" y="${n(top)}" width="${n(width)}" height="${n(until - top)}"/></clipPath><g clip-path="url(#${id})">${inside.map((item) => item.svg).join('')}</g></g></svg>`;
+  // A nested drawing is cut by a path. A clipPath becomes a soft mask, which Apple's viewers cut short.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(width)} ${n(height)}"><rect width="${n(width)}" height="${n(height)}" fill="${colour(background).rgb}"/><svg x="0" y="${n(margin)}" width="${n(width)}" height="${n(until - top)}" viewBox="${n(left)} ${n(top)} ${n(width)} ${n(until - top)}">${inside.map((item) => item.svg).join('')}</svg></svg>`;
   return { width, height, svg };
 }
 
