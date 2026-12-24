@@ -8,6 +8,7 @@ module.exports = {
   testTimeout: 30_000,
   testMatch: ['**/*.test.tsx'],
   setupFiles: ['<rootDir>/tests/setup.js'],
+  setupFilesAfterEnv: ['<rootDir>/tests/patience.js'],
   resolver: 'react-native-reanimated/jest/resolver',
   transformIgnorePatterns: [
     'node_modules/(?!((jest-)?react-native|react-native-gesture-handler|react-native-reanimated|react-native-webview|react-native-worklets|@react-native(-community)?|expo(nent)?(-[a-z-]+)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-native-svg|standard-navigation|@noble/.*|@maxelle/.*)/)',

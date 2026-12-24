@@ -63,7 +63,15 @@
           "backgroundColor": "#111111"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class expo.modules.gl.** { *; }"
+          }
+        }
+      ]
     ],
     "owner": "moxxylabs",
     "extra": {
