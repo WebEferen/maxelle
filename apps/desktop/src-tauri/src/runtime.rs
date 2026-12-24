@@ -406,7 +406,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "checkout"
-             | "credits" | "minutes" | "portal" | "notify"],
+            | "credits" | "minutes" | "portal" | "notify" | "meeting"],
         ) => Some(Method::POST),
         (
             "POST",

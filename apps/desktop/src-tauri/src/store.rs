@@ -47,7 +47,7 @@ const MEETINGS: &str = "
 const PAGE: usize = 500;
 
 /// One stretch of speech in a meeting, as text. The sound it came from is not kept anywhere.
-#[derive(Serialize)]
+#[derive(Serialize, serde::Deserialize)]
 pub struct MeetingLine {
     pub seq: i64,
     /// Milliseconds since the meeting started.
@@ -55,6 +55,9 @@ pub struct MeetingLine {
     pub end: i64,
     pub side: String,
     pub text: String,
+    /// Who said it, when a bot in the meeting knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
 }
 
 impl Store {
@@ -73,6 +76,14 @@ impl Store {
             }
         }
         migration.execute_batch(MEETINGS)?;
+        let speakers: bool = migration.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('meeting_lines') WHERE name='speaker'",
+            [],
+            |row| row.get::<_, i64>(0).map(|count| count > 0),
+        )?;
+        if !speakers {
+            migration.execute_batch("ALTER TABLE meeting_lines ADD COLUMN speaker TEXT")?;
+        }
         migration.commit()?;
         Ok(Self(Mutex::new(connection)))
     }
@@ -136,9 +147,17 @@ impl Store {
     pub fn add_meeting_line(&self, meeting: &str, line: &MeetingLine) -> Result<(), String> {
         self.connection()?
             .execute(
-                "INSERT INTO meeting_lines (meeting, seq, at_ms, end_ms, side, text)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![meeting, line.seq, line.at, line.end, line.side, line.text],
+                "INSERT OR IGNORE INTO meeting_lines (meeting, seq, at_ms, end_ms, side, text, speaker)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    meeting,
+                    line.seq,
+                    line.at,
+                    line.end,
+                    line.side,
+                    line.text,
+                    line.speaker
+                ],
             )
             .map_err(db_error)?;
         Ok(())
@@ -149,7 +168,7 @@ impl Store {
         let connection = self.connection()?;
         let mut query = connection
             .prepare(
-                "SELECT seq, at_ms, end_ms, side, text FROM meeting_lines
+                "SELECT seq, at_ms, end_ms, side, text, speaker FROM meeting_lines
                  WHERE meeting=?1 AND seq>?2 ORDER BY seq LIMIT ?3",
             )
             .map_err(db_error)?;
@@ -161,6 +180,7 @@ impl Store {
                     end: row.get(2)?,
                     side: row.get(3)?,
                     text: row.get(4)?,
+                    speaker: row.get(5)?,
                 })
             })
             .map_err(db_error)?;
@@ -224,6 +244,35 @@ mod tests {
     }
 
     #[test]
+    fn a_transcript_from_before_speakers_stays_and_takes_them() {
+        let path = std::env::temp_dir().join(format!("maxelle-speakers-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        old.execute_batch(MEETINGS).unwrap();
+        old.execute_batch("INSERT INTO meeting_lines VALUES ('m', 1, 0, 1, 'others', 'old')")
+            .unwrap();
+        drop(old);
+        let store = Store::open(&path).unwrap();
+        let said = MeetingLine {
+            seq: 2,
+            at: 2,
+            end: 3,
+            side: "others".into(),
+            text: "new".into(),
+            speaker: Some("Ana".into()),
+        };
+        store.add_meeting_line("m", &said).unwrap();
+        store.add_meeting_line("m", &said).unwrap();
+        let lines = store.meeting_lines("m", 0).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].speaker, None);
+        assert_eq!(lines[1].speaker.as_deref(), Some("Ana"));
+        drop(store);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn a_transcript_grows_is_read_in_order_and_can_be_forgotten() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let line = |seq| MeetingLine {
@@ -232,6 +281,7 @@ mod tests {
             end: seq * 1000 + 500,
             side: "others".into(),
             text: format!("Line {seq}'; DROP TABLE workspace; --"),
+            speaker: None,
         };
         for seq in [1, 2, 3] {
             store.add_meeting_line("m", &line(seq)).unwrap();

@@ -355,6 +355,7 @@ fn write(
                 end: line.to as i64,
                 side: line.side.name().into(),
                 text: line.text.chars().take(2000).collect(),
+                speaker: None,
             };
             if save(seq, &line) {
                 shared.state().last = seq;
@@ -541,6 +542,37 @@ pub async fn meeting_lines(
     tauri::async_runtime::spawn_blocking(move || app.state::<Store>().meeting_lines(&id, after))
         .await
         .map_err(|_| UNAVAILABLE.to_string())?
+}
+
+/// Keeps the lines a bot in a meeting wrote down. A line already kept stays as it is.
+#[tauri::command]
+pub async fn meeting_keep(
+    app: AppHandle,
+    id: String,
+    lines: Vec<MeetingLine>,
+) -> Result<(), String> {
+    known(&id)?;
+    let fits = lines.len() <= 500
+        && lines.iter().all(|line| {
+            line.seq > 0
+                && line.side == "others"
+                && line.text.chars().count() <= 2000
+                && line
+                    .speaker
+                    .as_ref()
+                    .is_some_and(|name| name.chars().count() <= 80)
+        });
+    if !fits {
+        return Err("The lines of this meeting are not valid.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<Store>();
+        lines
+            .iter()
+            .try_for_each(|line| store.add_meeting_line(&id, line))
+    })
+    .await
+    .map_err(|_| UNAVAILABLE.to_string())?
 }
 
 /// Stops the meeting when it still runs and deletes its text.

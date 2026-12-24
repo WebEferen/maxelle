@@ -149,6 +149,7 @@ fn main() {
             meeting::meeting_state,
             meeting::meeting_lines,
             meeting::meeting_forget,
+            meeting::meeting_keep,
         ])
         .build(tauri::generate_context!())
         .expect("cannot start Maxelle")

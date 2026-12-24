@@ -49,6 +49,7 @@ fn main() {
         "meeting_state",
         "meeting_lines",
         "meeting_forget",
+        "meeting_keep",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(commands))
         .expect("cannot build Maxelle's desktop manifest");
