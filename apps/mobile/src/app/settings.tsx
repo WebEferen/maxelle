@@ -18,7 +18,7 @@ import { useRun } from '../ui/use-run';
 export default function Settings() {
   const services = useServices();
   const workspace = useWorkspace();
-  const { keys, hideTitles } = usePhone();
+  const { keys, hideTitles, notifyAnswers, notifyWaiting } = usePhone();
   const { error, run } = useRun();
   const router = useRouter();
   const plan = usePlan();
@@ -74,6 +74,20 @@ export default function Settings() {
               hint="They arrive even when your computer is off"
               value={workspace.settings.notifications}
               onChange={(on) => void run(() => services.setReminders(on))}
+            />
+            <Line />
+            <SwitchRow
+              title="Answers"
+              hint="When Maxelle gets one while it runs. A closed app hears nothing yet."
+              value={notifyAnswers}
+              onChange={(on) => void run(() => services.setNotify({ notifyAnswers: on }))}
+            />
+            <Line />
+            <SwitchRow
+              title="Something waits for you"
+              hint="A card that needs your yes, while Maxelle runs"
+              value={notifyWaiting}
+              onChange={(on) => void run(() => services.setNotify({ notifyWaiting: on }))}
             />
             <Line />
             <SwitchRow

@@ -70,6 +70,7 @@ export function fakePlatform({
       pushToken: jest.fn(async () => undefined),
       stopPushes: jest.fn(async () => {}),
       onPushToken: () => {},
+      show: jest.fn(async () => {}),
     },
     authorize: async () => undefined,
     random: (length) => new Uint8Array(length).fill(1),

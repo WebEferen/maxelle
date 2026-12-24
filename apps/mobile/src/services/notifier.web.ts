@@ -7,4 +7,5 @@ export const notifier: Notifier = {
   pushToken: async () => undefined,
   stopPushes: async () => {},
   onPushToken: () => {},
+  show: async () => {},
 };

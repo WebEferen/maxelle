@@ -280,6 +280,8 @@ describe('first steps on Home', () => {
       hideTitles: true,
       stepsDismissed: true,
       works: 'computer',
+      notifyAnswers: false,
+      notifyWaiting: false,
     });
   });
 });

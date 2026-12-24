@@ -58,7 +58,8 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
   await press('Send');
-  expect(screen.getByText('Waits for your computer. Keep Maxelle open there.')).toBeTruthy();
+  // Signing is real work, which the fake clock does not move.
+  expect(await screen.findByText('Waits for your computer. Keep Maxelle open there.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   await act(() => phone.services.decide('r', 'm', 'mail-send'));
   const { workspace } = phone.services.store.view;
@@ -73,6 +74,7 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   await press('Take back');
   expect(phone.services.store.view.workspace.decisions![0]!.state).toBe('withdrawn');
   await press('Send');
+  await screen.findByText('Waits for your computer. Keep Maxelle open there.');
   const { id } = phone.services.store.view.workspace.decisions![0]!;
   await act(() =>
     phone.services.store.update((state) => refuseDecision(state, id, 'The card changed.')),

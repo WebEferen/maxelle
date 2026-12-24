@@ -6,8 +6,8 @@ import {
   mentionSpans,
   type ChatMention,
 } from '@maxelle/core';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -67,6 +67,14 @@ export default function Chat() {
   useEffect(() => {
     if (room) void store.update((next) => markRoomRead(next, room.id)).catch(() => {});
   }, [room?.id, count]);
+
+  const { view } = useServices();
+  useFocusEffect(
+    useCallback(() => {
+      view(id);
+      return () => view('');
+    }, [view, id]),
+  );
 
   // A new conversation replaces this screen, so going back does not return to an empty one.
   const send = (text: string, files: Picked[], mentions: ChatMention[]) =>

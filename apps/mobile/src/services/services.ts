@@ -13,6 +13,7 @@ import {
   type MessageFile,
   type Workspace,
 } from '@maxelle/core';
+import { arrived, type Note } from '../logic/notes';
 import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import type { FileStore, Picked } from '../logic/attachments';
@@ -30,6 +31,7 @@ export interface Notifier {
   /** Asks for permission when needed. */
   allow(): Promise<boolean>;
   replace(alarms: Alarm[], hideTitles: boolean): Promise<void>;
+  show(note: Note): Promise<void>;
   /** Where a push reaches this phone. Nothing where that does not work, as in Expo Go. */
   pushToken(): Promise<string | undefined>;
   /** Stops pushes. The reminders the phone planned itself stay. */
@@ -65,6 +67,8 @@ export interface PhoneState {
   works: Works;
   /** Computers that let this phone approve. */
   approvers: Device[];
+  notifyAnswers: boolean;
+  notifyWaiting: boolean;
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
@@ -116,11 +120,22 @@ export function createServices(platform: Platform) {
     stepsDismissed: false,
     works: 'computer',
     approvers: [],
+    notifyAnswers: false,
+    notifyWaiting: false,
   };
   const savePrefs = (patch: Partial<PhoneState>) => {
-    const { hideTitles, stepsDismissed, works } = { ...state, ...patch };
+    const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting } = {
+      ...state,
+      ...patch,
+    };
     return platform.storage.write({
-      [prefsKey]: JSON.stringify({ hideTitles, stepsDismissed, works }),
+      [prefsKey]: JSON.stringify({
+        hideTitles,
+        stepsDismissed,
+        works,
+        notifyAnswers,
+        notifyWaiting,
+      }),
     });
   };
   const phone = listeners(() => state);
@@ -251,6 +266,7 @@ export function createServices(platform: Platform) {
     return planning;
   }
 
+  let viewing = '';
   let pushTo: string | undefined;
   let registering: Promise<void> = Promise.resolve();
   function register(): Promise<void> {
@@ -292,6 +308,8 @@ export function createServices(platform: Platform) {
       hideTitles: prefs.hideTitles === true,
       stepsDismissed: prefs.stepsDismissed === true,
       works: prefs.works === 'phone' ? 'phone' : 'computer',
+      notifyAnswers: prefs.notifyAnswers === true,
+      notifyWaiting: prefs.notifyWaiting === true,
       approvers: (await approvals().catch(() => [])).map(({ computer }) => computer),
     });
     // Someone who already uses the app never gets the introduction, also after deleting everything.
@@ -302,6 +320,14 @@ export function createServices(platform: Platform) {
     store.subscribe(() => {
       if (store.view.workspace === last) return;
       const gone = droppedFiles(last, store.view.workspace);
+      if (platform.notifier.available)
+        for (const note of arrived(last, store.view.workspace, {
+          answers: state.notifyAnswers,
+          waiting: state.notifyWaiting,
+          hideTitles: state.hideTitles,
+          viewing,
+        }))
+          void platform.notifier.show(note).catch(() => {});
       last = store.view.workspace;
       if (gone.length) platform.files.remove(gone);
       fetcher.check();
@@ -419,6 +445,17 @@ export function createServices(platform: Platform) {
       await savePrefs({ hideTitles });
       publish({ hideTitles });
       await remind();
+    },
+    async setNotify(patch: { notifyAnswers?: boolean; notifyWaiting?: boolean }): Promise<void> {
+      const on = Object.values(patch).some(Boolean);
+      if (on && !(await platform.notifier.allow()))
+        throw new Error('Allow notifications for Maxelle in the settings of your phone.');
+      await savePrefs(patch);
+      publish(patch);
+    },
+    /** The conversation on the screen, or nothing. */
+    view(roomId: string): void {
+      viewing = roomId;
     },
     async setWorks(works: Works): Promise<void> {
       await savePrefs({ works });
