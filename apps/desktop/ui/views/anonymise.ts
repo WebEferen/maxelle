@@ -60,17 +60,37 @@ export const realText = (units: readonly FileUnit[], table: readonly HiddenEntry
     ),
   );
 
+/** What read the text: the rules alone, the rules and the model, or the model failed. */
+export type ReadBy = 'rules' | 'model' | 'failed';
+
+const readNotes: Record<ReadBy, string> = {
+  rules:
+    'Rules do not find names, companies or streets: select them and hide them. Nothing finds everything, so read the text through.',
+  model:
+    'Rules and a model on this computer read this. A model can miss names and other things, so read the text through and select what is left.',
+  failed:
+    'The model on this computer could not read this, so only the rules were used. They do not find names, companies or streets: select those and hide them.',
+};
+
+export const readingView = (done: number): string =>
+  `<div class="pd-review"><p role="status">The model on this computer is reading the document, ${Math.round(done * 100)}% done.</p>` +
+  `<div class="actions">${action('close', 'Cancel', { variant: 'ghost', className: '' })}</div></div>`;
+
 export function reviewView(
   units: readonly FileUnit[],
   candidates: readonly Candidate[],
   offerShare: boolean,
+  readBy: ReadBy,
 ): string {
   const share = offerShare
     ? `<div class="pd-share">${toggle({ label: 'Share the copy with agents in place of the original', attrs: { id: 'pd-share' } })}</div>`
     : '';
   return (
     '<div class="pd-review">' +
-    '<p class="small muted">Rules do not find names, companies or streets: select them and hide them. Nothing finds everything, so read the text through.</p>' +
+    `<p class="small muted">${readNotes[readBy]}</p>` +
+    (readBy === 'rules'
+      ? `<p class="small muted pd-offer">A model on this computer finds names too. ${action('anonymise-model', 'Download it in Settings', { variant: 'ghost', className: '' })}</p>`
+      : '') +
     `<div class="pd-bar"><strong class="pd-count" role="status">${hiddenCount(candidates)}</strong>${action('anonymise-all', 'Hide all', { variant: 'ghost', className: '' })}${action('anonymise-none', 'Keep all', { variant: 'ghost', className: '' })}</div>` +
     `<form id="anonymise-add" class="pd-add"><input type="text" name="words" aria-label="Words to hide" placeholder="Select text below, or type it here" autocomplete="off" spellcheck="false" maxlength="500">${button({ label: 'Hide selection', type: 'submit' })}</form>` +
     `<div class="pd-text" tabindex="0" role="region" aria-label="Text of the document">${reviewText(units, candidates)}</div>` +

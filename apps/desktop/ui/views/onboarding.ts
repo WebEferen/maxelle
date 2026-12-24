@@ -10,7 +10,7 @@ import type { SystemPermissions } from '@maxelle/desktop-platform';
 import { controlSwitches, systemAccess } from './access.js';
 
 export interface OnboardingDraft extends ModelDraft {
-  step: 0 | 1 | 2 | 3 | 4;
+  step: 0 | 1 | 2 | 3 | 4 | 5;
   question: 0 | 1 | 2;
   replay: boolean;
   name: string;
@@ -24,7 +24,7 @@ export interface OnboardingDraft extends ModelDraft {
   accessAnswered: boolean;
 }
 
-const stepNames = ['Your name', 'Model', 'About you', 'Permissions', 'Summary'];
+const stepNames = ['Your name', 'Model', 'About you', 'Permissions', 'On this computer', 'Summary'];
 export const questions = [
   'Who are you and what are you working on?',
   'What should I help with?',
@@ -33,11 +33,11 @@ export const questions = [
 
 const next = (label = 'Continue') =>
   `<button type="submit" class="jx-button jx-button--primary act">${label}</button>`;
-const footer = (draft: OnboardingDraft, primary: string, skippable: boolean) =>
+const footer = (draft: OnboardingDraft, primary: string, skippable: boolean, skip = 'Skip') =>
   '<div class="ob-footer">' +
   (draft.step ? act('onboard-back', 'Back', { variant: 'ghost', pictogram: 'left' }) : '') +
   '<span></span>' +
-  (skippable ? act('onboard-skip', 'Skip', { variant: 'ghost' }) : '') +
+  (skippable ? act('onboard-skip', skip, { variant: 'ghost' }) : '') +
   primary +
   '</div>';
 
@@ -124,6 +124,14 @@ function accessStep(draft: OnboardingDraft, system: SystemPermissions): string {
   );
 }
 
+function localStep(draft: OnboardingDraft, local: string): string {
+  return (
+    '<h1 tabindex="-1">Models on this computer</h1><p class="ob-lead">Both are optional. What they read stays here, and a download goes on while you finish. You can do this later in Settings.</p>' +
+    (local || '<p class="ob-hint">You can download them in the desktop app.</p>') +
+    footer(draft, next(), true, 'Later')
+  );
+}
+
 function summaryStep(draft: OnboardingDraft): string {
   const provider = providerNames[draft.provider] ?? draft.provider;
   const item = (label: string, value: string) =>
@@ -159,6 +167,7 @@ export function onboardingView(
   draft: OnboardingDraft,
   chooser: ChooserState,
   system: SystemPermissions,
+  local = '',
 ): string {
   const body =
     draft.step === 0
@@ -169,7 +178,9 @@ export function onboardingView(
           ? talkStep(draft, chooser.native)
           : draft.step === 3
             ? accessStep(draft, system)
-            : summaryStep(draft);
+            : draft.step === 4
+              ? localStep(draft, local)
+              : summaryStep(draft);
   return (
     '<main class="onboarding" data-drafts><div class="ob-top">' +
     `<span class="ob-brand"><img src="./assets/maxelle-avatar.png" alt="" width="28" height="28">Maxelle</span>` +

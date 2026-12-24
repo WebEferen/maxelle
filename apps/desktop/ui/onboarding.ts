@@ -51,9 +51,10 @@ export function onboardingScreen(
   state: core.Workspace,
   chooser: ChooserState,
   system: SystemPermissions,
+  local = '',
 ): string | undefined {
   if (!draft && !state.profile.name) startOnboarding(state, false);
-  return draft && onboardingView(draft, chooser, system);
+  return draft && onboardingView(draft, chooser, system, local);
 }
 export const onboardingActive = () => draft !== undefined;
 export const onboardingDraft = () => draft;
@@ -112,7 +113,7 @@ function capture(form: HTMLFormElement, current: OnboardingDraft) {
 
 function forward(current: OnboardingDraft) {
   if (current.step === 2 && current.question < 2) current.question++;
-  else if (current.step < 4) current.step++;
+  else if (current.step < 5) current.step++;
 }
 
 function show(ctx: OnboardingContext) {
@@ -148,7 +149,7 @@ export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingCon
   if (current.step === 1) await leaveModelStep(form, current, ctx);
   if (current.step === 2 && current.question === 2) current.sourcesAnswered = true;
   if (current.step === 3) current.accessAnswered = true;
-  if (current.step < 4) {
+  if (current.step < 5) {
     forward(current);
     show(ctx);
     return;
