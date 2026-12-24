@@ -1,4 +1,4 @@
-import { newestVersion } from '@maxelle/core';
+import { fileName, newestVersion } from '@maxelle/core';
 import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { Stack } from 'expo-router/stack';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +8,6 @@ import { fromBase64 } from '../../logic/document-store';
 import type { FromEditor } from '../../logic/editor-bridge';
 import { kindOfName, newKinds } from '../../logic/new-documents';
 import { documentWords, readDocument } from '../../logic/office';
-import { base64, drawings, drawingsPage } from '../../logic/scene';
 import { useCloud, useServices, useWorkspace } from '../../services/context';
 import { Changes } from '../../ui/changes';
 import { Button, Empty, Field, Notice, Round } from '../../ui/controls';
@@ -30,6 +29,7 @@ const titles = {
   ask: 'Ask an agent',
   rename: 'Rename',
   delete: 'Delete',
+  export: 'Export',
 } as const;
 
 export default function DocumentPage() {
@@ -62,6 +62,10 @@ export default function DocumentPage() {
   const [copied, setCopied] = useState(false);
   const [before, setBefore] = useState<{ before: string; after: string; file: string }>();
   const [opened, setOpened] = useState(false);
+  const [choices, setChoices] = useState<{ id: string; label: string }[]>([]);
+  /** The label of the export being made. */
+  const [exporting, setExporting] = useState('');
+  const [exportFailed, setExportFailed] = useState('');
   const now = useRef({ id, title, kind, document });
   now.current = { id, title, kind, document };
 
@@ -122,12 +126,24 @@ export default function DocumentPage() {
   function received(message: FromEditor) {
     if (message.type === 'ready') {
       ready.current = true;
+      // A page that starts again has lost the export it was making.
+      if (exporting) {
+        setExporting('');
+        setExportFailed('The export failed. Try again.');
+      }
       void load().catch((reason: unknown) =>
         setFailed(reason instanceof Error ? reason.message : 'The document could not be opened.'),
       );
     } else if (message.type === 'opened') {
       setFailed('');
       setOpened(true);
+      setChoices(message.choices);
+    } else if (message.type === 'exported') {
+      setExporting('');
+      void run(() => share(message.name, message.data));
+    } else if (message.type === 'export-failed') {
+      setExporting('');
+      setExportFailed(`The export failed. ${message.message}`);
     } else if (message.type === 'dirty') {
       writes.current.count++;
       mark(true);
@@ -243,30 +259,15 @@ export default function DocumentPage() {
     return () => clearInterval(look);
   }, [pending]);
 
-  async function share() {
-    await flush();
-    const held = await documents.content(now.current.id);
-    const name = now.current.title.replace(/[\\/:*?"<>|]/g, '-').trim() || 'Document';
-    const reading = /\.max(slides|canvas)$/i.test(held.file.name)
-      ? readDocument(held.file.name, fromBase64(held.data))
-      : undefined;
-    // Presentations and canvases go as a page any browser opens.
-    const data =
-      reading?.kind === 'scene'
-        ? base64(
-            new TextEncoder().encode(
-              drawingsPage(
-                name,
-                drawings(
-                  reading.scene,
-                  held.images.map((picture) => ({ ...picture, data: fromBase64(picture.data) })),
-                ),
-              ),
-            ),
-          )
-        : held.data;
-    const ending = reading ? 'html' : held.file.name.slice(held.file.name.lastIndexOf('.') + 1);
-    const out = { id: files.id(), name: `${name}.${ending}`, size: fromBase64(data).length };
+  function exportAs(choice: { id: string; label: string }) {
+    setOptions(undefined);
+    setExportFailed('');
+    setExporting(choice.label);
+    editor.current?.send({ type: 'export', format: choice.id, title: now.current.title });
+  }
+
+  async function share(name: string, data: string) {
+    const out = { id: files.id(), name: fileName(name), size: fromBase64(data).length };
     await files.write(out, data);
     try {
       await files.share(out);
@@ -305,7 +306,10 @@ export default function DocumentPage() {
       ) : (
         <>
           <View style={{ paddingHorizontal: 20, gap: 4 }}>
-            <Notice text={failed || error} />
+            <Notice text={failed || error || exportFailed} />
+            {exporting ? (
+              <T kind="note" accessibilityRole="alert">{`Making the ${exporting}…`}</T>
+            ) : null}
             {copied ? (
               <Notice text="This changed on another device. Your writing is kept in a copy." />
             ) : null}
@@ -343,16 +347,20 @@ export default function DocumentPage() {
               </T>
               <MenuRow icon="chats" title="Ask an agent" next onPress={() => setOptions('ask')} />
               <MenuRow icon="edit" title="Rename" next onPress={() => setOptions('rename')} />
-              <MenuRow
-                icon="send"
-                title="Share or save"
-                onPress={() => {
-                  setOptions(undefined);
-                  void run(share);
-                }}
-              />
+              {choices.length && !exporting ? (
+                <MenuRow icon="send" title="Export" next onPress={() => setOptions('export')} />
+              ) : null}
               <MenuRow icon="close" title="Delete" next onPress={() => setOptions('delete')} />
             </>
+          ) : options === 'export' ? (
+            choices.map((choice) => (
+              <MenuRow
+                key={choice.id}
+                icon="send"
+                title={choice.label}
+                onPress={() => exportAs(choice)}
+              />
+            ))
           ) : options === 'ask' ? (
             syncs ? (
               <DocumentAsk

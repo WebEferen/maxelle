@@ -3,6 +3,7 @@
  * every file they ask for inside the page, and the app talks to it with postMessage.
  */
 import { button, icon, select } from '@maxelle/design-system';
+import { exportChoices, exportDocument } from '../../desktop/ui/document-export.js';
 import { kindById, type AnyWriter, type Importing } from '../../desktop/ui/kinds.js';
 import type { Tool, Writer } from '../../desktop/ui/writer.js';
 import { fromBase64 } from '../src/logic/document-store.js';
@@ -233,7 +234,16 @@ async function open(message: EditorOpen): Promise<void> {
   pane.removeAttribute('data-loading');
   // A new document exists from here on, also when nothing is written in it.
   if (fresh) saved(bytes);
-  send({ type: 'opened' });
+  // A brought file is kept as it came. What is written from here on is saved as the desktop does.
+  ending = kind.saveAs(name);
+  send({ type: 'opened', choices: exportChoices(kind.id, name) });
+}
+
+async function exportAs(format: string, title: string): Promise<void> {
+  await flush();
+  if (!writer) throw new Error('The document is not open yet.');
+  const made = await exportDocument(writer, format, { title, ending, image });
+  send({ type: 'exported', name: made.name, data: base64(made.data) });
 }
 
 let opening: Promise<void> = Promise.resolve();
@@ -247,6 +257,15 @@ function receive(event: Event): void {
   const message = JSON.parse(data) as ToEditor;
   if (message.type === 'open')
     opening = opening.then(() => open(message)).catch((error) => failed(error, true));
+  else if (message.type === 'export')
+    void opening
+      .then(() => exportAs(message.format, message.title))
+      .catch((error: unknown) =>
+        send({
+          type: 'export-failed',
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
   else void opening.then(flush).then(() => send({ type: 'flushed' }));
 }
 window.addEventListener('message', receive);

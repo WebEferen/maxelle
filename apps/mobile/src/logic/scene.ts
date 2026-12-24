@@ -1,4 +1,4 @@
-import { pageSvg, roughMeasure, xml, type Scene } from '@maxelle/core';
+import { pageSvg, roughMeasure, type Scene } from '@maxelle/core';
 
 export interface Picture {
   id: string;
@@ -27,9 +27,3 @@ export function drawings(scene: Scene, pictures: readonly Picture[]): string[] {
     pageSvg(page, { theme: scene.theme, measure: roughMeasure, images, ids: `p${index}-` }),
   );
 }
-
-/** One file that any browser opens, to share or keep. */
-export const drawingsPage = (title: string, pages: readonly string[]): string =>
-  `<!doctype html><meta charset="utf-8"><title>${xml(title)}</title>` +
-  '<style>body{margin:0;background:#111}svg{display:block;width:100%;height:auto;max-width:1280px;margin:0 auto 12px}</style>' +
-  pages.join('');

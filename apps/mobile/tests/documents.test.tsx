@@ -95,7 +95,7 @@ test('every kind can be made, without syncing or a plan', async () => {
   expect(screen.queryByText(/Premium/)).toBeNull();
 });
 
-test('a new document is written, renamed, shared and deleted on the phone', async () => {
+test('a new document is written, renamed and deleted on the phone', async () => {
   const phone = fakePlatform({ workspace: used() });
   await open(phone.services, '/documents');
   await press('New document');
@@ -103,7 +103,7 @@ test('a new document is written, renamed, shared and deleted on the phone', asyn
   await editor().say({ type: 'ready' });
   expect(sent.at(-1)).toMatchObject({ type: 'open', kind: 'text', data: null, importing: false });
   await editor().say(saved(''));
-  await editor().say({ type: 'opened' });
+  await editor().say({ type: 'opened', choices: [] });
   await editor().say({ type: 'dirty' });
   await editor().say(saved('Fly on Friday.'));
   const stored = () => documents(phone.services.store.view.workspace);
@@ -120,13 +120,6 @@ test('a new document is written, renamed, shared and deleted on the phone', asyn
   expect(stored()[0]!.title).toBe('Trip');
 
   await press('Document options');
-  await press('Share or save');
-  await editor().say({ type: 'flushed' });
-  expect(phone.platform.files.share).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'Trip.md' }),
-  );
-
-  await press('Document options');
   await press('Delete');
   expect(stored()).toHaveLength(1);
   await press('Delete this document');
@@ -135,6 +128,64 @@ test('a new document is written, renamed, shared and deleted on the phone', asyn
   expect(screen.getByText('Recently deleted')).toBeTruthy();
   await press('Restore');
   expect(stored()).toHaveLength(1);
+});
+
+const slides = [
+  { id: 'pptx', label: 'PowerPoint' },
+  { id: 'pdf', label: 'PDF' },
+  { id: 'png', label: 'PNG pictures' },
+];
+
+test('a document is exported as what the editor offers, and the file is handed on', async () => {
+  const phone = fakePlatform({ workspace: used() });
+  await open(phone.services, '/documents');
+  await press('New document');
+  await press(/^Presentation,/);
+  await editor().say({ type: 'ready' });
+  await editor().say(saved('{}', 'maxslides'));
+  // Nothing is offered before the editor has the document open.
+  await press('Document options');
+  expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+  await editor().say({ type: 'opened', choices: slides });
+  await press('Export');
+  for (const { label } of slides) expect(screen.getByRole('button', { name: label })).toBeTruthy();
+
+  await press('PDF');
+  expect(sent.at(-1)).toEqual({ type: 'export', format: 'pdf', title: 'Untitled presentation' });
+  expect(screen.getByText('Making the PDF…')).toBeTruthy();
+  await press('Document options');
+  expect(screen.queryByRole('button', { name: 'Export' })).toBeNull();
+  await press('Close');
+
+  await editor().say({ type: 'exported', name: 'Untitled presentation.pdf', data: words('%PDF') });
+  expect(screen.queryByText('Making the PDF…')).toBeNull();
+  expect(phone.platform.files.share).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'Untitled presentation.pdf', size: 4 }),
+  );
+});
+
+test('an export that fails is said, also when the editor starts again', async () => {
+  const phone = fakePlatform({ workspace: used() });
+  await open(phone.services, '/documents');
+  await press('New document');
+  await press(/^Presentation,/);
+  await editor().say({ type: 'ready' });
+  await editor().say(saved('{}', 'maxslides'));
+  await editor().say({ type: 'opened', choices: slides });
+
+  await press('Document options');
+  await press('Export');
+  await press('PNG pictures');
+  await editor().say({ type: 'export-failed', message: 'The picture could not be made.' });
+  expect(screen.getByText('The export failed. The picture could not be made.')).toBeTruthy();
+  expect(screen.queryByText(/^Making the/)).toBeNull();
+
+  await press('Document options');
+  await press('Export');
+  await press('PowerPoint');
+  await editor().say({ type: 'ready' });
+  expect(screen.getByText('The export failed. Try again.')).toBeTruthy();
+  expect(phone.platform.files.share).not.toHaveBeenCalled();
 });
 
 test('a file of the phone is opened in the editor of its kind', async () => {

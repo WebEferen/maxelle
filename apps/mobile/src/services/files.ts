@@ -4,6 +4,12 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { FileStore } from '../logic/attachments';
 
+/** Made by Export only, so they are not among the kinds of attached files. */
+const exported: Record<string, string> = { svg: 'image/svg+xml', zip: 'application/zip' };
+const mimeType = (name: string) => {
+  const kind = fileKind(name);
+  return kind ? fileTypes[kind] : (exported[name.slice(name.lastIndexOf('.') + 1)] ?? 'text/plain');
+};
 const folder = (id: string) => new Directory(Paths.document, 'attachments', id);
 const found = ({ id, name }: MessageFile) => {
   const file = new File(folder(id), name);
@@ -33,7 +39,7 @@ export const files: FileStore = {
     const uri = found(file)?.uri;
     if (!uri || !(await Sharing.isAvailableAsync()))
       throw new Error('This phone cannot hand the file to another app.');
-    await Sharing.shareAsync(uri, { mimeType: fileTypes[fileKind(file.name) ?? 'txt'] });
+    await Sharing.shareAsync(uri, { mimeType: mimeType(file.name) });
   },
   remove(ids) {
     for (const id of ids) if (folder(id).exists) folder(id).delete();

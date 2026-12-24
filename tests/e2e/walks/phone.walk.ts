@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import type { Page } from 'playwright';
 import { faults } from '../harness/app.js';
 import { fakeCloud } from '../harness/cloud.js';
@@ -148,6 +149,14 @@ walk('a document made on a narrow phone reaches the computer', async (open) => {
       await editor.getByRole('button', { name: 'Start writing' }).click();
       await page.keyboard.type('Fly on Friday.');
       await page.screenshot({ path: '.build/scratch/phone-editor.png' });
+      await page.getByRole('button', { name: 'Document options' }).click();
+      await page.getByRole('button', { name: 'Export' }).click();
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'PDF', exact: true }).click();
+      const exported = await download;
+      assert.equal(exported.suggestedFilename(), 'Untitled text.pdf');
+      const pdf = await readFile((await exported.path())!);
+      assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await page.getByRole('button', { name: /^Untitled text/ }).waitFor();
       assert.deepEqual(await faults(page, phoneOnly), []);

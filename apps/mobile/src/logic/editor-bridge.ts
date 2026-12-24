@@ -19,14 +19,20 @@ export interface EditorOpen {
   images: EditorPicture[];
   author: string;
 }
-export type ToEditor = EditorOpen | { type: 'flush' };
+export type ToEditor =
+  | EditorOpen
+  | { type: 'flush' }
+  | { type: 'export'; format: string; title: string };
 
 export type FromEditor =
   | { type: 'ready' }
-  | { type: 'opened' }
+  /** `choices` are the files this document can be exported as. */
+  | { type: 'opened'; choices: { id: string; label: string }[] }
   | { type: 'dirty' }
   /** `images` are only the ones added since the last time. */
   | { type: 'saved'; data: string; ending: string; images: EditorPicture[] }
   /** Everything written so far has been sent. */
   | { type: 'flushed' }
+  | { type: 'exported'; name: string; data: string }
+  | { type: 'export-failed'; message: string }
   | { type: 'failed'; message: string; opening: boolean };

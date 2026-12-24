@@ -9,21 +9,16 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-/**
- * The page makes no PDF and reads none. Those engines come in only because the desktop keeps them
- * beside the way it reads plain text.
- */
-const withoutPdf: Plugin = {
-  name: 'without-pdf',
+/** The page makes PDF files and reads none. The desktop keeps the reader beside the writer. */
+const withoutPdfReader: Plugin = {
+  name: 'without-pdf-reader',
   setup(made) {
-    made.onResolve({ filter: /^(pdfmake|pdfjs-dist)\// }, ({ path }) => ({
+    made.onResolve({ filter: /^pdfjs-dist\// }, ({ path }) => ({
       path,
       namespace: 'none',
     }));
     made.onLoad({ filter: /./, namespace: 'none' }, () => ({
-      contents:
-        'export default { addVirtualFileSystem() {} };' +
-        'export const getDocument = undefined; export const GlobalWorkerOptions = {};',
+      contents: 'export const getDocument = undefined; export const GlobalWorkerOptions = {};',
     }));
   },
 };
@@ -45,7 +40,7 @@ export async function buildPhoneEditor(out = editorPage): Promise<string> {
       // The text engine waits at the top of its module.
       format: 'esm',
       platform: 'browser',
-      plugins: [withoutPdf],
+      plugins: [withoutPdfReader],
       loader: { '.wasm': 'binary' },
       // The engines name their files by where the module is. They are found by name alone.
       define: { 'import.meta.url': '"https://editor.invalid/assets/page.js"' },
@@ -79,6 +74,7 @@ export async function buildPhoneEditor(out = editorPage): Promise<string> {
     join(calc, 'THIRD-PARTY-NOTICES.md'),
     join(project, 'node_modules/marked/LICENSE'),
     join(project, 'node_modules/fflate/LICENSE'),
+    join(project, 'node_modules/pdfmake/LICENSE'),
   ])
     licenses += await readFile(path, 'utf8');
 
