@@ -101,3 +101,30 @@ test('a session started elsewhere learns the phones and is not turned off on qui
   assert.equal((await view()).state, 'off');
   assert.deepEqual(steps, ['token', 'forget']);
 });
+
+test('a session is looked for only while a phone may watch, or to take that away', async (t) => {
+  let asked = 0;
+  let owed = false;
+  let keys: string[] = [];
+  const cloud = createCloudComputer({
+    lookMs: 10,
+    async service(body: JsonObject) {
+      if (body.step === 'status') asked++;
+      return { state: 'off' };
+    },
+  });
+  t.after(() => cloud.close());
+  cloud.phones({
+    cloudKeys: async () => ({ computer: 'mac', keys }),
+    cloudOwed: () => owed,
+    cloudTold: () => (owed = false),
+  });
+  await pause(60);
+  assert.equal(asked, 0);
+  owed = true;
+  await until(() => asked === 1);
+  await pause(40);
+  assert.equal(asked, 1);
+  keys = ['a'.repeat(64)];
+  await until(() => asked > 2);
+});

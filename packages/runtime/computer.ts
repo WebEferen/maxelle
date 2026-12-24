@@ -262,13 +262,16 @@ export function createCloudComputer({
    */
   async function lookOnce(): Promise<void> {
     // A service that cannot do this yet must not stop the rest. It stays owed.
-    if (source?.cloudOwed())
+    const owed = source?.cloudOwed();
+    if (owed)
       await ask({ step: 'forget' }).then(
         () => source?.cloudTold(),
         () => {},
       );
     if (viewer) return handOver(viewer);
     if (starting || Date.now() < quiet) return;
+    // No phone may watch from here. Only a session that still knows one has to be told.
+    if (!owed && !(await source?.cloudKeys())?.keys.length) return;
     const mine = generation;
     const answer = await ask({ step: 'status' });
     if (answer.state !== 'on' || mine !== generation || starting || viewer) return;
