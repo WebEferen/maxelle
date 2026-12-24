@@ -44,6 +44,8 @@ export interface UIState {
   toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;
   control?: { of(roomId: string): LiveControl | undefined };
   folders?: FolderChats;
+  /** Finished task lists the person opened. */
+  openLists?: Set<string>;
   connects?: { of(messageId: string): ConnectProgress | undefined };
   /** What became of posts on X. */
   social?: { post(messageId: string): SocialPost | undefined };

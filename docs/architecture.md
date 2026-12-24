@@ -65,6 +65,10 @@ An automation may publish without a click only after the person turns that on fo
 
 `packages/code` gives the reply of a chat tools on a folder the person picked: list, search, read, edit, run, and look with git. The host adds the folder (on macOS through its own dialog), and nothing a model writes can. The work happens in a copy, secret files are left out, and the person's folder changes only when they apply, or by itself after they switch that on for the chat. `commands.ts` judges each command; without a sandbox every one asks. `question` in `folders.ts` is the one place where a command waits for a yes. An approved phone may answer it, once or not at all, unless the command names the home folder or looks like it holds a secret. Sending files to a provider needs a yes per chat and provider. In such a chat connected services, web search and the reader of documents are off. Paths, file contents and diffs stay on this computer; the conversation keeps the reply and one line of what was done, and `ownWords` treats that reply as foreign.
 
+## The list of a conversation
+
+`Room.list` holds the steps an agent keeps for longer work; it syncs with the conversation and is not the person's tasks. In a folder chat the agent changes it with the `task_list` tool while it works. Elsewhere it ends a reply with a `maxelle-list` block, read by the same code (`checklist.ts`). The open list goes with each turn, marked as notes and not instructions.
+
 ## Browser and computer control
 
 `packages/control` runs one supervised task at a time. A person starts it from a card in the conversation or from the `/` list. An agent can only propose one.

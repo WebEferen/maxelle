@@ -10,6 +10,7 @@ import {
   type Effort,
   type MeetingLine,
   type MessageStep,
+  type ChecklistItem,
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
@@ -845,6 +846,7 @@ export interface FolderRun {
   thought: string;
   steps: string[];
   ask?: { id: string; text: string; command: string; remember?: boolean; phone?: string };
+  list?: ChecklistItem[];
   error?: string;
   reply?: FolderReplyResult;
 }

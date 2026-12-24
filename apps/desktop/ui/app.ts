@@ -214,6 +214,7 @@ import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
 import { icon, installControls } from '@maxelle/design-system';
 import { FolderChats } from './folders.js';
+import type { FolderRun } from '@maxelle/desktop-platform';
 import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -2459,6 +2460,7 @@ async function requestReply(
         ...(heard ? { meeting: heard } : {}),
         offers: from === 'here' && !arrived,
         folder: !!folder,
+        lists: !core.documentOfRoom(store.current, roomId),
         chats: { data: reading?.data, targets },
         excerpts,
         unattended,
@@ -2543,8 +2545,11 @@ async function requestReply(
     const planned = core.extractPlan(prepared.text);
     const noted = core.extractMeeting(planned.text);
     const wanted = core.extractFolder(noted.text);
+    const listed = core.extractChecklist(wanted.text);
     const { items, invalid } = planned;
-    const { text } = wanted;
+    const { text } = listed;
+    if (listed.changes.length && !folder && !allowed && !meeting)
+      await keepList(roomId, core.applyChecklist(roomList(roomId), listed.changes));
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -2560,6 +2565,7 @@ async function requestReply(
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
           (wanted.why ? 'I need your folder for this.' : '') ||
+          (listed.changes.length ? 'I updated the list.' : '') ||
           (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -2651,13 +2657,51 @@ async function requestReply(
 async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0]) {
   const draft = core.newId();
   const grown = { text: '', thought: '' };
+  let kept = '';
+  // Saved as it changes, so an interrupted reply leaves its list behind.
+  const follow = (run: FolderRun) => {
+    Object.assign(grown, run);
+    const now = run.list && JSON.stringify(run.list);
+    if (!now || now === kept) return;
+    kept = now;
+    keepList(roomId, run.list!).catch(fail);
+  };
   const done = await growing.follow(
     roomId,
     draft,
-    () => folders!.reply(roomId, turn, (run) => Object.assign(grown, run)),
+    () => folders!.reply(roomId, turn, roomList(roomId), follow),
     async () => grown,
   );
   return done && { ...done, change: undefined };
+}
+const roomList = (roomId: string) =>
+  store.current.rooms.find((room) => room.id === roomId)?.list ?? [];
+async function keepList(roomId: string, list: core.ChecklistItem[]) {
+  const before = roomList(roomId);
+  if (JSON.stringify(before) === JSON.stringify(list)) return;
+  await commit((s) => core.setChecklist(s, roomId, list));
+  render();
+  // Only a new step or the end of the list is said, so it does not talk over the reply.
+  const now = list.find(({ state }) => state === 'doing');
+  if (now && before.find(({ state }) => state === 'doing')?.text !== now.text)
+    announce('Now: ' + now.text);
+  else if (list.length && list.every(({ state }) => state === 'done'))
+    announce('Every step of the list is done.');
+}
+async function listAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (action === 'list-open') {
+    const open = (ui.openLists ??= new Set());
+    if (!open.delete(roomId)) open.add(roomId);
+    return render();
+  }
+  if (action === 'list-clear') return keepList(roomId, []);
+  const item = roomList(roomId).find((entry) => String(entry.id) === id);
+  if (!item) return;
+  const room = store.current.rooms.find((entry) => entry.id === roomId)!;
+  await commit((s) => core.addTask(s, { title: item.text, agentId: room.agentIds[0] }));
+  render();
+  notice('Added to your Tasks.', undefined, 'info');
 }
 async function folderAction(action: string, id: string) {
   const { roomId } = ui;
@@ -3628,6 +3672,7 @@ async function handleAction(
   if (action.startsWith('hash-')) return chatAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('folder-')) return folderAction(action, id);
+  if (action.startsWith('list-')) return listAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-cloud') {

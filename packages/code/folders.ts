@@ -13,6 +13,14 @@ import { Refused, within } from './paths.js';
 import { runOnce, type Spawn } from './processes.js';
 import { cleanEnvironment, findProgram, profile, sandboxed, sandboxProgram } from './sandbox.js';
 import { codeTools, type Workbench } from './tools.js';
+import {
+  applyChecklist,
+  checklistRule,
+  checklistToolHelp,
+  decodeChecklist,
+  openChecklist,
+  type ChecklistItem,
+} from '../core/checklist.js';
 import type { CodeChange } from './types.js';
 
 /** A folder the person picked for one chat. It stays on this computer and is never synced. */
@@ -51,6 +59,8 @@ export interface FolderRun {
   /** What it did so far. Names files, so it is only shown here. */
   steps: string[];
   ask?: CommandAsk;
+  /** The task list of the chat, once this reply changed it. */
+  list?: ChecklistItem[];
   error?: string;
   reply?: { text: string; steps: FolderStep[]; thought: string; thoughtSeconds: number };
 }
@@ -409,7 +419,40 @@ export function createFolders({
     ];
   }
 
-  async function work(run: Run, input: JsonObject, messages: JsonObject[]): Promise<void> {
+  /** The tools of the folder, and the one that keeps the list of the chat. */
+  function toolsOf(run: Run, copy: Copy, given: ChecklistItem[]) {
+    const files = codeTools(bench(run, copy));
+    let list = given;
+    const tool = {
+      name: 'task_list',
+      description: `${checklistRule} ${checklistToolHelp}`,
+      inputSchema: {
+        type: 'object',
+        properties: { changes: { type: 'array', items: { type: 'string' } } },
+        required: ['changes'],
+      },
+    };
+    const tools: typeof files = {
+      list: [...files.list, tool],
+      async call(name, args) {
+        if (name !== tool.name) return files.call(name, args);
+        const changes = Array.isArray(args.changes)
+          ? args.changes.filter((line) => typeof line === 'string').slice(0, 40)
+          : [];
+        list = applyChecklist(list, changes);
+        run.view.list = list;
+        return { text: openChecklist(list) || 'Every step is done.', failed: false };
+      },
+    };
+    return tools;
+  }
+
+  async function work(
+    run: Run,
+    input: JsonObject,
+    messages: JsonObject[],
+    given: ChecklistItem[],
+  ): Promise<void> {
     const folder = folderOf(run.room);
     const { signal } = run.abort;
     let thought = '';
@@ -425,7 +468,7 @@ export function createFolders({
           ),
         ),
       );
-      const tools = codeTools(bench(run, copy));
+      const tools = toolsOf(run, copy, given);
       const host = await hostTools(tools);
       try {
         const [first, ...rest] = messages;
@@ -438,6 +481,7 @@ export function createFolders({
               ? ''
               : 'This computer has no sandbox, so the person is asked before every command.',
             notes.join('\n'),
+            openChecklist(given),
             before.size
               ? `The copy already holds changes that wait for the person, in: ${[...before.keys()].slice(0, 50).join(', ')}.`
               : '',
@@ -481,7 +525,7 @@ export function createFolders({
 
   function start(room: string, body: JsonObject): { id: string } {
     const folder = folderOf(room);
-    const { messages, ...input } = body;
+    const { messages, list, ...input } = body;
     delete input.room;
     const provider = field(input, 'provider', 48);
     field(input, 'model', 160);
@@ -509,7 +553,7 @@ export function createFolders({
       },
       Math.min(5000, unwatched),
     );
-    run.done = work(run, input, messages as JsonObject[])
+    run.done = work(run, input, messages as JsonObject[], decodeChecklist(list))
       .catch((error: unknown) => {
         if (run.abort.signal.aborted) return;
         run.view.state = 'failed';

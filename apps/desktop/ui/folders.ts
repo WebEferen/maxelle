@@ -6,6 +6,7 @@ import {
   type FolderRun,
   type FolderView,
 } from '@maxelle/desktop-platform';
+import type { ChecklistItem } from '@maxelle/core';
 import type { ModelTurn } from '../../../packages/providers/registry.js';
 
 const pollMs = 250;
@@ -117,6 +118,7 @@ export class FolderChats {
   async reply(
     roomId: string,
     { provider, model, effort, messages }: ModelTurn,
+    list: ChecklistItem[],
     draft: (run: FolderRun) => void,
   ): Promise<FolderReplyResult | null> {
     const { id } = await projectStep<{ id: string }>('reply', {
@@ -124,6 +126,7 @@ export class FolderChats {
       provider,
       model,
       messages,
+      list,
       ...(effort ? { effort } : {}),
     });
     let shown = '';

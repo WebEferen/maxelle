@@ -10,7 +10,7 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "folder" if !cfg!(target_os = "macos") => &["room", "path"],
         "allow" => &["room", "provider"],
         "auto" => &["room", "on"],
-        "reply" => &["room", "provider", "model", "effort", "messages"],
+        "reply" => &["room", "provider", "model", "effort", "messages", "list"],
         "run" | "stop" => &["id"],
         "answer" => &["id", "ask", "answer"],
         "diff" | "accept" | "discard" | "undo" => &["room", "path"],

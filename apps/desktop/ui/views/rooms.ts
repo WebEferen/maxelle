@@ -9,6 +9,7 @@ import {
   folderLive,
   folderMenu,
 } from './folder-card.js';
+import { listCard } from './list-card.js';
 import { providerNames } from './models.js';
 import {
   chatTitles,
@@ -580,6 +581,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     roomMenu(room) +
     '</header><div class="chat-thread" id="thread" role="log" aria-label="Messages">' +
     (thread(s, room, ui) || intro) +
+    listCard(room, !!ui.openLists?.has(room.id)) +
     (live
       ? liveControl(ownName(s, activeAgent), live)
       : busy

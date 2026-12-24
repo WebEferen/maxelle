@@ -221,3 +221,28 @@ test('a phone is shown no home path and nothing that looks like a secret', () =>
   ])
     assert.equal(phoneWords('It asks.', command, [copy]), undefined, command);
 });
+
+test('the list of the chat goes in with each turn and comes back as it changes', async (t) => {
+  const s = await setup(t);
+  await s.act('folder', { path: s.project });
+  s.plays(async (call) => {
+    const said = await call('task_list', { changes: ['done: 1', 'start: 2', 'add: Ship', 7] });
+    assert.match(said.text, /2\. \[doing\] "Test"/);
+  });
+  const { id } = await s.act<{ id: string }>('reply', {
+    provider: 'ollama',
+    model: 'm',
+    messages: [{ role: 'user', content: 'Go on' }],
+    list: [
+      { id: 1, text: 'Read', state: 'doing' },
+      { id: 2, text: 'Test', state: 'todo' },
+    ],
+  });
+  const run = await s.until(id, 'done');
+  assert.deepEqual(
+    run.list!.map((item) => item.state),
+    ['done', 'doing', 'todo'],
+  );
+  assert.match(s.inputs[0], /2\. \[todo\]/);
+  assert.doesNotMatch(s.inputs[0], /"list":/);
+});

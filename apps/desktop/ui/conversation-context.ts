@@ -7,6 +7,8 @@ import {
   controlTargets,
   fileInstruction,
   folderInstruction,
+  checklistInstruction,
+  openChecklist,
   folderChatInstruction,
   learningOn,
   meetingInstruction,
@@ -150,6 +152,7 @@ export function conversationContext(
     meeting,
     offers = false,
     folder = false,
+    lists = false,
     knowledge,
     chats,
   }: {
@@ -171,6 +174,8 @@ export function conversationContext(
     offers?: boolean;
     /** This chat works in a folder, so only tools of that folder apply. */
     folder?: boolean;
+    /** The agent may keep a task list in this chat. */
+    lists?: boolean;
     /** Documents shared with this agent. */
     knowledge?: KnowledgeContext | undefined;
     /** Other chats the person named: their text, and where a reply may offer to write. */
@@ -198,6 +203,9 @@ export function conversationContext(
       : []),
     ...(excerpts || spoken || folder ? [] : [fileInstruction]),
     ...(folder ? [folderChatInstruction] : []),
+    ...(lists && !folder && !excerpts && !task && !unattended && !spoken && !meeting
+      ? [checklistInstruction, openChecklist(room.list ?? [])].filter(Boolean)
+      : []),
     ...(offers && !folder && !excerpts && !task && !unattended && !spoken && !meeting
       ? [folderInstruction]
       : []),
