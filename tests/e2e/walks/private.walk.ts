@@ -15,8 +15,7 @@ walk('personal data is hidden in a copy and put back', async (open) => {
   await newDocument(page, 'Document');
   await say(page, 'Write the letter');
   await page.getByRole('button', { name: 'Keep' }).click();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Hide personal data' }).click();
+  await page.getByRole('button', { name: 'Hide personal data' }).click();
   const review = page.getByRole('dialog', { name: 'Hide personal data' });
   await review
     .getByRole('button', { name: `${address} E-mail 1` })

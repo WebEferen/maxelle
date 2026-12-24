@@ -32,6 +32,8 @@ export async function fakeCloud() {
     /** Answers for the AI Gateway. Without it the plan has no models. */
     gateway: undefined as Pick<ModelParts, 'key' | 'request'> | undefined,
   };
+  // One connection serves everybody here, so nobody's transaction may land inside another's.
+  const alone = w.parts.database;
   const provider = fakeProvider(() => Date.now());
   const meetings: MeetingParts = {
     recall: provider.recall,
@@ -72,7 +74,7 @@ export async function fakeCloud() {
     const input = body.length ? (JSON.parse(body.toString()) as object) : {};
     try {
       if (path === '/api/sync')
-        return answer(response, 200, await synchronizeAccount(w.sql, user, input));
+        return answer(response, 200, await alone((sql) => synchronizeAccount(sql, user, input)));
       if (path === '/api/documents' && ++state.passes)
         return answer(response, 200, await documents(w.parts, user, input));
       if (path === '/api/models') {
@@ -91,7 +93,8 @@ export async function fakeCloud() {
           response.write(chunk);
         return response.end();
       }
-      if (path === '/api/hooks') return answer(response, 200, await tendHooks(w.sql, user, input));
+      if (path === '/api/hooks')
+        return answer(response, 200, await alone((sql) => tendHooks(sql, user, input)));
       if (path === '/api/meeting') {
         await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
           user,
@@ -104,24 +107,26 @@ export async function fakeCloud() {
       }
       if (path !== '/api/account') return answer(response, 200, {});
       if (request.method === 'DELETE')
-        return answer(response, 200, await removeAccount(w.sql, user));
-      const { rows } = await w.sql.query('select 1 from maxelle.accounts');
+        return answer(response, 200, await alone((sql) => removeAccount(sql, user)));
+      const { rows } = await alone((sql) => sql.query('select 1 from maxelle.accounts'));
       answer(response, 200, {
         exists: rows.length > 0,
         id: user,
         plan: state.plan,
-        billing: await withMetering(
-          w.sql,
-          user,
-          state.plan,
-          {
-            open: true,
-            subscribed: state.plan !== 'basic',
-            credits: 0,
-            ...(state.meetings ? { meetingBot: true } : {}),
-            minutes: state.minutes,
-          },
-          { modelsKey: !!state.gateway },
+        billing: await alone((sql) =>
+          withMetering(
+            sql,
+            user,
+            state.plan,
+            {
+              open: true,
+              subscribed: state.plan !== 'basic',
+              credits: 0,
+              ...(state.meetings ? { meetingBot: true } : {}),
+              minutes: state.minutes,
+            },
+            { modelsKey: !!state.gateway },
+          ),
         ),
       });
     } catch (error) {
@@ -143,9 +148,11 @@ export async function fakeCloud() {
     close: server.close,
     /** What another service sends to the public address of a webhook. */
     deliver: (address: string, headers: Record<string, string>, body: string) =>
-      leaveHook(w.sql, address.split('/').pop()!, Object.entries(headers), Buffer.from(body)),
+      alone((sql) =>
+        leaveHook(sql, address.split('/').pop()!, Object.entries(headers), Buffer.from(body)),
+      ),
     /** For a second device that talks to the service without a window, such as a phone. */
-    sync: (user: string, request: object) => synchronizeAccount(w.sql, user, request),
+    sync: (user: string, request: object) => alone((sql) => synchronizeAccount(sql, user, request)),
     routes: {
       [origins.site]: server.url + '/site',
       [origins.auth]: server.url + '/auth',
