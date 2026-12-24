@@ -14,7 +14,13 @@ import { answer, serve } from './serve.js';
 export async function fakeCloud() {
   const w = await world();
   const auth = fakeAuth();
-  const state = { plan: 'premium' as Plan, checkouts: [] as object[], passes: 0 };
+  const state = {
+    plan: 'premium' as Plan,
+    checkouts: [] as object[],
+    passes: 0,
+    /** Of Maxelle voice in calls. None until a test gives some. */
+    minutes: undefined as { used: number; included: number } | undefined,
+  };
   const origins = { site: cloud.origin, auth: new URL(cloud.auth).origin };
   const storage = new URL(cloud.storage);
   w.parts.plan = async () => state.plan;
@@ -62,7 +68,12 @@ export async function fakeCloud() {
         exists: rows.length > 0,
         id: user,
         plan: state.plan,
-        billing: { open: true, subscribed: state.plan !== 'basic', credits: 0 },
+        billing: {
+          open: true,
+          subscribed: state.plan !== 'basic',
+          credits: 0,
+          minutes: state.minutes,
+        },
       });
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
