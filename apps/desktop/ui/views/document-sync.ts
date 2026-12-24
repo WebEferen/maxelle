@@ -117,7 +117,7 @@ export function syncSection(state: Workspace, shown: SyncShown, now: Date): stri
       .map(({ id, copy }) =>
         note(
           'conflict:' + copy,
-          `“${e(titled(state, id))}” was changed in two places. Both are kept.`,
+          `“${e(titled(state, id))}” was changed in two places. Both are kept, and what was here is now “${e(titled(state, copy))}”.`,
           link('document-open', 'Open the other version', id) +
             link('document-open', 'Open what was here', copy) +
             link('document-dismiss', 'Dismiss', copy),
