@@ -2404,6 +2404,8 @@ async function requestReply(
   from: 'here' | 'schedule' | 'phone' = 'here',
   /** Goes to the model in place of the history of the conversation. */
   prompt = '',
+  /** The document to change, when it is not the one of this conversation. */
+  about = '',
 ) {
   const unattended = from === 'schedule';
   if (ui.busy.has(roomId)) return;
@@ -2492,7 +2494,10 @@ async function requestReply(
     }
     // The notes the instruction numbers, so a correction finds the right one.
     const known = notesFor(store.current, roomId, agent);
-    const paper = allowed ? undefined : core.documentOfRoom(store.current, roomId);
+    const paper = allowed
+      ? undefined
+      : (store.current.documents?.find((entry) => entry.id === about) ??
+        core.documentOfRoom(store.current, roomId));
     const editable = paper && kindOf(core.newestVersion(paper).file.name)?.instruction;
     editing = editable ? await desk.edit(paper.id, agentId).catch(() => undefined) : undefined;
     if (editing) edits.set(roomId, editing);
@@ -3255,22 +3260,30 @@ let answeredAt = 0;
 async function answerAsks() {
   const device = cloud.view.device;
   if (!native || !device || store.conflicted) return;
-  if (core.asksWait(store.current)) {
+  const holds = (id: string) => !!store.current.documents?.some((entry) => entry.id === id);
+  if (core.asksWait(store.current, new Date(), holds)) {
     await store.update(
-      (now) => core.claimAsks(now, device),
+      (now) => core.claimAsks(now, device, new Date(), holds),
       () => {},
     );
     // Answered after this sync, when no other computer turned out to be first.
     return cloud.run(false);
   }
-  for (const { roomId, messageId, agentIds } of core.claimedAsks(store.current, device.id)) {
+  for (const { roomId, messageId, agentIds, document } of core.claimedAsks(
+    store.current,
+    device.id,
+  )) {
     if (answering.has(messageId) || ui.busy.has(roomId)) continue;
     answering.add(messageId);
     answeredAt = Date.now();
     let error: string | undefined;
     try {
+      // A document that has no conversation here yet gets the one of the phone.
+      const paper = document && documentById(document);
+      if (paper && !store.current.rooms.some((room) => room.id === paper.roomId))
+        await commit((s) => core.linkDocument(s, paper.id, roomId));
       for (const agentId of agentIds) {
-        await requestReply(roomId, agentId, '', 'phone');
+        await requestReply(roomId, agentId, '', 'phone', '', document);
         error = ui.errors.get(roomId);
         if (error) break;
       }

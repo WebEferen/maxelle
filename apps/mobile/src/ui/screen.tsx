@@ -41,6 +41,7 @@ export function Screen({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      role="main"
       style={[styles.screen, { paddingTop: insets.top + 8 }]}
     >
       <LinearGradient

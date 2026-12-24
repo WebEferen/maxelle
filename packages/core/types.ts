@@ -66,6 +66,8 @@ export interface MessageAsk {
   at: string;
   by?: Device;
   error?: string;
+  /** A change to this document. Only a computer that holds it takes it. */
+  document?: string;
 }
 /**
  * The words of another assistant. They stay out of `text`, so no agent, tool, memory or offer

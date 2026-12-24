@@ -32,6 +32,7 @@ export function askComputer(
   roomId: string,
   agentIds: readonly string[],
   now = new Date(),
+  document = '',
 ): Workspace {
   return {
     ...state,
@@ -42,6 +43,7 @@ export function askComputer(
         state: 'waiting',
         agentIds: agentIds.filter((id) => room.agentIds.includes(id)),
         at: now.toISOString(),
+        ...(document ? { document } : {}),
       };
       if (!ask.agentIds.length) return room;
       return { ...room, messages: [...room.messages.slice(0, -1), { ...last, ask }] };
@@ -49,11 +51,22 @@ export function askComputer(
   };
 }
 
+type Holds = (document: string) => boolean;
+const takes = (ask: MessageAsk, holds: Holds, now: Date) =>
+  ask.state === 'waiting' &&
+  now.getTime() - Date.parse(ask.at) <= fresh &&
+  (!ask.document || holds(ask.document));
+
 /** Takes what waits. Another computer may do the same, so it counts only after a sync. */
-export function claimAsks(state: Workspace, device: Device, now = new Date()): Workspace {
+export function claimAsks(
+  state: Workspace,
+  device: Device,
+  now = new Date(),
+  holds: Holds = () => true,
+): Workspace {
   return edit(state, (message) => {
     const ask = message.ask!;
-    if (ask.state !== 'waiting' || now.getTime() - Date.parse(ask.at) > fresh) return undefined;
+    if (!takes(ask, holds, now)) return undefined;
     return { ...message, ask: { ...ask, state: 'working', by: device, at: now.toISOString() } };
   });
 }
@@ -62,22 +75,26 @@ export interface Asked {
   roomId: string;
   messageId: string;
   agentIds: string[];
+  document?: string;
 }
 export function claimedAsks(state: Workspace, device: string): Asked[] {
   return state.rooms.flatMap((room) =>
     room.messages.flatMap(({ id, ask }) =>
       ask?.state === 'working' && ask.by?.id === device
-        ? [{ roomId: room.id, messageId: id, agentIds: ask.agentIds }]
+        ? [
+            {
+              roomId: room.id,
+              messageId: id,
+              agentIds: ask.agentIds,
+              ...(ask.document ? { document: ask.document } : {}),
+            },
+          ]
         : [],
     ),
   );
 }
-export const asksWait = (state: Workspace, now = new Date()): boolean =>
-  state.rooms.some((room) =>
-    room.messages.some(
-      ({ ask }) => ask?.state === 'waiting' && now.getTime() - Date.parse(ask.at) <= fresh,
-    ),
-  );
+export const asksWait = (state: Workspace, now = new Date(), holds: Holds = () => true): boolean =>
+  state.rooms.some((room) => room.messages.some(({ ask }) => ask && takes(ask, holds, now)));
 
 /** The answer is there, or `error` says why it is not. */
 export function endAsk(state: Workspace, messageId: string, error = ''): Workspace {

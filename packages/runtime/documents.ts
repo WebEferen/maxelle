@@ -48,9 +48,9 @@ export function namedIds(value: unknown, most = 10_000): string[] {
 export function syncedDocuments(value: unknown): SyncedDocument[] {
   if (!Array.isArray(value) || value.length > 1000) throw invalid();
   return value.map((entry: unknown) => {
-    const { id, title, file, stays, images, access, anonymised, source } = isObject(entry)
-      ? entry
-      : {};
+    const given = isObject(entry) ? entry : {};
+    const { id, title, file, stays, images, access, anonymised, source } = given;
+    const { at, by, roomId } = given;
     if (
       !isId(id) ||
       typeof title !== 'string' ||
@@ -71,6 +71,9 @@ export function syncedDocuments(value: unknown): SyncedDocument[] {
         : { access: access === 'all' ? ('all' as const) : namedIds(access, 100) }),
       ...(anonymised === true ? { anonymised } : {}),
       ...(typeof source === 'string' && isId(source) ? { source } : {}),
+      ...(typeof at === 'string' && !Number.isNaN(Date.parse(at)) ? { at: at.slice(0, 40) } : {}),
+      ...(typeof by === 'string' && isId(by) ? { by } : {}),
+      ...(typeof roomId === 'string' && isId(roomId) ? { roomId } : {}),
     };
   });
 }
@@ -203,8 +206,14 @@ export function documentStore(
       const listed = [];
       // One at a time, so a long list does not hold many bundles at once.
       for (const document of current.values()) {
-        const { id, title, file, stays } = document;
-        const held = { id, title, ...(stays ? { stays } : {}) };
+        const { id, title, file, stays, at, by, roomId } = document;
+        const held = {
+          id,
+          title,
+          ...(stays ? { stays } : {}),
+          ...(at ? { at, by: by ?? '' } : {}),
+          ...(roomId ? { roomId } : {}),
+        };
         try {
           const { name, path, size, hash } = await content(document);
           contents.set(id, path);

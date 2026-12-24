@@ -15,6 +15,10 @@ import {
   type Device,
   type MessageFile,
   type Workspace,
+  addMessage,
+  createRoom,
+  inviteAgents,
+  newId,
 } from '@maxelle/core';
 import { arrived, type Note } from '../logic/notes';
 import { emailSignIn } from '../../../../packages/sync/cloud';
@@ -378,6 +382,37 @@ export function createServices(platform: Platform) {
           ),
         ),
       );
+    },
+    /**
+     * Asks a computer to change a document, in the conversation of the document or a new one,
+     * and gives that conversation. Only a computer can do it.
+     */
+    async askToChange(
+      document: { id: string; title: string; roomId?: string | undefined },
+      agentId: string,
+      text: string,
+    ): Promise<string> {
+      const known = store.view.workspace.rooms.find(({ id }) => id === document.roomId);
+      const roomId = known?.id ?? newId();
+      await store.update((next) => {
+        const room = known
+          ? inviteAgents(next, roomId, [agentId])
+          : createRoom(next, {
+              id: roomId,
+              title: document.title.slice(0, 180),
+              agentIds: [agentId],
+              createdAt: new Date().toISOString(),
+            });
+        const said = addMessage(room, roomId, {
+          id: newId(),
+          role: 'user',
+          text,
+          createdAt: new Date().toISOString(),
+        });
+        return askComputer(said, roomId, [agentId], new Date(), document.id);
+      });
+      await sync.run(false);
+      return roomId;
     },
     async addApproval(text: string): Promise<void> {
       const key = approvalKey(text);

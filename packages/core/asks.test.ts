@@ -47,6 +47,17 @@ test('an old question stays unanswered and interrupted work is not repeated', ()
   assert.deepEqual(core.claimedAsks(stopped, 'mac'), []);
 });
 
+test('a change to a document waits for a computer that holds it', () => {
+  const { state, agent } = room();
+  const asked = core.askComputer(state, 'r', [agent], now, 'plan');
+  assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(asked))), asked);
+  const without = () => false;
+  assert.equal(core.asksWait(asked, now, without), false);
+  assert.equal(core.claimAsks(asked, mac, now, without), asked);
+  const mine = core.claimAsks(asked, mac, now, (id) => id === 'plan');
+  assert.equal(core.claimedAsks(mine, 'mac')[0]?.document, 'plan');
+});
+
 test('only the last words of the person can be a question', () => {
   const { state, agent } = room();
   const answered = core.addMessage(state, 'r', {

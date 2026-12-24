@@ -19,6 +19,10 @@ export interface LocalDocument {
   hash: string;
   /** Never leaves this device, like the original of an anonymised copy. */
   stays?: boolean;
+  /** When this content was made, by whom (empty for the person), and where it is talked about. */
+  at?: string;
+  by?: string;
+  roomId?: string;
   /** Listed but not readable now, so nothing is concluded from it. */
   unreadable?: boolean;
 }
@@ -61,6 +65,10 @@ interface Meta {
   size: number;
   hash: string;
   content: string;
+  /** For devices that only read: when the content was made, by whom, and its conversation. */
+  at?: string;
+  by?: string;
+  roomId?: string;
   /** `withdrawn` is no longer synced, and every device keeps what it has. */
   gone?: 'deleted' | 'withdrawn';
 }
@@ -357,9 +365,16 @@ export async function syncDocuments(
         return false;
       }
     }
+    // A rename or a move keeps who made the content and when.
+    const made = base && base.hash === hash && base.at ? base : local;
+    const roomId = local.roomId ?? base?.roomId;
+    const about = {
+      ...(made.at ? { at: made.at, by: made.by ?? '' } : {}),
+      ...(roomId ? { roomId } : {}),
+    };
     return commit(
       remote,
-      { id, ...nextAfter(base, hash), title, name, size, hash, content },
+      { id, ...nextAfter(base, hash), title, name, size, hash, content, ...about },
       randomId(),
       base?.version ?? null,
       held === undefined ? content : null,
@@ -656,7 +671,10 @@ export async function syncDocuments(
   };
 }
 
-export type RemoteDocument = Pick<Meta, 'id' | 'n' | 'title' | 'name' | 'size' | 'content'> & {
+export type RemoteDocument = Pick<
+  Meta,
+  'id' | 'n' | 'title' | 'name' | 'size' | 'content' | 'at' | 'by' | 'roomId'
+> & {
   version: string;
 };
 
