@@ -261,10 +261,12 @@ export function createCloudComputer({
    * may watch it and show that somebody does. It never starts or prolongs one.
    */
   async function lookOnce(): Promise<void> {
-    if (source?.cloudOwed()) {
-      await ask({ step: 'forget' });
-      source.cloudTold();
-    }
+    // A service that cannot do this yet must not stop the rest. It stays owed.
+    if (source?.cloudOwed())
+      await ask({ step: 'forget' }).then(
+        () => source?.cloudTold(),
+        () => {},
+      );
     if (viewer) return handOver(viewer);
     if (starting || Date.now() < quiet) return;
     const mine = generation;

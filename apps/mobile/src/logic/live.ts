@@ -138,7 +138,7 @@ export function createLiveView({
             close(
               state.phase === 'on'
                 ? 'The connection to the computer ended.'
-                : 'Could not reach the screen of the cloud computer. If it was on before an update, turn it off and watch again.',
+                : 'Could not reach the screen of the cloud computer. If it was on before an update, turn it off on your computer and watch again.',
             );
         },
         refused: (why) => {
