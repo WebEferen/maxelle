@@ -525,6 +525,10 @@ textarea {
   }
 }
 @media (max-width: 630px) {
+  /* The buttons go under the title, which would otherwise break letter by letter. */
+  .workspace-content :is(.page-head, .studio-head) {
+    flex-wrap: wrap;
+  }
   .workspace-shell,
   .workspace-shell[data-expanded='true'] {
     display: block;
