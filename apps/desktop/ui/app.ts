@@ -621,7 +621,7 @@ const cloud = new CloudSync({
 });
 const papers = new DocumentSync({
   current: () => store.current,
-  on: () => native && cloud.view.state === 'on',
+  on: () => native && documentsMay(),
   visible: () => document.hasFocus(),
   run: documentsPass,
   keep: documentsKeep,
@@ -667,10 +667,12 @@ const papers = new DocumentSync({
       render(true);
   },
 });
+/** The workspace goes first: its first sync makes the copy that documents belong to. */
+const documentsMay = () => cloud.view.state === 'on' && !!cloud.view.last;
 let documentsOn = false;
 /** The passes start and stop with the sign-in. */
 function documentsFollow() {
-  const on = cloud.view.state === 'on';
+  const on = documentsMay();
   if (on === documentsOn) return;
   documentsOn = on;
   papers.start();

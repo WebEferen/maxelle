@@ -232,9 +232,12 @@ export function createAccount({
       throw new ApiError(503, offline);
     }
     if (response.ok) return answer;
+    // The first sync makes the copy, so before it there is none that could have been deleted.
+    if (response.status === 410 && !read('state'))
+      throw new ApiError(503, 'The first sync has to finish before this.');
     if (response.status === 410) {
       forgetCopy();
-      drop('session');
+      drop('session', 'plan', 'billing');
       error = 'The synced copy was deleted. Everything on this device is still here.';
       throw new ApiError(410, error);
     }

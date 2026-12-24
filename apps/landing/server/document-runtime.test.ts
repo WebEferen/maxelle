@@ -96,6 +96,9 @@ test('two computers exchange documents through real requests and files', async (
   }
 
   const laptop = await computer('laptop');
+  // Documents may ask before the first sync has made the copy. That is no reason to sign out.
+  await assert.rejects(laptop.step('documents', { documents: [] }), { status: 503 });
+  assert.equal(laptop.account.status().state, 'on');
   const { code } = await laptop.step('reveal', {});
   await laptop.step('sync', { workspace: (await import('@maxelle/core')).createWorkspace() });
   const data = Buffer.alloc(chunkBytes * 2 + 17, 9).toString('base64');

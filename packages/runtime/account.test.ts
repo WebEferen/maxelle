@@ -484,6 +484,7 @@ test('erasing the copy leaves every device with its own data', async () => {
   assert.deepEqual([...laptop.secrets.keys()], ['account:device']);
   await assert.rejects(other.sync(), { status: 410 });
   assert.equal(other.account.status().state, 'off');
+  assert.equal(other.secrets.has('account:plan'), false);
   assert.equal(other.workspace.tasks.length, 1);
 });
 
