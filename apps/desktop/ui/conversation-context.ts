@@ -12,6 +12,7 @@ import {
   folderChatInstruction,
   learningOn,
   meetingInstruction,
+  joinInstruction,
   meetingMessage,
   type KnowledgeContext,
   memoryInstruction,
@@ -151,6 +152,7 @@ export function conversationContext(
     services,
     meeting,
     offers = false,
+    joins = false,
     folder = false,
     lists = false,
     knowledge,
@@ -172,6 +174,8 @@ export function conversationContext(
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
     offers?: boolean;
+    /** A bot can also join it for them. */
+    joins?: boolean;
     /** This chat works in a folder, so only tools of that folder apply. */
     folder?: boolean;
     /** The agent may keep a task list in this chat. */
@@ -199,7 +203,7 @@ export function conversationContext(
       ? []
       : [automationInstructionFor(services), connectInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
-      ? [meetingInstruction]
+      ? [joins ? joinInstruction : meetingInstruction]
       : []),
     ...(excerpts || spoken || folder ? [] : [fileInstruction]),
     ...(folder ? [folderChatInstruction] : []),

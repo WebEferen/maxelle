@@ -144,6 +144,19 @@ body[data-meeting-beside] .workspace-shell {
   margin: 0;
   color: #c4c4c4;
 }
+.meet-card .meet-explain {
+  padding: 0 14px 12px;
+  font-size: 13px;
+}
+.meet-card .plan-foot {
+  flex-wrap: wrap;
+}
+.meet-card .plan-foot > * {
+  white-space: nowrap;
+}
+.meet-card .plan-foot > button:first-of-type {
+  margin-right: auto;
+}
 .meet-tell blockquote {
   margin: 8px 0;
   padding-left: 12px;

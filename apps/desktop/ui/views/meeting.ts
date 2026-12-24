@@ -1,4 +1,5 @@
-import { announcement, stamp, withoutEcho, type Message } from '@maxelle/core';
+import { announcement, speakerOf, stamp, withoutEcho, type Message } from '@maxelle/core';
+import { botEndNames, botStateNames, type BotEnd } from '../../../../packages/sync/meeting.js';
 import { action as btn, escapeText as e, field, input, icon } from '@maxelle/design-system';
 import type { MeetingStatus } from '@maxelle/desktop-platform';
 import type { MeetingView } from '../meetings.js';
@@ -8,14 +9,12 @@ const shownLines = 30;
 
 export const clock = (seconds: number) => stamp(seconds * 1000);
 
-const speaker = (side: 'you' | 'others') => (side === 'you' ? 'You' : 'Others');
-
 export function meetingLines(view: MeetingView, limit = shownLines): string {
   return withoutEcho(view.lines)
     .slice(-limit)
     .map(
       (line) =>
-        `<li data-side="${line.side}"><time>${stamp(line.at)}</time><b>${speaker(line.side)}</b><span>${e(line.text)}</span></li>`,
+        `<li data-side="${line.side}"><time>${stamp(line.at)}</time><b>${e(speakerOf(line))}</b><span>${e(line.text)}</span></li>`,
     )
     .join('');
 }
@@ -47,7 +46,13 @@ const phaseText: Record<MeetingStatus['phase'], string> = {
 
 /** The part of the panel that changes while the person reads or types. */
 export function meetingHead(view: MeetingView): string {
-  const { status, meeting } = view;
+  const { status, meeting, bot } = view;
+  if (bot && bot.state !== 'ended')
+    return (
+      `<span class="meet-dot" data-phase="${bot.state === 'notes' ? 'recording' : 'paused'}" aria-hidden="true"></span>` +
+      `<span class="meet-state"><strong>${botStateNames[bot.state]}</strong><span class="meet-time">${bot.minutes} of ${bot.most} min</span></span>` +
+      btn('meeting-bot-leave', 'Leave', { id: meeting.id, className: 'studio-text' })
+    );
   const live = status?.phase === 'recording' || status?.phase === 'paused';
   const length =
     status?.seconds ??
@@ -73,8 +78,17 @@ export function meetingHead(view: MeetingView): string {
   );
 }
 
+const botNotes = {
+  joining: 'Maxelle is on its way to the meeting.',
+  waiting: 'Let Maxelle in from the meeting.',
+  notes: 'What is said arrives here sentence by sentence. It leaves when you do.',
+};
+
 export function meetingActions(view: MeetingView): string {
-  const { status, meeting, writing, lines } = view;
+  const { status, meeting, writing, lines, bot } = view;
+  if (bot && bot.state !== 'ended')
+    return `<p class="meet-note" role="status"><span>${botNotes[bot.state]}</span></p>`;
+  const ended = bot?.why ? botEndNames[bot.why as BotEnd] : '';
   const note = meetingNote(view);
   const notice =
     (view.quiet
@@ -92,6 +106,7 @@ export function meetingActions(view: MeetingView): string {
   if (status) return notice;
   if (writing) return '<p class="meet-note" role="status"><span>Writing the summary…</span></p>';
   return (
+    (ended ? `<p class="meet-note"><span>${e(ended)}</span></p>` : '') +
     '<div class="meet-after">' +
     (lines.length
       ? btn('meeting-summary', meeting.notes ? 'Write the summary again' : 'Write the summary', {
@@ -128,6 +143,8 @@ export interface StartDraft {
   offer: string;
   first: boolean;
   language: string;
+  /** A bot can join this event instead. */
+  bot?: boolean;
 }
 
 export function startDialog(draft: StartDraft): string {
@@ -150,6 +167,7 @@ export function startDialog(draft: StartDraft): string {
     '<label class="thread-check"><input type="checkbox" name="summarize"><span>Write the summary when I stop</span></label>' +
     '<div class="actions form-actions">' +
     (draft.link ? btn('meeting-link', 'Open the meeting link', { id: draft.link }) : '') +
+    (draft.bot ? btn('meeting-bot-event', 'Send Maxelle in instead', { id: draft.eventId }) : '') +
     btn('close', 'Cancel') +
     '<button type="submit" class="jx-button jx-button--primary">Start recording</button></div></form>'
   );
@@ -158,13 +176,20 @@ export function startDialog(draft: StartDraft): string {
 export function meetingCard(message: Message): string {
   const offer = message.meeting;
   if (!offer || offer.state === 'dismissed') return '';
-  const about = [offer.time, offer.state === 'started' ? 'Recorded' : 'Nothing is recorded yet']
+  const about = [
+    offer.time,
+    offer.state === 'started' ? 'Recorded' : 'Nothing is recorded yet',
+    ...(offer.state === 'offered' && offer.link ? [new URL(offer.link).hostname] : []),
+  ]
     .filter(Boolean)
     .join(' · ');
   return (
     `<section class="plan-card meet-card" aria-label="Meeting notes"><ul><li><span class="plan-icon">${icon('mic')}</span><span class="plan-copy"><strong>${e(offer.title || 'Meeting')}</strong><small>${e(about)}</small></span></li></ul>` +
     (offer.state === 'offered'
-      ? `<div class="plan-foot"><span>Take notes on this computer?</span>${btn('meeting-dismiss', 'Not now', { id: message.id, className: 'studio-text' })}${btn('meeting-offer', 'Take notes', { id: message.id, className: 'primary' })}</div>`
+      ? (offer.link
+          ? '<p class="meet-explain">Sent in, “Maxelle, notes for you” joins the call, says in its chat that it takes notes and keeps no audio or video. It uses your minutes and leaves when you do.</p>'
+          : '') +
+        `<div class="plan-foot">${offer.link ? '' : '<span>Take notes on this computer?</span>'}${btn('meeting-dismiss', 'Not now', { id: message.id, className: 'studio-text' })}${btn('meeting-offer', offer.link ? 'On this computer' : 'Take notes', { id: message.id, className: offer.link ? 'studio-text' : 'primary' })}${offer.link ? btn('meeting-bot', 'Send Maxelle in', { id: message.id, className: 'primary' }) : ''}</div>`
       : '') +
     '</section>'
   );

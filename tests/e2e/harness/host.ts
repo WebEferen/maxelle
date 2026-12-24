@@ -53,6 +53,8 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     return result;
   }
 
+  type Line = { seq: number };
+  const lines = new Map<string, Line[]>();
   const commands: Record<string, (args: Args) => unknown> = {
     runtime_request: request,
     load_workspace: () => store,
@@ -107,8 +109,15 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     meeting_resume: nothing,
     meeting_stop: nothing,
     meeting_state: () => null,
-    meeting_lines: () => [],
-    meeting_forget: nothing,
+    meeting_lines: ({ id, after }) =>
+      (lines.get(String(id)) ?? []).filter((line) => line.seq > Number(after)),
+    meeting_keep: ({ id, lines: kept }) => {
+      const known = lines.get(String(id)) ?? [];
+      const fresh = (kept as Line[]).filter((line) => !known.some(({ seq }) => seq === line.seq));
+      lines.set(String(id), [...known, ...fresh]);
+      return null;
+    },
+    meeting_forget: ({ id }) => (lines.delete(String(id)), null),
   };
 
   return {

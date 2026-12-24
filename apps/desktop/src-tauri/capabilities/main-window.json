@@ -45,6 +45,7 @@
     "allow-meeting-state",
     "allow-meeting-lines",
     "allow-meeting-forget",
+    "allow-meeting-keep",
     "allow-runtime-request",
     "core:event:allow-listen"
   ]

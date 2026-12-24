@@ -4,9 +4,10 @@ import { eraseComputer } from '../server/computer.ts';
 import { deleteAccount } from '../server/deletion.ts';
 import { sweepObjects } from '../server/documents.ts';
 import { endpoint, signedIn, withDatabase } from '../server/http.ts';
+import { eraseMeetings } from '../server/meeting.ts';
 import { withMetering } from '../server/metering.ts';
 import { planFor } from '../server/plan.ts';
-import { computerParts, documentParts } from '../server/service.ts';
+import { computerParts, documentParts, meetingParts } from '../server/service.ts';
 
 export const GET = endpoint(async (sql, user) => {
   const account = await accountExists(sql, user);
@@ -47,7 +48,10 @@ const eraseEverything = signedIn(async (user) => {
         const billing = await billingState(settingsFrom(), sql, user);
         return billing.subscribed && !billing.endsAt;
       },
-      computer: () => eraseOwnComputer(user),
+      computer: async () => {
+        await eraseMeetings(meetingParts(), user);
+        await eraseOwnComputer(user);
+      },
       supabaseSecret: process.env.SUPABASE_SECRET_KEY,
     }),
   );

@@ -27,6 +27,10 @@ interface MeetingsHost {
   ask(roomId: string, text: string): Promise<void>;
   busy(roomId: string): boolean;
   changed(): void;
+  /** The bot in a meeting, while it is there. */
+  bot?(id: string): BotLive | undefined;
+  /** The person deleted the transcript of a meeting a bot wrote. */
+  dropBot?(id: string): Promise<void>;
   /** Something new stands in a conversation. */
   wrote(roomId: string): void;
   inform(title: string, body: string): void;
@@ -52,6 +56,14 @@ export interface MeetingView {
   writing: boolean;
   auto: boolean;
   quiet: boolean;
+  bot?: BotLive | undefined;
+}
+
+export interface BotLive {
+  state: 'joining' | 'waiting' | 'notes' | 'ended';
+  minutes: number;
+  most: number;
+  why?: string;
 }
 
 export class Meetings {
@@ -92,6 +104,7 @@ export class Meetings {
       writing: this.#writing.has(meeting.id),
       auto: this.#auto,
       quiet: !!status && !this.#keepQuiet && status.quiet >= silenceAfter,
+      bot: meeting.bot && this.#host.bot?.(meeting.id),
     };
   }
 
@@ -187,8 +200,9 @@ export class Meetings {
       this.#schedule();
     } else if (status) await this.#host.source.forget(status.id);
     // A meeting the app quit in ends where it was left.
+    // A bot goes on without this app.
     const open = (this.#host.current().meetings ?? []).filter(
-      (meeting) => !meeting.endedAt && meeting.id !== status?.id,
+      (meeting) => !meeting.bot && !meeting.endedAt && meeting.id !== status?.id,
     );
     for (const meeting of open) {
       const last = (await this.lines(meeting.id)).at(-1)?.end ?? 0;
@@ -212,6 +226,7 @@ export class Meetings {
       this.#live = undefined;
       clearTimeout(this.#timer);
     }
+    if (this.#find(id)?.bot) await this.#host.dropBot?.(id);
     await this.#host.source.forget(id);
     this.#lines.delete(id);
     await this.#host.commit((s) => core.removeMeeting(s, id));

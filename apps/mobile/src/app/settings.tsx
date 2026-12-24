@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { MonthTiles } from '../ui/month-tiles';
 import { ApprovalPanel } from '../ui/approval-panel';
 import { useMayWatch } from '../ui/use-may-watch';
+import { useMeetingBot } from '../ui/use-meeting-bot';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
@@ -23,6 +24,7 @@ export default function Settings() {
   const { error, run } = useRun();
   const router = useRouter();
   const mayWatch = useMayWatch();
+  const meetingBot = useMeetingBot();
   const plan = usePlan();
   const now = useNow();
   const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
@@ -41,6 +43,9 @@ export default function Settings() {
       <Card>
         <ApprovalPanel />
       </Card>
+      {meetingBot ? (
+        <Button label="Join a meeting" kind="secondary" onPress={() => router.push('/meeting')} />
+      ) : null}
       {mayWatch ? (
         <Button label="Cloud computer" kind="secondary" onPress={() => router.push('/computer')} />
       ) : null}

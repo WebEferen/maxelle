@@ -138,7 +138,8 @@ test('requests at once, requests a minute and the ceilings of a day', async () =
   await grant('pi_1', 1000);
   await grant('pi_2', 1000, undefined, 'u2');
   const first = held(await take(10));
-  held(await take(10));
+  // Different models share one limit.
+  held(await take(10, { model: 'other' }));
   assert.deepEqual(await take(10), { refused: 'at-once' });
   await settle(sql, first.id, { amount: 10, cost: 10 }, now);
   held(await take(10));

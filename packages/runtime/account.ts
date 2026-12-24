@@ -36,6 +36,7 @@ import { sendParcel } from '../sync/parcel.js';
 import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
 import { hookLimits, type HookDelivery, type HookMail } from '../sync/hooks.js';
 import { createCode, openKeys } from '../sync/seal.js';
+import { openMeetings } from './meeting.js';
 import { limits } from '../sync/service.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
@@ -673,6 +674,27 @@ export function createAccount({
     },
     credits: () => pay({ step: 'credits' }),
     minutes: () => pay({ step: 'minutes' }),
+    /** The bot in meetings. Its lines arrive sealed for a key that stays on this computer. */
+    async meeting(body) {
+      needStore();
+      const step = body.do;
+      if (step !== 'state' && step !== 'start' && step !== 'leave')
+        throw new ApiError(400, 'This request is not valid.');
+      let keys = read<EnvelopeKeys>('meeting');
+      if (!keys) write('meeting', (keys = await envelopeKeys()));
+      const { link, name, language, title, id, got } = body;
+      const answer = await call('POST', '/api/meeting', {
+        do: step,
+        open: keys.open,
+        device: device()!.id,
+        ...(step === 'start' ? { link, name, language, title } : {}),
+        ...(step === 'leave' ? { id } : {}),
+        ...(step === 'state' && got ? { got } : {}),
+      });
+      // Minutes are held or used, so the next sync reads them again.
+      if (step !== 'state') planChecked = 0;
+      return openMeetings(keys.secret, answer);
+    },
     portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');
@@ -691,7 +713,7 @@ export function createAccount({
       planChecked = 0;
       boxed = '';
       payingUntil = 0;
-      drop('session', 'owner', 'plan', 'billing', 'hooks');
+      drop('session', 'owner', 'plan', 'billing', 'hooks', 'meeting');
       if (saved) await revoke(saved).catch(() => {});
       return status();
     },

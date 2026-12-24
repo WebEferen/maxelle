@@ -4,6 +4,12 @@
  */
 import { documents } from '../../../apps/landing/server/documents.js';
 import { world } from '../../../apps/landing/server/documents.testing.js';
+import { meeting, meetingHook, type MeetingParts } from '../../../apps/landing/server/meeting.js';
+import {
+  fakeProvider,
+  hookSecret,
+  type FakeBot,
+} from '../../../apps/landing/server/meeting.testing.js';
 import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
@@ -13,7 +19,16 @@ import { answer, serve } from './serve.js';
 export async function fakeCloud() {
   const w = await world();
   const auth = fakeAuth();
-  const state = { plan: 'premium' as Plan, checkouts: [] as object[] };
+  const state = { plan: 'premium' as Plan, checkouts: [] as object[], meetings: false };
+  const provider = fakeProvider(() => Date.now());
+  const meetings: MeetingParts = {
+    recall: provider.recall,
+    hook: cloud.origin + '/api/meeting-hook',
+    secret: hookSecret,
+    database: w.parts.database,
+    plan: async () => state.plan,
+    open: true,
+  };
   const origins = { site: cloud.origin, auth: new URL(cloud.auth).origin };
   const storage = new URL(cloud.storage);
   w.parts.plan = async () => state.plan;
@@ -49,6 +64,12 @@ export async function fakeCloud() {
       if (path === '/api/documents')
         return answer(response, 200, await documents(w.parts, user, input));
       if (path === '/api/hooks') return answer(response, 200, { mail: [] });
+      if (path === '/api/meeting') {
+        await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
+          user,
+        ]);
+        return answer(response, 200, await meeting(meetings, user, input));
+      }
       if (path === '/api/billing') {
         state.checkouts.push(input);
         return answer(response, 200, { url: 'https://checkout.stripe.com/c/e2e' });
@@ -61,7 +82,12 @@ export async function fakeCloud() {
         exists: rows.length > 0,
         id: user,
         plan: state.plan,
-        billing: { open: true, subscribed: state.plan !== 'basic', credits: 0 },
+        billing: {
+          open: true,
+          subscribed: state.plan !== 'basic',
+          credits: 0,
+          ...(state.meetings ? { meetingBot: true } : {}),
+        },
       });
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
@@ -72,6 +98,12 @@ export async function fakeCloud() {
   return {
     auth,
     state,
+    provider,
+    /** What the provider posts while its bot is in a meeting. */
+    heard: (bot: FakeBot, speaker: string, text: string) => {
+      const body = provider.said(bot, speaker, text);
+      return meetingHook(meetings, provider.signed(body), body);
+    },
     files: w.store.files,
     close: server.close,
     /** For a second device that talks to the service without a window, such as a phone. */
