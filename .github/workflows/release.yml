@@ -4,6 +4,8 @@ on:
   # Mondays, 7:00 or 8:00 in Warsaw. Runs only from the default branch.
   schedule:
     - cron: '0 6 * * 1'
+    # A second try three hours later. It does nothing once that day has a release.
+    - cron: '0 9 * * 1'
   workflow_dispatch:
     inputs:
       bump:
@@ -46,8 +48,17 @@ jobs:
           SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           NOTARY_ID: ${{ secrets.APPLE_ID }}
+          SECOND_TRY: ${{ github.event.schedule == '0 9 * * 1' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           go=true
+          if [ "$SECOND_TRY" = true ]; then
+            last=$(gh release list --exclude-drafts --limit 1 --json publishedAt --jq '.[0].publishedAt // ""')
+            if [ "${last%%T*}" = "$(date -u +%F)" ]; then
+              echo "::notice::Today already has a release."
+              go=false
+            fi
+          fi
           if [ "$CHANGED" != true ]; then
             echo "::notice::Nothing new since the last release."
             go=false
