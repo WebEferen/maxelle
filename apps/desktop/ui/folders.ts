@@ -20,7 +20,7 @@ interface Host {
   render(): void;
   fail(error: unknown): void;
   /** A command waits for a yes, or no longer does. */
-  asked(roomId: string, ask?: { id: string; text: string }): void;
+  asked(roomId: string, ask?: { id: string; text: string; go: boolean }): void;
   /** News of what runs in the background. `redraw` when something came, went or got an address. */
   ran(redraw: boolean): void;
   /** Where there is no folder dialog, the path is typed. */
@@ -174,7 +174,10 @@ export class FolderChats {
         if (run.ask?.id !== asked) {
           asked = run.ask?.id;
           const phone = run.ask?.phone;
-          this.#host.asked(roomId, phone ? { id: run.ask!.id, text: phone } : undefined);
+          this.#host.asked(
+            roomId,
+            phone ? { id: run.ask!.id, text: phone, go: !run.ask!.command } : undefined,
+          );
         }
         if (run.state === 'done') return run.reply!;
         if (run.state === 'stopped') return null;

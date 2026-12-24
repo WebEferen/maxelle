@@ -460,7 +460,7 @@ const hasMaxelleModels = () =>
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
 const folderAsks = new Map<string, string>();
 /** A command of a folder can be answered from an approved phone, once or not at all. */
-function folderAsked(roomId: string, ask?: { id: string; text: string }) {
+function folderAsked(roomId: string, ask?: { id: string; text: string; go: boolean }) {
   const failed = (err: unknown) => console.warn('Phone:', messageText(err));
   const before = folderAsks.get(roomId);
   if (before) {
@@ -472,13 +472,14 @@ function folderAsked(roomId: string, ask?: { id: string; text: string }) {
   void questions
     .open(
       {
-        ...ask,
+        id: ask.id,
+        text: ask.text,
         roomId,
         agentId: ui.busy.get(roomId) ?? 'maxelle',
         title: 'May I?',
         choices: [
-          { value: 'once', label: 'Run once' },
-          { value: 'decline', label: 'Don’t' },
+          { value: 'once', label: ask.go ? 'Go on' : 'Run once' },
+          { value: 'decline', label: ask.go ? 'Stop here' : 'Don’t' },
         ],
       },
       async (value) => folders!.answer(roomId, value === 'once' ? 'once' : 'no'),

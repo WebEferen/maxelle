@@ -27,7 +27,7 @@ const text = (value: unknown, name: string, max: number): string => {
   if (typeof value !== 'string' || value.length > max) throw new Refused(`Give "${name}" as text.`);
   return value;
 };
-const argvOf = (value: unknown): string[] => {
+export const argvOf = (value: unknown): string[] => {
   if (
     !Array.isArray(value) ||
     !value.length ||

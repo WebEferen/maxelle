@@ -13,6 +13,7 @@ import {
   type FolderView,
 } from './folders.js';
 import { folder, repository, write } from './fixtures.js';
+import { sandboxed } from './sandbox.js';
 
 type Agent = (call: ToolAccess['call']) => Promise<unknown>;
 
@@ -277,4 +278,40 @@ test('a program left running is listed, stopped on request and ended with the fo
   assert.equal((await listed()).length, 1);
   await s.act('remove');
   assert.deepEqual(await listed(), []);
+});
+
+test(
+  'asked to work until a check passes, the app runs it itself round after round',
+  { skip: !sandboxed() && 'macOS only' },
+  async (t) => {
+    const s = await setup(t, { sandbox: true });
+    await s.act('folder', { path: s.project });
+    const check = ['node', '-e', "process.exit(require('fs').existsSync('done.txt') ? 0 : 1)"];
+    let round = 0;
+    s.plays(async (call) => {
+      if (++round === 1) {
+        await call('work_until_passes', { argv: check });
+        assert.equal((await call('work_until_passes', { argv: ['true'] })).failed, true);
+      } else await call('create_file', { path: 'done.txt', content: 'x' });
+    });
+    const id = await s.ask();
+    const { ask } = await s.until(id, 'waiting');
+    await s.on('answer', id, { ask: ask!.id, answer: 'once' });
+    const run = await s.until(id, 'done');
+    assert.match(run.reply!.text, /The check passed after 2 rounds\.$/);
+    assert.match(s.inputs[1], /The check failed with exit code 1/);
+  },
+);
+
+test('rounds that get nowhere stop and ask', { skip: !sandboxed() && 'macOS only' }, async (t) => {
+  const s = await setup(t, { sandbox: true });
+  await s.act('folder', { path: s.project });
+  s.plays((call) => call('work_until_passes', { argv: ['node', '-e', 'process.exit(1)'] }));
+  const id = await s.ask();
+  const first = await s.until(id, 'waiting');
+  await s.on('answer', id, { ask: first.ask!.id, answer: 'once' });
+  const stalled = await s.until(id, 'waiting');
+  assert.equal(stalled.ask!.command, '');
+  await s.on('answer', id, { ask: stalled.ask!.id, answer: 'no' });
+  assert.match((await s.until(id, 'done')).reply!.text, /after 4 rounds, with no progress/);
 });

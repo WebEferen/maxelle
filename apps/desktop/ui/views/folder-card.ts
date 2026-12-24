@@ -90,7 +90,7 @@ export function folderLive(agent: string, live: LiveFolder, sandboxed: boolean):
     btn('folder-stop', 'Stop', { id: '' }) +
     '</div>' +
     (ask
-      ? `<div role="alert"><p class="control-ask">${e(ask.text)}</p><code class="folder-command" tabindex="0">${e(ask.command)}</code></div><div class="control-answers">${btn('folder-answer', 'Don’t', { id: 'no' })}${ask.remember ? btn('folder-answer', 'Allow in this chat', { id: 'chat' }) : ''}${btn('folder-answer', 'Run once', { id: 'once', className: 'primary' })}</div>`
+      ? `<div role="alert"><p class="control-ask">${e(ask.text)}</p>${ask.command ? `<code class="folder-command" tabindex="0">${e(ask.command)}</code>` : ''}</div><div class="control-answers">${btn('folder-answer', ask.command ? 'Don’t' : 'Stop here', { id: 'no' })}${ask.remember ? btn('folder-answer', 'Allow in this chat', { id: 'chat' }) : ''}${btn('folder-answer', ask.command ? 'Run once' : 'Go on', { id: 'once', className: 'primary' })}</div>`
       : `<ol>${list || '<li data-now><i aria-hidden="true"></i><span>Thinking</span></li>'}</ol>` +
         (sandboxed
           ? ''
