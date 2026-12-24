@@ -72,6 +72,7 @@ const shutdown = new AbortController();
 
 // Only errors composed locally may cross the HTTP boundary. SDK errors can
 // contain request headers, prompt fragments or provider-specific diagnostics.
+const overloaded = 'The provider is overloaded right now.';
 const limitReached = 'The provider rate limit or billing limit was reached.';
 const publicErrors = new Set([
   'Add an OpenAI API key in Settings.',
@@ -123,13 +124,18 @@ async function modelReply(
       ]),
     });
   } catch (error) {
-    if (error instanceof Error && publicErrors.has(error.message))
+    const status =
+      typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
+    // With a status there is more to say than that Google did not finish.
+    if (
+      error instanceof Error &&
+      publicErrors.has(error.message) &&
+      !(status && error.message === geminiUnfinished)
+    )
       throw new ApiError(400, error.message);
     if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) {
       throw new ApiError(504, 'The provider timed out.');
     }
-    const status =
-      typeof error === 'object' && error !== null && 'status' in error ? error.status : undefined;
     if (status === 401 || status === 403)
       throw new ApiError(403, 'The provider rejected the credentials or model.');
     if (status === 429)
@@ -139,6 +145,7 @@ async function modelReply(
           ? error.message
           : limitReached,
       );
+    if (status === 503 || status === 529) throw new ApiError(503, overloaded);
     throw new ApiError(
       503,
       'Could not get a reply. Check the provider, model, credentials and connection.',

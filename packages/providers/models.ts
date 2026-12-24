@@ -2,6 +2,7 @@ import type * as Genai from '@google/genai';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 
 import { efforts, type Effort } from './registry.js';
 
@@ -16,6 +17,18 @@ export interface ModelOption {
 type Lister = (context: { apiKey?: string; signal: AbortSignal }) => Promise<ModelOption[]>;
 
 const safeFetch: typeof fetch = (url, init) => fetch(url, { ...init, redirect: 'error' });
+/** An overloaded provider has done nothing yet, so the same request can go again. */
+export const patientFetch: typeof fetch = async (url, init) => {
+  for (const wait of [1000, 3000]) {
+    // A request can be read once, so a copy goes first.
+    const response = await safeFetch(url instanceof Request ? url.clone() : url, init);
+    if (response.status !== 503 && response.status !== 529) return response;
+    await response.body?.cancel();
+    const signal = init?.signal ?? (url instanceof Request ? url.signal : undefined);
+    await pause(wait, undefined, signal ? { signal } : {});
+  }
+  return safeFetch(url, init);
+};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -107,7 +120,7 @@ export function geminiFailure(failure: unknown): Error {
 
 /** `vertexai` is named so that the environment cannot send the key anywhere else. */
 export const geminiClient = ({ GoogleGenAI }: typeof Genai, apiKey: string, baseUrl: string) =>
-  new GoogleGenAI({ apiKey, vertexai: false, httpOptions: { baseUrl, fetch: safeFetch } });
+  new GoogleGenAI({ apiKey, vertexai: false, httpOptions: { baseUrl, fetch: patientFetch } });
 
 /** The other Gemini 3 and 4 models refuse the lowest level. */
 export const thinksMinimally = (model: string) =>

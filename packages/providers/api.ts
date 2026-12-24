@@ -7,6 +7,7 @@ import {
   geminiClient,
   geminiFailure,
   geminiUnfinished,
+  patientFetch,
   reasons,
   thinksMinimally,
 } from './models.js';
@@ -132,7 +133,7 @@ export function openaiAdapter(load: OpenAILoader = () => import('openai')): Mode
       const client = new OpenAI({
         apiKey: key,
         baseURL: 'https://api.openai.com/v1',
-        fetch: safeFetch,
+        fetch: patientFetch,
         maxRetries: 0,
       });
       if (tools) {

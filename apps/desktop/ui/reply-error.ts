@@ -27,6 +27,7 @@ const known: readonly [RegExp, string, boolean?][] = [
     true,
   ],
   [/rate limit|billing|quota/i, 'No reply: the provider limit was reached. Try again later.', true],
+  [/overloaded/i, 'No reply: the model is busy right now. Try again in a moment.', true],
   [/declined to answer/i, 'No reply: the model declined to answer this.'],
   [/timed out|took too long/i, 'No reply: it took too long.'],
   [

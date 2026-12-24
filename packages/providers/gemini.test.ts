@@ -229,6 +229,20 @@ test('says what went wrong without the key or Google’s words', async (t) => {
   assert.equal((await failure()).message, 'Provider returned no usable text.');
 });
 
+test('an overloaded Google is asked again before the person hears of it', async (t) => {
+  let busy = 1;
+  const { requests, registry, turn } = await google(t, (_, reply) =>
+    busy-- > 0
+      ? json(reply, { error: { code: 'service_unavailable', message: 'Busy' } }, 503)
+      : json(reply, interaction([said('Hello')])),
+  );
+  assert.equal((await registry.reply(turn, { apiKey: key })).text, 'Hello');
+  assert.equal(requests.length, 2);
+  busy = 99;
+  await assert.rejects(registry.reply(turn, { apiKey: key }), { status: 503 });
+  assert.equal(requests.length, 5);
+});
+
 test('stops when asked', async (t) => {
   const stop = new AbortController();
   const { registry, turn } = await google(t, () => stop.abort());

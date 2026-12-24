@@ -15,6 +15,7 @@ test('known failures become plain lines and offer a model choice when settings c
     ['The provider timed out. (504)', false],
     ['The local integration runtime did not respond.', false],
     ['Could not get a reply. Check the provider, model, credentials and connection. (503)', true],
+    ['The provider is overloaded right now. (503)', true],
     ['Something odd: E_FAIL at 0x1 (500)', false],
   ];
   for (const [raw, chooseModel] of cases) {
