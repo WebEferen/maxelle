@@ -1968,7 +1968,12 @@ function render(background = false) {
     body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native, {
       query: ui.drafts.get('document-search') ?? '',
       used: ui.drafts.has('document-used'),
-      sync: { plan: cloud.view.plan, signedIn: cloud.view.state === 'on', view: papers.view },
+      sync: {
+        plan: cloud.view.plan,
+        signedIn: cloud.view.state === 'on',
+        needsCode: cloud.view.state === 'code',
+        view: papers.view,
+      },
     });
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
@@ -2016,7 +2021,13 @@ function render(background = false) {
         : '',
       accountSection(native ? cloud.view : undefined, new Date()) +
         (native && cloud.view.state === 'on' ? approvalSection(approvals.phones()) : ''),
-      native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
+      native
+        ? {
+            plan: cloud.view.plan,
+            signedIn: cloud.view.state === 'on',
+            needsCode: cloud.view.state === 'code',
+          }
+        : undefined,
       assistantsSection(assistants.view),
       monthSection({
         plan: cloud.view.plan,
@@ -3937,13 +3948,17 @@ async function handleAction(
       notice('Copied. Keep it in your password manager.');
       break;
     case 'cloud-erase':
-      modal('Delete the synced copy?', eraseDialog());
+      modal('Delete the synced copy?', eraseDialog(cloud.view.state === 'code'));
       break;
     case 'cloud-erase-yes':
       await cloud.act('erase');
       cloudPane?.hide();
       dialog.close();
-      notice('The synced copy is deleted. Everything stays on this device.');
+      notice(
+        cloud.view.state === 'on'
+          ? 'Started again from this device. Your other devices need the new sync code.'
+          : 'The synced copy is deleted. Everything stays on this device.',
+      );
       break;
     case 'home-note-next':
       noteAfter = id;
@@ -4089,7 +4104,13 @@ async function handleAction(
       if (cloud.view.plan === 'basic')
         return modal('Maxelle Premium', premiumDialog(native ? cloud.view : undefined));
       if (!hasCloudComputer())
-        return notice('Sign in under Settings, Account and sync.', undefined, 'info');
+        return notice(
+          cloud.view.state === 'code'
+            ? 'Enter your sync code under Settings, Account and sync first.'
+            : 'Sign in under Settings, Account and sync.',
+          undefined,
+          'info',
+        );
       const draft = id === 'home-compose' ? homeDraft : (ui.drafts.get(ui.roomId) ?? '');
       setDraft(id, `Use the cloud computer: ${draft}`);
       break;

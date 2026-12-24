@@ -223,13 +223,13 @@ test('API keys travel sealed, and only while the switch is on', async () => {
   assert.deepEqual(await exchange(other, null), { openai: 'sk-from-the-laptop' });
 });
 
-test('the plan arrives with a sync, is not asked for every time, and leaves with the account', async () => {
+test('the plan arrives with the sign-in, is not asked for every time, and leaves with the account', async () => {
   const here = await world();
   const { request, seen, sell } = here;
   const laptop = device(here, request);
   sell('premium');
   await laptop.signIn('ann');
-  assert.equal(laptop.account.status().plan, 'basic');
+  assert.equal(laptop.account.status().plan, 'premium');
   await laptop.sync();
   assert.equal(laptop.account.status().plan, 'premium');
   const asked = () => seen.filter((path) => path === '/api/account').length;
@@ -256,6 +256,7 @@ test('a plan is not shown once the session ends, nor to the next person', async 
   await laptop.signIn('ann');
   await laptop.sync();
   assert.equal(laptop.account.status().plan, 'premium');
+  sell(undefined);
   await laptop.signIn('bob');
   assert.equal(laptop.account.status().plan, 'basic');
 });
@@ -542,6 +543,34 @@ test('erasing the copy leaves every device with its own data', async () => {
   assert.equal(other.account.status().state, 'off');
   assert.equal(other.secrets.has('account:plan'), false);
   assert.equal(other.workspace.tasks.length, 1);
+});
+
+test('without the code, erasing the copy starts a new one from this device', async () => {
+  const here = await world();
+  const { request } = here;
+  const old = device(here, request);
+  await old.signIn('ann');
+  await old.sync();
+  const before = await old.code();
+  const laptop = device(here, request);
+  laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
+  await laptop.signIn('ann');
+  assert.equal(laptop.account.status().state, 'code');
+  await laptop.account.act('erase', {});
+  assert.equal(laptop.account.status().state, 'on');
+  assert.notEqual(await laptop.code(), before);
+  await laptop.sync();
+  await assert.rejects(old.sync());
+  assert.notEqual(old.account.status().error, '');
+
+  const phone = device(here, request);
+  await phone.signIn('ann');
+  await phone.account.act('code', { code: await laptop.code() });
+  await phone.sync();
+  assert.deepEqual(
+    phone.workspace.tasks.map(({ title }) => title),
+    ['Pay rent'],
+  );
 });
 
 test('someone else’s sign-in and a missing credential store are refused', async () => {

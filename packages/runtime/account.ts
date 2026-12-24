@@ -317,7 +317,11 @@ export function createAccount({
   async function welcome(tokens: Tokens): Promise<void> {
     try {
       const next = keepTokens(tokens);
-      const answer = (await call('GET', '/api/account')) as { exists: boolean; id?: string };
+      const answer = (await call('GET', '/api/account')) as {
+        exists: boolean;
+        id?: string;
+        plan?: unknown;
+      };
       const owner = answer.id ?? next.user;
       // A code and a history of another person must not touch this one's copy.
       if (read<string>('owner') !== owner) {
@@ -325,6 +329,8 @@ export function createAccount({
         drop('plan', 'billing');
       }
       write('owner', owner);
+      // Without the code nothing syncs, and what the account has is shown all the same.
+      if (answer.plan !== undefined) write('plan', planOf(answer.plan));
       // Without a copy on the service this is the first device, so it makes the code.
       if (!read('code') && !answer.exists) {
         forgetCopy();
@@ -718,8 +724,15 @@ export function createAccount({
       return status();
     },
     async erase() {
+      const lost = !read('code');
       await call('DELETE', '/api/account');
-      return steps.leave!({});
+      if (!lost) return steps.leave!({});
+      // Nobody has the code of the copy that is gone, so this device starts the next one.
+      forgetCopy();
+      error = '';
+      planChecked = 0;
+      write('code', await createCode());
+      return status();
     },
     async delete() {
       await call('DELETE', '/api/account?everything=1');

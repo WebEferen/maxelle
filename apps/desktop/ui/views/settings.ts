@@ -139,6 +139,8 @@ function learningSection(s: Workspace): string {
 export interface CloudSetting {
   plan: Plan;
   signedIn: boolean;
+  /** Signed in, but the sync code of this account was not entered here yet. */
+  needsCode?: boolean;
 }
 /** Opening and removing the cloud computer, for those who have one. */
 const cloudPanel = (cloud: CloudSetting | undefined) =>
@@ -149,7 +151,9 @@ const cloudPanel = (cloud: CloudSetting | undefined) =>
           'Cloud computer',
           cloud.signedIn
             ? 'Open it to sign in to websites. Removing it deletes all its files.'
-            : 'Sign in under Account and sync to use it.',
+            : cloud.needsCode
+              ? 'Enter your sync code under Account and sync to use it.'
+              : 'Sign in under Account and sync to use it.',
           cloud.signedIn
             ? act('remote-open', 'Open') +
                 act('remote-erase', 'Remove', {

@@ -165,6 +165,7 @@ export const deleteDialog = (): string =>
   '<p>Your account and the encrypted copy are deleted from our servers and you are signed out on every device. What is on each device stays there. This cannot be undone.</p>' +
   `<div class="form-actions">${act('close', 'Keep it', { variant: 'ghost' })}${act('cloud-delete-yes', 'Delete account', { variant: 'primary' })}</div>`;
 
-export const eraseDialog = (): string =>
-  '<p>The encrypted copy is deleted from our servers and syncing stops on all your devices. What is on each device stays there. This cannot be undone.</p>' +
+/** Without the code, this device goes on with a new copy. */
+export const eraseDialog = (lost: boolean): string =>
+  `<p>The encrypted copy is deleted from our servers and syncing stops on ${lost ? 'your other devices' : 'all your devices'}. What is on each device stays there. ${lost ? 'You stay signed in, and this device starts a new copy with a new code. ' : ''}This cannot be undone.</p>` +
   `<div class="form-actions">${act('close', 'Keep it', { variant: 'ghost' })}${act('cloud-erase-yes', 'Delete the copy', { variant: 'primary' })}</div>`;

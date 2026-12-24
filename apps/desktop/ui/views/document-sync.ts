@@ -13,6 +13,8 @@ import { relativeTime } from '../relative-time.js';
 export interface SyncShown {
   plan: Plan;
   signedIn: boolean;
+  /** Signed in, but the sync code of this account was not entered here yet. */
+  needsCode?: boolean;
   view: DocumentSyncView;
 }
 
@@ -82,6 +84,8 @@ const note = (key: string, text: string, actions: string) =>
 /** The line above the documents, and what needs the person. */
 export function syncSection(state: Workspace, shown: SyncShown, now: Date): string {
   const { plan, view } = shown;
+  if (shown.needsCode && plan !== 'basic')
+    return '<p class="doc-sync">Documents stay on this computer until you enter your sync code under Settings, Account and sync.</p>';
   if (!showsSync(shown))
     return `<p class="doc-sync">Documents stay on this computer. ${link('premium', 'Premium syncs them between your devices')}</p>`;
   const status = view.syncing
