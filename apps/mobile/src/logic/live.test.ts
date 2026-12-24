@@ -11,6 +11,7 @@ function setup() {
   let events!: ViewerEvents;
   const live = createLiveView({
     now: () => now,
+    requests: async () => [],
     async computer(step) {
       asked.push(step);
       return step === 'token' ? { url: 'https://box', token: 't' } : { state: 'on' };

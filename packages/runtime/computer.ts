@@ -14,6 +14,8 @@ export interface CloudView {
   held: boolean;
   /** Another device has taken over, a phone for example. */
   elsewhere: boolean;
+  /** How many phones see the screen. */
+  phones?: number;
   /** Seconds of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
@@ -23,6 +25,16 @@ export interface CloudOptions {
   beatMs?: number;
   /** How long after the last sign of use the session is still kept up. */
   usedMs?: number;
+  /** How often it looks for a session that was started elsewhere. */
+  lookMs?: number;
+}
+
+/** Which phones this computer lets see the cloud computer. */
+export interface PhoneSource {
+  cloudKeys(): Promise<{ computer: string; keys: string[] } | undefined>;
+  /** A permission was taken away and the sandbox may not know yet. */
+  cloudOwed(): boolean;
+  cloudTold(): void;
 }
 
 const startMs = 5 * 60_000;
@@ -74,7 +86,16 @@ export function createCloudComputer({
   service,
   beatMs = 60_000,
   usedMs = 5 * 60_000,
+  lookMs = 30_000,
 }: CloudOptions) {
+  let source: PhoneSource | undefined;
+  /** How many phones see the screen now. */
+  let phones = 0;
+  /** Only connected to a session somebody else started, so closing does not turn it off. */
+  let joined = false;
+  let quiet = 0;
+  let looking: Promise<void> | undefined;
+  let looks: NodeJS.Timeout | undefined;
   let state: CloudView['state'] = 'off';
   let held = false;
   let elsewhere = false;
@@ -95,7 +116,14 @@ export function createCloudComputer({
   const changed = new Set<() => void>();
   const freed = new Set<() => void>();
 
-  const view = (): CloudView => ({ state, held, elsewhere, secondsLeft, error });
+  const view = (): CloudView => ({
+    state,
+    held,
+    elsewhere,
+    secondsLeft,
+    error,
+    ...(phones ? { phones } : {}),
+  });
   const wake = () => [...changed].forEach((resolve) => resolve());
   const release = () =>
     [...freed].splice(0).forEach((resolve) => (freed.delete(resolve), resolve()));
@@ -128,6 +156,8 @@ export function createCloudComputer({
     state = 'off';
     held = false;
     elsewhere = false;
+    phones = 0;
+    joined = false;
     watching = 0;
     picture = { seq: picture.seq, width: 0, height: 0, data: '' };
     release();
@@ -148,6 +178,17 @@ export function createCloudComputer({
       answer = await ask({ step: 'status' });
     }
     if (answer.state !== 'on') throw new ApiError(503, 'The cloud computer could not start.');
+    await attach(mine);
+    used = Date.now();
+  }
+
+  async function handOver(client: ViewerClient): Promise<void> {
+    const list = await source?.cloudKeys();
+    if (list) client.phones(list.computer, list.keys);
+  }
+
+  /** Joins the session that is running. */
+  async function attach(mine: number): Promise<void> {
     const access = await token('viewer');
     const client = new ViewerClient(access.url, access.token, {
       frame: ({ width, height, jpeg }) => {
@@ -170,12 +211,18 @@ export function createCloudComputer({
       closed: () => {
         if (viewer === client) disconnect();
       },
+      watched: (count) => {
+        phones = count;
+        wake();
+      },
     });
     await client.ready;
     if (mine !== generation) return client.close();
     viewer = client;
     state = 'on';
-    used = Date.now();
+    // The program says who watches once it is spoken to.
+    client.unwatch();
+    await handOver(client);
     beat = setInterval(() => {
       const using = busy || held || Date.now() - used < usedMs;
       ask({ step: 'status', using })
@@ -187,6 +234,7 @@ export function createCloudComputer({
   }
 
   function start(): Promise<void> {
+    joined = false;
     if (viewer) return Promise.resolve();
     if (starting) return starting;
     const mine = ++generation;
@@ -206,6 +254,38 @@ export function createCloudComputer({
         starting = undefined;
       });
     return starting;
+  }
+
+  /**
+   * Finds a session a phone or another computer started, so this computer can say which phones
+   * may watch it and show that somebody does. It never starts or prolongs one.
+   */
+  async function lookOnce(): Promise<void> {
+    if (source?.cloudOwed()) {
+      await ask({ step: 'forget' });
+      source.cloudTold();
+    }
+    if (viewer) return handOver(viewer);
+    if (starting || Date.now() < quiet) return;
+    const mine = generation;
+    const answer = await ask({ step: 'status' });
+    if (answer.state !== 'on' || mine !== generation || starting || viewer) return;
+    joined = true;
+    await attach(mine).finally(() => {
+      if (!viewer) joined = false;
+    });
+  }
+
+  function look(): Promise<void> {
+    return (looking ??= lookOnce()
+      .catch((reason: unknown) => {
+        // Signed out, or a plan without it: no use asking again soon.
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403))
+          quiet = Date.now() + 10 * 60_000;
+      })
+      .finally(() => {
+        looking = undefined;
+      }));
   }
 
   async function control(take: boolean): Promise<CloudView> {
@@ -241,6 +321,11 @@ export function createCloudComputer({
       return view();
     },
     stop: () => off('stop'),
+    async disconnect() {
+      viewer?.stopPhones();
+      await until(() => !phones, 5000);
+      return view();
+    },
     erase: () => off('erase'),
     take: () => control(true),
     give: () => control(false),
@@ -280,6 +365,18 @@ export function createCloudComputer({
     view,
     start,
     turns,
+    /** Given once. From then on a running session is looked for. */
+    phones(from: PhoneSource): void {
+      source = from;
+      clearInterval(looks);
+      looks = setInterval(() => void look(), lookMs);
+      looks.unref?.();
+      void look();
+    },
+    phonesChanged(): void {
+      quiet = 0;
+      void (looking ?? Promise.resolve()).then(look);
+    },
     /** The DevTools connection of an agent. */
     async agent(): Promise<Cdp> {
       await start();
@@ -308,6 +405,7 @@ export function createCloudComputer({
     async close(): Promise<void> {
       generation++;
       if (state === 'off') return;
+      if (joined) return disconnect();
       await off('stop').catch(() => {});
     },
   };

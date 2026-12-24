@@ -1,4 +1,10 @@
-import type { Frame, Input, ViewerEvents } from '../../../../packages/cloud-computer/protocol.js';
+import type {
+  Frame,
+  Input,
+  Refusal,
+  ViewerEvents,
+} from '../../../../packages/cloud-computer/protocol.js';
+import type { LiveRequest } from '../../../../packages/core/live.js';
 
 /** How the phone talks to a computer it watches. The cloud computer's viewer is one of these. */
 export interface ComputerLink {
@@ -9,7 +15,19 @@ export interface ComputerLink {
   input(input: Input): void;
   close(): void;
 }
-export type Connect = (url: string, token: string, events: ViewerEvents) => ComputerLink;
+export type Connect = (
+  url: string,
+  token: string,
+  events: ViewerEvents,
+  requests: LiveRequest[],
+) => ComputerLink;
+
+const refusals: Record<Refusal, string> = {
+  none: 'Open Maxelle on your computer while the cloud computer is on, then watch again. It tells the cloud computer which phones may watch.',
+  'not-allowed':
+    'Your computer does not let this phone see the cloud computer. Turn it on there under Approve from your phone, then watch again.',
+  stopped: 'Your computer stopped this view. You can watch again in a few minutes.',
+};
 
 export interface LiveState {
   phase: 'closed' | 'opening' | 'on';
@@ -28,6 +46,8 @@ interface Options {
   /** The service that starts the cloud computer and lets a viewer in. */
   computer(step: 'start' | 'status' | 'token' | 'stop', using?: boolean): Promise<unknown>;
   connect: Connect;
+  /** Proves to the cloud computer that a computer allowed this phone. */
+  requests(): Promise<LiveRequest[]>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }
@@ -51,6 +71,7 @@ const key = (name: 'Enter' | 'Backspace', down: boolean): Input => ({
 export function createLiveView({
   computer,
   connect,
+  requests,
   now = Date.now,
   wait = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 }: Options) {
@@ -94,8 +115,9 @@ export function createLiveView({
       const access = answer.state === 'on' ? await asked('token') : {};
       if (typeof access.url !== 'string' || typeof access.token !== 'string')
         throw new Error('The cloud computer could not start.');
+      const signed = await requests();
       if (mine !== session) return;
-      const made: ComputerLink = connect(access.url, access.token, {
+      const events: ViewerEvents = {
         frame: (frame) => {
           if (link === made) set({ picture: encoded(frame) });
         },
@@ -103,9 +125,18 @@ export function createLiveView({
           if (link === made) set({ held, mine: own });
         },
         closed: () => {
-          if (link === made) close('The connection to the computer ended.');
+          if (link === made)
+            close(
+              state.phase === 'on'
+                ? 'The connection to the computer ended.'
+                : 'Could not reach the screen of the cloud computer. If it was on before an update, turn it off and watch again.',
+            );
         },
-      });
+        refused: (why) => {
+          if (link === made) close(refusals[why]);
+        },
+      };
+      const made: ComputerLink = connect(access.url, access.token, events, signed);
       link = made;
       await made.ready;
       if (mine !== session) return made.close();

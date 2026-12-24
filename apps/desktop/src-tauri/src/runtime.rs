@@ -410,7 +410,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ) => Some(Method::POST),
         (
             "POST",
-            ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input"],
+            ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input" | "disconnect"],
         ) => Some(Method::POST),
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "assistants"]) => Some(Method::GET),

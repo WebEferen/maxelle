@@ -11,6 +11,8 @@ export interface Boxes {
   extend(name: string, until: Date): Promise<void>;
   alive(url: string): Promise<boolean>;
   stop(name: string): Promise<void>;
+  /** The next start drops which phones may watch, so a permission taken away stays away. */
+  forgetPhones(name: string): Promise<void>;
   /** The sandbox and everything saved from it. Nothing happens when there is none. */
   remove(name: string): Promise<void>;
 }
@@ -119,6 +121,10 @@ export async function computer(
   const name = sandboxName(parts.key, user);
   if (step === 'stop') return stop(parts, user);
   if (step === 'erase') return eraseComputer(parts, user);
+  if (step === 'forget') {
+    await parts.boxes.forgetPhones(name);
+    return {};
+  }
   if (step !== 'start' && step !== 'status' && step !== 'token')
     throw new ServiceError(400, 'This request is not valid.');
 
@@ -164,7 +170,7 @@ export async function computer(
   }
 
   if (step === 'token') {
-    const role: Role = body.role === 'agent' ? 'agent' : 'viewer';
+    const role: Role = body.role === 'agent' || body.role === 'phone' ? body.role : 'viewer';
     const { live, used } = await locked(parts, user, (sql) => read(sql, user, now()));
     if (!live?.url) throw new ServiceError(409, 'The cloud computer is not running.');
     return {

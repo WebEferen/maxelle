@@ -726,6 +726,8 @@ export interface CloudComputerView {
   held: boolean;
   /** Another device has taken over. */
   elsewhere?: boolean;
+  /** How many phones see the screen. */
+  phones?: number;
   /** Of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
@@ -743,7 +745,8 @@ export type CloudComputerStep =
   | 'view'
   | 'take'
   | 'give'
-  | 'input';
+  | 'input'
+  | 'disconnect';
 /** The person's computer in the cloud, reached through the local runtime. */
 export async function cloudComputer(
   step: CloudComputerStep,
@@ -757,6 +760,7 @@ export async function cloudComputer(
     state: value.state === 'on' || value.state === 'starting' ? value.state : 'off',
     held: value.held === true,
     ...(value.elsewhere === true ? { elsewhere: true } : {}),
+    ...(typeof value.phones === 'number' && value.phones > 0 ? { phones: value.phones } : {}),
     secondsLeft: number(value.secondsLeft, -1),
     error: typeof value.error === 'string' ? value.error : '',
     seq: number(value.seq, 0),

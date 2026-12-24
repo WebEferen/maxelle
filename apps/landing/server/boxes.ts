@@ -1,10 +1,12 @@
 import { APIError, Sandbox } from '@vercel/sandbox';
 import { privateSubnets } from '../../../packages/cloud-computer/address.ts';
 import { home, install, installed } from '../../../packages/cloud-computer/install.ts';
-import { programPort } from '../../../packages/cloud-computer/protocol.ts';
+import { phonesFile, programPort } from '../../../packages/cloud-computer/protocol.ts';
 import type { Boxes } from './computer.ts';
 
 const day = 24 * 60 * 60_000;
+/** On the sandbox itself, so it holds while the sandbox is off. */
+const forgetTag = 'forget-phones';
 /** The browser may go anywhere public. Private ranges are closed below it as well. */
 export const networkPolicy = { allow: ['*'], subnets: { deny: privateSubnets } };
 
@@ -65,6 +67,10 @@ export function vercelBoxes({
       if (box?.status === 'running') await box.stop();
       if (box) await box.update({ timeout, networkPolicy, ports: [programPort] });
       else box = await create(name, timeout);
+      const marked = box.tags?.[forgetTag] !== undefined;
+      if (marked && !(await shell(box, `rm -f ${home}/${phonesFile}`)))
+        throw new Error('The permissions of phones could not be cleared.');
+      if (marked) await box.update({ tags });
       if (!(await shell(box, installed)) && !(await shell(box, install)))
         throw new Error('The sandbox could not be set up.');
       const { MAXELLE_SECRET: secret, ...rest } = { ...extra, ...env };
@@ -97,6 +103,10 @@ export function vercelBoxes({
         () => undefined,
       );
       return answer?.ok === true;
+    },
+    async forgetPhones(name) {
+      const box = await find(name);
+      await box?.update({ tags: { ...tags, [forgetTag]: '1' } });
     },
     async stop(name) {
       const box = await find(name);

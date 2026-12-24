@@ -24,7 +24,7 @@ export function verifyToken(secret: string, token: string, now = Date.now()): Ro
       e?: unknown;
     };
     if (typeof e !== 'number' || e <= now) return undefined;
-    return r === 'agent' || r === 'viewer' ? r : undefined;
+    return r === 'agent' || r === 'viewer' || r === 'phone' ? r : undefined;
   } catch {
     return undefined;
   }
