@@ -19,26 +19,24 @@ function useReducedTransparency(): boolean {
 
 // Keeps white and light grey text at 4.5:1 even with something white right behind the glass.
 const scrim = 'rgba(34, 34, 34, 0.76)';
-// For a bar of icons, which needs 3:1. The glass itself is dark already.
-const thinScrim = 'rgba(24, 24, 24, 0.4)';
 
-/** Light that falls on the upper edge of clear glass and comes back faintly from below. */
+/** Light that falls on the upper edge of the glass and comes back faintly from below. */
 function Shine({ shape }: { shape: ViewStyle }) {
   return (
     <LinearGradient
       colors={[
-        'rgba(255, 255, 255, 0.2)',
-        'rgba(255, 255, 255, 0.05)',
+        'rgba(255, 255, 255, 0.07)',
+        'rgba(255, 255, 255, 0.015)',
         'rgba(255, 255, 255, 0)',
-        'rgba(255, 255, 255, 0.08)',
+        'rgba(255, 255, 255, 0.03)',
       ]}
       locations={[0, 0.3, 0.7, 1]}
-      style={[StyleSheet.absoluteFill, shape, styles.brightRim]}
+      style={[StyleSheet.absoluteFill, shape]}
     />
   );
 }
 
-function Material({ radius, clear }: { radius: number; clear: boolean }) {
+function Material({ radius, lit }: { radius: number; lit: boolean }) {
   const opaque = useReducedTransparency();
   const shape: ViewStyle = { borderRadius: radius, overflow: 'hidden' };
   if (opaque) return <View style={[StyleSheet.absoluteFill, shape, styles.solid]} />;
@@ -49,15 +47,8 @@ function Material({ radius, clear }: { radius: number; clear: boolean }) {
         glassEffectStyle="regular"
         style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
       >
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            shape,
-            clear ? null : styles.rim,
-            { backgroundColor: clear ? thinScrim : scrim },
-          ]}
-        />
-        {clear ? <Shine shape={shape} /> : null}
+        <View style={[StyleSheet.absoluteFill, shape, styles.rim, { backgroundColor: scrim }]} />
+        {lit ? <Shine shape={shape} /> : null}
       </GlassView>
     );
   // Android needs the whole screen wrapped to blur it, so there the glass is only see-through.
@@ -68,21 +59,14 @@ function Material({ radius, clear }: { radius: number; clear: boolean }) {
           colors={['rgba(62, 62, 62, 0.9)', 'rgba(36, 36, 36, 0.9)', 'rgba(52, 52, 52, 0.9)']}
           style={[StyleSheet.absoluteFill, shape, styles.rim]}
         />
-        {clear ? <Shine shape={shape} /> : null}
+        {lit ? <Shine shape={shape} /> : null}
       </>
     );
   return (
     <View style={[StyleSheet.absoluteFill, shape]}>
-      <BlurView tint="dark" intensity={clear ? 70 : 40} style={StyleSheet.absoluteFill} />
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          shape,
-          clear ? null : styles.rim,
-          { backgroundColor: clear ? thinScrim : scrim },
-        ]}
-      />
-      {clear ? <Shine shape={shape} /> : null}
+      <BlurView tint="dark" intensity={40} style={StyleSheet.absoluteFill} />
+      <View style={[StyleSheet.absoluteFill, shape, styles.rim, { backgroundColor: scrim }]} />
+      {lit ? <Shine shape={shape} /> : null}
     </View>
   );
 }
@@ -95,9 +79,9 @@ export function Lens({ radius }: { radius: number }) {
   const shine = (
     <LinearGradient
       colors={[
-        'rgba(255, 255, 255, 0.24)',
-        'rgba(255, 255, 255, 0.07)',
-        'rgba(255, 255, 255, 0.13)',
+        'rgba(255, 255, 255, 0.15)',
+        'rgba(255, 255, 255, 0.06)',
+        'rgba(255, 255, 255, 0.09)',
       ]}
       locations={[0, 0.55, 1]}
       style={[StyleSheet.absoluteFill, shape, styles.lens]}
@@ -121,7 +105,7 @@ export function Surface({
   style,
   over,
   back,
-  clear = false,
+  lit = false,
   children,
 }: {
   radius: number;
@@ -130,14 +114,14 @@ export function Surface({
   over?: ReactNode;
   /** Moves the glass itself, for a panel that grows. */
   back?: ComponentProps<typeof Animated.View>['style'];
-  /** Lets more of what is behind through. Only for icons, not for words to read. */
-  clear?: boolean;
+  /** A faint light on its upper edge. */
+  lit?: boolean;
   children: ReactNode;
 }) {
   return (
     <View>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, back]}>
-        <Material radius={radius} clear={clear} />
+        <Material radius={radius} lit={lit} />
         {over}
       </Animated.View>
       <View style={[styles.inner, style]}>{children}</View>
@@ -149,8 +133,7 @@ const styles = StyleSheet.create({
   inner: { margin: 1 },
   solid: { backgroundColor: '#242424', borderWidth: 1, borderColor: '#565656' },
   solidLens: { backgroundColor: '#454545' },
-  lens: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.2)' },
-  brightRim: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.24)' },
+  lens: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.14)' },
   rim: {
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',
