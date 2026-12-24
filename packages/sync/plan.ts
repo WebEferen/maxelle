@@ -43,6 +43,8 @@ export const includedMinutes: Record<Plan, number> = { basic: 0, premium: 100, u
 export const minutesTopUp = { usd: 10, minutes: 200, lookupKey: 'maxelle_minutes_10' } as const;
 /** Nothing uses minutes yet, so nobody is shown them. */
 export const callsOpen: boolean = false;
+/** A bot that joins meetings. While closed nothing about it is offered anywhere. */
+export const meetingBotsOpen: boolean = false;
 
 /** The only pages a payment may open. */
 export const paymentHosts = ['checkout.stripe.com', 'billing.stripe.com'] as const;
@@ -60,6 +62,8 @@ export interface Billing {
   /** Models on our account can be used now. */
   models?: boolean;
   minutes?: Minutes;
+  /** A bot can be sent into a meeting. */
+  meetingBot?: boolean;
 }
 export interface Minutes {
   used: number;
@@ -68,10 +72,8 @@ export interface Minutes {
 
 export function billingOf(value: unknown): Billing | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { open, subscribed, renewsAt, endsAt, credits, spent, models, minutes } = value as Record<
-    string,
-    unknown
-  >;
+  const { open, subscribed, renewsAt, endsAt, credits, spent, models, minutes, meetingBot } =
+    value as Record<string, unknown>;
   const { used, included } = (minutes ?? {}) as Record<string, unknown>;
   return {
     open: open === true,
@@ -81,6 +83,7 @@ export function billingOf(value: unknown): Billing | undefined {
     credits: typeof credits === 'number' && credits > 0 ? credits : 0,
     ...(typeof spent === 'number' && spent > 0 ? { spent } : {}),
     ...(models === true ? { models: true } : {}),
+    ...(meetingBot === true ? { meetingBot: true } : {}),
     ...(typeof used === 'number' && typeof included === 'number' && included > 0
       ? { minutes: { used, included } }
       : {}),

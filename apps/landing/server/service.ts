@@ -2,11 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { vercelBoxes } from './boxes.ts';
 import type { ComputerParts } from './computer.ts';
 import type { DocumentParts } from './documents.ts';
+import type { MeetingParts } from './meeting.ts';
+import { recall } from './recall.ts';
 import { supabaseStore } from './storage.ts';
 import { withDatabase } from './http.ts';
 import { limitsFrom, type ModelParts } from './models.ts';
 import { planFor } from './plan.ts';
 import { voiceLimits, type VoiceParts } from './voice.ts';
+import { cloud } from '../../../packages/sync/cloud.ts';
 import { ServiceError } from '../../../packages/sync/service.ts';
 
 /** The cloud computer as this deployment has it, or nothing when it is not set up. */
@@ -56,6 +59,17 @@ export function voiceParts(): VoiceParts {
     database: withDatabase,
     plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
     limits: voiceLimits(),
+  };
+}
+
+export function meetingParts(): MeetingParts {
+  const key = process.env.RECALL_API_KEY;
+  return {
+    recall: key ? recall(key) : undefined,
+    secret: process.env.RECALL_WEBHOOK_SECRET ?? '',
+    hook: cloud.origin + '/api/meeting-hook',
+    database: withDatabase,
+    plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
   };
 }
 

@@ -4,6 +4,7 @@ import {
   boughtCreditsMonths,
   callsOpen,
   dollar,
+  meetingBotsOpen,
   minutesTopUp,
   monthlyCreditsCarryOver,
   offers,
@@ -188,7 +189,8 @@ export async function billingStep(
       invoice_creation: { enabled: true },
     };
   else if (step === 'minutes') {
-    if (!callsOpen) throw new ServiceError(403, 'Maxelle voice is not open yet.');
+    if (!callsOpen && !meetingBotsOpen)
+      throw new ServiceError(403, 'Maxelle voice is not open yet.');
     params = {
       ...common,
       mode: 'payment',

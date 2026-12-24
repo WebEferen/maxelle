@@ -1,4 +1,10 @@
-import { callsOpen, type Billing, type Plan } from '../../../packages/sync/plan.ts';
+import {
+  callsOpen,
+  includedMinutes,
+  meetingBotsOpen,
+  type Billing,
+  type Plan,
+} from '../../../packages/sync/plan.ts';
 import type { Sql } from '../../../packages/sync/service.ts';
 import { minutesState } from './ledger.ts';
 
@@ -8,12 +14,19 @@ export async function withMetering(
   user: string,
   plan: Plan | undefined,
   billing: Billing,
-  { modelsKey = !!process.env.GEMINI_API_KEY, calls = callsOpen, now = Date.now() } = {},
+  {
+    modelsKey = !!process.env.GEMINI_API_KEY,
+    calls = callsOpen,
+    meetings = meetingBotsOpen,
+    now = Date.now(),
+  } = {},
 ): Promise<Billing> {
-  const minutes = calls && plan ? await minutesState(sql, user, plan, now) : undefined;
+  const minutes =
+    (calls || meetings) && plan ? await minutesState(sql, user, plan, now) : undefined;
   return {
     ...billing,
     ...(plan === 'ultimate' && modelsKey ? { models: true } : {}),
     ...(minutes ? { minutes } : {}),
+    ...(meetings && plan && includedMinutes[plan] ? { meetingBot: true } : {}),
   };
 }

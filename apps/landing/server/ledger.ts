@@ -101,9 +101,10 @@ export const reserve = (sql: Sql, wanted: Wanted): Promise<Reservation> =>
       [user, iso(now)],
     );
     const open = await sql.query(
-      `select coalesce(sum(held), 0) as held, count(*) as count from maxelle.usage
+      `select coalesce(sum(held), 0) as held,
+         count(*) filter (where model is not distinct from $3) as count from maxelle.usage
        where user_id = $1 and unit = $2 and ended_at is null`,
-      [user, unit],
+      [user, unit, wanted.model ?? null],
     );
     let room = (await balance(sql, unit, user, now)) - Number(open.rows[0]!.held);
     let short: Refusal = 'balance';
@@ -216,11 +217,13 @@ async function monthlyMinutes(sql: Sql, user: string, plan: Plan, now: number): 
 
 /**
  * A call that was never ended is charged all it held: its token could have been used that long.
+ * Meetings, which have a `model`, are settled from the record of their provider instead.
  */
 async function settleLapsed(sql: Sql, user: string, now: number): Promise<void> {
   const { rows } = await sql.query(
     `select id, held, cost from maxelle.usage
-     where user_id = $1 and unit = 'minutes' and ended_at is null and expires_at <= $2`,
+     where user_id = $1 and unit = 'minutes' and model is null and ended_at is null
+       and expires_at <= $2`,
     [user, iso(now)],
   );
   for (const row of rows)
@@ -241,8 +244,17 @@ export async function reserveMinutes(
     minutes,
     now,
     ms = 4 * 3_600_000,
+    model,
     limits,
-  }: { user: string; plan: Plan; minutes: number; now: number; ms?: number; limits?: Limits },
+  }: {
+    user: string;
+    plan: Plan;
+    minutes: number;
+    now: number;
+    ms?: number;
+    model?: string;
+    limits?: Limits;
+  },
 ): Promise<Reservation> {
   if (!includedMinutes[plan]) return { refused: 'balance' };
   await monthlyMinutes(sql, user, plan, now);
@@ -254,6 +266,7 @@ export async function reserveMinutes(
     least: 1,
     ms,
     now,
+    ...(model ? { model } : {}),
     ...(limits ? { limits } : {}),
   });
 }
@@ -279,7 +292,7 @@ export async function openCall(
   await settleLapsed(sql, user, now);
   const { rows } = await sql.query(
     `select started_at, expires_at, held, cost from maxelle.usage
-     where id = $1 and user_id = $2 and unit = 'minutes' and ended_at is null`,
+     where id = $1 and user_id = $2 and unit = 'minutes' and model is null and ended_at is null`,
     [id, user],
   );
   const row = rows[0];
