@@ -31,7 +31,8 @@ export function voiceSection(
   calls = callsOpen,
 ): string {
   const minutes = signedIn ? billing?.minutes : undefined;
-  if (!calls && !minutes) return '';
+  // Minutes are also counted for meetings, which is no reason to offer a voice.
+  if (!calls) return '';
   const left = minutes ? Math.max(0, minutes.included - minutes.used) : 0;
   const about = minutes
     ? `${left} of ${minutes.included} minutes of Maxelle voice left. Your plan’s minutes renew on ${renews(now)}.`

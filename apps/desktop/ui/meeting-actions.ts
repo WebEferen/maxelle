@@ -1,7 +1,9 @@
 import * as core from '@maxelle/core';
 import type { Workspace } from '@maxelle/core';
 import { escapeText as e, action as btn } from '@maxelle/design-system';
+import type { BotMeetings } from './bot-meetings.js';
 import type { Meetings } from './meetings.js';
+import { botLink } from '../../../packages/sync/meeting.js';
 import { hintQuestions, startDialog, transcriptDialog } from './views/meeting.js';
 
 interface ActionContext {
@@ -20,6 +22,8 @@ interface ActionContext {
   endCalls(): void;
   ask(roomId: string, text: string): Promise<void>;
   openNotes(meeting: core.Meeting, text: string): Promise<void>;
+  /** Only when a bot can be sent. */
+  bots?: BotMeetings | undefined;
 }
 
 const explained = 'maxelle.meetings.explained';
@@ -45,7 +49,7 @@ export function offeredEvent(
     : undefined;
 }
 
-function localDay(now: Date): string {
+export function localDay(now: Date): string {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((part) => String(part).padStart(2, '0'))
     .join('-');
@@ -77,6 +81,7 @@ export async function meetingAction(
         offer,
         first: firstTime(),
         language: context.language(),
+        bot: !!context.bots && !!event && !!botLink(eventLink(event)),
       }),
     );
   };
@@ -99,6 +104,36 @@ export async function meetingAction(
         id,
       );
     }
+    case 'meeting-bot': {
+      // The button of a card in the chat.
+      const room = roomOf(context.current(), id);
+      const offer = room?.messages.find((entry) => entry.id === id)?.meeting;
+      if (!room || !offer?.link || !context.bots) return;
+      const event = offeredEvent(context.current(), offer.time, localDay(new Date()));
+      const roomId = await context.bots.send({
+        title: offer.title || event?.title || 'Meeting',
+        link: offer.link,
+        ...(event ? { eventId: event.id } : {}),
+      });
+      await context.commit((s) =>
+        core.setMeetingOffer(s, room.id, id, { ...offer, state: 'started' }),
+      );
+      return context.openRoom(roomId);
+    }
+    case 'meeting-bot-event': {
+      const event = context.current().events.find((entry) => entry.id === id);
+      const link = event && botLink(eventLink(event));
+      if (!event || !link || !context.bots) return;
+      const roomId = await context.bots.send({
+        title: event.title.replace(/https:\/\/\S+/g, '').trim(),
+        link,
+        eventId: event.id,
+      });
+      context.close();
+      return context.openRoom(roomId);
+    }
+    case 'meeting-bot-leave':
+      return context.bots?.leave(id);
     case 'meeting-dismiss': {
       const room = roomOf(context.current(), id);
       const offer = room?.messages.find((entry) => entry.id === id)?.meeting;
@@ -154,10 +189,7 @@ export async function meetingAction(
       await context.copy(
         core
           .withoutEcho(lines)
-          .map(
-            (line) =>
-              `${core.stamp(line.at)} ${line.side === 'you' ? 'You' : 'Others'}: ${line.text}`,
-          )
+          .map((line) => `${core.stamp(line.at)} ${core.speakerOf(line)}: ${line.text}`)
           .join('\n'),
       );
       return context.notice('Transcript copied.');

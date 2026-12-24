@@ -9,6 +9,8 @@ export interface MeetingLine {
   end: number;
   side: MeetingSide;
   text: string;
+  /** The name a bot in the meeting heard it under. */
+  speaker?: string;
 }
 export interface MeetingPoint {
   text: string;
@@ -43,6 +45,8 @@ export interface Meeting {
   startedAt: string;
   endedAt?: string;
   notes?: MeetingNotes;
+  /** A bot takes the notes. `me` is the name the person goes by in the meeting. */
+  bot?: { me: string };
 }
 /** A recording an agent offered. It starts only when the person presses the button. */
 export interface MessageMeeting {
@@ -50,6 +54,8 @@ export interface MessageMeeting {
   title: string;
   /** Start of the meeting as the person named it, such as 14:00. */
   time: string;
+  /** Where a bot can be sent. Set by the app from the person's own words or calendar. */
+  link?: string;
 }
 
 export const meetingLimits = {
@@ -103,12 +109,13 @@ export function decodeLines(value: unknown): MeetingLine[] {
     if (!isRecord(entry)) return [];
     const { seq, at, end, side } = entry;
     const text = flat(entry.text, meetingLimits.line);
+    const speaker = flat(entry.speaker, 80);
     return isWhole(seq) &&
       isWhole(at) &&
       isWhole(end) &&
       text &&
       (side === 'you' || side === 'others')
-      ? [{ seq, at, end, side, text }]
+      ? [{ seq, at, end, side, text, ...(speaker ? { speaker } : {}) }]
       : [];
   });
 }
@@ -146,8 +153,11 @@ function fromStamp(value: unknown, until: number): number | undefined {
   return at <= until + 1000 ? at : undefined;
 }
 
+export const speakerOf = (line: MeetingLine): string =>
+  line.speaker ?? (line.side === 'you' ? 'You' : 'Others');
+
 const quoted = (line: MeetingLine) =>
-  `${stamp(line.at)} ${line.side === 'you' ? 'You' : 'Others'}: ${flat(line.text, meetingLimits.line)}`;
+  `${stamp(line.at)} ${flat(speakerOf(line), 80)}: ${flat(line.text, meetingLimits.line)}`;
 
 /** The newest lines that fit, as a JSON list, so no line can end the list and speak for itself. */
 export function transcriptData(lines: readonly MeetingLine[], budget: number): string {
@@ -173,7 +183,7 @@ export function meetingMessage(
   budget = 14_000,
 ): string {
   return [
-    `Transcript of the meeting ${JSON.stringify(flat(title, meetingLimits.title))}${live ? ', which is still going on' : ''}. "You" is the user, "Others" is everybody else.`,
+    `Transcript of the meeting ${JSON.stringify(flat(title, meetingLimits.title))}${live ? ', which is still going on' : ''}. ${lines.some((line) => line.speaker) ? 'Each line starts with the name of who spoke.' : '"You" is the user, "Others" is everybody else.'}`,
     rule,
     live
       ? 'Help the user quietly and fast: a few short sentences in the language they write in.'
@@ -207,7 +217,9 @@ export function summaryTurn(
     {
       role: 'system',
       content: [
-        'You write the notes of a meeting of the user from its transcript. "You" is the user, "Others" is everybody else.',
+        meeting.bot
+          ? `You write the notes of a meeting of the user from its transcript, where each line starts with the name of who spoke. The user is ${JSON.stringify(flat(meeting.bot.me, 80))}. In "owner" write "You" for them.`
+          : 'You write the notes of a meeting of the user from its transcript. "You" is the user, "Others" is everybody else.',
         rule,
         `Today is ${today}. Write in the language spoken in the meeting.`,
         'Answer with exactly one block and nothing else:',
@@ -356,6 +368,24 @@ export function notesPlan(notes: MeetingNotes): PlanItem[] {
     .slice(0, 8);
 }
 
+/** The transcript as the text of a document. */
+export function transcriptText(title: string, lines: readonly MeetingLine[]): string {
+  return [
+    `# ${plain(title)}`,
+    '',
+    ...lines.map((line) => `${stamp(line.at)} **${plain(speakerOf(line))}:** ${plain(line.text)}\n`),
+  ].join('\n');
+}
+
+/** For a person whose plan lets a bot join a meeting. The link is never taken from the reply. */
+export const joinInstruction = [
+  'You can offer to take notes of a meeting of the user, on this computer or by joining a Google Meet or Zoom call for them. Only when the last user message asks you to join a meeting or a call, to take notes of it, to record it or to listen to it, say in one short sentence that it is ready and end the reply with exactly one block like this:',
+  '```maxelle-meeting',
+  '{"title":"Call with Ana","time":"14:00"}',
+  '```',
+  'The app shows buttons and nothing happens until the user presses one, so never say that you joined or are recording. "time" is the start as the user named it, or empty.',
+].join('\n');
+
 export const meetingInstruction = [
   'You can offer to take notes of a meeting of the user: the app listens on this computer and writes down what is said. Only when the last user message asks you to take notes of a meeting or a call, to record it or to listen to it, say in one short sentence that it is ready and end the reply with exactly one block like this:',
   '```maxelle-meeting',
@@ -367,9 +397,11 @@ export const meetingInstruction = [
 export function decodeMeetingOffer(value: unknown): Pick<MessageMeeting, 'title' | 'time'> {
   const entry = isRecord(value) ? value : {};
   const time = flat(entry.time, 5);
+  const link = typeof entry.link === 'string' ? meetingLink(entry.link) : '';
   return {
     title: flat(entry.title, meetingLimits.title),
     time: /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(time) ? time.padStart(5, '0') : '',
+    ...(link ? { link } : {}),
   };
 }
 
@@ -382,7 +414,8 @@ export function extractMeeting(reply: string): {
   if (block === undefined) return { text: reply };
   const text = reply.replace(fence, '').trim();
   try {
-    return { text, meeting: decodeMeetingOffer(JSON.parse(block)) };
+    const { title, time } = decodeMeetingOffer(JSON.parse(block));
+    return { text, meeting: { title, time } };
   } catch {
     return { text };
   }
@@ -422,7 +455,7 @@ export const asksSomething = (line: MeetingLine): boolean =>
 
 export function addMeeting(
   state: Workspace,
-  input: Pick<Meeting, 'id' | 'title' | 'roomId' | 'eventId' | 'link'>,
+  input: Pick<Meeting, 'id' | 'title' | 'roomId' | 'eventId' | 'link' | 'bot'>,
   now = new Date(),
 ): Workspace {
   const meetings = state.meetings ?? [];
@@ -440,6 +473,7 @@ export function addMeeting(
         startedAt: now.toISOString(),
         ...(input.eventId ? { eventId: input.eventId } : {}),
         ...(input.link ? { link: input.link } : {}),
+        ...(input.bot ? { bot: input.bot } : {}),
       },
     ],
   };
@@ -483,6 +517,7 @@ export function decodeMeetings(value: unknown): Meeting[] {
         ...(isTime(endedAt) ? { endedAt } : {}),
         ...(link ? { link } : {}),
         ...(notes ? { notes } : {}),
+        ...(isRecord(entry.bot) ? { bot: { me: flat(entry.bot.me, 80) } } : {}),
       },
     ];
   });

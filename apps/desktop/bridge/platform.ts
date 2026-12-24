@@ -324,6 +324,42 @@ export const cloudEmail = async (email: string): Promise<CloudAccount> =>
 export const cloudOtp = async (code: string): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/otp', { code }));
 /** Opens a page of Stripe in the system browser. */
+export interface BotReport {
+  id: string;
+  state: 'joining' | 'waiting' | 'notes' | 'ended';
+  startedAt: string;
+  minutes: number;
+  most: number;
+  why?: string;
+  title?: string;
+  /** Missing when another computer takes the notes. */
+  lines?: MeetingLine[];
+}
+function botReport(value: unknown): BotReport {
+  if (!record(value) || typeof value.id !== 'string' || typeof value.startedAt !== 'string')
+    return unexpected('meeting of the bot');
+  const state = (['joining', 'waiting', 'notes', 'ended'] as const).find((s) => s === value.state);
+  const { minutes, most, why, title, lines } = value;
+  if (!state || !integer(minutes, 0) || !integer(most, 0)) return unexpected('meeting of the bot');
+  return {
+    id: value.id,
+    state,
+    startedAt: value.startedAt,
+    minutes,
+    most,
+    ...(typeof why === 'string' ? { why } : {}),
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(Array.isArray(lines) ? { lines: decodeLines(lines) } : {}),
+  };
+}
+export async function cloudMeeting(request: Record<string, unknown>): Promise<BotReport[]> {
+  const value = await integrationRequest('POST', '/v1/account/meeting', request);
+  if (!record(value) || !Array.isArray(value.meetings)) return unexpected('meeting of the bot');
+  return value.meetings.map(botReport);
+}
+export const meetingKeep = (id: string, lines: MeetingLine[]): Promise<void> =>
+  callVoid('meeting_keep', { id, lines });
+
 export const cloudBilling = async (step: BillingStep, plan?: PaidPlan): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('POST', '/v1/account/' + step, plan ? { plan } : {}));
 export const cloudEnterCode = async (code: string): Promise<CloudAccount> =>

@@ -8,6 +8,7 @@ import {
   fileInstruction,
   learningOn,
   meetingInstruction,
+  joinInstruction,
   meetingMessage,
   type KnowledgeContext,
   memoryInstruction,
@@ -147,6 +148,7 @@ export function conversationContext(
     services,
     meeting,
     offers = false,
+    joins = false,
     knowledge,
     chats,
   }: {
@@ -166,6 +168,8 @@ export function conversationContext(
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
     offers?: boolean;
+    /** A bot can also join it for them. */
+    joins?: boolean;
     /** Documents shared with this agent. */
     knowledge?: KnowledgeContext | undefined;
     /** Other chats the person named: their text, and where a reply may offer to write. */
@@ -189,7 +193,7 @@ export function conversationContext(
       ? []
       : [automationInstructionFor(services), connectInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
-      ? [meetingInstruction]
+      ? [joins ? joinInstruction : meetingInstruction]
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(chats?.targets.length && !task && !meeting ? [postInstruction(chats.targets)] : []),

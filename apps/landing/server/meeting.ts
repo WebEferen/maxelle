@@ -179,7 +179,10 @@ async function tend(
     row.why ??
     (row.leftAt !== undefined && now - row.leftAt >= meetingBot.gone * 1000
       ? 'person'
-      : recordingAt !== undefined && !row.seen && now - recordingAt >= meetingBot.unseen * 60_000
+      : row.person &&
+          recordingAt !== undefined &&
+          !row.seen &&
+          now - recordingAt >= meetingBot.unseen * 60_000
         ? 'alone'
         : recordingAt !== undefined && now - recordingAt >= row.most * 60_000
           ? 'minutes'

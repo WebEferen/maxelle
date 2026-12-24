@@ -4,7 +4,13 @@ import { kindById, kindOf, titleOfFile } from './kinds.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
 import { MeetingPane } from './meeting-pane.js';
-import { meetingAction, meetingSubmit } from './meeting-actions.js';
+import {
+  eventLink,
+  localDay,
+  meetingAction,
+  meetingSubmit,
+  offeredEvent,
+} from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
@@ -85,7 +91,11 @@ import {
   meetingStart,
   meetingState,
   meetingStop,
+  cloudMeeting,
+  meetingKeep,
 } from '@maxelle/desktop-platform';
+import { BotMeetings } from './bot-meetings.js';
+import { botLink } from '../../../packages/sync/meeting.js';
 import {
   filterIntegrations,
   integrationAction,
@@ -212,6 +222,7 @@ import { createCalls } from './views/voice-call.js';
 import { voiceSection, type VoiceChoice } from './views/voice-settings.js';
 import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
+import { callsOpen } from '../../../packages/sync/plan.js';
 import { icon, installControls } from '@maxelle/design-system';
 import { Anonymiser } from './anonymise.js';
 
@@ -398,6 +409,28 @@ const meetings = native
         void inform({ reminderId: 'meeting:silence', title, body }).catch(fail);
       },
       failed: fail,
+      bot: (id) => bots?.view(id),
+      dropBot: async (id) => bots?.drop(id),
+    })
+  : undefined;
+const botsAvailable = () => cloud.view.state === 'on' && cloud.view.billing?.meetingBot === true;
+const bots: BotMeetings | undefined = meetings
+  ? new BotMeetings({
+      call: cloudMeeting,
+      keep: meetingKeep,
+      lines: (id) => meetings.lines(id),
+      current: () => store.current,
+      commit,
+      language: () => meetingLanguage(),
+      available: botsAvailable,
+      summarize: (id) => meetings.summarize(id),
+      async keepDocument(meeting, text) {
+        await keepMeetingDocument(meeting, meeting.title + ' transcript', text);
+      },
+      changed() {
+        meetingPane?.rendered();
+      },
+      failed: fail,
     })
   : undefined;
 const meetingPane = meetings
@@ -416,6 +449,25 @@ async function askInMeeting(roomId: string, text: string) {
   await commit((s) => core.addMessage(s, roomId, { role: 'user', text }));
   render(true);
   await requestReplies(roomId, [(ui.roomId === roomId && ui.speaker) || room.agentIds[0]]);
+}
+async function keepMeetingDocument(meeting: core.Meeting, title: string, text: string) {
+  const { wordFrom } = await import('./writer.js');
+  const data = await wordFrom(text, navigator.language);
+  const id = core.newId();
+  const file = await shelf.keep(fileNameOf(title), data, text);
+  // A conversation has one document, so a second one gets its own.
+  const roomId = core.documentOfRoom(store.current, meeting.roomId) ? '' : meeting.roomId;
+  await commit((s) => core.addDocument(s, { id, title, roomId, file }));
+  return id;
+}
+/** Where a bot could be sent for what the person asked: their own link, or their calendar's. */
+function offeredLink(roomId: string, time: string): { link?: string } {
+  if (!botsAvailable()) return {};
+  const room = store.current.rooms.find((entry) => entry.id === roomId);
+  const asked = room?.messages.findLast((message) => message.role === 'user')?.text ?? '';
+  const event = offeredEvent(store.current, time, localDay(new Date()));
+  const link = botLink(core.meetingLink(asked) || (event ? eventLink(event) : ''));
+  return link ? { link } : {};
 }
 function meetingContext() {
   return {
@@ -436,16 +488,9 @@ function meetingContext() {
     },
     ask: askInMeeting,
     async openNotes(meeting: core.Meeting, text: string) {
-      const { wordFrom } = await import('./writer.js');
-      const data = await wordFrom(text, navigator.language);
-      const id = core.newId();
-      const title = meeting.title + ' notes';
-      const file = await shelf.keep(fileNameOf(title), data, text);
-      // A conversation has one document, so a second one gets its own.
-      const roomId = core.documentOfRoom(store.current, meeting.roomId) ? '' : meeting.roomId;
-      await commit((s) => core.addDocument(s, { id, title, roomId, file }));
-      await openDocument(id);
+      await openDocument(await keepMeetingDocument(meeting, meeting.title + ' notes', text));
     },
+    bots: botsAvailable() ? bots : undefined,
   };
 }
 /** A paid, signed-in account has a cloud computer. */
@@ -1347,6 +1392,7 @@ const calls = createCalls({
   cloud: {
     on: () =>
       native &&
+      callsOpen &&
       callVoice() === 'maxelle' &&
       cloud.view.state === 'on' &&
       !!cloud.view.billing?.minutes &&
@@ -2376,6 +2422,7 @@ async function requestReply(
       messages: conversationContext(store.current, prompt ? only(room, prompt) : room, agent, {
         ...(heard ? { meeting: heard } : {}),
         offers: from === 'here' && !arrived,
+        joins: botsAvailable(),
         chats: { data: reading?.data, targets },
         excerpts,
         unattended,
@@ -2518,7 +2565,11 @@ async function requestReply(
         !!meeting ||
         carried;
       if (noted.meeting && from === 'here' && !meeting)
-        next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
+        next = core.setMeetingOffer(next, roomId, id, {
+          state: 'offered',
+          ...noted.meeting,
+          ...offeredLink(roomId, noted.meeting.time),
+        });
       if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits && core.offerReady(next, repeated.offer))
@@ -4474,6 +4525,7 @@ async function init() {
       .resumeAfterLoad()
       .then(() => meetings.forgetOrphans())
       .catch(fail);
+  bots?.watch(3000);
   if (native) await purgeDocuments().catch(fail);
   checkIssueRule();
   await checkReminders();
