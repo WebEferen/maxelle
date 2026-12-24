@@ -275,7 +275,13 @@ export function createServices(platform: Platform) {
       .then(async () => {
         if (store.view.status !== 'ready') return;
         const { workspace } = store.view;
-        const wanted = workspace.settings.notifications && (await account.status()).state === 'on';
+        const kinds = [
+          ...(state.notifyAnswers ? (['answer'] as const) : []),
+          ...(state.notifyWaiting ? (['waiting'] as const) : []),
+        ];
+        const wanted =
+          (workspace.settings.notifications || kinds.length > 0) &&
+          (await account.status()).state === 'on';
         if (!wanted) {
           if ((await platform.storage.read('pushing')) === null) return;
           await platform.notifier.stopPushes();
@@ -290,6 +296,7 @@ export function createServices(platform: Platform) {
         await account.register(
           pushTo,
           alarms(workspace, new Date(), state.hideTitles).map(({ id }) => id),
+          { reminders: workspace.settings.notifications, kinds },
         );
       })
       .catch(() => {});
@@ -453,6 +460,7 @@ export function createServices(platform: Platform) {
         throw new Error('Allow notifications for Maxelle in the settings of your phone.');
       await savePrefs(patch);
       publish(patch);
+      await register();
     },
     /** The conversation on the screen, or nothing. */
     view(roomId: string): void {

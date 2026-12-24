@@ -29,6 +29,7 @@ const HEAR: &str = "/v1/voice/hear";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
+const NOTIFY: &str = "/v1/account/notify";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -406,7 +407,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "checkout"
-            | "credits" | "portal"],
+            | "credits" | "portal" | "notify"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -522,6 +523,16 @@ fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
             }
         };
     if valid {
+        Ok(())
+    } else {
+        Err("The request contains unsupported fields.".into())
+    }
+}
+
+/// Which event a phone is told about, and nothing of what it says.
+fn validate_notify_request(body: &Value) -> Result<(), String> {
+    let fields = ["id", "kind", "roomId"];
+    if only(body, &fields) && fields.iter().all(|name| body[name].is_string()) {
         Ok(())
     } else {
         Err("The request contains unsupported fields.".into())
@@ -741,6 +752,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(CODE) {
         return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
+    }
+    if path == NOTIFY {
+        validate_notify_request(body.as_ref().ok_or("Expected a request.")?)?;
     }
     if path.starts_with(APPROVALS) {
         validate_approval_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
@@ -1171,6 +1185,19 @@ mod tests {
         ] {
             assert!(!is_model_route(path));
         }
+    }
+
+    #[test]
+    fn a_notification_names_an_event_and_nothing_else() {
+        assert!(route("POST", NOTIFY).is_some());
+        let ok = |body: Value| validate_notify_request(&body).is_ok();
+        assert!(ok(
+            serde_json::json!({"id":"a","kind":"waiting","roomId":"r"})
+        ));
+        assert!(!ok(
+            serde_json::json!({"id":"a","kind":"waiting","roomId":"r","text":"t"})
+        ));
+        assert!(!ok(serde_json::json!({"id":"a","kind":"waiting"})));
     }
 
     #[test]

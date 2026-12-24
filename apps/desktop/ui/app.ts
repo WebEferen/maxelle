@@ -10,6 +10,7 @@ import { accessView, documentsView, readersLabel, versionsView } from './views/d
 import { questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
 import { Questions } from './questions.js';
+import { Pushes } from './pushes.js';
 import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
 import { decodeCatalog } from './integration-responses.js';
 import { Social } from './social.js';
@@ -291,6 +292,7 @@ const questions = new Questions({
     cloud.soon();
   },
 });
+const pushes = new Pushes((push) => integrationRequest('POST', '/v1/account/notify', { ...push }));
 const asking = new Map<string, string>();
 /** What a running task asks goes to the phones too, and leaves with the question. */
 function controlAsked(roomId: string, ask?: { id: string; kind: string; text: string }) {
@@ -699,6 +701,8 @@ async function tendPhones() {
   await questions.tidy();
   if (!approvals.loaded && core.waitingCards(store.current).length) await approvals.load();
   await approvals.tend();
+  // After the sync, so the phone finds what it was rung for.
+  await pushes.waiting(store.current);
 }
 const approved = (value: unknown) =>
   value as { phones: ApprovedPhone[]; text: string; known: boolean; fresh: boolean };
@@ -2960,6 +2964,8 @@ async function answerAsks() {
     answering.delete(messageId);
     answeredAt = Date.now();
     await cloud.run(false);
+    const reply = store.current.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+    if (reply?.role === 'assistant') void pushes.tell({ id: reply.id, roomId, kind: 'answer' });
   }
 }
 let mindSharedAt = 0;

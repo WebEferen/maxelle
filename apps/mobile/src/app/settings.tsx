@@ -79,14 +79,14 @@ export default function Settings() {
             <Line />
             <SwitchRow
               title="Answers"
-              hint="When Maxelle gets one while it runs. A closed app hears nothing yet."
+              hint="When an agent has answered you"
               value={notifyAnswers}
               onChange={(on) => void run(() => services.setNotify({ notifyAnswers: on }))}
             />
             <Line />
             <SwitchRow
               title="Something waits for you"
-              hint="A card that needs your yes, while Maxelle runs"
+              hint="A card or a question that needs your yes"
               value={notifyWaiting}
               onChange={(on) => void run(() => services.setNotify({ notifyWaiting: on }))}
             />

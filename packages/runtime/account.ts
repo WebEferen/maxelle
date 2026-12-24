@@ -547,6 +547,24 @@ export function createAccount({
         running = false;
       }
     },
+    /** Tells the phones that asked for this kind of news. What it is about is sealed. */
+    async notify(body) {
+      const code = read<string>('code');
+      const { id, kind, roomId } = body;
+      const valid = (value: unknown): value is string =>
+        typeof value === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(value);
+      if (!code || !valid(id) || !valid(roomId) || (kind !== 'answer' && kind !== 'waiting'))
+        throw new ApiError(400, 'This request is not valid.');
+      const keys = await openKeys(code);
+      const name = await keys.name('notice:' + id);
+      await call('POST', '/api/notify', {
+        proof: keys.proof,
+        id: name,
+        topic: await keys.name('notice:' + kind),
+        sealed: await keys.seal(name, { kind, recordId: roomId }),
+      });
+      return { ok: true };
+    },
     /**
      * The workspace is saved, so this is what both sides agree on. Remembering it earlier would
      * make records that never reached the workspace look deleted.

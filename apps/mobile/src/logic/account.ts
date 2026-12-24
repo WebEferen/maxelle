@@ -533,10 +533,14 @@ export function createAccount(options: AccountOptions) {
      * Tells the service where to push. `held` are the reminders this phone shows by itself, so
      * the service leaves those out. Nothing is sent while neither has changed.
      */
-    async register(token: string, held: string[]): Promise<void> {
+    async register(
+      token: string,
+      held: string[],
+      { reminders: remind = true, kinds = [] as ('answer' | 'waiting')[] } = {},
+    ): Promise<void> {
       const code = await read<string>('code');
       if (!code) return;
-      const mark = hash(JSON.stringify([token, held]));
+      const mark = hash(JSON.stringify([token, held, remind, kinds]));
       if ((await storage.read(pushKey)) === mark) return;
       const keys = await openKeys(code);
       let id = await storage.read(deviceKey);
@@ -545,8 +549,26 @@ export function createAccount(options: AccountOptions) {
         await storage.write({ [deviceKey]: id });
       }
       const have = await Promise.all(held.map((alert) => keys.name('alert:' + alert)));
-      await call('POST', '/api/devices', { proof: keys.proof, id, token, have });
+      const want = await Promise.all(kinds.map((kind) => keys.name('notice:' + kind)));
+      await call('POST', '/api/devices', {
+        proof: keys.proof,
+        id,
+        token,
+        have,
+        want,
+        ...(remind ? {} : { reminders: false }),
+      });
       await storage.write({ [pushKey]: mark });
+    },
+    /** What a push was about, which only this phone can read. */
+    async readPush(id: string, sealed: string): Promise<{ kind: string; recordId: string }> {
+      const code = await read<string>('code');
+      if (!code) throw new AccountError(409, 'Syncing is off.');
+      const { kind, recordId } = (await (await openKeys(code)).open(id, sealed)) as Record<
+        string,
+        unknown
+      >;
+      return { kind: String(kind), recordId: String(recordId) };
     },
     /** The next registration is sent again, also an unchanged one. */
     unregister: () => storage.write({ [pushKey]: null }),

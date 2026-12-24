@@ -1,15 +1,19 @@
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
-import { Platform as System } from 'react-native';
+import { AppState, Platform as System } from 'react-native';
 import type { Notifier } from './services';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async ({ request }) => {
+    // While the app is on screen it tells of its own news, so a push about it would ring twice.
+    const show = !(request.content.data?.notice && AppState.currentState === 'active');
+    return {
+      shouldShowBanner: show,
+      shouldShowList: show,
+      shouldPlaySound: show,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 /** Android fixes a channel's lock screen setting when it is made, so each choice has its own. */
