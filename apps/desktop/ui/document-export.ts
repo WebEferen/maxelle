@@ -21,8 +21,8 @@ export function exportChoices(kind: KindId, name: string): ExportChoice[] {
       { id: 'svg-small', label: 'SVG without fonts' },
     ];
   if (kind === 'text') return [file(/\.txt$/i.test(name) ? 'Text file' : 'Markdown file'), pdf];
-  if (kind === 'web') return [file('HTML file')];
-  return [file(kind === 'sheet' ? 'Excel file' : 'Word file')];
+  if (kind === 'web') return [file('HTML file'), pdf];
+  return [file(kind === 'sheet' ? 'Excel file' : 'Word file'), pdf];
 }
 
 export async function exportDocument(
@@ -49,9 +49,24 @@ export async function exportDocument(
     });
     return { name: `${stem}.zip`, data };
   }
-  if (format === 'pdf') {
-    const { makePdf } = await import('./documents.js');
-    return { name: `${stem}.pdf`, data: await makePdf(writer.text(), stem) };
-  }
+  if (format === 'pdf') return { name: `${stem}.pdf`, data: await asPdf(writer, stem, ending) };
   return { name: `${stem}.${ending}`, data: await writer.save() };
+}
+
+async function asPdf(writer: AnyWriter, title: string, ending: string): Promise<Uint8Array> {
+  if (writer.kind === 'document') {
+    const { wordPdf } = await import('./page-pdf.js');
+    return wordPdf(await writer.save(), title, navigator.language);
+  }
+  if (writer.kind === 'sheet') {
+    const { sheetPdf } = await import('./sheet-pdf.js');
+    if (writer.book.hasFormulas) await writer.calculate();
+    return sheetPdf(writer.book, title);
+  }
+  if (ending === 'html') {
+    const { webPdf } = await import('./page-pdf.js');
+    return webPdf(writer.text(), title);
+  }
+  const { makePdf } = await import('./documents.js');
+  return makePdf(writer.text(), title);
 }

@@ -127,13 +127,13 @@ const signs: Readonly<Record<string, string>> = {
   '✘': 'x',
   '❌': 'x',
 };
+export const symbols = (text: string) =>
+  text.replace(
+    /(?![©®™°№])[\p{So}\p{Extended_Pictographic}\u2190-\u21ff][\ufe0f\u200d]*/gu,
+    (sign) => signs[sign.replace(/[\ufe0f\u200d]/g, '')] ?? '',
+  );
 const printable = (text: string) =>
-  text
-    .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, name) => entity[name] ?? "'")
-    .replace(
-      /(?![©®™°№])[\p{So}\p{Extended_Pictographic}\u2190-\u21ff][\ufe0f\u200d]*/gu,
-      (sign) => signs[sign.replace(/[\ufe0f\u200d]/g, '')] ?? '',
-    );
+  symbols(text.replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/g, (_, name) => entity[name] ?? "'"));
 
 function inline(tokens: readonly Token[] | undefined, style: object = {}): Content[] {
   return (tokens ?? []).flatMap((token): Content[] => {
