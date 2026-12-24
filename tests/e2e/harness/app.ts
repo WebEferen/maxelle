@@ -40,6 +40,7 @@ export interface App {
 }
 
 let browser: Promise<Browser> | undefined;
+export const engine = () => (browser ??= webkit.launch());
 /** Lets the process of a test file end. */
 export async function closeBrowser(): Promise<void> {
   await (await browser)?.close();
@@ -72,9 +73,8 @@ export async function openApp(options: Options = {}): Promise<App> {
       url: mailUrl,
     });
 
-  browser ??= webkit.launch();
   const context: BrowserContext = await (
-    await browser
+    await engine()
   ).newContext({
     viewport: { width: options.width ?? 1440, height: options.height ?? 900 },
     reducedMotion: 'reduce',
@@ -140,18 +140,23 @@ export async function openApp(options: Options = {}): Promise<App> {
 }
 
 /** What every screen has to hold. Returns what is wrong with it, in words. */
-export async function faults(page: Page): Promise<string[]> {
+export async function faults(page: Page, off: string[] = []): Promise<string[]> {
   const found: string[] = [];
   const axe = await readFile(new URL(import.meta.resolve('axe-core/axe.min.js')), 'utf8');
   await page.evaluate(axe);
-  const violations = await page.evaluate(async () => {
+  const violations = await page.evaluate(async (off) => {
     const { axe } = window as unknown as {
-      axe: { run(): Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> };
+      axe: {
+        run(options: object): Promise<{
+          violations: { id: string; nodes: { target: string[] }[] }[];
+        }>;
+      };
     };
-    return (await axe.run()).violations.map(
+    const rules = Object.fromEntries(off.map((rule) => [rule, { enabled: false }]));
+    return (await axe.run({ rules })).violations.map(
       (v) => `axe ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
     );
-  });
+  }, off);
   found.push(...violations);
   const wider = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
