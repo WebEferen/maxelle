@@ -60,7 +60,8 @@
     "apps/landing/**/*.ts",
     "apps/mobile/src/logic/**/*.ts",
     "packages/*/*.ts",
-    "scripts/*.ts"
+    "scripts/*.ts",
+    "tests/**/*.ts"
   ],
   "exclude": [
     "**/node_modules/**",

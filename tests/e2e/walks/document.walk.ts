@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { ready } from '../harness/seed.js';
+import { waitFor, walk } from '../harness/walk.js';
+import { newDocument, say } from './steps.js';
+
+walk('an agent writes a document, the person undoes, edits and exports it', async (open) => {
+  const app = await open({ workspace: ready() });
+  const { page, model } = app;
+  model.on((asked) =>
+    asked.last.includes('Write the plan')
+      ? {
+          text: 'I added the plan.\n~~~~maxelle-edit insert after 0\n# Launch plan\n\nCall the printer.\n~~~~\n',
+        }
+      : undefined,
+  );
+  const file = async (id: string) =>
+    Buffer.from(String((await app.api('GET', `/v1/files/${id}`)).data), 'base64').toString();
+  const text = async () => file(app.workspace().documents![0]!.versions.at(-1)!.file.id);
+
+  await newDocument(page, 'Text');
+  await say(page, 'Write the plan');
+  await page.getByRole('heading', { name: 'Launch plan' }).waitFor();
+  await page.getByText('Maxelle changed 1 place.').waitFor();
+  await page.locator('[data-document=undo-agent]').click();
+  await page.getByRole('heading', { name: 'Launch plan' }).waitFor({ state: 'detached' });
+
+  await say(page, 'Write the plan');
+  await page.getByRole('button', { name: 'Keep' }).click();
+  await page.getByRole('button', { name: 'Source' }).click();
+  const source = page.getByRole('region', { name: 'Pages' }).getByRole('textbox');
+  await source.press('ControlOrMeta+End');
+  await source.pressSequentially(' Today.');
+  await waitFor(async () => (await text()).includes('Call the printer. Today.'), 'Not saved.');
+
+  await page.getByRole('button', { name: 'Export' }).click();
+  await page.getByRole('menuitem', { name: 'Markdown file' }).click();
+  await page.getByText(/^Exported .*\.md\.$/).waitFor();
+  const [exported] = app.workspace().documents![0]!.exports!;
+  assert.match(await file(exported!), /^# Launch plan\n\nCall the printer\. Today\./);
+});

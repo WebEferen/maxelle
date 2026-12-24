@@ -1,0 +1,98 @@
+/** The real runtime service of the app, on a free port and with an empty data folder. */
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export interface Runtime {
+  origin: string;
+  token: string;
+  /** Pages it would have opened in the browser of the person. */
+  opened: string[];
+  /** Addresses it tried to reach that have no fake. A test fails when this is not empty. */
+  blocked: string[];
+  log(): string;
+  stop(): Promise<void>;
+}
+
+export async function startRuntime(routes: Record<string, string>): Promise<Runtime> {
+  const home = await mkdtemp(join(tmpdir(), 'maxelle-e2e-'));
+  const data = join(home, 'integrations');
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      new URL('preload.js', import.meta.url).href,
+      fileURLToPath(new URL('../../../packages/runtime/server.js', import.meta.url)),
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        USERPROFILE: home,
+        TMPDIR: tmpdir(),
+        MAXELLE_INTEGRATIONS_DIR: data,
+        MAXELLE_NATIVE_CHILD: '1',
+        MAXELLE_BROWSER_HEADLESS: '1',
+        E2E_ROUTES: JSON.stringify(routes),
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
+  const opened: string[] = [];
+  const blocked: string[] = [];
+  let log = '';
+  let port = 0;
+  const stopped = new Promise<void>((done) => child.once('exit', () => done()));
+  await new Promise<void>((ready, failed) => {
+    const timer = setTimeout(() => failed(new Error('The runtime did not start.\n' + log)), 60_000);
+    let up = false;
+    const settle = () => {
+      if (up && port) {
+        clearTimeout(timer);
+        ready();
+      }
+    };
+    child.stdout.on('data', (chunk: Buffer) => {
+      log += chunk;
+      up ||= log.includes('MAXELLE_RUNTIME_READY');
+      settle();
+    });
+    let rest = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      const lines = (rest + chunk).split('\n');
+      rest = lines.pop()!;
+      for (const line of lines) {
+        if (!line.startsWith('E2E ')) {
+          log += line + '\n';
+          continue;
+        }
+        const said = JSON.parse(line.slice(4)) as Record<string, string>;
+        if (said.port) port = Number(said.port);
+        if (said.opened) opened.push(said.opened);
+        if (said.blocked) blocked.push(said.blocked);
+      }
+      settle();
+    });
+    void stopped.then(() => failed(new Error('The runtime stopped.\n' + log)));
+    // The vault key, as the desktop host writes it first.
+    child.stdin.write(randomBytes(32).toString('hex') + '\n');
+  });
+  const token = (await readFile(join(data, 'control-token'), 'utf8')).trim();
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    token,
+    opened,
+    blocked,
+    log: () => log,
+    async stop() {
+      child.stdin.end();
+      const late = setTimeout(() => child.kill('SIGKILL'), 5000);
+      await stopped;
+      clearTimeout(late);
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}

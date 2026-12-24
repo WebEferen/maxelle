@@ -9,6 +9,7 @@ export default defineConfig([
       'packages/integrations/connectors/*.ts',
       'packages/providers/assistants/*.ts',
       'scripts/*.ts',
+      'tests/**/*.ts',
       'apps/landing/*.ts',
       'apps/mobile/{src,tests}/**/*.{ts,tsx}',
     ],

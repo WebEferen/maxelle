@@ -1,0 +1,86 @@
+/**
+ * maxelle.ai on this computer: the real sync and document services over a test database, and the
+ * sign-in of Supabase as far as the app uses it. Nothing is sent to Google, GitHub or Stripe.
+ */
+import { documents } from '../../../apps/landing/server/documents.js';
+import { world } from '../../../apps/landing/server/documents.testing.js';
+import { cloud } from '../../../packages/sync/cloud.js';
+import type { Plan } from '../../../packages/sync/plan.js';
+import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
+import { fakeAuth } from '../../../packages/sync/testing.js';
+import { answer, serve } from './serve.js';
+
+export async function fakeCloud() {
+  const w = await world();
+  const auth = fakeAuth();
+  const state = { plan: 'premium' as Plan, checkouts: [] as object[] };
+  const origins = { site: cloud.origin, auth: new URL(cloud.auth).origin };
+  const storage = new URL(cloud.storage);
+  w.parts.plan = async () => state.plan;
+  w.parts.store.uploadUrl = async (name) => `${cloud.storage}/${encodeURIComponent(name)}`;
+  w.parts.store.downloadUrl = w.parts.store.uploadUrl;
+
+  const server = await serve(async (request, body, response) => {
+    // The first part of the path names the service, as `routes` below sets it up.
+    const [, service = '', rest = ''] = /^\/(\w+)(\/[^?]*(?:\?.*)?)$/.exec(request.url!) ?? [];
+    if (service === 'storage') {
+      const name = decodeURIComponent(rest.slice(storage.pathname.length + 1));
+      if (request.method !== 'PUT') return response.end(w.store.files.get(name));
+      w.store.files.set(name, body);
+      return response.end();
+    }
+    if (service === 'auth') {
+      const made = auth.handle(origins.auth + rest, {
+        headers: request.headers as Record<string, string>,
+        body: body.toString(),
+      });
+      if (!made) return answer(response, 404);
+      return response
+        .writeHead(made.status, { 'Content-Type': 'application/json' })
+        .end(await made.text());
+    }
+    const user = auth.userOf(String(request.headers.authorization).slice(7));
+    if (!user) return answer(response, 401, { error: 'Sign in again.' });
+    const path = new URL(rest, origins.site).pathname;
+    const input = body.length ? (JSON.parse(body.toString()) as object) : {};
+    try {
+      if (path === '/api/sync')
+        return answer(response, 200, await synchronizeAccount(w.sql, user, input));
+      if (path === '/api/documents')
+        return answer(response, 200, await documents(w.parts, user, input));
+      if (path === '/api/hooks') return answer(response, 200, { mail: [] });
+      if (path === '/api/billing') {
+        state.checkouts.push(input);
+        return answer(response, 200, { url: 'https://checkout.stripe.com/c/e2e' });
+      }
+      if (path !== '/api/account') return answer(response, 200, {});
+      if (request.method === 'DELETE')
+        return answer(response, 200, await removeAccount(w.sql, user));
+      const { rows } = await w.sql.query('select 1 from maxelle.accounts');
+      answer(response, 200, {
+        exists: rows.length > 0,
+        id: user,
+        plan: state.plan,
+        billing: { open: true, subscribed: state.plan !== 'basic', credits: 0 },
+      });
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      answer(response, error.status, { error: error.message });
+    }
+  });
+
+  return {
+    auth,
+    state,
+    files: w.store.files,
+    close: server.close,
+    /** For a second device that talks to the service without a window, such as a phone. */
+    sync: (user: string, request: object) => synchronizeAccount(w.sql, user, request),
+    routes: {
+      [origins.site]: server.url + '/site',
+      [origins.auth]: server.url + '/auth',
+      [storage.origin]: server.url + '/storage',
+    },
+  };
+}
+export type FakeCloud = Awaited<ReturnType<typeof fakeCloud>>;
