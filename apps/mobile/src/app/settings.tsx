@@ -1,6 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { MonthTiles } from '../ui/month-tiles';
+import { ApprovalPanel } from '../ui/approval-panel';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
@@ -16,7 +18,7 @@ import { useRun } from '../ui/use-run';
 export default function Settings() {
   const services = useServices();
   const workspace = useWorkspace();
-  const { keys, hideTitles } = usePhone();
+  const { keys, hideTitles, notifyAnswers, notifyWaiting } = usePhone();
   const { error, run } = useRun();
   const router = useRouter();
   const plan = usePlan();
@@ -30,6 +32,12 @@ export default function Settings() {
       </T>
       <Card>
         <SyncPanel />
+      </Card>
+      <T kind="label" accessibilityRole="header">
+        Approve from this phone
+      </T>
+      <Card>
+        <ApprovalPanel />
       </Card>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -50,6 +58,7 @@ export default function Settings() {
       </Card>
       <Button label="Documents" kind="secondary" onPress={() => router.push('/documents')} />
       {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
+      <MonthTiles />
       <UsageTiles workspace={workspace} now={now} />
       <T kind="label" accessibilityRole="header">
         Model on this phone
@@ -66,6 +75,20 @@ export default function Settings() {
               hint="They arrive even when your computer is off"
               value={workspace.settings.notifications}
               onChange={(on) => void run(() => services.setReminders(on))}
+            />
+            <Line />
+            <SwitchRow
+              title="Answers"
+              hint="When Maxelle gets one while it runs. A closed app hears nothing yet."
+              value={notifyAnswers}
+              onChange={(on) => void run(() => services.setNotify({ notifyAnswers: on }))}
+            />
+            <Line />
+            <SwitchRow
+              title="Something waits for you"
+              hint="A card that needs your yes, while Maxelle runs"
+              value={notifyWaiting}
+              onChange={(on) => void run(() => services.setNotify({ notifyWaiting: on }))}
             />
             <Line />
             <SwitchRow

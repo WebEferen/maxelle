@@ -5,6 +5,7 @@ import {
   type EventOffer,
   type MailOffer,
   type Message,
+  type ServiceQuestion,
 } from '@maxelle/core';
 import { renderMarkdown } from '../markdown.js';
 import { icon } from '@maxelle/design-system';
@@ -65,13 +66,6 @@ function note(offer: Plain): string {
   return offer.kind === 'change' && offer.risky ? 'This may not be possible to undo' : '';
 }
 
-/** What a service asks before it does something. Its words and its answers, not ours. */
-export interface ServiceQuestion {
-  id: string;
-  title: string;
-  text: string;
-  choices: { value: string; label: string }[];
-}
 export function questionFrom(answer: unknown): ServiceQuestion | undefined {
   const { question } = (answer ?? {}) as { question?: Partial<ServiceQuestion> };
   if (typeof question?.id !== 'string' || !Array.isArray(question.choices)) return undefined;

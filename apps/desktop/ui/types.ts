@@ -1,4 +1,3 @@
-import type { ServiceQuestion } from './views/act-card.js';
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
@@ -42,7 +41,6 @@ export interface UIState {
   stoppable: Map<string, string>;
   errors: Map<string, string>;
   /** What a service itself asks before it does an approved act, by message. */
-  questions: Map<string, ServiceQuestion>;
   /** Code tasks "#" can name. */
   codeTasks?(): readonly { id: string; title: string; updatedAt: string }[];
   /** Chats kept on this computer that a reply here is waiting to be allowed to send. */

@@ -8,6 +8,7 @@ import type { FileAsk } from './file-asks.js';
 import type { MindSnapshot } from './mind.js';
 import type { MindAsk } from './mind-share.js';
 import type { MessageAct } from './act-offer.js';
+import type { Decision } from './decisions.js';
 import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { Block } from './flow.js';
@@ -164,6 +165,8 @@ export interface Workspace {
   /** What each computer knows about the person, for devices that learn nothing themselves. */
   minds?: MindSnapshot[];
   mindAsks?: MindAsk[];
+  /** Answers a phone gave, for a computer to carry out. */
+  decisions?: Decision[];
   /** Files other devices want from the computer that holds them. */
   fileAsks?: FileAsk[];
   /** Documents on this computer. They have their own sync and do not travel with the rest. */

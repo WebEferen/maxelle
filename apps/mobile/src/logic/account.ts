@@ -30,7 +30,14 @@ import {
   remoteDocuments,
   type RemoteDocument,
 } from '../../../../packages/sync/documents.js';
-import { planOf, type Plan } from '../../../../packages/sync/plan.js';
+import {
+  planOf,
+  type Plan,
+  billingOf,
+  computerHours,
+  documentSpace,
+} from '../../../../packages/sync/plan.js';
+import type { AccountUsage } from './usage.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
 
@@ -245,6 +252,36 @@ export function createAccount(options: AccountOptions) {
     return planOf(await read('plan'));
   }
 
+  /** Asked for only while somebody looks. */
+  async function usage(): Promise<AccountUsage | undefined> {
+    if (!(await read('session'))) return undefined;
+    const answer = (await call('GET', '/api/account')) as { plan?: unknown; billing?: unknown };
+    const plan = planOf(answer.plan ?? (await read('plan')));
+    // 'status' only reads. It never starts the computer or keeps it on.
+    const computer = computerHours[plan]
+      ? ((await call('POST', '/api/computer', { step: 'status' }).catch(() => undefined)) as
+          | { secondsLeft?: unknown }
+          | undefined)
+      : undefined;
+    const left = computer?.secondsLeft;
+    // The size of the copy comes with any page of its list.
+    const listed =
+      documentSpace[plan] && (await read('code'))
+        ? await reading()
+            .then(({ keys, post }) => post({ proof: keys.proof, step: 'list', cursor: 0 }))
+            .catch(() => undefined)
+        : undefined;
+    const { used, space } = (listed ?? {}) as { used?: unknown; space?: unknown };
+    return {
+      ...(typeof used === 'number' && typeof space === 'number' && space > 0
+        ? { documents: { used, space } }
+        : {}),
+      plan,
+      billing: billingOf(answer.billing),
+      ...(typeof left === 'number' ? { computerSeconds: left } : {}),
+    };
+  }
+
   /** Tells the service when reminders are due. What they say is sealed. */
   async function plan(workspace: Workspace, code: string): Promise<void> {
     const now = new Date().toISOString();
@@ -379,6 +416,7 @@ export function createAccount(options: AccountOptions) {
 
   return {
     status,
+    usage,
     email,
     otp,
     async step(

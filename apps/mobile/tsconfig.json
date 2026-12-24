@@ -11,6 +11,7 @@
     "paths": {
       "@maxelle/core": ["../../packages/core/index.ts"],
       "@maxelle/desktop-platform": ["./src/services/cloud-types.ts"],
+      "@maxelle/integrations/x-text": ["../../packages/integrations/x-text.ts"],
       "@maxelle/providers/registry": ["../../packages/providers/registry.ts"]
     }
   },

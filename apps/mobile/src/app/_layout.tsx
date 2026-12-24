@@ -35,7 +35,12 @@ export default function Layout() {
     const tapped =
       Platform.OS === 'web'
         ? undefined
-        : Notifications.addNotificationResponseReceivedListener(() => router.navigate('/plan'));
+        : Notifications.addNotificationResponseReceivedListener(({ notification }) => {
+            const { kind, recordId } = notification.request.content.data ?? {};
+            if (kind === 'waiting') router.navigate('/waiting');
+            else if (kind === 'answer') router.navigate(`/chat/${String(recordId)}`);
+            else router.navigate('/plan');
+          });
     return () => {
       state.remove();
       tapped?.remove();

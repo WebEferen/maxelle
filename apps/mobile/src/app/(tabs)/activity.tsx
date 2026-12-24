@@ -1,4 +1,4 @@
-import { latestMind, nextOverlap, updateTask } from '@maxelle/core';
+import { latestMind, nextOverlap, updateTask, waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useCloud, useServices, useWorkspace } from '../../services/context';
@@ -22,7 +22,9 @@ export default function Activity() {
     latestMind(workspace)
       ?.nodes.filter((node) => node.group === 'habits')
       .slice(0, 3) ?? [];
-  const forYou = overlap !== undefined || cloud.error !== '' || cloud.state === 'code';
+  const waiting = waitingCards(workspace).length;
+  const forYou =
+    waiting > 0 || overlap !== undefined || cloud.error !== '' || cloud.state === 'code';
 
   return (
     <Screen tabbed title="Activity">
@@ -37,6 +39,14 @@ export default function Activity() {
         <T kind="label" accessibilityRole="header">
           For you
         </T>
+      ) : null}
+      {waiting ? (
+        <Card>
+          <T kind="heading">
+            {waiting === 1 ? 'One card waits for you' : `${waiting} cards wait for you`}
+          </T>
+          <Button label="See them" kind="secondary" onPress={() => router.push('/waiting')} />
+        </Card>
       ) : null}
       {overlap ? (
         <Card>

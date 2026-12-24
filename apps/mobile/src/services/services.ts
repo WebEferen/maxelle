@@ -1,12 +1,19 @@
 import {
+  addDecision,
+  approvalKey,
   askComputer,
   assistantOf,
   droppedFiles,
   endAsk,
+  makeDecision,
   setSettings,
+  withdrawDecision,
+  type ApprovalKey,
+  type Device,
   type MessageFile,
   type Workspace,
 } from '@maxelle/core';
+import { arrived, type Note } from '../logic/notes';
 import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import type { FileStore, Picked } from '../logic/attachments';
@@ -24,6 +31,7 @@ export interface Notifier {
   /** Asks for permission when needed. */
   allow(): Promise<boolean>;
   replace(alarms: Alarm[], hideTitles: boolean): Promise<void>;
+  show(note: Note): Promise<void>;
   /** Where a push reaches this phone. Nothing where that does not work, as in Expo Go. */
   pushToken(): Promise<string | undefined>;
   /** Stops pushes. The reminders the phone planned itself stay. */
@@ -57,10 +65,15 @@ export interface PhoneState {
   stepsDismissed: boolean;
   /** Where the person wants the agents to work, chosen in the introduction. */
   works: Works;
+  /** Computers that let this phone approve. */
+  approvers: Device[];
+  notifyAnswers: boolean;
+  notifyWaiting: boolean;
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
 const prefsKey = 'prefs';
+const approveKey = 'approve';
 /** The same rule as on the desktop, or a key saved here would be refused there. */
 const validKey = /^[\x21-\x7e]{12,400}$/;
 
@@ -106,11 +119,23 @@ export function createServices(platform: Platform) {
     hideTitles: false,
     stepsDismissed: false,
     works: 'computer',
+    approvers: [],
+    notifyAnswers: false,
+    notifyWaiting: false,
   };
   const savePrefs = (patch: Partial<PhoneState>) => {
-    const { hideTitles, stepsDismissed, works } = { ...state, ...patch };
+    const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting } = {
+      ...state,
+      ...patch,
+    };
     return platform.storage.write({
-      [prefsKey]: JSON.stringify({ hideTitles, stepsDismissed, works }),
+      [prefsKey]: JSON.stringify({
+        hideTitles,
+        stepsDismissed,
+        works,
+        notifyAnswers,
+        notifyWaiting,
+      }),
     });
   };
   const phone = listeners(() => state);
@@ -118,6 +143,16 @@ export function createServices(platform: Platform) {
     state = { ...state, ...patch };
     phone.emit();
   };
+
+  async function approvals(): Promise<ApprovalKey[]> {
+    const saved = await platform.secrets.get(approveKey);
+    return saved ? (JSON.parse(saved) as ApprovalKey[]) : [];
+  }
+  async function keepApprovals(keys: ApprovalKey[]): Promise<void> {
+    if (keys.length) await platform.secrets.set(approveKey, JSON.stringify(keys));
+    else await platform.secrets.delete(approveKey);
+    publish({ approvers: keys.map(({ computer }) => computer) });
+  }
 
   /** The keys go with the data. One that was changed here meanwhile stays as it is. */
   async function exchange(workspace: Workspace) {
@@ -168,6 +203,8 @@ export function createServices(platform: Platform) {
       view = sync.view;
       cloud.emit();
       if (view.state === cloudState) return;
+      // Signed out: what this phone may approve goes with the account.
+      if (view.state === 'off' && cloudState === 'on') void keepApprovals([]);
       cloudState = view.state;
       void register();
     },
@@ -178,6 +215,9 @@ export function createServices(platform: Platform) {
         ...asking().map(({ ask }) => ask!),
         ...(store.view.workspace.mindAsks ?? []),
         ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
+        ...(store.view.workspace.decisions ?? []).filter(
+          ({ state }) => state === 'waiting' || state === 'claimed',
+        ),
       ].some(({ at }) => Date.now() - Date.parse(at) < 10 * 60_000),
     synced: () => {},
   });
@@ -226,6 +266,7 @@ export function createServices(platform: Platform) {
     return planning;
   }
 
+  let viewing = '';
   let pushTo: string | undefined;
   let registering: Promise<void> = Promise.resolve();
   function register(): Promise<void> {
@@ -267,6 +308,9 @@ export function createServices(platform: Platform) {
       hideTitles: prefs.hideTitles === true,
       stepsDismissed: prefs.stepsDismissed === true,
       works: prefs.works === 'phone' ? 'phone' : 'computer',
+      notifyAnswers: prefs.notifyAnswers === true,
+      notifyWaiting: prefs.notifyWaiting === true,
+      approvers: (await approvals().catch(() => [])).map(({ computer }) => computer),
     });
     // Someone who already uses the app never gets the introduction, also after deleting everything.
     const { workspace } = store.view;
@@ -276,6 +320,14 @@ export function createServices(platform: Platform) {
     store.subscribe(() => {
       if (store.view.workspace === last) return;
       const gone = droppedFiles(last, store.view.workspace);
+      if (platform.notifier.available)
+        for (const note of arrived(last, store.view.workspace, {
+          answers: state.notifyAnswers,
+          waiting: state.notifyWaiting,
+          hideTitles: state.hideTitles,
+          viewing,
+        }))
+          void platform.notifier.show(note).catch(() => {});
       last = store.view.workspace;
       if (gone.length) platform.files.remove(gone);
       fetcher.check();
@@ -302,6 +354,33 @@ export function createServices(platform: Platform) {
     },
     account,
     phone,
+    /** What the computer showed after the person added this phone there. */
+    async addApproval(text: string): Promise<void> {
+      const key = approvalKey(text);
+      if (!key) throw new Error('This is not the code your computer shows for approving.');
+      const others = (await approvals()).filter(({ computer }) => computer.id !== key.computer.id);
+      await keepApprovals([...others, key]);
+    },
+    async removeApproval(computer: string): Promise<void> {
+      await keepApprovals((await approvals()).filter((key) => key.computer.id !== computer));
+    },
+    /** Only says what was decided. A computer checks it and carries it out. */
+    async decide(roomId: string, messageId: string, answer: string): Promise<void> {
+      const made = await makeDecision(
+        store.view.workspace,
+        roomId,
+        messageId,
+        answer,
+        await approvals(),
+      );
+      if (!made) return;
+      await store.update((next) => addDecision(next, made));
+      void sync.run(false);
+    },
+    async takeBack(id: string): Promise<void> {
+      await store.update((next) => withdrawDecision(next, id));
+      void sync.run(false);
+    },
     cloud: {
       ...cloud,
       act: sync.act.bind(sync),
@@ -366,6 +445,17 @@ export function createServices(platform: Platform) {
       await savePrefs({ hideTitles });
       publish({ hideTitles });
       await remind();
+    },
+    async setNotify(patch: { notifyAnswers?: boolean; notifyWaiting?: boolean }): Promise<void> {
+      const on = Object.values(patch).some(Boolean);
+      if (on && !(await platform.notifier.allow()))
+        throw new Error('Allow notifications for Maxelle in the settings of your phone.');
+      await savePrefs(patch);
+      publish(patch);
+    },
+    /** The conversation on the screen, or nothing. */
+    view(roomId: string): void {
+      viewing = roomId;
     },
     async setWorks(works: Works): Promise<void> {
       await savePrefs({ works });

@@ -158,6 +158,12 @@ The table of replacements and real values is sealed by the vault of the local ru
 | Cloud computer   | A sandbox per paid account runs Chromium behind a filter that allows a short list of DevTools methods and refuses private addresses. Short-lived tokens open one socket for the viewer and one for the agent. While the person is in control, the agent's commands are refused and what was typed is taken out of what it reads. |
 | Plans            | Stripe holds the subscription, and its signed webhook writes the plan to the account. Credits are a ledger with one entry for each payment.                                                                                                                                                                                      |
 
+### Approving from a phone
+
+A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service, and the computer keeps it out of the workspace. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.
+
+The computer (`apps/desktop/ui/approvals.ts`) claims a decision, syncs, and only then carries it out through the same code as a click, so a take back or a second computer that was faster wins. It refuses an unknown or removed phone, a card that changed, and an answer older than a day, and the phone shows why. Each id is written down before the call, so an answer runs at most once.
+
 ## Synced documents
 
 Premium and Ultimate. The app (`apps/desktop/ui/document-sync.ts`) runs a pass on open, after a change settles, every few minutes and on Sync now, through the account steps `documents` and `documents-keep`. What arrives is applied only to documents nothing changed meanwhile, and not under an open document with work not saved.

@@ -7,7 +7,10 @@ import { CodeTab } from './code-tab.js';
 import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
-import { questionFrom, type ServiceQuestion } from './views/act-card.js';
+import { questionFrom } from './views/act-card.js';
+import { Approvals } from './approvals.js';
+import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
+import { decodeCatalog } from './integration-responses.js';
 import { Social } from './social.js';
 import * as core from '@maxelle/core';
 import {
@@ -250,7 +253,6 @@ const ui: UIState = {
   busy: new Map<string, string>(),
   stoppable: new Map<string, string>(),
   errors: new Map<string, string>(),
-  questions: new Map<string, ServiceQuestion>(),
   hasKey: false,
   hasGeminiKey: false,
   source: null,
@@ -588,7 +590,10 @@ const cloud = new CloudSync({
   },
   keep: cloudKeep,
   current: () => store.current,
-  visible: () => document.hasFocus(),
+  // An answer from a phone must not wait half an hour for a window nobody looks at.
+  visible: () =>
+    document.hasFocus() ||
+    (approvals.phones().length > 0 && core.waitingCards(store.current).length > 0),
   replace: async (before, next) => {
     let replaced = false;
     if (next.proactive)
@@ -609,6 +614,7 @@ const cloud = new CloudSync({
     void tendMind()
       .then(sendFiles)
       .then(answerAsks)
+      .then(() => approvals.tend())
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     documentsFollow();
@@ -618,6 +624,23 @@ const cloud = new CloudSync({
     else if (Date.now() >= (cloud.view.mail?.resendAt ?? Infinity))
       app.querySelector('[data-action=cloud-resend]')?.removeAttribute('disabled');
   },
+});
+const approvals: Approvals = new Approvals({
+  device: () => cloud.view.device,
+  current: () => store.current,
+  update: (change) => store.update(change, () => {}),
+  async sync() {
+    // Twice, because a round already under way may have left before the last change.
+    await cloud.run(false);
+    await cloud.run(false);
+    return cloud.view.state === 'on' && !cloud.view.error;
+  },
+  services: async () =>
+    decodeCatalog(await integrationRequest('GET', '/v1/integrations')).integrations.map(
+      ({ id }) => id,
+    ),
+  carry: carryAnswer,
+  store: localStorage,
 });
 const papers = new DocumentSync({
   current: () => store.current,
@@ -1704,7 +1727,8 @@ function render(background = false) {
               automaticUpdates(),
             )
         : '',
-      accountSection(native ? cloud.view : undefined, new Date()),
+      accountSection(native ? cloud.view : undefined, new Date()) +
+        (native && cloud.view.state === 'on' ? approvalSection(approvals.phones()) : ''),
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
       codeTab?.settings() ?? codeSettings('basic', false, false),
@@ -2549,10 +2573,44 @@ async function controlAction(action: string, id: string) {
   await commit((s) => core.answerControl(s, roomId, id, 'declined'));
   render();
 }
-/** Nothing leaves for another service without this click. */
-async function actAction(action: string, id: string) {
-  const { roomId } = ui;
-  const act = messageById(id)?.act;
+/** An answer an approved phone gave, taken the same way as a click here. */
+async function carryAnswer(
+  roomId: string,
+  messageId: string,
+  answer: string,
+): Promise<'done' | 'later'> {
+  const message = store.current.rooms
+    .find((room) => room.id === roomId)
+    ?.messages.find((entry) => entry.id === messageId);
+  if (message && core.openCard(message) === 'control') {
+    const control = message.control!;
+    if (answer === 'decline') {
+      await commit((s) => core.answerControl(s, roomId, messageId, 'declined'));
+      return 'done';
+    }
+    if (ui.busy.has(roomId)) return 'later';
+    if (!controlTargets().includes(control.target))
+      throw new Error(`Using ${core.controlNames[control.target]} is turned off on your computer.`);
+    void runControl(roomId, message.agentId, control, messageId).catch((err) =>
+      console.warn('Phone:', messageText(err)),
+    );
+    return 'done';
+  }
+  const choice = message?.act?.question?.choices.findIndex(
+    ({ value }) => 'choice:' + value === answer,
+  );
+  await actAction(
+    choice !== undefined && choice >= 0 ? 'act-answer-' + choice : 'act-' + answer,
+    messageId,
+    roomId,
+  );
+  return 'done';
+}
+/** Nothing leaves for another service without this click, here or on an approved phone. */
+async function actAction(action: string, id: string, roomId = ui.roomId) {
+  const act = store.current.rooms
+    .find((room) => room.id === roomId)
+    ?.messages.find((entry) => entry.id === id)?.act;
   if (!act) return;
   if (action === 'act-open') return openLink(act.url || social.post(id)?.url || '');
   if (action === 'act-x-post') return social.publish(roomId, id);
@@ -2563,11 +2621,10 @@ async function actAction(action: string, id: string) {
     await commit((s) => core.setAct(s, roomId, id, { state: 'declined', offer: act.offer }));
     return render();
   }
-  const question = ui.questions.get(id);
+  const { question } = act;
   const choice = question?.choices[Number(/^act-answer-(\d+)$/.exec(action)?.[1])];
   const verb = choice ? act.verb : act.offer.verbs.find((entry) => action === 'act-' + entry);
   if (!verb) return;
-  ui.questions.delete(id);
   await commit((s) => core.startAct(s, roomId, id, verb));
   render();
   const { offer } = act;
@@ -2580,8 +2637,9 @@ async function actAction(action: string, id: string) {
     });
     const asked = questionFrom(answer);
     if (asked) {
-      ui.questions.set(id, asked);
-      await commit((s) => core.setAct(s, roomId, id, { state: 'asked', offer, verb }));
+      await commit((s) =>
+        core.setAct(s, roomId, id, { state: 'asked', offer, verb, question: asked }),
+      );
       return render(true);
     }
     if ((answer as { declined?: unknown } | null)?.declined) {
@@ -3309,6 +3367,11 @@ async function handleAction(
   if (action.startsWith('code-offer')) return codeOffer(action, id);
   if (action.startsWith('code-')) return codeTab?.action(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
+  if (action === 'approve-add') return modal('Add a phone', approvalForm());
+  if (action === 'approve-remove') {
+    approvals.remove(id);
+    return render();
+  }
   if (action.startsWith('social-')) return social.action(action, id);
   if (action === 'access-allow') {
     if (id !== 'notifications' || (await requestNotifications()) !== 'granted')
@@ -3781,6 +3844,11 @@ async function handleForm(form: HTMLFormElement) {
     render();
     notice('Automation saved.');
     return;
+  }
+  if (form.id === 'approve-add-form') {
+    const text = approvals.add(String(new FormData(form).get('name') ?? ''));
+    render();
+    return modal('Scan this on your phone', approvalDialog(text));
   }
   if (form.id === 'cloud-code-form') {
     const input = form.querySelector<HTMLInputElement>('input[name="code"]');

@@ -12,7 +12,14 @@ export function Scanner({
   onCode,
   onClose,
   onError,
+  read = pairCode,
+  title = 'Scan the code',
+  where = 'On your computer, open Settings, Account and sync, and choose Show code.',
 }: {
+  /** Picks the code this scan is for and ignores any other. */
+  read?: (data: string) => string | undefined;
+  title?: string;
+  where?: string;
   onCode: (code: string) => void;
   onClose: () => void;
   onError: () => void;
@@ -30,7 +37,7 @@ export function Scanner({
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
           onMountError={onError}
           onBarcodeScanned={({ data }) => {
-            const code = pairCode(data);
+            const code = read(data);
             if (!code || done.current) return;
             done.current = true;
             onCode(code);
@@ -38,10 +45,10 @@ export function Scanner({
         />
         <View style={[styles.bar, { paddingTop: insets.top + 16 }]}>
           <T kind="heading" accessibilityRole="header">
-            Scan the code
+            {title}
           </T>
           <T kind="note" style={{ color: colors.ink }}>
-            On your computer, open Settings, Account and sync, and choose Show code.
+            {where}
           </T>
         </View>
         <View pointerEvents="none" style={styles.frame} />

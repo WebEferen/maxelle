@@ -60,6 +60,16 @@ export const notifier: Notifier = {
       void expoToken(device).then((token) => token && listener(token));
     });
   },
+  async show({ id, title, body, kind, roomId }) {
+    if (!granted(await Notifications.getPermissionsAsync())) return;
+    const channelId = await channel(false);
+    await Notifications.scheduleNotificationAsync({
+      identifier: id,
+      content: { title, body, data: { kind, recordId: roomId } },
+      // Right away. Android needs the channel named to be heard.
+      trigger: System.OS === 'android' ? { channelId } : null,
+    });
+  },
   async replace(alarms, hideTitles) {
     await Notifications.cancelAllScheduledNotificationsAsync();
     if (!alarms.length || !granted(await Notifications.getPermissionsAsync())) return;

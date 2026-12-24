@@ -1,3 +1,4 @@
+import { mentionsIn, type ChatChoice, type ChatMention } from '@maxelle/core';
 import { useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
@@ -11,10 +12,13 @@ import {
   View,
 } from 'react-native';
 import { addPicked, isImage, type Picked } from '../logic/attachments';
+import { erased, nameable, pick, suggestions } from '../logic/named';
+import { useWorkspace } from '../services/context';
 import { AddMenu } from './add-menu';
 import { Notice, Round } from './controls';
 import { Glint } from './glint';
 import { Icon } from './icon';
+import { MenuRow } from './menu-row';
 import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
@@ -26,7 +30,7 @@ export function Composer({
   onStop,
 }: {
   placeholder: string;
-  onSend: (text: string, files: Picked[]) => Promise<void> | void;
+  onSend: (text: string, files: Picked[], mentions: ChatMention[]) => Promise<void> | void;
   /** Present while a reply is being written. */
   onStop?: () => void;
 }) {
@@ -34,6 +38,11 @@ export function Composer({
   const [files, setFiles] = useState<Picked[]>([]);
   const [problem, setProblem] = useState('');
   const [menu, setMenu] = useState<{ origin?: Origin | undefined }>();
+  const [picked, setPicked] = useState<ChatChoice[]>([]);
+  const choices = nameable(useWorkspace());
+  const named = mentionsIn(text, picked);
+  const titles = named.map(({ title }) => title);
+  const offered = suggestions(text, choices).filter(({ title }) => !titles.includes(title));
   const plus = useRef<ComponentRef<typeof View>>(null);
   const empty = !text.trim() && !files.length;
   const send = async () => {
@@ -44,7 +53,12 @@ export function Composer({
     setFiles([]);
     setProblem('');
     try {
-      await onSend(said, sent);
+      await onSend(
+        said,
+        sent,
+        named.map(({ kind, id, title }) => ({ kind, id, title })),
+      );
+      setPicked([]);
     } catch (reason) {
       setText(said);
       setFiles(sent);
@@ -85,6 +99,33 @@ export function Composer({
           ))}
         </ScrollView>
       ) : null}
+      {offered.length ? (
+        <View accessibilityRole="menu" style={styles.offered}>
+          {offered.map((choice) => (
+            <MenuRow
+              key={choice.kind + choice.id}
+              icon={choice.kind === 'group' ? 'team' : 'chats'}
+              title={'#' + choice.title}
+              note={choice.kind === 'group' ? `${choice.size} chats` : 'Chat'}
+              onPress={() => {
+                setPicked([...picked, choice]);
+                setText(pick(text, choice.title));
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+      {named.length ? (
+        <View style={styles.named}>
+          {named.map(({ id, title }) => (
+            <View key={id} style={styles.badge}>
+              <T kind="small" numberOfLines={1} style={styles.name}>
+                #{title}
+              </T>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {problem ? (
         <View style={styles.problem}>
           <Notice text={problem} />
@@ -112,7 +153,7 @@ export function Composer({
           // A text area on the web starts two lines tall.
           {...(Platform.OS === 'web' ? { rows: 1 } : {})}
           value={text}
-          onChangeText={setText}
+          onChangeText={(next) => setText(erased(text, next, titles))}
           style={styles.input}
         />
         {onStop ? (
@@ -131,6 +172,7 @@ export function Composer({
             setFiles(next.files);
             setProblem(next.problem);
           }}
+          onName={() => setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}#`)}
           onMention={(name) =>
             setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}@${name} `)
           }
@@ -156,6 +198,14 @@ const styles = StyleSheet.create({
   name: { maxWidth: 140, color: colors.ink },
   remove: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 10, paddingBottom: 6 },
+  offered: { paddingHorizontal: 8, paddingBottom: 6 },
+  named: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 8, paddingBottom: 6 },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
+    backgroundColor: 'rgba(58, 58, 58, 0.96)',
+  },
   input: {
     flex: 1,
     minHeight: 44,
