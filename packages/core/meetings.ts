@@ -373,7 +373,9 @@ export function transcriptText(title: string, lines: readonly MeetingLine[]): st
   return [
     `# ${plain(title)}`,
     '',
-    ...lines.map((line) => `${stamp(line.at)} **${plain(speakerOf(line))}:** ${plain(line.text)}\n`),
+    ...lines.map(
+      (line) => `${stamp(line.at)} **${plain(speakerOf(line))}:** ${plain(line.text)}\n`,
+    ),
   ].join('\n');
 }
 
