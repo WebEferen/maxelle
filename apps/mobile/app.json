@@ -12,6 +12,7 @@
       "bundleIdentifier": "ai.maxelle.app",
       "supportsTablet": false,
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSSpeechRecognitionUsageDescription": "Maxelle turns what you dictate into text on this phone."
       }
     },
