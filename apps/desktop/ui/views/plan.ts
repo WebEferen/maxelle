@@ -1,6 +1,8 @@
 import { escapeText as e, icon } from '@maxelle/design-system';
 import {
+  creditsText,
   dollar,
+  monthlyModels,
   offers,
   planNames,
   premium,
@@ -21,8 +23,8 @@ export const premiumRow = (plan: Plan, title: string, hint: string): string =>
 
 const includes: Record<Plan, string> = {
   basic: 'Everything on your own devices, and syncing between them. Free.',
-  premium: `${offers.premium.hours} hours of the cloud computer a month. Models use your own key.`,
-  ultimate: `${offers.ultimate.hours} hours of the cloud computer and $${offers.ultimate.modelsUsd} of models a month.`,
+  premium: `${offers.premium.hours} hours of the cloud computer and ${creditsText(monthlyModels.premium)} credits for models a month.`,
+  ultimate: `${offers.ultimate.hours} hours of the cloud computer and ${creditsText(monthlyModels.ultimate)} credits for models a month.`,
 };
 
 const day = (date: string) =>
@@ -32,7 +34,7 @@ export function planPanel({ plan, billing }: Pick<CloudView, 'plan' | 'billing'>
   const facts = [
     billing?.renewsAt ? `Renews on ${day(billing.renewsAt)}.` : '',
     billing?.endsAt ? `Ends on ${day(billing.endsAt)}.` : '',
-    billing?.credits ? `Model credits left: $${(billing.credits / dollar).toFixed(2)}.` : '',
+    billing?.credits ? `Credits left: ${creditsText(billing.credits)}.` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -64,7 +66,7 @@ const columns: { plan: Plan; price: string; points: string[] }[] = [
     points: [
       `${offers.premium.hours} hours of a cloud computer a month`,
       'Agents keep working while your computer is off',
-      'Models with your own key',
+      `Models included: ${creditsText(monthlyModels.premium)} credits a month, no key needed`,
     ],
   },
   {
@@ -73,7 +75,7 @@ const columns: { plan: Plan; price: string; points: string[] }[] = [
     points: [
       `${offers.ultimate.hours} hours of a cloud computer a month`,
       'Agents keep working while your computer is off',
-      `Models included: $${offers.ultimate.modelsUsd} a month, no key needed`,
+      `Models included: ${creditsText(monthlyModels.ultimate)} credits a month, no key needed`,
     ],
   },
 ];
@@ -91,7 +93,7 @@ export function premiumDialog(view: CloudView | undefined): string {
     );
   };
   const note = open
-    ? `Prices include tax. Cancel any time. You pay on a Stripe page in your browser. Extra models: $${topUp.usd} adds $${topUp.modelsUsd} of credits.`
+    ? `Prices include tax. Cancel any time. You pay on a Stripe page in your browser. A short answer takes about 1 credit, work on a project a few, and the strong model about ten times as many. $${topUp.usd} adds ${creditsText(topUp.modelsUsd * dollar)} credits.`
     : view && view.state !== 'off'
       ? premium.soon
       : 'To see whether you can buy a plan, sign in under Settings, Account and sync.';

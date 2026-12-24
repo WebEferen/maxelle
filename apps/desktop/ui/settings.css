@@ -447,6 +447,36 @@
   text-align: center;
   container-type: inline-size;
 }
+.phone-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.phone-steps .set-row {
+  justify-content: flex-start;
+}
+.phone-steps .set-copy {
+  flex: 1;
+}
+.phone-step {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--jx-line);
+  border-radius: 50%;
+  color: var(--jx-ink-muted);
+  font-size: 12px;
+}
+.phone-step svg {
+  width: 14px;
+  height: 14px;
+}
+[aria-current='step'] .phone-step {
+  border-color: var(--jx-ink);
+  color: var(--jx-ink);
+}
 .cloud-qr {
   width: min(248px, 100%);
   border-radius: 14px;

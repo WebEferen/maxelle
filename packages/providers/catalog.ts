@@ -35,8 +35,8 @@ const descriptors = [
   },
   {
     id: 'maxelle',
-    label: 'Maxelle models',
-    defaultModel: 'gemini-3.8-flash',
+    label: 'Plan quota',
+    defaultModel: 'auto',
     kind: 'api',
     auth: 'account',
     webSearch: false,

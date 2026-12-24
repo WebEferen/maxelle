@@ -131,16 +131,13 @@ test('other assistants are one row each, and the dialog says what connecting mea
   assert.match(dialog, /data-action="copy-code"/);
 });
 
-test('Maxelle models are named only when the service offers them, and nothing takes their place', () => {
-  const saved = { provider: 'maxelle', model: 'gemini-3.8-flash' };
-  assert.doesNotMatch(providersView(local, state({ hasKey: true })), /Maxelle models/);
+test('the plan quota is offered only when the service has it, and nothing takes their place', () => {
+  const saved = { provider: 'maxelle', model: 'auto' };
+  assert.doesNotMatch(providersView(local, state({ hasKey: true })), /plan quota/i);
   const gone = providersView(saved, state({ hasKey: true }));
-  assert.match(
-    gone,
-    /Maxelle models are not available to this account now\. Choose another model\./,
-  );
+  assert.match(gone, /This account has no plan quota now\. Choose another model\./);
   assert.equal(defaultReady(saved, state({ hasKey: true })), false);
   const on = providersView(saved, state({ maxelle: true }));
-  assert.match(on, /with Google, through Maxelle’s server\./);
-  assert.match(on, /Included in Ultimate\. Uses your model credits\./);
+  assert.match(on, /None of them may keep it or train on it\./);
+  assert.match(on, /Included in your Maxelle plan\. No key or other account needed\./);
 });

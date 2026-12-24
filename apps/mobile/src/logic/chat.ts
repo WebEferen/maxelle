@@ -24,6 +24,10 @@ import {
 } from '@maxelle/core';
 import type { Part, Turn } from './provider.js';
 
+/** What an agent on the phone writes when only the computer can do what was asked. */
+const computerBlock = '```maxelle-computer';
+export const needsComputer = (reply: string): boolean => reply.includes(computerBlock);
+
 /** Characters of conversation that go with one message, as on the desktop. */
 const historyLimit = 18_000;
 
@@ -33,6 +37,8 @@ export function replyContext(
   agent: Agent,
   now = new Date(),
   files: ReadonlyMap<string, Part> = new Map(),
+  /** The computer can take over what a phone cannot do. */
+  handsOver = false,
 ): { system: string; messages: Turn[]; read?: MessageRead } {
   // Chats that stay on the computer are not sent anywhere from here either.
   const turn = personTurn(room);
@@ -51,9 +57,14 @@ export function replyContext(
     `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
     'You are answering on the phone of the user. Here you cannot browse, open apps, send anything or run automations; their computer can.',
+    handsOver
+      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, or a document there), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks and the calendar.`
+      : '',
     planInstruction(now),
     'User-provided profile: ' + JSON.stringify(workspace.profile),
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
   const messages: Turn[] = [];
   let budget = historyLimit;
   for (const message of room.messages.slice(-32).reverse()) {

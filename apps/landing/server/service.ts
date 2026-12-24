@@ -33,19 +33,33 @@ export function requireComputer(): ComputerParts {
   return parts;
 }
 
-type RequestContext = { get?(): { waitUntil?(work: Promise<unknown>): void } };
-
-/** What `waitUntil` of `@vercel/functions` does, without the package. */
-const waitUntil = (work: Promise<unknown>): void =>
+type RequestContext = {
+  get?(): {
+    waitUntil?(work: Promise<unknown>): void;
+    headers?: Record<string, string | undefined>;
+  };
+};
+const requestContext = () =>
   (globalThis as unknown as Record<symbol, RequestContext | undefined>)[
     Symbol.for('@vercel/request-context')
-  ]
-    ?.get?.()
-    .waitUntil?.(work);
+  ]?.get?.();
+
+/**
+ * What the AI Gateway knows us by. On Vercel every request brings a short-lived token of the
+ * project, so there is no key to keep. This is what `@vercel/oidc` reads, without the package.
+ */
+export const gatewayKey = (): string | undefined =>
+  process.env.AI_GATEWAY_API_KEY ||
+  requestContext()?.headers?.['x-vercel-oidc-token'] ||
+  process.env.VERCEL_OIDC_TOKEN ||
+  undefined;
+
+/** What `waitUntil` of `@vercel/functions` does, without the package. */
+const waitUntil = (work: Promise<unknown>): void => requestContext()?.waitUntil?.(work);
 
 export function modelParts(): ModelParts {
   return {
-    key: process.env.GEMINI_API_KEY,
+    key: gatewayKey(),
     database: withDatabase,
     plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
     limits: limitsFrom(),

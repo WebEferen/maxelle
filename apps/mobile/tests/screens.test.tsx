@@ -256,7 +256,7 @@ describe('signed in on a second device', () => {
     await act(() => services.cloud.now());
     await settle();
     expect(screen.getByLabelText(/Cloud computer: 12 h left/)).toBeTruthy();
-    expect(screen.getByLabelText(/Model credits: \$4.20 left/)).toBeTruthy();
+    expect(screen.getByLabelText(/Extra credits: 4,200 left/)).toBeTruthy();
     expect(screen.getByText('Your plan renews on January 12.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /buy|add credits/i })).toBeNull();
   });

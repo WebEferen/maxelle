@@ -10,6 +10,7 @@ import {
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { addPicked, isImage, type Picked } from '../logic/attachments';
 import { erased, nameable, pick, suggestions } from '../logic/named';
@@ -43,6 +44,7 @@ export function Composer({
   const named = mentionsIn(text, picked);
   const titles = named.map(({ title }) => title);
   const offered = suggestions(text, choices).filter(({ title }) => !titles.includes(title));
+  const { fontScale } = useWindowDimensions();
   const plus = useRef<ComponentRef<typeof View>>(null);
   const empty = !text.trim() && !files.length;
   const send = async () => {
@@ -155,7 +157,8 @@ export function Composer({
           {...(Platform.OS === 'web' ? { rows: 1 } : {})}
           value={text}
           onChangeText={(next) => setText(erased(text, next, titles))}
-          style={styles.input}
+          // iOS keeps the height of what was sent, which leaves the empty field above the buttons.
+          style={[styles.input, !text && { height: 22 + 22 * Math.min(2, fontScale) }]}
         />
         {onStop ? (
           <Round icon="stop" label="Stop the reply" onPress={onStop} />

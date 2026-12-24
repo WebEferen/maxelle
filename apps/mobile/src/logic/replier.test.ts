@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { say } from './chat.js';
-import { Replier } from './replier.js';
+import { maxelleSays, type ChatRequest } from '../../../../packages/sync/models.js';
+import { Replier, type ReplierOptions } from './replier.js';
 import { PhoneStore } from './store.js';
 import type { Options } from './provider.js';
 
@@ -16,14 +17,26 @@ const answer = (text: string) =>
     { headers: { 'content-type': 'text/event-stream' } },
   );
 
-async function phone(fetch: Options['fetch'], key: string | null = 'sk-test-key') {
+async function phone(
+  fetch: Options['fetch'],
+  key: string | null = 'sk-test-key',
+  plan?: ReplierOptions['plan'],
+  handOver?: ReplierOptions['handOver'],
+) {
   const store = new PhoneStore({ read: async () => null, write: async () => {} });
   await store.load();
   await store.update((workspace) => ({
     ...workspace,
     settings: { ...workspace.settings, provider: 'anthropic', model: 'claude-opus-5-6' },
   }));
-  const replier = new Replier({ store, key: async () => key, fetch });
+  const replier = new Replier({
+    store,
+    key: async () => key,
+    fetch,
+    plan,
+    planReady: () => !!plan,
+    handOver,
+  });
   let roomId = '';
   let answering: string[] = [];
   await store.update((workspace) => {
@@ -96,4 +109,70 @@ test('stopping a reply saves nothing of it', async () => {
   await done;
   assert.equal(messages().length, 1);
   assert.equal(replier.snapshot()[roomId]?.replying, undefined);
+});
+
+test('the plan answers without a key, and says itself what went wrong', async () => {
+  const sent: ChatRequest[] = [];
+  const answers = [
+    () =>
+      new Response(
+        events(
+          { part: { text: 'Hm.', thought: true } },
+          { part: { text: 'Good ' } },
+          { part: { text: 'day.' } },
+          { end: { charged: 120 } },
+        ),
+      ),
+    () => Response.json({ error: maxelleSays.credits }, { status: 402 }),
+  ];
+  const { store, replier, roomId, answering, messages } = await phone(
+    async () => {
+      throw new Error('must not be called');
+    },
+    null,
+    async (body) => {
+      sent.push(body);
+      return answers.shift()!();
+    },
+  );
+  await store.update((workspace) => ({
+    ...workspace,
+    settings: { ...workspace.settings, provider: 'maxelle', model: 'auto' },
+  }));
+  await replier.answer(roomId, answering);
+  assert.equal(messages()[1]!.text, 'Good day.');
+  assert.equal(sent[0]!.model, 'auto');
+  assert.ok(sent[0]!.system);
+  assert.equal(sent[0]!.thread.at(-1)!.role, 'user');
+  assert.equal(replier.snapshot()[roomId]!.trouble!.text, maxelleSays.credits);
+});
+
+test('what only the computer can do goes there, and nothing is said here', async () => {
+  const handed: unknown[] = [];
+  const reply = () =>
+    new Response(events({ part: { text: '```maxelle-computer\n```' } }, { end: { charged: 1 } }));
+  const systems: string[] = [];
+  const { store, replier, roomId, answering, messages } = await phone(
+    async () => new Response(),
+    null,
+    async (body) => {
+      systems.push(body.system ?? '');
+      return reply();
+    },
+    async (...args) => void handed.push(args),
+  );
+  assert.equal(await replier.canAnswer(answering), false);
+  await store.update((workspace) => ({
+    ...workspace,
+    settings: { ...workspace.settings, provider: 'maxelle', model: 'auto' },
+  }));
+  assert.equal(await replier.canAnswer(answering), true);
+  await replier.answer(roomId, answering, true);
+  assert.deepEqual(handed, [[roomId, answering]]);
+  assert.match(systems[0]!, /maxelle-computer/);
+  assert.equal(messages().length, 1);
+  assert.deepEqual(replier.snapshot()[roomId], {});
+  // Without a computer behind it, the agent is not told that there is one.
+  await replier.answer(roomId, [answering[0]!]);
+  assert.doesNotMatch(systems.at(-1)!, /maxelle-computer/);
 });

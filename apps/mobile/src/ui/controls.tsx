@@ -281,7 +281,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   edge: { borderRadius: 22, padding: 1 },
-  card: { borderRadius: 21, padding: 16, gap: 10, overflow: 'hidden' },
+  card: {
+    flexGrow: 1,
+    borderRadius: 21,
+    padding: 16,
+    gap: 10,
+    overflow: 'hidden',
+  },
   line: { height: 1, backgroundColor: colors.line },
   field: {
     minHeight: 46,

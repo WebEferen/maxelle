@@ -10,6 +10,8 @@ import {
   hookSecret,
   type FakeBot,
 } from '../../../apps/landing/server/meeting.testing.js';
+import { withMetering } from '../../../apps/landing/server/metering.js';
+import { limitsFrom, modelChat, type ModelParts } from '../../../apps/landing/server/models.js';
 import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
@@ -27,6 +29,8 @@ export async function fakeCloud() {
     passes: 0,
     /** Of Maxelle voice in calls. None until a test gives some. */
     minutes: undefined as { used: number; included: number } | undefined,
+    /** Answers for the AI Gateway. Without it the plan has no models. */
+    gateway: undefined as Pick<ModelParts, 'key' | 'request'> | undefined,
   };
   const provider = fakeProvider(() => Date.now());
   const meetings: MeetingParts = {
@@ -71,6 +75,22 @@ export async function fakeCloud() {
         return answer(response, 200, await synchronizeAccount(w.sql, user, input));
       if (path === '/api/documents' && ++state.passes)
         return answer(response, 200, await documents(w.parts, user, input));
+      if (path === '/api/models') {
+        const left = new AbortController();
+        response.on('close', () => left.abort());
+        const plan = async () => state.plan;
+        const parts = {
+          ...state.gateway,
+          database: w.parts.database,
+          plan,
+          limits: limitsFrom({}),
+        };
+        const reply = await modelChat(parts, user, input, left.signal);
+        response.writeHead(reply.status, Object.fromEntries(reply.headers));
+        for await (const chunk of reply.body as unknown as AsyncIterable<Uint8Array>)
+          response.write(chunk);
+        return response.end();
+      }
       if (path === '/api/hooks') return answer(response, 200, await tendHooks(w.sql, user, input));
       if (path === '/api/meeting') {
         await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
@@ -90,13 +110,19 @@ export async function fakeCloud() {
         exists: rows.length > 0,
         id: user,
         plan: state.plan,
-        billing: {
-          open: true,
-          subscribed: state.plan !== 'basic',
-          credits: 0,
-          ...(state.meetings ? { meetingBot: true } : {}),
-          minutes: state.minutes,
-        },
+        billing: await withMetering(
+          w.sql,
+          user,
+          state.plan,
+          {
+            open: true,
+            subscribed: state.plan !== 'basic',
+            credits: 0,
+            ...(state.meetings ? { meetingBot: true } : {}),
+            minutes: state.minutes,
+          },
+          { modelsKey: !!state.gateway },
+        ),
       });
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;

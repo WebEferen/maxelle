@@ -2,9 +2,7 @@ import { usage, type Workspace } from '@maxelle/core';
 import { escapeText as e } from '@maxelle/design-system';
 import {
   computerHours,
-  dollar,
-  monthlyCreditsCarryOver,
-  offers,
+  creditsText,
   type Billing,
   type Minutes,
   type Plan,
@@ -68,26 +66,32 @@ function computerRow({ plan, signedIn, computerSeconds }: MonthUsage): string {
   );
 }
 
-/** A balance has no upper end, so it has no meter. */
+/** Models of the plan. */
+function quotaRow({ billing }: MonthUsage, now: Date): string {
+  const quota = billing?.quota;
+  if (!quota) return '';
+  const used = quota.of - quota.left;
+  const next = new Date(now.getFullYear(), now.getUTCMonth() + 1, 1).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+  });
+  const spare = !quota.left && billing.credits ? ' Your extra credits are used now.' : '';
+  return row(
+    'Plan credits',
+    `${creditsText(quota.left)} of ${creditsText(quota.of)} left for models. New on ${next}.${warning(used, quota.of)}${spare}`,
+    meter(used, quota.of),
+  );
+}
+
+/** Bought ones. A balance has no upper end, so it has no meter. */
 function creditRow({ plan, billing }: MonthUsage): string {
   if (!billing) return '';
   const sells = billing.open && plan !== 'basic';
-  const { credits, spent = 0 } = billing;
-  if (!credits && !spent && !sells && !billing.models) return '';
-  const money = (amount: number) => '$' + (amount / dollar).toFixed(2);
-  const monthly =
-    plan === 'ultimate'
-      ? ` Ultimate adds $${offers.ultimate.modelsUsd} a month.` +
-        (monthlyCreditsCarryOver ? '' : ' What is left of that does not carry over.')
-      : '';
-  // Less than a cent buys nothing.
-  const state = spent ? warning(spent, spent + (credits < dollar / 100 ? 0 : credits)) : '';
+  const credits = Math.max(0, billing.credits - (billing.quota?.left ?? 0));
+  if (!credits && !sells) return '';
   return row(
-    'Model credits',
-    `${money(credits)} left.${monthly}` +
-      (spent ? ` ${money(spent)} used on Maxelle models this month.` : '') +
-      state +
-      (state === ' All used up.' ? ' Your own key or plan still works.' : ''),
+    'Extra credits',
+    `${creditsText(credits)} left. Used after your plan credits, and they stay when the month ends.`,
     '',
     sells ? act('billing-credits', 'Add credits') : '',
   );
@@ -105,6 +109,7 @@ export function monthSection(month: MonthUsage, now = new Date()): string {
           meter(minutes.used, minutes.included),
         )
       : '') +
+    quotaRow(month, now) +
     creditRow(month) +
     documentRow(month) +
     (limits ? `<div class="set-form"><p class="set-title">ChatGPT plan</p>${limits}</div>` : '');

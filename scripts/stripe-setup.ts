@@ -7,7 +7,14 @@ import { fileURLToPath } from 'node:url';
 import Stripe from 'stripe';
 import { apiVersion, handledEvents } from '../apps/landing/server/billing.ts';
 import { cloud } from '../packages/sync/cloud.ts';
-import { minutesTopUp, offers, topUp } from '../packages/sync/plan.ts';
+import {
+  creditsText,
+  dollar,
+  minutesTopUp,
+  monthlyModels,
+  offers,
+  topUp,
+} from '../packages/sync/plan.ts';
 
 export const webhookUrl = cloud.origin + '/api/stripe';
 
@@ -31,12 +38,12 @@ const wanted: Wanted[] = [
   {
     id: 'premium',
     name: 'Maxelle Premium',
-    description: `A cloud computer for your agents, ${offers.premium.hours} hours a month. You use your own model key or plan.`,
+    description: `A cloud computer for your agents, ${offers.premium.hours} hours a month, with models included.`,
     points: [
       hours(offers.premium.hours),
       desktop,
       'Watch your agents work, stop them or take over',
-      'Your own model key or plan',
+      `${creditsText(monthlyModels.premium)} credits for models each month, no key needed`,
     ],
     statement: 'MAXELLE PREMIUM',
     ...offers.premium,
@@ -50,8 +57,8 @@ const wanted: Wanted[] = [
       hours(offers.ultimate.hours),
       desktop,
       'Watch your agents work, stop them or take over',
-      'Models included, no key needed',
-      'Add model credits when you need more',
+      `${creditsText(monthlyModels.ultimate)} credits for models each month, no key needed`,
+      'Add credits when you need more',
     ],
     statement: 'MAXELLE ULTIMATE',
     ...offers.ultimate,
@@ -59,8 +66,8 @@ const wanted: Wanted[] = [
   },
   {
     id: 'credits',
-    name: `Maxelle model credits ($${topUp.modelsUsd})`,
-    description: `Adds $${topUp.modelsUsd} of model use to your Maxelle account. A one-time payment, not a subscription.`,
+    name: `${creditsText(topUp.modelsUsd * dollar)} Maxelle credits`,
+    description: `Adds ${creditsText(topUp.modelsUsd * dollar)} credits for models to your Maxelle account. A one-time payment, not a subscription.`,
     points: [],
     ...topUp,
     monthly: false,

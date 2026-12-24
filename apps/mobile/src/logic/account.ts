@@ -30,8 +30,10 @@ import {
   remoteDocuments,
   type RemoteDocument,
 } from '../../../../packages/sync/documents.js';
+import type { ChatRequest } from '../../../../packages/sync/models.js';
 import {
   planOf,
+  type Billing,
   type Plan,
   billingOf,
   computerHours,
@@ -65,6 +67,8 @@ export interface AccountStatus {
   /** Whether API keys are part of the encrypted copy. */
   keys: boolean;
   plan: Plan;
+  /** As the service last said. Only read, nothing is sold on a phone. */
+  billing?: Billing;
   /** Set while the code from an email is awaited. */
   mail?: { email: string; resendAt: number };
 }
@@ -234,14 +238,21 @@ export function createAccount(options: AccountOptions) {
 
   async function status(): Promise<AccountStatus> {
     const saved = await read<Session>('session');
+    const billing = billingOf(await read('billing'));
     return {
       state: signingIn ? 'signing-in' : !saved ? 'off' : (await read('code')) ? 'on' : 'code',
       label: saved?.label ?? '',
       error,
       keys: (await read<boolean>('keys')) !== false,
       plan: planOf(await read('plan')),
+      ...(saved && billing ? { billing } : {}),
       ...(mail && !saved ? { mail } : {}),
     };
+  }
+
+  async function keepPlan(answer: { plan?: unknown; billing?: unknown }): Promise<void> {
+    if (answer.plan !== undefined) await write('plan', planOf(answer.plan));
+    if (answer.billing !== undefined) await write('billing', answer.billing);
   }
 
   /** Looked up at most once an hour. Without an answer the last known plan stays. */
@@ -250,9 +261,9 @@ export function createAccount(options: AccountOptions) {
     if (Date.now() - planChecked > 60 * 60_000) {
       planChecked = Date.now();
       const answer = (await call('GET', '/api/account').catch(() => undefined)) as
-        | { plan?: unknown }
+        | { plan?: unknown; billing?: unknown }
         | undefined;
-      if (answer?.plan !== undefined) await write('plan', planOf(answer.plan));
+      if (answer) await keepPlan(answer);
     }
     return planOf(await read('plan'));
   }
@@ -326,7 +337,13 @@ export function createAccount(options: AccountOptions) {
   async function welcome(tokens: Tokens): Promise<void> {
     try {
       const next = await keepTokens(tokens);
-      const answer = (await call('GET', '/api/account')) as { exists: boolean; id?: string };
+      const answer = (await call('GET', '/api/account')) as {
+        exists: boolean;
+        id?: string;
+        plan?: unknown;
+        billing?: unknown;
+      };
+      await keepPlan(answer);
       const owner = answer.id ?? next.user;
       // A code and a history of another person must not touch this one's copy.
       if ((await read<string>('owner')) !== owner) await forgetCopy();
@@ -414,7 +431,7 @@ export function createAccount(options: AccountOptions) {
     mail = undefined;
     await forgetCopy();
     planChecked = 0;
-    await drop('session', 'owner', 'plan');
+    await drop('session', 'owner', 'plan', 'billing');
     if (saved) await revoke(saved).catch(() => {});
     return status();
   }
@@ -422,6 +439,17 @@ export function createAccount(options: AccountOptions) {
   return {
     status,
     usage,
+    /** One request to the models of the plan. The answer is read by the caller as it arrives. */
+    async models(body: ChatRequest, signal?: AbortSignal): Promise<Response> {
+      const { access } = await session();
+      return request(cloud.origin + '/api/models', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        ...(signal ? { signal } : {}),
+      });
+    },
     /** Whether a bot can be sent into a meeting. Closed or without a plan there is none. */
     async meetingBot(): Promise<boolean> {
       if (!(await read('session'))) return false;

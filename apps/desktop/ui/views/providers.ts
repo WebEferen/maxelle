@@ -174,7 +174,7 @@ function defaultRow(saved: Choice, state: ChooserState): string {
   const current = `${nameOf(saved.provider)} · ${model ? shortName(model) : saved.model}`;
   const missing =
     saved.provider === 'maxelle'
-      ? 'Maxelle models are not available to this account now. Choose another model.'
+      ? 'This account has no plan quota now. Choose another model.'
       : connected(saved.provider, state)
         ? `${saved.model} is not downloaded on this computer. Choose another model.`
         : `${who(saved.provider)} is not connected. Choose another model, or connect it again.`;

@@ -23,12 +23,12 @@ test('hours of the cloud computer show once the service said', () => {
 });
 
 test('credits are offered only while billing is open', () => {
-  assert.doesNotMatch(monthSection({ ...month, billing }), /Model credits|billing-credits/);
+  assert.doesNotMatch(monthSection({ ...month, billing }), /Extra credits|billing-credits/);
   const closed = monthSection({ ...month, billing: { ...billing, credits: 2_500_000 } });
-  assert.match(closed, /\$2\.50 left\./);
+  assert.match(closed, /2,500 left\./);
   assert.doesNotMatch(closed, /billing-credits/);
   const open = monthSection({ ...month, plan: 'ultimate', billing: { ...billing, open: true } });
-  assert.match(open, /\$0\.00 left\. Ultimate adds \$7 a month\./);
+  assert.match(open, />0 left\. Used after your plan credits/);
   assert.match(open, /data-action="billing-credits"/);
 });
 
@@ -49,13 +49,20 @@ test('the days live in Settings and no longer on Activity', () => {
   assert.doesNotMatch(activity, /Your days with Maxelle/);
 });
 
-test('the month’s use of credits, with a word at four fifths and at the end', () => {
-  const show = (credits: number, spent: number) =>
-    monthSection({ ...month, plan: 'ultimate', billing: { ...billing, credits, spent } });
-  assert.match(show(5_000_000, 1_000_000), /\$1\.00 used on Maxelle models this month\./);
-  assert.doesNotMatch(show(5_000_000, 1_000_000), /used up/);
-  assert.match(show(1_000_000, 4_000_000), /Almost used up\./);
-  assert.match(show(5000, 7_000_000), /All used up\. Your own key or plan still works\./);
+test('plan credits show what is left, with a word at four fifths and at the end', () => {
+  const show = (left: number, bought = 0) =>
+    monthSection({
+      ...month,
+      plan: 'premium',
+      billing: { ...billing, credits: left + bought, quota: { left, of: 2_000_000 } },
+    });
+  assert.match(show(1_500_000), /Plan credits[\s\S]*1,500 of 2,000 left for models\. New on /);
+  assert.doesNotMatch(show(1_500_000), /used up|Extra credits/);
+  assert.match(show(300_000), /300 of 2,000 left[\s\S]*Almost used up\./);
+  assert.match(show(1), />1 of 2,000 left/);
+  const over = show(0, 6_000_000);
+  assert.match(over, />0 of 2,000 left[\s\S]*All used up\. Your extra credits are used now\./);
+  assert.match(over, /6,000 left\./);
 });
 
 test('the computer warns at four fifths and at the end', () => {

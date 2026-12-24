@@ -19,8 +19,18 @@ test('the account says what is on, and minutes only once something uses them', a
   const ask = (plan: 'premium' | 'ultimate', more: object) =>
     withMetering(sql, 'u1', plan, billing, more);
   assert.deepEqual(await ask('ultimate', { modelsKey: false }), billing);
-  assert.deepEqual(await ask('premium', { modelsKey: true }), billing);
-  const on = await ask('ultimate', { modelsKey: true, calls: true, now: Date.UTC(2026, 0, 1) });
-  assert.deepEqual(on, { ...billing, models: true, minutes: { used: 0, included: 300 } });
+  const now = Date.UTC(2026, 0, 1);
+  const two = await ask('premium', { modelsKey: true, now });
+  const quota = { left: 2_000_000, of: 2_000_000 };
+  assert.deepEqual(two, { ...billing, credits: 2_000_000, quota, models: true });
+  // Moving up in the middle of a month raises the quota of that month.
+  const on = await ask('ultimate', { modelsKey: true, calls: true, now });
+  assert.deepEqual(on, {
+    ...billing,
+    credits: 7_000_000,
+    quota: { left: 7_000_000, of: 7_000_000 },
+    models: true,
+    minutes: { used: 0, included: 300 },
+  });
   assert.deepEqual(billingOf(JSON.parse(JSON.stringify(on))), on);
 });

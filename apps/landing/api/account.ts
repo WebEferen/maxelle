@@ -7,7 +7,7 @@ import { endpoint, signedIn, withDatabase } from '../server/http.ts';
 import { eraseMeetings } from '../server/meeting.ts';
 import { withMetering } from '../server/metering.ts';
 import { planFor } from '../server/plan.ts';
-import { computerParts, documentParts, meetingParts } from '../server/service.ts';
+import { computerParts, documentParts, gatewayKey, meetingParts } from '../server/service.ts';
 
 export const GET = endpoint(async (sql, user) => {
   const account = await accountExists(sql, user);
@@ -18,7 +18,9 @@ export const GET = endpoint(async (sql, user) => {
     ...account,
     id: user,
     ...(plan ? { plan } : {}),
-    ...(billing ? { billing: await withMetering(sql, user, plan, billing) } : {}),
+    ...(billing
+      ? { billing: await withMetering(sql, user, plan, billing, { modelsKey: !!gatewayKey() }) }
+      : {}),
   };
 });
 

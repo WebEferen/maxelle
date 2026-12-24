@@ -101,7 +101,7 @@ export function accountSection(
   if (state === 'code')
     return (
       '<div class="set-panel"><form id="cloud-code-form" class="set-form"><p class="set-title">Enter your sync code</p>' +
-      '<p class="set-hint">On the device you already use, open Settings, Account and sync, and choose Show code.</p>' +
+      '<p class="set-hint">This computer syncs once it has the code of the device you signed in on first. On a phone, open Settings and choose Show sync code. On a computer, open Settings, Account and sync, and choose Show code.</p>' +
       field(
         'Sync code',
         input({

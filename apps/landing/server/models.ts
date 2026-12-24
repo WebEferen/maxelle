@@ -1,23 +1,35 @@
 /**
- * Chat with models on our own account. Contents pass through: nothing of them is logged or stored,
- * and nothing Google says about a failure reaches the caller.
+ * Chat with models of a plan, through the AI Gateway on our own account. Contents pass through:
+ * nothing of them is logged or stored, only providers that keep nothing may answer, and nothing
+ * they say about a failure reaches the caller.
  */
-import { dollar, type Plan } from '../../../packages/sync/plan.ts';
+import { dollar, monthlyModels, type Plan } from '../../../packages/sync/plan.ts';
 import {
-  maxelleModels,
   maxelleSays as says,
+  strengthOf,
   type ChatPart,
   type ChatRequest,
+  type Strength,
 } from '../../../packages/sync/models.ts';
 import { ServiceError, type Sql } from '../../../packages/sync/service.ts';
-import { reserve, settle, type Limits, type Refusal, type Spent } from './ledger.ts';
+import { grantMonth, reserve, settle, type Limits, type Refusal, type Spent } from './ledger.ts';
 import { costOf, outputWithin, priceOf, type Tokens } from './prices.ts';
+
+/** Who answers. The second one steps in when the first cannot, as the Gateway sees it. */
+export const routes: Record<Strength, { model: string; instead: string; effort: string }> = {
+  fast: { model: 'openai/gpt-6-luna', instead: 'anthropic/claude-haiku-5.5', effort: 'low' },
+  strong: {
+    model: 'openai/gpt-6.1-terra',
+    instead: 'anthropic/claude-sonnet-5.6',
+    effort: 'medium',
+  },
+};
 
 export const bounds = {
   textBytes: 500_000,
   turns: 300,
   parts: 40,
-  tools: 64,
+  tools: 65,
   images: 8,
   imageChars: 1_500_000,
   imageSide: 4096,
@@ -33,14 +45,15 @@ export function limitsFrom(env: NodeJS.ProcessEnv = process.env): Limits {
     Math.round((value && Number(value) >= 0 ? Number(value) : fallback) * dollar);
   return {
     atOnce: 2,
-    perMinute: 30,
+    // Work in a folder takes a step a second.
+    perMinute: 120,
     dayEach: usd(env.MODELS_DAILY_USD, 5),
     dayAll: usd(env.MODELS_DAILY_USD_ALL, 25),
   };
 }
 
 export interface ModelParts {
-  /** Our key. Without it there are no models. */
+  /** What the Gateway knows us by. Without it there are no models. */
   key?: string | undefined;
   database<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
   plan(user: string): Promise<Plan | undefined>;
@@ -73,18 +86,18 @@ function jpegSize(data: string): [number, number] | undefined {
 }
 
 interface Checked {
-  request: ChatRequest;
+  request: ChatRequest & { model: Strength };
   /** No request can hold more input tokens than this. */
   inputBound: number;
-  /** A fair guess, for when Google reported nothing. */
+  /** A fair guess, for when no use was reported. */
   inputGuess: number;
 }
 
 /** Rebuilds the request from the fields known here. Nothing else travels on. */
 export function checkRequest(input: unknown): Checked {
   if (!isRecord(input)) throw invalid();
-  const model = maxelleModels.find(({ id }) => id === input.model);
-  if (!model) throw invalid();
+  const chosen = typeof input.model === 'string' ? strengthOf(input.model) : undefined;
+  if (!chosen) throw invalid();
   let bytes = 0;
   let images = 0;
   let imageTokens = 0;
@@ -110,8 +123,8 @@ export function checkRequest(input: unknown): Checked {
     const size = /^[A-Za-z0-9+/]+={0,2}$/.test(value) ? jpegSize(value) : undefined;
     if (!size) throw invalid();
     if (size.some((side) => side > bounds.imageSide)) throw tooLarge();
-    // 258 tokens a tile of 768, and never less than Gemini 3 takes for one picture.
-    imageTokens += Math.max(2240, 258 * size.reduce((n, side) => n * Math.ceil(side / 768), 1));
+    // Claude counts a token for 750 pixels up to a size it scales down to. This is above that.
+    imageTokens += Math.min(6000, Math.max(1500, Math.ceil((size[0] * size[1]) / 500)));
     return value;
   };
   const id = (value: unknown) => (value === undefined ? {} : { id: text(value) });
@@ -171,19 +184,13 @@ export function checkRequest(input: unknown): Checked {
           };
         });
   const system = input.system === undefined ? undefined : text(input.system);
-  const effort =
-    input.effort === undefined
-      ? undefined
-      : (model.efforts as readonly unknown[]).includes(input.effort)
-        ? String(input.effort)
-        : 'low';
-  // A token is at least one byte. The rest is for what Google puts around parts and tools.
+  // A token is at least one byte. The rest is for what providers put around parts and tools.
   const inputBound = bytes + 16 * (count + (tools?.length ?? 0)) + 2048 + imageTokens;
   return {
     request: {
-      model: model.id,
+      // The app says which. An older one leaves it open.
+      model: chosen === 'auto' ? 'fast' : chosen,
       thread,
-      ...(effort ? { effort } : {}),
       ...(system ? { system } : {}),
       ...(tools ? { tools } : {}),
     },
@@ -192,51 +199,102 @@ export function checkRequest(input: unknown): Checked {
   };
 }
 
-const geminiPart = ({ text, thought, image, call, result, signature }: ChatPart) => ({
-  ...(call
-    ? { functionCall: call }
-    : result
-      ? {
-          functionResponse: {
-            ...(result.id ? { id: result.id } : {}),
-            name: result.name,
-            response: result.failed ? { error: result.text } : { output: result.text },
-          },
-        }
-      : image
-        ? { inlineData: { mimeType: 'image/jpeg', data: image } }
-        : { text, ...(thought ? { thought } : {}) }),
-  ...(signature ? { thoughtSignature: signature } : {}),
-});
+/** A provider's mark goes back only to the model that made it. */
+interface Mark {
+  model: string;
+  detail: unknown;
+}
+function markOf(value: string | undefined): Mark | undefined {
+  try {
+    const mark: unknown = JSON.parse(value ?? '');
+    return isRecord(mark) && typeof mark.model === 'string' && isRecord(mark.detail)
+      ? { model: mark.model, detail: mark.detail }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
-const geminiBody = (
-  { thread, system, tools, effort }: ChatRequest,
-  maxOutputTokens: number,
-): string =>
-  JSON.stringify({
-    contents: thread.map(({ role, parts }) => ({ role, parts: parts.map(geminiPart) })),
-    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-    ...(tools
+/** The conversation as Chat Completions wants it: each result by itself, pictures from the person. */
+function messagesOf({ thread, system }: ChatRequest, model: string): object[] {
+  const messages: object[] = system ? [{ role: 'system', content: system }] : [];
+  // Models that name no call are answered in the order they asked.
+  let open: string[] = [];
+  let made = 0;
+  for (const { role, parts } of thread) {
+    if (role === 'model') {
+      open = [];
+      const calls = parts.flatMap(({ call }) => {
+        if (!call) return [];
+        const id = call.id ?? 'call_' + ++made;
+        open.push(id);
+        return [
+          {
+            id,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
+          },
+        ];
+      });
+      const text = parts.map((part) => (part.thought ? '' : (part.text ?? ''))).join('');
+      const details = parts.flatMap(({ signature }) => {
+        const mark = markOf(signature);
+        return mark?.model === model ? [mark.detail] : [];
+      });
+      if (!text && !calls.length) continue;
+      messages.push({
+        role: 'assistant',
+        content: text || null,
+        ...(calls.length ? { tool_calls: calls } : {}),
+        ...(details.length ? { reasoning_details: details } : {}),
+      });
+      continue;
+    }
+    const content: object[] = [];
+    for (const { text, image, result } of parts)
+      if (result) {
+        const id = result.id ?? open[0];
+        open = open.filter((waiting) => waiting !== id);
+        messages.push({
+          role: 'tool',
+          tool_call_id: id ?? '',
+          content: result.failed ? 'Error: ' + result.text : result.text,
+        });
+      } else if (image)
+        content.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + image } });
+      else if (text) content.push({ type: 'text', text });
+    if (content.length) messages.push({ role: 'user', content });
+  }
+  return messages;
+}
+
+const bodyOf = (request: Checked['request'], most: number): string => {
+  const { model, instead, effort } = routes[request.model];
+  return JSON.stringify({
+    model,
+    messages: messagesOf(request, model),
+    stream: true,
+    stream_options: { include_usage: true },
+    max_tokens: most,
+    reasoning_effort: effort,
+    ...(request.tools
       ? {
-          tools: [
-            {
-              functionDeclarations: tools.map(({ name, description, inputSchema }) => ({
-                name,
-                description,
-                parametersJsonSchema: inputSchema,
-              })),
-            },
-          ],
+          tools: request.tools.map(({ name, description, inputSchema }) => ({
+            type: 'function',
+            function: { name, description, parameters: inputSchema },
+          })),
         }
       : {}),
-    generationConfig: {
-      maxOutputTokens,
-      thinkingConfig: {
-        includeThoughts: true,
-        ...(effort ? { thinkingLevel: effort.toUpperCase() } : {}),
+    providerOptions: {
+      gateway: {
+        models: [instead],
+        caching: 'auto',
+        zeroDataRetention: true,
+        disallowPromptTraining: true,
       },
     },
   });
+};
 
 /** The JSON of each `data:` line of a server-sent stream. */
 async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<string, unknown>> {
@@ -257,35 +315,39 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<
 const count = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.ceil(value) : 0;
 
-function usageOf(value: unknown): Tokens | undefined {
-  if (!isRecord(value) || !count(value.promptTokenCount)) return undefined;
+interface Report extends Tokens {
+  /** What the Gateway took for the request, in millionths of a dollar. */
+  cost?: number;
+}
+function usageOf(value: unknown): Report | undefined {
+  if (!isRecord(value) || !count(value.prompt_tokens)) return undefined;
+  const cost = [value.gateway_cost, value.cost].find((usd) => typeof usd === 'number');
   return {
-    input: count(value.promptTokenCount) + count(value.toolUsePromptTokenCount),
-    cached: count(value.cachedContentTokenCount),
-    output: count(value.candidatesTokenCount) + count(value.thoughtsTokenCount),
+    input: count(value.prompt_tokens),
+    cached: isRecord(value.prompt_tokens_details)
+      ? count(value.prompt_tokens_details.cached_tokens)
+      : 0,
+    output: count(value.completion_tokens),
+    // Seven digits, so 0.0000268 does not become one more millionth than it is.
+    ...(cost ? { cost: Math.ceil(Number((cost * dollar).toFixed(4))) } : {}),
   };
 }
 
-const declined = /^(?:SAFETY|RECITATION|LANGUAGE|PROHIBITED_CONTENT|SPII|BLOCKLIST|IMAGE_SAFETY)$/;
-
-/** Ours of one part of Google's answer. */
-function replyPart(value: unknown): ChatPart | undefined {
-  if (!isRecord(value)) return undefined;
-  const signature =
-    typeof value.thoughtSignature === 'string' ? { signature: value.thoughtSignature } : {};
-  const call = value.functionCall;
-  if (isRecord(call) && typeof call.name === 'string')
-    return {
-      call: {
-        ...(typeof call.id === 'string' ? { id: call.id } : {}),
-        name: call.name,
-        args: isRecord(call.args) ? call.args : {},
-      },
-      ...signature,
-    };
-  if (typeof value.text !== 'string')
-    return signature.signature ? { text: '', ...signature } : undefined;
-  return { text: value.text, ...(value.thought === true ? { thought: true } : {}), ...signature };
+interface Asked {
+  id?: string;
+  name: string;
+  args: string;
+}
+/** Tool calls come in pieces. They are complete when the answer ends. */
+function callOf({ id, name, args }: Asked): ChatPart | undefined {
+  try {
+    const parsed: unknown = JSON.parse(args || '{}');
+    return isRecord(parsed) && name
+      ? { call: { ...(id ? { id } : {}), name, args: parsed } }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const refusals: Record<Refusal, [number, string]> = {
@@ -306,22 +368,24 @@ export async function modelChat(
   if (!key) throw new ServiceError(503, says.unavailable);
   const plan = await parts.plan(user);
   if (!plan) throw new ServiceError(503, 'Your plan could not be checked. Try again.');
-  if (plan !== 'ultimate') throw new ServiceError(403, says.plan);
+  if (!monthlyModels[plan]) throw new ServiceError(403, says.plan);
   const { request, inputBound, inputGuess } = checkRequest(input);
   const now = parts.now ?? Date.now;
-  const price = priceOf(request.model, now());
-  const reservation = await parts.database((sql) =>
-    reserve(sql, {
+  const { model } = routes[request.model];
+  const price = priceOf(model, now());
+  const reservation = await parts.database(async (sql) => {
+    await grantMonth(sql, 'models', user, plan, now());
+    return reserve(sql, {
       user,
       unit: 'models',
-      model: request.model,
+      model,
       most: costOf(price, { input: inputBound, output: bounds.output }),
       least: costOf(price, { input: inputBound, output: bounds.leastOutput }),
       ms: bounds.holdMs,
       now: now(),
       limits: parts.limits,
-    }),
-  );
+    });
+  });
   if ('refused' in reservation) throw new ServiceError(...refusals[reservation.refused]);
   const { id, held } = reservation;
   // Told to the function before anything is sent, so a caller who leaves early is still charged.
@@ -340,11 +404,12 @@ export async function modelChat(
   if (left.aborted) stop();
   else left.addEventListener('abort', stop, { once: true });
   const late = AbortSignal.timeout(parts.answerMs ?? bounds.answerMs);
-  let usage: Tokens | undefined;
-  /** Google billed what it used, whether or not the answer arrived. */
+  let usage: Report | undefined;
+  let written = 0;
+  /** What was used is billed, whether or not the answer arrived. */
   const used = (): Spent => {
-    const tokens = usage ?? { input: inputGuess, output: 0 };
-    const amount = costOf(price, tokens);
+    const tokens = usage ?? { input: inputGuess, output: Math.ceil(written / 3) };
+    const amount = usage?.cost ?? costOf(price, tokens);
     return {
       amount,
       // Without a report the ceilings count the whole reservation.
@@ -359,18 +424,15 @@ export async function modelChat(
   try {
     if (gone.signal.aborted) throw new Error('left');
     sent = true;
-    response = await (parts.request ?? fetch)(
-      `https://generativelanguage.googleapis.com/v1beta/models/${request.model}:streamGenerateContent?alt=sse`,
-      {
-        method: 'POST',
-        headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-        body: geminiBody(request, Math.min(bounds.output, outputWithin(price, held, inputBound))),
-        redirect: 'error',
-        signal: AbortSignal.any([gone.signal, late]),
-      },
-    );
+    response = await (parts.request ?? fetch)('https://ai-gateway.vercel.sh/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: bodyOf(request, Math.min(bounds.output, outputWithin(price, held, inputBound))),
+      redirect: 'error',
+      signal: AbortSignal.any([gone.signal, late]),
+    });
   } catch {
-    // A request cut off on the way may still have been taken by Google.
+    // A request cut off on the way may still have been taken.
     await close(sent && (gone.signal.aborted || late.aborted) ? used() : { amount: 0, cost: 0 });
     throw new ServiceError(502, late.aborted ? says.slow : says.failed);
   }
@@ -378,10 +440,14 @@ export async function modelChat(
     await response.body?.cancel().catch(() => {});
     await close({ amount: 0, cost: 0 });
     console.error('Models: the provider answered ' + response.status);
-    throw new ServiceError(
-      response.status === 429 ? 429 : 502,
-      response.status === 429 ? says.busy : says.failed,
-    );
+    // 402: our balance at the Gateway or the budget of the project is used up.
+    const [status, message] =
+      response.status === 402
+        ? [503, says.unavailable]
+        : response.status === 429 || response.status === 503 || response.status === 529
+          ? [429, says.busy]
+          : [502, says.failed];
+    throw new ServiceError(status as number, message as string);
   }
 
   const encoder = new TextEncoder();
@@ -397,21 +463,49 @@ export async function modelChat(
   const pump = async () => {
     let problem: string | undefined = says.failed;
     try {
+      const asked = new Map<number, Asked>();
+      let served = model;
       for await (const chunk of events(body)) {
-        usage = usageOf(chunk.usageMetadata) ?? usage;
+        usage = usageOf(chunk.usage) ?? usage;
         if (chunk.error) break;
-        if (isRecord(chunk.promptFeedback) && chunk.promptFeedback.blockReason)
-          problem = says.declined;
-        const candidate = Array.isArray(chunk.candidates) ? chunk.candidates[0] : undefined;
-        if (!isRecord(candidate)) continue;
-        const content = isRecord(candidate.content) ? candidate.content.parts : undefined;
-        for (const entry of Array.isArray(content) ? content : []) {
-          const part = replyPart(entry);
-          if (part) send({ part });
+        if (typeof chunk.model === 'string') served = chunk.model;
+        const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
+        if (!isRecord(choice)) continue;
+        const delta = isRecord(choice.delta) ? choice.delta : {};
+        if (typeof delta.reasoning === 'string' && delta.reasoning) {
+          written += delta.reasoning.length;
+          send({ part: { text: delta.reasoning, thought: true } });
         }
-        const reason = candidate.finishReason;
-        if (reason === 'STOP' || reason === 'MAX_TOKENS') problem = undefined;
-        else if (typeof reason === 'string' && declined.test(reason)) problem = says.declined;
+        for (const detail of Array.isArray(delta.reasoning_details) ? delta.reasoning_details : [])
+          if (isRecord(detail) && (detail.signature || detail.data)) {
+            const signature = JSON.stringify({ model: served, detail } satisfies Mark);
+            send({ part: { text: '', thought: true, signature } });
+          }
+        if (typeof delta.content === 'string' && delta.content) {
+          written += delta.content.length;
+          send({ part: { text: delta.content } });
+        }
+        for (const piece of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+          if (!isRecord(piece)) continue;
+          const at = typeof piece.index === 'number' ? piece.index : asked.size;
+          const call = asked.get(at) ?? { name: '', args: '' };
+          asked.set(at, call);
+          const made = isRecord(piece.function) ? piece.function : {};
+          if (typeof piece.id === 'string' && piece.id) call.id = piece.id;
+          if (typeof made.name === 'string') call.name += made.name;
+          if (typeof made.arguments === 'string') call.args += made.arguments;
+          written += typeof made.arguments === 'string' ? made.arguments.length : 0;
+        }
+        const reason = choice.finish_reason;
+        if (reason === 'content_filter') problem = says.declined;
+        else if (reason === 'stop' || reason === 'length' || reason === 'tool_calls') {
+          const calls = [...asked.values()].map(callOf);
+          asked.clear();
+          // Half a call must not run as if it were whole.
+          if (calls.some((call) => !call)) continue;
+          for (const call of calls) send({ part: call });
+          problem = undefined;
+        }
       }
     } catch {
       problem = late.aborted ? says.slow : says.failed;

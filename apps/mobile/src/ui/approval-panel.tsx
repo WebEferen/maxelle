@@ -1,20 +1,17 @@
 import { approvalKey } from '@maxelle/core';
 import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
-import { usePhone, useServices } from '../services/context';
+import { useCloud, usePhone, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Row } from './controls';
 import { Scanner } from './scanner';
 import { useRun } from './use-run';
 
 /** Which computers let this phone answer what waits there. */
 export function ApprovalPanel() {
-  const { addApproval, removeApproval } = useServices();
+  const { removeApproval } = useServices();
   const { approvers } = usePhone();
+  const { state } = useCloud();
   const { error, run } = useRun();
-  const [code, setCode] = useState('');
-  const [scanning, setScanning] = useState(false);
-  const [problem, setProblem] = useState('');
-  const [, allowCamera] = useCameraPermissions();
   return (
     <>
       {approvers.map(({ id, name }) => (
@@ -27,9 +24,34 @@ export function ApprovalPanel() {
           />
         </Row>
       ))}
+      {state === 'on' ? null : (
+        <Row
+          title="Sync comes first"
+          hint={
+            state === 'code'
+              ? 'Enter the sync code of your computer above. Then this phone can answer what waits there.'
+              : 'Sign in above, with the same account as on your computer. Then this phone can answer what waits there.'
+          }
+        />
+      )}
+      {state === 'on' ? <AddComputer more={approvers.length > 0} /> : null}
+      <Notice text={error} />
+    </>
+  );
+}
+
+function AddComputer({ more }: { more: boolean }) {
+  const { addApproval } = useServices();
+  const { error, run } = useRun();
+  const [code, setCode] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [, allowCamera] = useCameraPermissions();
+  return (
+    <>
       <Row
-        title={approvers.length ? 'Another computer' : 'Off'}
-        hint="On your computer, open Settings, Account and sync, choose Add a phone, and scan what it shows."
+        title={more ? 'Another computer' : 'Off'}
+        hint="On your computer, open Settings, Account and sync, and look for Use Maxelle on your phone. If the computer asks for a sync code, choose Show sync code above and type it there. Then choose Add a phone on the computer and scan what it shows."
       />
       <Button
         label="Scan to approve"

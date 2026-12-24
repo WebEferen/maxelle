@@ -36,7 +36,7 @@ export const providerNames: Record<string, string> = {
   openai: 'OpenAI API key',
   gemini: 'Google Gemini',
   ollama: 'On this computer',
-  maxelle: 'Maxelle models',
+  maxelle: 'Plan quota',
 };
 export const fallbackModel = (provider: string) =>
   providerDescriptors.find((entry) => entry.id === provider)?.defaultModel ?? '';
@@ -50,10 +50,13 @@ const cards = [
   ['openai', 'Pay as you go with a key from your OpenAI account.'],
   ['gemini', 'Pay as you go with a Gemini API key from Google AI Studio.'],
 ] as const;
-const included = ['maxelle', 'Included in Ultimate. Uses your model credits.'] as const;
+const included = [
+  'maxelle',
+  'Included in your Maxelle plan. No key or other account needed.',
+] as const;
 /** Every provider, in the order they are offered. The local one has no card of its own. */
 export const providerIds: readonly string[] = [included[0], ...cards.map(([id]) => id), 'ollama'];
-/** Without Ultimate the models of the account are not mentioned at all. */
+/** Without a paid plan the models of the account are not mentioned at all. */
 export const offeredIds = (state: ChooserState): readonly string[] =>
   state.maxelle ? providerIds : providerIds.filter((id) => id !== included[0]);
 export const providerPayers: Record<string, string> = Object.fromEntries([
@@ -81,7 +84,7 @@ export const sharing: Record<string, string> = {
     'Sending a message shares your profile, the selected agent’s instructions and recent conversation with Google. Without billing on your key, Google may use it to improve its products.',
   ollama: 'Start Ollama on this computer and download the model first.',
   maxelle:
-    'Sending a message shares your profile, the selected agent’s instructions and recent conversation with Google, through Maxelle’s server. Maxelle does not keep or log it.',
+    'Sending a message shares your profile, the selected agent’s instructions and recent conversation with OpenAI or Anthropic, through Maxelle’s server and the Vercel AI Gateway. None of them may keep it or train on it.',
 };
 
 interface AccountRow {

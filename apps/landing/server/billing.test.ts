@@ -373,27 +373,13 @@ test('when the plan cannot be written, Stripe is asked to send the event again',
   assert.deepEqual(await w.recorded(), ['evt_x']);
 });
 
-test('Ultimate brings its models once a period, and an upgrade brings the share it paid for', async () => {
+test('an invoice brings the plan and no credits, because the quota comes with the month', async () => {
   const w = await world();
   const customer = await w.customerOf('ann');
   w.subscribe(customer, 'ultimate');
-  const first = w.bill(customer, 'in_1');
-  await w.deliver('invoice.paid', first);
-  await w.deliver('invoice.paid', first);
-  assert.equal(await w.balance(), 7);
+  await w.deliver('invoice.paid', w.bill(customer, 'in_1'));
   assert.equal(w.people.get('ann')!.plan, 'ultimate');
-  await w.deliver('invoice.paid', w.bill(customer, 'in_2', { amount: 1950 }));
-  assert.equal(await w.balance(), 7);
-  await w.deliver('invoice.paid', w.bill(customer, 'in_3', { amount: 1950, end: periodEnd + 1 }));
-  assert.equal(await w.balance(), 10.5);
-  await w.deliver(
-    'invoice.paid',
-    w.bill(customer, 'in_4', { price: 'price_premium', amount: 2000, end: periodEnd + 2 }),
-  );
-  assert.equal(await w.balance(), 10.5);
-  w.refund('pi_in_1', 3900);
-  await w.deliver('charge.refunded', { customer, payment_intent: 'pi_in_1' });
-  assert.equal(await w.balance(), 3.5);
+  assert.equal(await w.balance(), 0);
 });
 
 test('a second checkout changes the subscription there is instead of adding one', async () => {

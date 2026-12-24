@@ -89,6 +89,7 @@ export function Screen({
           ]}
           scrollIndicatorInsets={{ bottom: under + (footer ? footerHeight : 0) }}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           scrollEventThrottle={100}
           onScroll={onScroll && (({ nativeEvent }) => onScroll(nativeEvent.contentOffset.y))}
         >

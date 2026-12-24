@@ -6,7 +6,6 @@ import {
   dollar,
   meetingBotsOpen,
   minutesTopUp,
-  monthlyCreditsCarryOver,
   offers,
   topUp,
   type Billing,
@@ -293,14 +292,13 @@ async function grant(
   user: string,
   source: string,
   amount: number,
-  kind: 'topup' | 'monthly',
-  ref?: string,
+  ref: string,
   expires?: Date,
 ): Promise<void> {
   await sql.query(
     `insert into maxelle.credits (user_id, source, amount, kind, ref, expires_at)
-     values ($1, $2, $3, $4, $5, $6) on conflict (source) do nothing`,
-    [user, source, amount, kind, ref ?? null, expires?.toISOString() ?? null],
+     values ($1, $2, $3, 'topup', $4, $5) on conflict (source) do nothing`,
+    [user, source, amount, ref, expires?.toISOString() ?? null],
   );
 }
 
@@ -311,52 +309,13 @@ function boughtUntil(): Date | undefined {
   return until;
 }
 
-/**
- * Ultimate's models for one billing period, once. An upgrade in the middle of a period gets the
- * share it paid for, or switching plans back and forth would mint credits.
- */
-async function monthly(
-  stripe: Stripe,
-  sql: Sql,
-  user: string,
-  invoice: Stripe.Invoice,
-  payment?: string,
-): Promise<void> {
-  const subscription = idOf(invoice.parent?.subscription_details?.subscription);
-  if (invoice.status !== 'paid' || !subscription) return;
-  for (const line of invoice.lines.data) {
-    const id = idOf(line.pricing?.price_details?.price);
-    if (!id || line.amount <= 0) continue;
-    const price = await stripe.prices.retrieve(id);
-    if (planOfPrice(price) !== 'ultimate' || !price.unit_amount) continue;
-    const share = Math.min(1, line.amount / price.unit_amount);
-    await grant(
-      sql,
-      user,
-      `models:${subscription}:${line.period.end}`,
-      Math.round(offers.ultimate.modelsUsd * dollar * share),
-      'monthly',
-      payment,
-      monthlyCreditsCarryOver ? undefined : new Date(line.period.end * 1000),
-    );
-  }
-}
-
 /** Brings the ledger in line with one payment, whichever of its events arrives first. */
 async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): Promise<void> {
   const intent = await stripe.paymentIntents.retrieve(payment, { expand: ['latest_charge'] });
   if (intent.status !== 'succeeded') return;
   if (intent.metadata?.maxelle === 'credits')
-    await grant(sql, user, payment, topUp.modelsUsd * dollar, 'topup', payment, boughtUntil());
+    await grant(sql, user, payment, topUp.modelsUsd * dollar, payment, boughtUntil());
   else if (intent.metadata?.maxelle === 'minutes') await topUpMinutes(sql, user, payment);
-  else {
-    const { data } = await stripe.invoicePayments.list({
-      payment: { type: 'payment_intent', payment_intent: payment },
-      limit: 1,
-    });
-    const id = idOf(data[0]?.invoice);
-    if (id) await monthly(stripe, sql, user, await stripe.invoices.retrieve(id), payment);
-  }
   const charge = intent.latest_charge;
   if (typeof charge !== 'object' || !charge?.amount_refunded || !charge.amount) return;
   await sql.query(
@@ -402,10 +361,6 @@ async function apply(
     case 'invoice.paid': {
       const invoice = await stripe.invoices.retrieve(event.data.object.id!);
       if (!invoice.parent?.subscription_details) return;
-      const { data } = await stripe.invoicePayments.list({ invoice: invoice.id!, limit: 10 });
-      const payment = idOf(data.find(({ status }) => status === 'paid')?.payment.payment_intent);
-      if (payment) await settle(stripe, sql, user, payment);
-      else await monthly(stripe, sql, user, invoice);
       return syncPlan(settings.people(sql), stripe, customer, user);
     }
     case 'charge.refunded': {

@@ -18,7 +18,8 @@ export const openSettings = (page: Page) => go(page, 'Settings');
 
 export async function newDocument(page: Page, kind: keyof typeof kinds): Promise<void> {
   await go(page, 'Documents');
-  await page.getByRole('button', { name: kinds[kind] }).click();
+  await page.getByRole('button', { name: 'New document' }).click();
+  await page.getByRole('menuitem', { name: kinds[kind] }).click();
   await page.getByRole('region', { name: 'Document', exact: true }).getByRole('toolbar').waitFor();
 }
 

@@ -47,7 +47,7 @@ const known: readonly [RegExp, string, boolean?][] = [
 export function replyProblem(raw: string): ReplyProblem {
   if (raw === previewReply) return { text: 'Saved here. ' + previewReply, retry: false };
   // Said by our own service, with the way out in it.
-  if (/model credits|Maxelle (models|account)/.test(raw))
+  if (/Maxelle (models|account|plan|Premium)/.test(raw))
     return { text: raw.replace(/ \(\d+\)$/, ''), chooseModel: true, retry: true };
   // Workspace errors come from our own table and are already plain.
   if (/workspace/i.test(raw)) return { text: raw, retry: true };

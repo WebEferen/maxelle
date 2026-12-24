@@ -10,6 +10,7 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,7 +21,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
+import { useCloud, usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
 import type { Picked } from '../../logic/attachments';
 import { dayLabel } from '../../logic/views';
 import { ActCard, ControlCard, QuestionCard } from '../../ui/act-card';
@@ -119,6 +120,9 @@ export default function Chat() {
             {members.map((member) => member.name).join(' and ')}
           </T>
         </Pressable>
+        {keyboard ? (
+          <Button label="Done" kind="ghost" hint="Hides the keyboard" onPress={Keyboard.dismiss} />
+        ) : null}
         {room ? (
           <Round icon="more" label="Conversation options" plain onPress={show('menu')} />
         ) : null}
@@ -139,8 +143,15 @@ export default function Chat() {
           contentContainerStyle={[styles.thread, { paddingBottom: composer + 12 }]}
           scrollIndicatorInsets={{ bottom: composer }}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !reduced })}
         >
+          {/* A tap beside the messages puts the keyboard away. */}
+          <Pressable
+            accessible={false}
+            onPress={Keyboard.dismiss}
+            style={StyleSheet.absoluteFill}
+          />
           {!count ? (
             <Empty
               title={`Talk to ${members[0]?.name ?? 'your team'}`}
@@ -238,6 +249,7 @@ function Named({ text, mentions }: { text: string; mentions: readonly ChatMentio
 function Waiting({ room }: { room: Room }) {
   const { answer, withdraw } = useServices();
   const { keys } = usePhone();
+  const models = useCloud().billing?.models;
   const now = useNow();
   const asked = room.messages.findLast((message) => message.role === 'user');
   const ask = asked?.ask;
@@ -266,7 +278,7 @@ function Waiting({ room }: { room: Room }) {
               onPress={() => void answer(room.id, ask.agentIds)}
             />
           ) : null}
-          {keys.length ? (
+          {keys.length || models ? (
             <Button
               label="Answer on this phone"
               kind="secondary"
@@ -390,7 +402,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  thread: { padding: 18, gap: 14 },
+  thread: { flexGrow: 1, padding: 18, gap: 14 },
   named: { color: colors.inverse, fontWeight: '700', backgroundColor: 'rgba(0, 0, 0, 0.1)' },
   composer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14 },
   speaker: { flexDirection: 'row', alignItems: 'center', gap: 10 },

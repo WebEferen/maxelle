@@ -14,7 +14,7 @@ export type PaidPlan = Exclude<Plan, 'basic'>;
 
 /** Every price and allowance. The service, the setup script and the app all read them here. */
 export const offers = {
-  premium: { usd: 20, hours: 30, modelsUsd: 0, lookupKey: 'maxelle_premium_monthly' },
+  premium: { usd: 20, hours: 30, modelsUsd: 2, lookupKey: 'maxelle_premium_monthly' },
   ultimate: { usd: 39, hours: 60, modelsUsd: 7, lookupKey: 'maxelle_ultimate_monthly' },
 } as const;
 /** Hours of the cloud computer each month. */
@@ -32,9 +32,18 @@ export const documentSpace: Record<Plan, number> = {
 export const topUp = { usd: 10, modelsUsd: 6, lookupKey: 'maxelle_credits_10' } as const;
 /** Credits are counted in millionths of a dollar. */
 export const dollar = 1_000_000;
+/** What people see: one credit is a thousandth of a dollar of models, about one short answer. */
+const credit = dollar / 1000;
+/** Less than a credit still counts as one, so 0 means that nothing is left. */
+export const creditsText = (amount: number): string =>
+  Math.ceil(Math.max(0, amount) / credit).toLocaleString('en-US');
 
-/** Not decided yet: whether what is left of Ultimate's monthly credits stays after the period. */
-export const monthlyCreditsCarryOver: boolean = false;
+/** What a plan pays for our models in a calendar month, in millionths. The rest does not carry over. */
+export const monthlyModels: Record<Plan, number> = {
+  basic: 0,
+  premium: offers.premium.modelsUsd * dollar,
+  ultimate: offers.ultimate.modelsUsd * dollar,
+};
 /** Not decided yet: how many months bought credits last. Null means they do not expire. */
 export const boughtCreditsMonths: number | null = null;
 
@@ -55,8 +64,10 @@ export interface Billing {
   subscribed: boolean;
   renewsAt?: string;
   endsAt?: string;
-  /** Millionths of a dollar. */
+  /** Everything left for our models, the month's quota included, in millionths of a dollar. */
   credits: number;
+  /** The month's part of the plan and what is left of it. */
+  quota?: { left: number; of: number };
   /** Credits used this calendar month. */
   spent?: number;
   /** Models on our account can be used now. */
@@ -72,15 +83,19 @@ export interface Minutes {
 
 export function billingOf(value: unknown): Billing | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { open, subscribed, renewsAt, endsAt, credits, spent, models, minutes, meetingBot } =
+  const { open, subscribed, renewsAt, endsAt, credits, quota, spent, models, minutes, meetingBot } =
     value as Record<string, unknown>;
   const { used, included } = (minutes ?? {}) as Record<string, unknown>;
+  const { left, of } = (quota ?? {}) as Record<string, unknown>;
   return {
     open: open === true,
     subscribed: subscribed === true,
     ...(typeof renewsAt === 'string' ? { renewsAt } : {}),
     ...(typeof endsAt === 'string' ? { endsAt } : {}),
     credits: typeof credits === 'number' && credits > 0 ? credits : 0,
+    ...(typeof left === 'number' && typeof of === 'number' && of > 0
+      ? { quota: { left: Math.min(of, Math.max(0, left)), of } }
+      : {}),
     ...(typeof spent === 'number' && spent > 0 ? { spent } : {}),
     ...(models === true ? { models: true } : {}),
     ...(meetingBot === true ? { meetingBot: true } : {}),

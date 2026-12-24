@@ -1,6 +1,12 @@
 import { dropOldViews } from '../providers/api.js';
 import { thinkingAloud, type ModelAdapter, type ModelMessage } from '../providers/registry.js';
-import { maxelleSays as says, type ChatPart, type ChatRequest } from '../sync/models.js';
+import {
+  maxelleSays as says,
+  strengthOf,
+  type ChatPart,
+  type ChatRequest,
+  type Strength,
+} from '../sync/models.js';
 
 export interface ModelService {
   /** Sends one request to the person's Maxelle account. */
@@ -8,6 +14,14 @@ export interface ModelService {
 }
 
 const maxRounds = 80;
+/** After this many failed steps in a row the stronger model has a try. */
+const mostFailures = 3;
+const handOver = {
+  name: 'use_stronger_model',
+  description:
+    'Hands this request to a stronger, slower model, which then continues instead of you. Call it first and alone when the request needs careful reasoning, maths, difficult code, a long or important text, or a plan with many dependent steps, and when you are stuck. Never call it for everyday chat, short texts, simple questions, tasks, the calendar or looking things up.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+};
 /** What the service accepts. Older pictures make room for newer ones. */
 const mostImages = 8;
 const mostImageChars = 3_000_000;
@@ -52,7 +66,10 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<
   }
 }
 
-/** Models on the Maxelle account. The service holds the key and counts the credits. */
+/**
+ * Models of a Maxelle plan. The service holds the key and counts what is used. `auto` starts every
+ * piece of work with the fast model, and moves to the strong one at most once.
+ */
 export function maxelleAdapter(service: ModelService): ModelAdapter {
   return {
     id: 'maxelle',
@@ -60,17 +77,23 @@ export function maxelleAdapter(service: ModelService): ModelAdapter {
       const system = messages.flatMap((m) => (m.role === 'system' ? [m.content] : [])).join('\n\n');
       const thread = messages.filter((m) => m.role !== 'system').map(turnOf);
       const thoughts = thinkingAloud(onThought);
+      const chosen = strengthOf(model);
+      if (!chosen) throw new Error('Invalid provider or model.');
+      let strength: Strength = chosen === 'auto' ? (effort === 'high' ? 'strong' : 'fast') : chosen;
       const round = async () => {
+        const offered = [
+          ...(tools?.list ?? []),
+          ...(chosen === 'auto' && strength === 'fast' ? [handOver] : []),
+        ];
         dropOldPictures(thread);
         const response = await service.models(
           {
-            model,
+            model: strength,
             thread,
             ...(system ? { system } : {}),
-            ...(effort ? { effort } : {}),
-            ...(tools
+            ...(offered.length
               ? {
-                  tools: tools.list.map(({ name, description, inputSchema }) => ({
+                  tools: offered.map(({ name, description, inputSchema }) => ({
                     name,
                     description,
                     inputSchema,
@@ -118,9 +141,15 @@ export function maxelleAdapter(service: ModelService): ModelAdapter {
         throw new Error(says.failed);
       };
       try {
+        let failures = 0;
         for (let step = 0; step < maxRounds; step++) {
           const { parts, text } = await round();
           const calls = parts.flatMap((part) => (part.call ? [part.call] : []));
+          if (calls.some(({ name }) => name === handOver.name)) {
+            // What the fast model said on the way is left out, so the strong one starts clean.
+            strength = 'strong';
+            continue;
+          }
           if (!tools || !calls.length) return text;
           thoughts.add(text);
           thread.push({ role: 'model', parts });
@@ -137,8 +166,10 @@ export function maxelleAdapter(service: ModelService): ModelAdapter {
               },
             });
             if (result.image) pictures.push({ image: result.image });
+            failures = result.failed ? failures + 1 : 0;
           }
           thread.push({ role: 'user', parts: [...results, ...pictures] });
+          if (chosen === 'auto' && failures >= mostFailures) strength = 'strong';
           dropOldViews(
             thread
               .flatMap((turn) => turn.parts)

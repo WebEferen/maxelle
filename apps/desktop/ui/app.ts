@@ -107,7 +107,13 @@ import {
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
 import { Accounts, chooseProvider, customModel, type ModelDraft } from './accounts.js';
-import { listedProvider, readyModel, takesKey, type ChooserState } from './views/models.js';
+import {
+  fallbackModel,
+  listedProvider,
+  readyModel,
+  takesKey,
+  type ChooserState,
+} from './views/models.js';
 import { switchesSettled } from './settled.js';
 import {
   issueServiceUnavailable,
@@ -522,7 +528,7 @@ const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 
 if (cloudPane) ui.remote = hasCloudComputer;
 /** The service says whether it is on. The plan alone is not enough. */
 const hasMaxelleModels = () =>
-  cloud.view.state === 'on' && cloud.view.plan === 'ultimate' && !!cloud.view.billing?.models;
+  cloud.view.state === 'on' && cloud.view.plan !== 'basic' && !!cloud.view.billing?.models;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
 const folderAsks = new Map<string, string>();
 /** A command of a folder can be answered from an approved phone, once or not at all. */
@@ -789,6 +795,7 @@ const cloud = new CloudSync({
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     documentsFollow();
+    void startWithPlan().catch(fail);
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
     // Nothing is drawn again under someone typing the code, so the button wakes up on its own.
@@ -1749,6 +1756,24 @@ async function keepModel() {
   render();
   notice('Default model saved.');
 }
+/** What a new workspace starts with, before anybody chose. */
+const { provider: untouched, model: untouchedModel } = core.createWorkspace().settings;
+let planOffered = false;
+/** A plan needs no setting up: it answers unless something else was chosen or already works. */
+async function startWithPlan() {
+  if (!native || planOffered || !hasMaxelleModels()) return;
+  planOffered = true;
+  const setup = onboardingDraft();
+  const saved = setup ?? store.current.settings;
+  if (setup?.local || saved.provider !== untouched || saved.model !== untouchedModel) return;
+  if ((await listModels(untouched).catch(() => [])).length) return;
+  const model = fallbackModel('maxelle');
+  if (setup && onboardingDraft() === setup) {
+    if (setup.provider === untouched) Object.assign(setup, { provider: 'maxelle', model });
+  } else if (store.current.settings === saved)
+    await commit((s) => core.setSettings(s, { provider: 'maxelle', model }));
+  render(true);
+}
 const modelDraft = () => onboardingDraft() ?? settingsDraft();
 function showModels() {
   const chooser = !!app.querySelector('[data-chooser]');
@@ -2020,7 +2045,7 @@ function render(background = false) {
             )
         : '',
       accountSection(native ? cloud.view : undefined, new Date()) +
-        (native && cloud.view.state === 'on' ? approvalSection(approvals.phones()) : ''),
+        (native ? approvalSection(approvals.phones(), cloud.view.state) : ''),
       native
         ? {
             plan: cloud.view.plan,

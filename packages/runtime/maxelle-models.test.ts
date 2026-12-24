@@ -6,9 +6,9 @@ import { maxelleAdapter } from './maxelle-models.js';
 
 const stream = (...events: object[]) =>
   new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
-const turn = {
+const usual = {
   provider: 'maxelle',
-  model: 'gemini-3.8-flash',
+  model: 'auto',
   messages: [
     { role: 'system', content: 'Be kind.' },
     { role: 'user', content: 'Hello', images: [{ name: 'a.jpg', data: 'abc' }] },
@@ -36,7 +36,7 @@ test('a reply streams, with its reasoning apart', async () => {
   );
   const seen: string[] = [];
   const thought: string[] = [];
-  const reply = await models.reply(turn, {
+  const reply = await models.reply(usual, {
     onText: (text) => seen.push(text),
     onThought: (text) => thought.push(text),
   });
@@ -70,7 +70,7 @@ test('tools are called, and their results and marks go back', async () => {
       return { text: 'a door', image: 'xyz' };
     },
   };
-  assert.equal((await models.reply(turn, { tools })).text, 'Seen.');
+  assert.equal((await models.reply(usual, { tools })).text, 'Seen.');
   assert.deepEqual(called, [['look', { at: 1 }]]);
   assert.equal(sent[1]!.tools![0]!.name, 'look');
   assert.deepEqual(sent[1]!.thread.slice(-2), [
@@ -82,6 +82,48 @@ test('tools are called, and their results and marks go back', async () => {
   ]);
 });
 
+const access = (call: ToolAccess['call']): ToolAccess => ({
+  url: '',
+  token: '',
+  list: [{ name: 'look', description: 'Look.', inputSchema: { type: 'object' } }],
+  call,
+});
+const calls = (name: string) =>
+  stream({ part: { text: 'Half.' } }, { part: { call: { id: 'c', name, args: {} } } }, { end: {} });
+const says1 = (text: string) => stream({ part: { text } }, { end: {} });
+
+test('the fast model may hand the work over once, and leaves nothing of its own behind', async () => {
+  const { registry: models, sent } = registry(calls('use_stronger_model'), says1('Solved.'));
+  assert.equal((await models.reply(usual)).text, 'Solved.');
+  assert.deepEqual(
+    sent.map(({ model, tools }) => [model, tools?.map(({ name }) => name)]),
+    [
+      ['fast', ['use_stronger_model']],
+      ['strong', undefined],
+    ],
+  );
+  assert.deepEqual(sent[1]!.thread, sent[0]!.thread);
+});
+
+test('three failed steps in a row bring the strong model, a chosen one stays', async () => {
+  for (const [model, last] of [
+    ['auto', 'strong'],
+    ['fast', 'fast'],
+  ] as const) {
+    const look = () => calls('look');
+    const { registry: models, sent } = registry(look(), look(), look(), says1('Done.'));
+    const tools = access(async () => ({ text: 'no', failed: true }));
+    await models.reply({ ...usual, model }, { tools });
+    assert.deepEqual(
+      sent.map((body) => body.model),
+      ['fast', 'fast', 'fast', last],
+    );
+  }
+  const { registry: models, sent } = registry(says1('Done.'));
+  await models.reply({ ...usual, model: 'strong' });
+  assert.deepEqual([sent[0]!.model, sent[0]!.tools], ['strong', undefined]);
+});
+
 test('only the service’s own words reach the person', async () => {
   for (const [answer, message] of [
     [Response.json({ error: says.credits }, { status: 402 }), says.credits],
@@ -90,5 +132,5 @@ test('only the service’s own words reach the person', async () => {
     [stream({ part: { text: 'a' } }, { error: says.declined }), says.declined],
     [stream({ part: { text: 'a' } }), says.failed],
   ] as const)
-    await assert.rejects(registry(answer).registry.reply(turn), { message });
+    await assert.rejects(registry(answer).registry.reply(usual), { message });
 });

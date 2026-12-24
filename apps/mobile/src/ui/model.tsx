@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
-import { usePhone, useServices, useWorkspace } from '../services/context';
-import { providers, type ProviderId } from '../logic/provider';
+import { useCloud, usePhone, useServices, useWorkspace } from '../services/context';
+import { planQuota, providers, type ProviderId } from '../logic/provider';
 import { Button, Card, Field, Line, Notice } from './controls';
 import { fromPress, type Origin } from './origin';
 import { Sheet, useSheet } from './sheet';
@@ -12,9 +12,29 @@ import { useRun } from './use-run';
 export function Model() {
   const { settings } = useWorkspace();
   const { keys } = usePhone();
+  const services = useServices();
+  const models = useCloud().billing?.models;
+  const onPlan = settings.provider === planQuota.id;
   const [open, setOpen] = useState<{ id: ProviderId; origin?: Origin | undefined }>();
   return (
     <Card>
+      {models || onPlan ? (
+        <>
+          <Action
+            icon={onPlan && models ? 'check' : 'learn'}
+            title={onPlan ? planQuota.label : 'Use plan quota'}
+            hint={
+              !models
+                ? 'This account has no plan quota now'
+                : onPlan
+                  ? 'In use, no key needed'
+                  : 'Included in your Maxelle plan, no key needed'
+            }
+            onPress={() => void services.usePlan()}
+          />
+          <Line />
+        </>
+      ) : null}
       {(Object.keys(providers) as ProviderId[]).map((id, index) => {
         const saved = keys.includes(id);
         const used = saved && settings.provider === id;

@@ -2,8 +2,8 @@ import type { ModelChoice, Workspace } from '@maxelle/core';
 import { Fragment, useState } from 'react';
 import { View } from 'react-native';
 import { fromPress, type Origin } from './origin';
-import { isProvider, providers, type ProviderId } from '../logic/provider';
-import { usePhone, useWorkspace } from '../services/context';
+import { isProvider, planQuota, providers, type ProviderId } from '../logic/provider';
+import { useCloud, usePhone, useWorkspace } from '../services/context';
 import { Button, Field, Line } from './controls';
 import { MenuRow } from './menu-row';
 import { Sheet, useSheet } from './sheet';
@@ -15,7 +15,9 @@ const computerOnly: Record<string, string> = {
   'claude-sdk': 'Claude Code',
 };
 const nameOf = ({ provider, model }: ModelChoice) =>
-  `${isProvider(provider) ? providers[provider].label : (computerOnly[provider] ?? provider)}, ${model}`;
+  provider === planQuota.id
+    ? planQuota.label
+    : `${isProvider(provider) ? providers[provider].label : (computerOnly[provider] ?? provider)}, ${model}`;
 
 /** The defaults of each provider and every model something here already uses. */
 function known(workspace: Workspace, provider: ProviderId, draft?: ModelChoice): string[] {
@@ -76,6 +78,7 @@ function Choices({
 }) {
   const workspace = useWorkspace();
   const { keys } = usePhone();
+  const models = useCloud().billing?.models;
   const [typed, setTyped] = useState<Partial<Record<ProviderId, string>>>({});
   const { ref, close } = useSheet(onClose);
   const choose = (next: ModelChoice | undefined) => {
@@ -98,7 +101,18 @@ function Choices({
         selected={!value}
         onPress={() => choose(undefined)}
       />
-      {value && !isProvider(value.provider) ? (
+      {models || value?.provider === planQuota.id ? (
+        <MenuRow
+          icon={value?.provider === planQuota.id ? 'check' : undefined}
+          title={planQuota.label}
+          note="Included in your Maxelle plan"
+          selected={value?.provider === planQuota.id}
+          onPress={() =>
+            value?.provider === planQuota.id ? close() : pick(planQuota.id, planQuota.model)
+          }
+        />
+      ) : null}
+      {value && !isProvider(value.provider) && value.provider !== planQuota.id ? (
         <MenuRow
           icon="check"
           title={nameOf(value)}

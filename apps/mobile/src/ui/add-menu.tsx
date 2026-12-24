@@ -2,8 +2,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { attachmentLimits, type Picked } from '../logic/attachments';
-import { isProvider, providers } from '../logic/provider';
-import { usePhone, useServices, useWorkspace } from '../services/context';
+import { isProvider, planQuota, providers } from '../logic/provider';
+import { useCloud, usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Notice, Round } from './controls';
 import { MenuRow } from './menu-row';
 import { ModelChoice } from './model-choice';
@@ -37,6 +37,7 @@ export function AddMenu({
   const services = useServices();
   const workspace = useWorkspace();
   const { keys } = usePhone();
+  const models = useCloud().billing?.models;
   const router = useRouter();
   const { error, run } = useRun();
   const [page, setPage] = useState<keyof typeof titles>('menu');
@@ -84,11 +85,13 @@ export function AddMenu({
             title="Model"
             next
             note={
-              isProvider(provider) && keys.includes(provider)
-                ? `${providers[provider].label}, ${model}`
-                : keys.length
-                  ? 'None chosen'
-                  : 'No key on this phone'
+              provider === planQuota.id && models
+                ? planQuota.label
+                : isProvider(provider) && keys.includes(provider)
+                  ? `${providers[provider].label}, ${model}`
+                  : keys.length || models
+                    ? 'None chosen'
+                    : 'No key on this phone'
             }
             onPress={() => setPage('model')}
           />
@@ -107,6 +110,7 @@ export function AddMenu({
         <ModelChoice
           current={workspace.settings}
           saved={keys}
+          onPlan={models ? () => void run(() => services.usePlan()) : undefined}
           onChoose={(id, name) => void run(() => services.useProvider(id, name))}
           onAddKey={() => go('/settings')}
         />

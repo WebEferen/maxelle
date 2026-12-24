@@ -4,6 +4,7 @@
 
 | Provider                | Setup                                                                                                                                                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Plan quota**          | Included in Premium and Ultimate. Nothing to set up: sign in to your Maxelle account. Automatic uses a fast model and moves hard work to a stronger one. When the month's quota runs out, credits you bought are used.         |
 | **ChatGPT** (Codex SDK) | Sign in on OpenAI's page. Uses your ChatGPT plan.                                                                                                                                                                              |
 | **Claude** (Agent SDK)  | Sign in on the Claude Console page. Billed as API usage. Anthropic [does not allow](https://code.claude.com/docs/en/legal-and-compliance) other apps to run on Claude Pro or Max plans, so Maxelle refuses that kind of login. |
 | **OpenAI API**          | Save your key in Settings. It goes to the system credential store.                                                                                                                                                             |

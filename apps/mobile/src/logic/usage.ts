@@ -1,4 +1,9 @@
-import { computerHours, dollar, type Billing, type Plan } from '../../../../packages/sync/plan.js';
+import {
+  computerHours,
+  creditsText,
+  type Billing,
+  type Plan,
+} from '../../../../packages/sync/plan.js';
 
 /** What the service says this account has used. Only read, nothing is sold on a phone. */
 export interface AccountUsage {
@@ -16,7 +21,6 @@ export interface UsageTile {
 }
 
 const day = (date: Date) => date.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-const money = (amount: number) => '$' + (amount / dollar).toFixed(2);
 function duration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
@@ -44,11 +48,19 @@ export function usageTiles({ plan, billing, computerSeconds, documents }: Accoun
       value: `${Math.max(0, billing.minutes.included - billing.minutes.used)} left`,
       note: `Of ${billing.minutes.included}. ${month}`,
     });
-  if (billing && (billing.credits || billing.spent || billing.models))
+  const quota = billing?.quota;
+  if (quota)
     tiles.push({
-      title: 'Model credits',
-      value: `${money(billing.credits)} left`,
-      note: `${money(billing.spent ?? 0)} used this month`,
+      title: 'Plan credits',
+      value: `${creditsText(quota.left)} left`,
+      note: `Of ${creditsText(quota.of)}. ${month}`,
+    });
+  const credits = Math.max(0, (billing?.credits ?? 0) - (quota?.left ?? 0));
+  if (credits)
+    tiles.push({
+      title: 'Extra credits',
+      value: `${creditsText(credits)} left`,
+      note: 'Used after your plan credits',
     });
   if (documents)
     tiles.push({

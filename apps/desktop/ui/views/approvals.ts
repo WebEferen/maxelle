@@ -1,9 +1,54 @@
 import { renderSVG } from 'uqr';
+import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e, field, input } from '../view-helpers.js';
+import type { CloudView } from '../cloud-sync.js';
 import type { ApprovedPhone } from '../approvals.js';
 
+/** The way from nothing to a phone that syncs and approves. It is on the page in every state. */
+function phoneSteps(state: CloudView['state']): string {
+  const now = state === 'on' ? 2 : state === 'code' ? 1 : 0;
+  const steps: [title: string, hint: string, control?: string][] = [
+    [
+      'Sign in on both',
+      now
+        ? 'Done here. Use the same account in Maxelle on your phone, under Settings.'
+        : 'Sign in above, and with the same account in Maxelle on your phone, under Settings.',
+    ],
+    [
+      'Give both the same sync code',
+      state === 'code'
+        ? 'Your phone has it: open Settings there, choose Show sync code and type it above.'
+        : now
+          ? 'If the phone asks for the code, show it here and scan it there.'
+          : 'The device you sign in on first makes it. The other one asks for it.',
+      now === 2 ? btn('cloud-code', 'Show sync code', {}) : '',
+    ],
+    [
+      'Let the phone approve',
+      now === 2
+        ? 'Then you can answer from it what waits for you here.'
+        : 'Add a phone appears here once this computer syncs.',
+      now === 2 ? btn('approve-add', 'Add a phone', {}) : '',
+    ],
+  ];
+  return (
+    '<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Use Maxelle on your phone</span><span class="set-hint">Three steps, once for each phone.</span></span></div><ol class="phone-steps">' +
+    steps
+      .map(
+        ([title, hint, control = ''], at) =>
+          `<li class="set-row"${at === now ? ' aria-current="step"' : ''}><span class="phone-step" aria-hidden="true">${at < now ? icon('check') : at + 1}</span><span class="set-copy"><span class="set-title">${title}</span><span class="set-hint">${hint}</span></span>${control}</li>`,
+      )
+      .join('') +
+    '</ol></div>'
+  );
+}
+
 /** Which phones may answer the cards that wait on this computer. None until the person adds one. */
-export function approvalSection(phones: readonly ApprovedPhone[]): string {
+export function approvalSection(
+  phones: readonly ApprovedPhone[],
+  state: CloudView['state'],
+): string {
+  if (state !== 'on' || !phones.length) return phoneSteps(state);
   const rows = phones
     .map(
       ({ id, name, added, cloud }) =>
@@ -11,11 +56,7 @@ export function approvalSection(phones: readonly ApprovedPhone[]): string {
         `<div class="set-row"><span class="set-copy"><span class="set-hint">Cloud computer on this phone: ${cloud ? 'it can see and use it' : 'off'}</span></span>${btn('approve-cloud', cloud ? 'Turn off' : 'Turn on', { id, className: 'text-button' })}</div>`,
     )
     .join('');
-  return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from your phone</span><span class="set-hint">${
-    phones.length
-      ? 'These phones can send, add, post and allow what waits here. Keep Maxelle open, so it carries out their answers.'
-      : 'Off. Add a phone to answer from it what waits for you here.'
-  }</span></span>${btn('approve-add', 'Add a phone', {})}</div>${rows}</div>`;
+  return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from your phone</span><span class="set-hint">These phones can send, add, post and allow what waits here. Keep Maxelle open, so it carries out their answers.</span></span>${btn('approve-add', 'Add a phone', {})}</div>${rows}</div>`;
 }
 
 export const approvalForm = (): string =>

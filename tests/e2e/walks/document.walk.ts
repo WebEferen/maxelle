@@ -40,7 +40,7 @@ walk('an agent writes a document, the person undoes, edits and exports it', asyn
   assert.match(await file(exported!), /^# Launch plan\n\nCall the printer\. Today\./);
 });
 
-walk('every kind of document is in sight without scrolling', async (open) => {
+walk('every kind of document is in the menu, which fits the window', async (open) => {
   const { page } = await open({ workspace: ready() });
   for (const [width, height] of [
     [1180, 800],
@@ -49,10 +49,12 @@ walk('every kind of document is in sight without scrolling', async (open) => {
   ] as const) {
     await page.setViewportSize({ width, height });
     await go(page, 'Documents');
-    const last = page.getByRole('button', { name: 'Open a file from this computer' });
+    await page.getByRole('button', { name: 'New document' }).click();
+    const last = page.getByRole('menuitem', { name: /^Open a file/ });
     const box = (await last.boundingBox())!;
     await page.screenshot({ path: `.build/scratch/documents-${width}.png` });
     assert.ok(box.y + box.height <= height, `${width}x${height}: ends at ${box.y + box.height}`);
     assert.deepEqual(await faults(page), []);
+    await page.keyboard.press('Escape');
   }
 });

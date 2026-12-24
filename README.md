@@ -69,7 +69,7 @@ The first installers come with the first release. Until then the download links 
 | **iPhone and Android** | Works from source, not in the stores yet                    | See [Run the phone app](CONTRIBUTING.md#run-the-phone-app) |
 
 1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, open the package.
-2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI or Gemini key, or use a free model on your own computer with [Ollama](https://ollama.com).
+2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, paste an OpenAI or Gemini key, use the models of your Maxelle plan, or use a free model on your own computer with [Ollama](https://ollama.com).
 3. **Say something.** _“Dentist on Friday at nine, and I still owe Ola the photos.”_ One lands in your calendar, the other on your list.
 
 Everything else is optional. You can turn on learning, connections and control of your browser later, one by one. The Mac and Windows apps tell you about a new version and install it when you agree.
@@ -84,17 +84,17 @@ Everything else is optional. You can turn on learning, connections and control o
 
 ## Use the model you like
 
-ChatGPT with your own plan, Claude through the Claude Console, an OpenAI or Gemini key, or a free model on your own computer with [Ollama](https://ollama.com). Each agent can have a different one. [How to set up each of them](docs/models.md).
+The models included in Premium and Ultimate, ChatGPT with your own plan, Claude through the Claude Console, an OpenAI or Gemini key, or a free model on your own computer with [Ollama](https://ollama.com). Each agent can have a different one. [How to set up each of them](docs/models.md).
 
 ## Plans
 
-|              | Price       | What you get                                                                       |
-| ------------ | ----------- | ---------------------------------------------------------------------------------- |
-| **Basic**    | Free        | Everything on your own devices, and syncing between them. Your own model or key.   |
-| **Premium**  | $20 a month | 30 hours of a cloud computer: a browser that stays signed in. Models use your key. |
-| **Ultimate** | $39 a month | 60 hours of the cloud computer, with models included.                              |
+|              | Price       | What you get                                                                            |
+| ------------ | ----------- | --------------------------------------------------------------------------------------- |
+| **Basic**    | Free        | Everything on your own devices, and syncing between them. Your own model or key.        |
+| **Premium**  | $20 a month | 30 hours of a cloud computer: a browser that stays signed in. 2,000 credits for models. |
+| **Ultimate** | $39 a month | 60 hours of the cloud computer. 7,000 credits for models.                               |
 
-Premium and Ultimate are not on sale yet. On the cloud computer you watch the agent live, take over to sign in yourself, and give it back. What you type while you are in control does not reach the model.
+A short answer takes about 1 credit, work on a project a few, and the strong model about ten times as many. Premium and Ultimate are not on sale yet. On the cloud computer you watch the agent live, take over to sign in yourself, and give it back. What you type while you are in control does not reach the model.
 
 ## Join in
 

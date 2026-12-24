@@ -1,17 +1,18 @@
 /**
- * What Google charges for a million tokens, in thousandths of a dollar, so the maths stays in
- * whole numbers. Read on 2026-12-23 from https://ai.google.dev/gemini-api/docs/pricing (paid
- * tier, standard). A new price is a new line with the day it starts.
+ * What the AI Gateway charges for a million tokens, in thousandths of a dollar, so the maths stays
+ * in whole numbers. It takes the list price of the provider without a margin. Read on 2026-12-24
+ * from https://ai-gateway.vercel.sh/v1/models. This is for reserving: what a request really cost
+ * is in its answer. A new price is a new line with the day it starts.
  */
 export const priceList = [
-  { model: 'gemini-3.8-flash', from: '2026-12-23', input: 750, cached: 75, output: 3750 },
-  { model: 'gemini-3.8-flash', from: '2027-01-01', input: 1500, cached: 150, output: 7500 },
-  { model: 'gemini-3.5-flash-lite', from: '2026-12-23', input: 300, cached: 30, output: 2500 },
+  { model: 'openai/gpt-6-luna', from: '2026-12-24', input: 125, cached: 10, output: 500 },
+  { model: 'openai/gpt-6.1-terra', from: '2026-12-24', input: 1250, cached: 50, output: 5000 },
 ] as const;
+/** `input` above is the price of writing to the cache, because every request may do that. */
 
 export interface Tokens {
   input: number;
-  /** The part of `input` that Google served from its cache. */
+  /** The part of `input` that came from the provider's cache. */
   cached?: number;
   output: number;
 }

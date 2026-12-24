@@ -19,12 +19,11 @@ import { revealLabel } from './file-card.js';
 import { findAgent, studioHead } from './shared.js';
 
 /** A page two people work on: a request goes in, marked changes and older versions come out. */
-const emptyDocuments = (after: string) =>
+const emptyDocuments = () =>
   guide({
-    after,
     id: 'doc',
     title: 'Nothing written yet',
-    text: 'Pick a kind, or ask an agent for it in a chat.',
+    text: 'Choose New document, or ask an agent for one in a chat.',
     art: `<g fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"><path d="M136 100h58"/><path d="M366 150h58"/></g>
   <rect x="8" y="76" width="126" height="48" rx="18" fill="#2d2d2d"/>${line(26, 92, 88, '#a6a6a6')}${line(26, 104, 58, '#6e6e6e')}
   <g transform="rotate(5 280 135)"><rect x="204" y="22" width="152" height="214" rx="12" fill="#1c1c1c" stroke="#3a3a3a"/></g>
@@ -61,17 +60,6 @@ const newMenu = (): string =>
       },
     ],
   });
-
-/** The same choices, all in sight, while there is nothing yet. */
-const choices = (): string =>
-  `<ul class="doc-choices" aria-label="New document">${kinds
-    .map(
-      ({ id, name, about, icon: pictogram }) =>
-        `<li><button type="button" data-action="document-new" data-id="${id}">${icon(pictogram)}<strong>${e(name)}</strong><span>${e(about)}</span></button></li>`,
-    )
-    .join(
-      '',
-    )}</ul>${btn('document-import', 'Open a file from this computer', { variant: 'ghost' })}`;
 
 /** What search looks through. */
 const wordsOf = (document: WorkDocument, look: ((id: string) => Look | undefined) | undefined) => {
@@ -194,7 +182,7 @@ export function documentsView(
       : documents.length
         ? `<ul class="doc-list">${documents.map((document) => documentCard(state, document, look?.(newestVersion(document).file.id), now, sync)).join('')}</ul>`
         : native
-          ? emptyDocuments(choices())
+          ? emptyDocuments()
           : '<p class="empty">Open the desktop app to write documents.</p>'
   }${trash(state, now)}</section>`;
 }

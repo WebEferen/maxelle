@@ -9,6 +9,7 @@ import {
   droppedFiles,
   endAsk,
   makeDecision,
+  createWorkspace,
   setSettings,
   withdrawDecision,
   type ApprovalKey,
@@ -27,7 +28,7 @@ import type { FileStore, Picked } from '../logic/attachments';
 import { Fetcher } from '../logic/fetcher';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
-import { isProvider, providers, type Options, type ProviderId } from '../logic/provider';
+import { isProvider, planQuota, providers, type Options, type ProviderId } from '../logic/provider';
 import { alarms, type Alarm } from '../logic/reminders';
 import { Replier } from '../logic/replier';
 import { PhoneStore, type Storage } from '../logic/store';
@@ -88,7 +89,6 @@ const validKey = /^[\x21-\x7e]{12,400}$/;
 export function createServices(platform: Platform) {
   const store = new PhoneStore(platform.storage);
   const key = (provider: ProviderId) => platform.secrets.get(keyName(provider));
-  const replier = new Replier({ store, key, fetch: platform.fetch, files: platform.files });
   const account: Account = createAccount({
     redirectUri: platform.redirectUri,
     secrets: platform.secrets,
@@ -97,6 +97,15 @@ export function createServices(platform: Platform) {
     random: platform.random,
     request: platform.fetch,
     emailSignIn: platform.emailSignIn,
+  });
+  const replier = new Replier({
+    store,
+    key,
+    plan: account.models,
+    planReady: () => !!view.billing?.models,
+    handOver: toComputer,
+    fetch: platform.fetch,
+    files: platform.files,
   });
 
   const fetcher = new Fetcher({
@@ -190,6 +199,15 @@ export function createServices(platform: Platform) {
       await services.useProvider(state.keys[0]);
   }
 
+  /** The model of a new workspace that nobody chose, and that no phone can run. */
+  const { provider: untouched, model: untouchedModel } = createWorkspace().settings;
+  /** Someone with a plan can talk at once. A choice that was made is never replaced. */
+  async function startWithPlan(): Promise<void> {
+    const { provider, model } = store.view.workspace.settings;
+    if (state.keys.length || provider !== untouched || model !== untouchedModel) return;
+    await services.usePlan();
+  }
+
   let view: CloudView;
   let cloudState: CloudView['state'] = 'off';
   const cloud = listeners(() => view);
@@ -242,16 +260,23 @@ export function createServices(platform: Platform) {
     const earlier = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages ?? [];
     for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
     const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+    if (view.billing?.models) await startWithPlan();
     if (here || state.works === 'phone' || last?.files?.length)
       return replier.answer(roomId, agentIds);
+    // Nobody waits for a computer to wake up for something this phone can answer.
+    if (await replier.canAnswer(agentIds))
+      return replier.answer(roomId, agentIds, sync.view.state === 'on');
     if (sync.view.state !== 'on') {
-      if (state.keys.length) return replier.answer(roomId, agentIds);
+      if (state.keys.length || view.billing?.models) return replier.answer(roomId, agentIds);
       return replier.fail(
         roomId,
         agentIds,
         'Your message is saved. Turn on syncing in Settings, so your computer can answer, or add a key to answer on this phone.',
       );
     }
+    await toComputer(roomId, agentIds);
+  }
+  async function toComputer(roomId: string, agentIds: readonly string[]): Promise<void> {
     replier.clear(roomId);
     await store.update((next) => askComputer(next, roomId, agentIds));
     await sync.run(false);
@@ -493,6 +518,14 @@ export function createServices(platform: Platform) {
           ? workspace
           : setSettings(workspace, { provider, model: name });
       });
+    },
+    /** Answers with the models of the Maxelle plan. */
+    async usePlan(): Promise<void> {
+      await store.update((workspace) =>
+        workspace.settings.provider === planQuota.id
+          ? workspace
+          : setSettings(workspace, { provider: planQuota.id, model: planQuota.model }),
+      );
     },
     async setReminders(on: boolean): Promise<void> {
       if (on && !(await platform.notifier.allow()))

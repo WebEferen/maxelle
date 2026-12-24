@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   includedMinutes,
   minutesTopUp,
+  monthlyModels,
   type Minutes,
   type Plan,
 } from '../../../packages/sync/plan.ts';
@@ -203,17 +204,38 @@ export const settle = (sql: Sql, id: string, spent: Spent, now: number): Promise
 export const release = (sql: Sql, id: string, now: number): Promise<number> =>
   settle(sql, id, { amount: 0, cost: 0 }, now);
 
-/** The plan's minutes of this month. A move up in the middle of a month raises them. */
-async function monthlyMinutes(sql: Sql, user: string, plan: Plan, now: number): Promise<string> {
+const monthlyShares = { models: monthlyModels, minutes: includedMinutes };
+
+/** The plan's part of this month. A move up in the middle of a month raises it. */
+export async function grantMonth(
+  sql: Sql,
+  unit: Unit,
+  user: string,
+  plan: Plan,
+  now: number,
+): Promise<void> {
+  const share = monthlyShares[unit][plan];
+  if (!share) return;
+  await sql.query(
+    `insert into ${books[unit]} as book (user_id, source, amount, kind, expires_at)
+     values ($1, $2, $3, 'monthly', $4)
+     on conflict (source) do update set amount = greatest(book.amount, excluded.amount)`,
+    [user, `monthly:${user}:${iso(now).slice(0, 7)}`, share, iso(nextMonth(now))],
+  );
+}
+
+/** What is left of the month's part, or nothing on a plan without one. */
+export async function quotaLeft(
+  sql: Sql,
+  user: string,
+  plan: Plan,
+  now: number,
+): Promise<{ left: number; of: number } | undefined> {
+  if (!monthlyModels[plan]) return undefined;
+  await grantMonth(sql, 'models', user, plan, now);
   const source = `monthly:${user}:${iso(now).slice(0, 7)}`;
-  if (includedMinutes[plan])
-    await sql.query(
-      `insert into maxelle.minutes (user_id, source, amount, kind, expires_at)
-       values ($1, $2, $3, 'monthly', $4)
-       on conflict (source) do update set amount = greatest(minutes.amount, excluded.amount)`,
-      [user, source, includedMinutes[plan], iso(nextMonth(now))],
-    );
-  return source;
+  const row = (await grants(sql, 'models', user)).find((grant) => grant.source === source);
+  return { left: Math.max(0, row?.remaining ?? 0), of: monthlyModels[plan] };
 }
 
 /**
@@ -258,7 +280,7 @@ export async function reserveMinutes(
   },
 ): Promise<Reservation> {
   if (!includedMinutes[plan]) return { refused: 'balance' };
-  await monthlyMinutes(sql, user, plan, now);
+  await grantMonth(sql, 'minutes', user, plan, now);
   await settleLapsed(sql, user, now);
   return reserve(sql, {
     user,
@@ -411,7 +433,7 @@ export async function minutesState(
   now: number,
 ): Promise<Minutes | undefined> {
   if (!includedMinutes[plan]) return undefined;
-  await monthlyMinutes(sql, user, plan, now);
+  await grantMonth(sql, 'minutes', user, plan, now);
   await settleLapsed(sql, user, now);
   const used = await spentThisMonth(sql, 'minutes', user, now);
   return { used, included: used + Math.max(0, await balance(sql, 'minutes', user, now)) };

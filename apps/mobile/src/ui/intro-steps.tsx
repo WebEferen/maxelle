@@ -302,7 +302,7 @@ export function WhereStep({ onDone }: { onDone: () => void }) {
         <Choice
           title="On my computer"
           plan="basic"
-          text="Free. Works while your computer is on."
+          text="Free. Chats are answered here at once, bigger work waits for your computer."
           chosen={choice === 'computer'}
           onPress={() => setChoice('computer')}
         />
@@ -320,9 +320,9 @@ export function WhereStep({ onDone }: { onDone: () => void }) {
           onPress={() => (owned ? setChoice('cloud') : setOffer(true))}
         />
         <Choice
-          title="On this phone, with my own key"
+          title="Only on this phone"
           plan="basic"
-          text="Add an OpenAI, Gemini or Anthropic key later in Settings."
+          text="With the plan quota, or with your own key from Settings."
           chosen={choice === 'phone'}
           onPress={() => setChoice('phone')}
         />

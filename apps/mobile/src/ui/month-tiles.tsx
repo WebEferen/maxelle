@@ -42,7 +42,7 @@ export function MonthTiles() {
             accessibilityLabel={`${title}: ${value}. ${note}`}
             style={styles.tile}
           >
-            <Card>
+            <Card style={{ flexGrow: 1 }}>
               <T kind="small">{title}</T>
               <T kind="heading">{value}</T>
               <T kind="small">{note}</T>

@@ -1,3 +1,5 @@
+import { maxelleSays, type ChatPart, type ChatRequest } from '../../../../packages/sync/models.js';
+
 /**
  * The phone talks to the model company itself. Neither vendor SDK supports React Native, so these
  * are the two streaming endpoints over fetch.
@@ -23,6 +25,8 @@ export const providers = {
   },
 } as const;
 export type ProviderId = keyof typeof providers;
+/** The models of the Maxelle plan. They need no key, so they are not one of the providers. */
+export const planQuota = { id: 'maxelle', label: 'Plan quota', model: 'auto' } as const;
 export const isProvider = (value: string): value is ProviderId => Object.hasOwn(providers, value);
 
 export type Part =
@@ -170,6 +174,87 @@ export function eventReader(onData: (data: string) => void) {
     for (const line of lines)
       if (line.startsWith('data:')) onData(line.slice(5).replace(/\r$/, '').trim());
   };
+}
+
+/** What the plan can read. The text goes along even when a file cannot. */
+function planParts(content: Turn['content']): ChatPart[] {
+  if (typeof content === 'string') return [{ text: content }];
+  return content.map((part) =>
+    part.type === 'text'
+      ? { text: part.text }
+      : part.type === 'image' && part.mediaType === 'image/jpeg'
+        ? { image: part.data }
+        : { text: '(A file that cannot be read on the phone. It can be on the computer.)' },
+  );
+}
+
+/** A reply from the models of the plan, through the person's Maxelle account. */
+export async function planReply(
+  { model, system, messages }: Omit<Request, 'provider' | 'key'>,
+  send: (body: ChatRequest, signal?: AbortSignal) => Promise<Response>,
+  { signal, onText }: Omit<Options, 'fetch'>,
+): Promise<string> {
+  const known = new Set<unknown>(Object.values(maxelleSays));
+  const said = (error: unknown) => new Error(known.has(error) ? String(error) : maxelleSays.failed);
+  let response: Response;
+  try {
+    response = await send(
+      {
+        model,
+        ...(system ? { system } : {}),
+        thread: messages.map(({ role, content }) => ({
+          role: role === 'assistant' ? 'model' : 'user',
+          parts: planParts(content),
+        })),
+      },
+      signal,
+    );
+  } catch {
+    throw new Error(
+      signal?.aborted ? 'Stopped.' : 'Maxelle could not be reached. Check your connection.',
+    );
+  }
+  if (response.status === 401) throw new Error(maxelleSays.signIn);
+  if (!response.ok || !response.body) {
+    const answer = (await response.json().catch(() => undefined)) as
+      | { error?: unknown }
+      | undefined;
+    throw said(answer?.error);
+  }
+  let text = '';
+  let done = false;
+  let trouble: unknown;
+  const feed = eventReader((data) => {
+    let event: { part?: ChatPart; end?: unknown; error?: unknown };
+    try {
+      event = JSON.parse(data) as typeof event;
+    } catch {
+      return;
+    }
+    if (event.error) trouble = event.error;
+    if (event.end) done = true;
+    if (!event.part?.text || event.part.thought) return;
+    text += event.part.text;
+    onText?.(text);
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  try {
+    for (;;) {
+      const next = await reader.read();
+      if (next.done) break;
+      feed(decoder.decode(next.value, { stream: true }));
+    }
+    feed(decoder.decode() + '\n');
+  } catch {
+    throw new Error(signal?.aborted ? 'Stopped.' : 'The reply was cut off. Try again.');
+  } finally {
+    reader.releaseLock();
+  }
+  if (trouble) throw said(trouble);
+  if (!done) throw new Error('The reply was cut off. Try again.');
+  if (!text.trim()) throw new Error(maxelleSays.failed);
+  return text;
 }
 
 const pause = (ms: number, signal?: AbortSignal) =>
