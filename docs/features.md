@@ -44,7 +44,7 @@
 
 <img src="media/phone.png" alt="The phone app: the sphere of what Maxelle knows, a conversation with a formatted answer, and the plan of the day" width="860">
 
-Scan a code from your computer and your conversations, plan, automations and agents are there. Without a key on the phone, your computer answers. A file an agent made can be fetched from the computer and opened. The app sells nothing and shows no ads.
+Scan a code from your computer and your conversations, plan, automations and agents are there. Without a key on the phone, your computer answers. A file an agent made can be fetched from the computer and opened. With a plan that syncs documents you can read them there, share them, and ask your computer to change one. Chats show what an answer was based on and the task list an agent keeps. The app sells nothing and shows no ads.
 
 ## Not ready yet
 
