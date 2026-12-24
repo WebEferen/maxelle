@@ -324,6 +324,7 @@ async function start(
       await release(sql, held.id, now);
       await sql.query('delete from maxelle.meeting_bots where id = $1', [held.id]);
     });
+  let provider = '';
   try {
     const about = await closeEnvelope(open, held.id, { title });
     await parts.database((sql) =>
@@ -333,7 +334,7 @@ async function start(
         [held.id, user, open, about, firstName(person), held.held, iso(now)],
       ),
     );
-    const provider = await parts.recall.create({
+    provider = await parts.recall.create({
       link,
       name: botName(person),
       message: botMessage(person, language),
@@ -348,6 +349,8 @@ async function start(
       ]),
     );
   } catch (error) {
+    // Nobody could take out a bot we do not know of.
+    if (provider) await parts.recall.leave(provider).catch(() => {});
     await forget();
     throw error;
   }
@@ -390,10 +393,12 @@ export async function meeting(parts: MeetingParts, user: string, input: unknown)
 
 /** Before an account goes: no bot of it stays in a meeting. */
 export async function eraseMeetings(parts: MeetingParts, user: string): Promise<void> {
+  // A deployment without the provider may not have the tables either.
+  if (!parts.recall) return;
   const now = (parts.now ?? Date.now)();
   for (const row of await parts.database((sql) => rows(sql, 'user_id = $1', [user]))) {
     if (row.state === 'ended' || !row.provider) continue;
-    await parts.recall?.leave(row.provider);
+    await parts.recall.leave(row.provider);
     await finish(parts, row, { at: now, recordingAt: row.recordingAt, why: 'left' }, now);
   }
 }

@@ -287,3 +287,33 @@ test('deleting the account takes the bot out first', async () => {
   await eraseMeetings(at.parts, 'ann');
   assert.equal(bot.left, true);
 });
+
+test('without the provider an account can go before the tables exist', async () => {
+  await eraseMeetings(
+    {
+      recall: undefined,
+      hook: '',
+      secret: '',
+      database: () => Promise.reject(new Error('relation does not exist')),
+      plan: async () => 'basic',
+    },
+    'ann',
+  );
+});
+
+test('a bot that could not be written down is taken out again', async () => {
+  const here = await service();
+  const { database } = here.parts;
+  here.parts.database = (work) =>
+    database((sql) =>
+      work({
+        query: (text, values) =>
+          text.includes('set provider_id')
+            ? Promise.reject(new Error('The database is gone.'))
+            : sql.query(text, values),
+      }),
+    );
+  await assert.rejects(here.start());
+  assert.equal(here.provider.last().left, true);
+  assert.equal(await here.left(), 100);
+});

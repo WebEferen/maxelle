@@ -102,7 +102,8 @@ export const reserve = (sql: Sql, wanted: Wanted): Promise<Reservation> =>
     );
     const open = await sql.query(
       `select coalesce(sum(held), 0) as held,
-         count(*) filter (where model is not distinct from $3) as count from maxelle.usage
+         count(*) filter (where unit <> 'minutes' or model is not distinct from $3) as count
+       from maxelle.usage
        where user_id = $1 and unit = $2 and ended_at is null`,
       [user, unit, wanted.model ?? null],
     );
