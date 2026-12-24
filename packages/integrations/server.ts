@@ -76,8 +76,14 @@ export interface PersonalAccount {
 }
 export interface ServerOptions {
   control?: ControlEndpoints;
+  /** Work on a folder a person picked for a chat. */
+  folders?: { act(step: string, body: JsonObject): Promise<unknown> };
   /** The person's computer in the cloud. */
-  cloud?: { act(step: string, body: JsonObject): Promise<unknown> };
+  cloud?: {
+    act(step: string, body: JsonObject): Promise<unknown>;
+    phones?(source: CloudPhones): void;
+    phonesChanged?(): void;
+  };
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
@@ -109,7 +115,14 @@ export interface ServerOptions {
 type ApprovalEndpoints = { view(): object } & Record<
   'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use',
   (body: JsonObject) => object
->;
+> &
+  CloudPhones;
+/** Which phones may see the cloud computer. */
+interface CloudPhones {
+  cloudKeys(): Promise<{ computer: string; keys: string[] } | undefined>;
+  cloudOwed(): boolean;
+  cloudTold(): void;
+}
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
 interface AssistantEndpoints {
   list(): Promise<object[]>;
@@ -294,6 +307,7 @@ export async function startServer({
   listModels,
   accounts,
   control,
+  folders,
   cloud,
   host = '127.0.0.1',
   port = 47831,
@@ -361,6 +375,7 @@ export async function startServer({
     },
   });
   const approvals = openApprovals?.({ vault: store.vault, durable: vaultKey?.length === 32 });
+  if (approvals) cloud?.phones?.(approvals);
   const present = (record: InstalledIntegration): InstalledIntegration => {
     if (record.kind === 'mcp') return record;
     const webhookUrl = personal?.hookAddress(record.id, store.get(record.id).nonce);
@@ -486,7 +501,9 @@ export async function startServer({
         if (approving && req.method === 'POST' && approvals) {
           const body = asObject(await readBody(req, 65536));
           const step = approving as 'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use';
-          return send(res, 200, await approvals[step](body));
+          const answer = await approvals[step](body);
+          if (step === 'remove' || step === 'allow' || step === 'marks') cloud?.phonesChanged?.();
+          return send(res, 200, answer);
         }
         if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());
         const posting = /^\/v1\/social\/(post|auto-post|auto|cancel|look)$/.exec(path)?.[1];
@@ -579,6 +596,9 @@ export async function startServer({
           else control.answer(id, String(body.ask), body.allowed === true);
           return send(res, 200, control.status(id));
         }
+        const step = /^\/v1\/project\/([a-z]+)$/.exec(path)?.[1];
+        if (step && req.method === 'POST' && folders)
+          return send(res, 200, await folders.act(step, asObject(await readBody(req, 196608))));
         const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
         if (remote && req.method === 'POST' && cloud)
           return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));

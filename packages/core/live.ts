@@ -14,6 +14,13 @@ export interface LiveGrant {
 export const liveMark = (secret: string, computer: string) =>
   macOf(secret, 'maxelle/live/' + computer);
 
+/**
+ * What the program of the cloud computer checks a phone against. It is derived, so whoever reads
+ * it there can neither approve anything nor learn the secret.
+ */
+export const cloudViewKey = (secret: string, computer: string) =>
+  macOf(secret, 'maxelle/cloud-view/' + computer);
+
 export function setLiveGrant(state: Workspace, computer: string, marks: string[]): Workspace {
   const others = (state.live ?? []).filter(({ id }) => id !== computer);
   const before = state.live?.find(({ id }) => id === computer)?.marks ?? [];

@@ -9,6 +9,7 @@
     "allow-notify-reminder",
     "allow-request-notifications",
     "allow-unread-badge",
+    "allow-project-add-folder",
     "allow-provider-status",
     "allow-set-api-key",
     "allow-forget-api-key",

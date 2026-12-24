@@ -8,15 +8,18 @@ import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
 import { useMayWatch } from '../ui/use-may-watch';
 
-const viewer: Connect = (url, token, events) => new ViewerClient(url, token, events);
+const viewer: Connect = (url, token, events, requests) =>
+  new ViewerClient(url, token, events, requests);
 /** Pixels asked for. Smaller pictures cost less on the way. */
 const width = 960;
 
 /** The cloud computer, live. It is shown only to a phone a computer allowed. */
 export default function Computer() {
-  const { account } = useServices();
+  const { account, cloudRequests } = useServices();
   const may = useMayWatch();
-  const [live] = useState(() => createLiveView({ computer: account.computer, connect: viewer }));
+  const [live] = useState(() =>
+    createLiveView({ computer: account.computer, connect: viewer, requests: cloudRequests }),
+  );
   const state = useSyncExternalStore(live.subscribe, () => live.state);
   const [text, setText] = useState('');
   const size = useRef({ width: 1, height: 1 });
@@ -35,7 +38,7 @@ export default function Computer() {
     if (may === false) live.close();
   }, [may, live]);
 
-  const { phase, mine, held, picture, note } = state;
+  const { phase, mine, held, picture, ask, note } = state;
   return (
     <Screen back title="Cloud computer">
       {may === false ? (
@@ -94,6 +97,15 @@ export default function Computer() {
               <T kind="note">Waiting for the first picture.</T>
             )}
           </Pressable>
+          {ask ? (
+            <Card>
+              <T accessibilityRole="alert">{ask.text}</T>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button label="Go on" onPress={() => live.answer(true)} />
+                <Button label="Cancel" kind="secondary" onPress={() => live.answer(false)} />
+              </View>
+            </Card>
+          ) : null}
           {mine ? (
             <Card>
               <Field

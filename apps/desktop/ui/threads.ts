@@ -17,6 +17,10 @@ export interface ThreadContext {
   getState(): Workspace;
   commit(reduce: (state: Workspace) => Workspace): Promise<void>;
   modal(title: string, body: string): void;
+  /** What deleting these chats would drop from their folders, in words. */
+  folderDrops?(roomIds: readonly string[]): Promise<string>;
+  /** The copies of folders of chats that were deleted. */
+  forgetFolders?(roomIds: readonly string[]): Promise<void>;
   close(): void;
   notice(message: string): void;
   replied(reply: Notice): void;
@@ -33,6 +37,8 @@ export interface ThreadContext {
 export const collapsedGroups = new Set<string>();
 
 const roomById = (state: Workspace, id: string) => state.rooms.find((room) => room.id === id);
+const roomsIn = (ctx: ThreadContext, groupId: string) =>
+  ctx.getState().rooms.flatMap((room) => (room.groupId === groupId ? [room.id] : []));
 const inView = (ctx: ThreadContext, roomId: string) =>
   ctx.ui.page === 'room' && ctx.ui.roomId === roomId && document.hasFocus();
 
@@ -161,7 +167,14 @@ export async function threadAction(action: string, id: string, ctx: ThreadContex
       ctx.modal('Rename group', groupDialog(requireGroup(ctx, id)));
       break;
     case 'thread-delete-group':
-      ctx.modal('Delete group', deleteGroupDialog(ctx.getState(), requireGroup(ctx, id)));
+      ctx.modal(
+        'Delete group',
+        deleteGroupDialog(
+          ctx.getState(),
+          requireGroup(ctx, id),
+          await ctx.folderDrops?.(roomsIn(ctx, id)),
+        ),
+      );
       break;
     case 'thread-toggle-group':
       if (!collapsedGroups.delete(id)) collapsedGroups.add(id);
@@ -195,10 +208,14 @@ export async function threadAction(action: string, id: string, ctx: ThreadContex
       break;
     }
     case 'thread-delete':
-      ctx.modal('Delete this conversation?', deleteRoomDialog(requireRoom(ctx, id)));
+      ctx.modal(
+        'Delete this conversation?',
+        deleteRoomDialog(requireRoom(ctx, id), await ctx.folderDrops?.([id])),
+      );
       break;
     case 'thread-confirm-delete':
       await ctx.commit((s) => core.deleteRoom(s, id));
+      await ctx.forgetFolders?.([id]);
       forgetRemovedRooms(ctx);
       break;
   }
@@ -238,12 +255,15 @@ export async function threadSubmit(form: HTMLFormElement, ctx: ThreadContext) {
       focusElement('thread-menu-' + id);
       break;
     }
-    case 'thread-delete-group-form':
+    case 'thread-delete-group-form': {
+      const dropped = data.has('deleteRooms') ? roomsIn(ctx, id) : [];
       await ctx.commit((s) =>
         core.deleteRoomGroup(s, id, { deleteRooms: data.has('deleteRooms') }),
       );
+      await ctx.forgetFolders?.(dropped);
       collapsedGroups.delete(id);
       forgetRemovedRooms(ctx);
       break;
+    }
   }
 }

@@ -438,7 +438,7 @@ export function createAccount(options: AccountOptions) {
     computer: (step: 'start' | 'status' | 'token' | 'stop', using?: boolean) =>
       call('POST', '/api/computer', {
         step,
-        ...(step === 'token' ? { role: 'viewer' } : {}),
+        ...(step === 'token' ? { role: 'phone' } : {}),
         ...(using ? { using } : {}),
       }),
     email,

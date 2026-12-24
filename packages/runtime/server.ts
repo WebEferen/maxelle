@@ -42,6 +42,7 @@ import { Chromium } from '../control/chromium.js';
 import { hostChannel, WebView } from '../control/web-view.js';
 import { createControl } from '../control/runs.js';
 import { controlSurfaces } from '../control/surfaces.js';
+import { createFolders } from '../code/folders.js';
 
 const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
 const accounts = createAccounts(join(dataDir, 'accounts'));
@@ -196,6 +197,13 @@ const control = createControl(
   controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
 );
 const files = createFiles(join(dataDir, 'files'));
+const folders = createFolders({
+  dir: join(dataDir, 'folders'),
+  appData: dirname(dataDir),
+  reply: (input, tools, signal, onText, onThought) =>
+    modelReply(input, { tools, signal }, onText, undefined, onThought),
+  attach: (input) => files.attach(input),
+});
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
   if (process.env.MAXELLE_NATIVE_CHILD !== '1') return undefined;
@@ -227,6 +235,7 @@ const server = await startServer({
     modelReply(input, undefined, onText, onSearch, onThought),
   ),
   control,
+  folders,
   dataDir,
   listModels,
   accounts,
@@ -273,6 +282,7 @@ async function stop(): Promise<void> {
   // The host waits a moment only, so nothing here waits for another.
   await Promise.allSettled([
     control.close(),
+    folders.close(),
     browser.close(),
     cloud.close(),
     server.close(),

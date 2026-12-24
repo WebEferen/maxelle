@@ -10,6 +10,7 @@ import {
   type Effort,
   type MeetingLine,
   type MessageStep,
+  type ChecklistItem,
   type WorkItem,
   type Workspace,
 } from '@maxelle/core';
@@ -762,6 +763,8 @@ export interface CloudComputerView {
   held: boolean;
   /** Another device has taken over. */
   elsewhere?: boolean;
+  /** How many phones see the screen. */
+  phones?: number;
   /** Of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
@@ -779,7 +782,8 @@ export type CloudComputerStep =
   | 'view'
   | 'take'
   | 'give'
-  | 'input';
+  | 'input'
+  | 'disconnect';
 /** The person's computer in the cloud, reached through the local runtime. */
 export async function cloudComputer(
   step: CloudComputerStep,
@@ -793,6 +797,7 @@ export async function cloudComputer(
     state: value.state === 'on' || value.state === 'starting' ? value.state : 'off',
     held: value.held === true,
     ...(value.elsewhere === true ? { elsewhere: true } : {}),
+    ...(typeof value.phones === 'number' && value.phones > 0 ? { phones: value.phones } : {}),
     secondsLeft: number(value.secondsLeft, -1),
     error: typeof value.error === 'string' ? value.error : '',
     seq: number(value.seq, 0),
@@ -847,6 +852,65 @@ export async function webViewState(): Promise<WebViewState> {
     shown: Number(value.shown),
     ...(typeof value.agent === 'number' ? { agent: value.agent } : {}),
   };
+}
+export interface FolderChange {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted';
+  added: number;
+  removed: number;
+  binary: boolean;
+  state: 'pending' | 'conflict' | 'accepted';
+  canUndo: boolean;
+}
+export interface FolderDiff {
+  path: string;
+  binary: boolean;
+  truncated: boolean;
+  lines: { kind: 'same' | 'added' | 'removed' | 'gap'; text: string }[];
+}
+export interface FolderView {
+  sandboxed: boolean;
+  folder?: { name: string; path: string; auto: boolean; providers: string[] };
+  changes: FolderChange[];
+  run?: string;
+}
+export interface FolderProcess {
+  id: string;
+  room: string;
+  name: string;
+  command: string;
+  startedAt: string;
+  url?: string;
+  output: string;
+}
+export interface FolderReplyResult {
+  text: string;
+  steps: MessageStep[];
+  thought: string;
+  thoughtSeconds: number;
+}
+export interface FolderRun {
+  state: 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
+  text: string;
+  thought: string;
+  steps: string[];
+  ask?: { id: string; text: string; command: string; remember?: boolean; phone?: string };
+  list?: ChecklistItem[];
+  error?: string;
+  reply?: FolderReplyResult;
+}
+/** One step on the folder of a chat. Only the local runtime answers, and it checks what it gets. */
+export async function projectStep<T>(step: string, body: object): Promise<T> {
+  const value = await integrationRequest('POST', '/v1/project/' + step, body);
+  if (!record(value)) return unexpected('folder ' + step);
+  return value as T;
+}
+/** Opens the folder dialog where there is one. Null when the person closed it. */
+export async function projectAddFolder(room: string): Promise<FolderView | null> {
+  const value = await call('project_add_folder', { room });
+  if (value === null) return null;
+  if (!record(value) || !Array.isArray(value.changes)) return unexpected('project_add_folder');
+  return value as unknown as FolderView;
 }
 export const webViewPlace = (area: WebArea | null): Promise<void> =>
   callVoid('web_view_place', { area });

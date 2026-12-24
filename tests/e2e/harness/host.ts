@@ -82,6 +82,8 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     permission_open: nothing,
     app_reopen: nothing,
     open_link: ({ url }) => (links.push(String(url)), null),
+    // As if the folder dialog was closed.
+    project_add_folder: () => null,
     app_version: () => '0.0.0',
     update_check: () => ({ current: '0.0.0', version: '', notes: '', installs: false }),
     update_download: nothing,

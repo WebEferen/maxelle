@@ -343,6 +343,13 @@ export class Copy {
     return true;
   }
 
+  /** Forgets what was accepted, which can then no longer be undone. */
+  async settle(): Promise<void> {
+    this.#manifest.accepted = {};
+    await rm(join(this.#task, 'undo'), { recursive: true, force: true });
+    await this.save();
+  }
+
   /** Takes in what the person changed since. Only for a copy with nothing waiting in it. */
   async refresh(repackage = true): Promise<{ files: number; packages: boolean }> {
     const { project, repo, dir, base, accepted } = this.#manifest;

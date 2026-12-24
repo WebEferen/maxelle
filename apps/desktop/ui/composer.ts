@@ -19,6 +19,8 @@ export interface ComposerConfig {
   tray?: string;
   /** The dictation control, where the app can record. */
   mic?: string;
+  /** A folder can be picked for this conversation. */
+  folders?: boolean;
   /** Instead of the usual entries of the add menu. */
   items?: MenuConfig['items'];
 }
@@ -42,6 +44,9 @@ export function composer(config: ComposerConfig): string {
     attrs: { id: id + '-add', 'aria-label': 'Add to message', title: 'Add' },
     items: config.items ?? [
       { label: 'Attach files', icon: icon('attach'), action: 'composer-attach', id },
+      ...(config.folders
+        ? [{ label: 'Work in a folder', icon: icon('folder'), action: 'folder-pick', id: '' }]
+        : []),
       {
         label: 'Model and context',
         description: config.model,

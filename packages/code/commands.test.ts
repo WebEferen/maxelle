@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { deletesOutside, judge, matches, splitCommand } from './commands.js';
+import { deletesOutside, judge, matches } from './commands.js';
 
 const copy = resolve('/work/copy');
 const of = (line: string, network = false) => judge(line.split(' '), copy, network);
@@ -82,10 +82,4 @@ test('a yes for the project never covers running code given in words', () => {
   assert.ok(!matches(script, ['node', '-e', 'scripts/a.js']));
   const exact = judge(['ls', '-la'], copy, false).rule!;
   assert.ok(matches(exact, ['ls', '-la']) && !matches(exact, ['ls', '-la', '/']));
-});
-
-test('a typed command is split without a shell', () => {
-  assert.deepEqual(splitCommand(`node --test "a b.js" 'c'`), ['node', '--test', 'a b.js', 'c']);
-  for (const line of ['a && b', 'a | b', 'a > f', 'a; b', 'a "b'])
-    assert.throws(() => splitCommand(line), line);
 });

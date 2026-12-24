@@ -10,6 +10,7 @@ mod meeting;
 mod notifications;
 mod permissions;
 mod preview;
+mod project;
 mod provider;
 mod runtime;
 mod speech;
@@ -106,6 +107,7 @@ fn main() {
             notify_reminder,
             notifications::request_notifications,
             notifications::unread_badge,
+            project::project_add_folder,
             provider::provider_status,
             provider::set_api_key,
             provider::forget_api_key,
