@@ -31,7 +31,9 @@ test('an automation is made on the phone and waits for a computer', async () => 
   await settle();
   await fireEvent.changeText(screen.getByLabelText('Name'), 'Morning plan');
   await fireEvent.changeText(screen.getByLabelText('What should they do?'), 'Plan my day');
-  await fireEvent.changeText(screen.getByLabelText('Time (HH:MM)'), '7:15');
+  await press('Time, 08:00');
+  await press('Hour 07');
+  await press('Minutes 15');
   await press('Saturday', 'checkbox');
   await press('Search', 'radio');
   await press('Save');
@@ -65,9 +67,6 @@ test('one is changed, switched off and deleted after a question', async () => {
   await settle();
   expect(saved()?.[0]?.enabled).toBe(false);
   await press(/^News, /);
-  await fireEvent.changeText(screen.getByLabelText('Time (HH:MM)'), '25:00');
-  await press('Save');
-  expect(screen.getByText('Pick a time.')).toBeTruthy();
   await press('Delete');
   expect(saved()).toHaveLength(1);
   await press('Delete automation');

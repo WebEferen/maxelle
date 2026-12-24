@@ -7,6 +7,7 @@ import { dayKey } from '../logic/views';
 import { draftOf, inputOf } from '../logic/entry';
 import { Button, Field, Notice, SwitchRow } from '../ui/controls';
 import { Screen } from '../ui/screen';
+import { DateField, TimeField } from '../ui/when';
 
 export default function Add() {
   const params = useLocalSearchParams<{ kind?: string; id?: string; date?: string }>();
@@ -72,25 +73,15 @@ export default function Add() {
         </View>
       )}
       <Field label="Title" value={draft.title} onChangeText={(title) => set({ title })} />
-      <Field
-        label="Date (YYYY-MM-DD)"
-        value={draft.date}
-        onChangeText={(date) => set({ date })}
-        keyboardType="numbers-and-punctuation"
-      />
-      <Field
-        label={isEvent ? 'Starts (HH:MM)' : 'Time (HH:MM, optional)'}
+      <DateField value={draft.date} onChange={(date) => set({ date })} optional={!isEvent} />
+      <TimeField
+        label={isEvent ? 'Starts' : 'Time'}
         value={draft.time}
-        onChangeText={(time) => set({ time })}
-        keyboardType="numbers-and-punctuation"
+        onChange={(time) => set({ time })}
+        optional={!isEvent}
       />
       {isEvent ? (
-        <Field
-          label="Ends (HH:MM)"
-          value={draft.end}
-          onChangeText={(end) => set({ end })}
-          keyboardType="numbers-and-punctuation"
-        />
+        <TimeField label="Ends" value={draft.end} onChange={(end) => set({ end })} optional />
       ) : null}
       {services.remindersAvailable ? (
         <SwitchRow

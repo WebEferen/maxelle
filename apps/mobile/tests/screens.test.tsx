@@ -91,7 +91,9 @@ describe('a phone in use', () => {
     await open(phone.services, `/add?date=${day(2)}`);
     await press('Event');
     await fireEvent.changeText(screen.getByLabelText('Title'), 'Dentist');
-    await fireEvent.changeText(screen.getByLabelText('Starts (HH:MM)'), '09:00');
+    await press(/^Starts, /);
+    await press('Hour 09');
+    await press('Minutes 00');
     await fireEvent(screen.getByRole('switch', { name: 'Remind me' }), 'valueChange', true);
     await press('Save');
     const event = phone.services.store.view.workspace.events.find((e) => e.title === 'Dentist');
@@ -157,8 +159,31 @@ describe('accessibility', () => {
 
   test('text fields are named', async () => {
     await open(fakePlatform({ workspace: used() }).services, '/add');
-    for (const label of ['Title', 'Date (YYYY-MM-DD)', 'Time (HH:MM, optional)'])
+    for (const label of ['Title', /^Date, /, 'Time, No time'])
       expect(screen.getByLabelText(label)).toBeTruthy();
+  });
+
+  test('a day and a time are picked, and can be taken away from a task', async () => {
+    const phone = fakePlatform({ workspace: used() });
+    await open(phone.services, '/add?date=2026-12-30');
+    await fireEvent.changeText(screen.getByLabelText('Title'), 'Plants');
+    await press('Date, Wednesday, December 30');
+    await press('Next month');
+    expect(screen.getByText('January 2027')).toBeTruthy();
+    await press('Tuesday, January 5');
+    await press('Time, No time');
+    await press('Hour 07');
+    await press('Minutes 35');
+    await press('Save');
+    const saved = () => phone.services.store.view.workspace.tasks.find((t) => t.title === 'Plants');
+    expect(saved()).toMatchObject({ date: '2027-01-05', time: '07:35' });
+    await open(phone.services, `/add?kind=task&id=${saved()!.id}`);
+    await press('Time, 07:35');
+    await press('No time');
+    await press('Date, Tuesday, January 5');
+    await press('No date');
+    await press('Save');
+    expect(saved()).toMatchObject({ date: '', time: '' });
   });
 
   test('screens do not slide when motion is reduced', async () => {

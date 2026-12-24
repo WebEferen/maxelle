@@ -6,6 +6,7 @@ import { useServices, useWorkspace } from '../services/context';
 import { weekDayName, weekDays } from '../logic/views';
 import { Button, Field, Notice } from '../ui/controls';
 import { Screen } from '../ui/screen';
+import { TimeField } from '../ui/when';
 import { fromPress, type Origin } from '../ui/origin';
 import { Sheet, useSheet } from '../ui/sheet';
 import { T } from '../ui/text';
@@ -113,13 +114,7 @@ export default function AutomationForm() {
           );
         })}
       </Choices>
-      <Field
-        label="Time (HH:MM)"
-        value={time}
-        onChangeText={setTime}
-        keyboardType="numbers-and-punctuation"
-        maxLength={5}
-      />
+      <TimeField label="Time" value={time} onChange={setTime} />
       {item?.flow ? null : (
         <Choices label="Anything from the web?">
           {webChoices.map((choice) => (

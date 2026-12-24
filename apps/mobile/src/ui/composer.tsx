@@ -22,7 +22,7 @@ import { MenuRow } from './menu-row';
 import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
-import { colors, fonts, target } from './theme';
+import { caret, colors, fonts, target } from './theme';
 
 export function Composer({
   placeholder,
@@ -147,6 +147,7 @@ export function Composer({
           // Lighter than on a solid field: the glass can have something bright behind it.
           placeholderTextColor="#d0d0d0"
           keyboardAppearance="dark"
+          {...caret}
           maxFontSizeMultiplier={2}
           maxLength={12000}
           multiline

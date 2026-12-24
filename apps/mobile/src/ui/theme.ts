@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export const colors = {
   background: '#111111',
   ink: '#f5f5f5',
@@ -22,3 +24,13 @@ export const fonts = {
 
 /** The smallest thing to press, in points. */
 export const target = 44;
+
+/** The system's own caret has a colour the app does not use. */
+export const caret = Platform.select({
+  android: {
+    cursorColor: colors.ink,
+    selectionHandleColor: colors.ink,
+    selectionColor: 'rgba(255, 255, 255, 0.3)',
+  },
+  default: { selectionColor: colors.ink },
+});

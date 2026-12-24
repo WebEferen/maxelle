@@ -23,6 +23,9 @@ export function Chip({
         justifyContent: 'center',
         paddingHorizontal: 14,
         borderRadius: target / 2,
+        // Android draws a background that changes without a border as a square.
+        borderWidth: 1,
+        borderColor: 'transparent',
         backgroundColor: selected ? colors.raised : 'transparent',
       }}
     >

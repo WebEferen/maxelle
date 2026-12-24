@@ -15,7 +15,7 @@ import type { IconName } from '../../../../packages/design-system/icons';
 import { EmptyArt, type EmptyArtName } from './empty-art';
 import { Icon } from './icon';
 import { T } from './text';
-import { colors, fonts, target } from './theme';
+import { caret, colors, fonts, target } from './theme';
 
 type Kind = 'primary' | 'secondary' | 'ghost';
 
@@ -161,6 +161,7 @@ export function Field({
         placeholderTextColor={colors.dim}
         maxFontSizeMultiplier={2}
         keyboardAppearance="dark"
+        {...caret}
         {...props}
         style={[styles.field, props.multiline && { minHeight: 96, paddingTop: 12 }, props.style]}
       />
