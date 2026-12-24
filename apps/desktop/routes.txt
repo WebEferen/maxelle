@@ -77,6 +77,7 @@ POST /v1/cloud/view
 POST /v1/cloud/take
 POST /v1/cloud/give
 POST /v1/cloud/input
+POST /v1/cloud/disconnect
 GET /v1/control/{id}
 GET /v1/drafts/{id}
 GET /v1/assistants
@@ -92,3 +93,18 @@ POST /v1/integrations/{id}/tools
 POST /v1/integrations/{id}/call
 POST /v1/integrations/{id}/act
 POST /v1/integrations/{id}/sign-in
+POST /v1/project/state
+POST /v1/project/remove
+POST /v1/project/folder
+POST /v1/project/allow
+POST /v1/project/auto
+POST /v1/project/reply
+POST /v1/project/run
+POST /v1/project/stop
+POST /v1/project/processes
+POST /v1/project/kill
+POST /v1/project/answer
+POST /v1/project/diff
+POST /v1/project/accept
+POST /v1/project/discard
+POST /v1/project/undo

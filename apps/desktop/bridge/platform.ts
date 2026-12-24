@@ -863,8 +863,24 @@ export interface FolderRun {
   error?: string;
   reply?: FolderReplyResult;
 }
+export type ProjectStep =
+  | 'state'
+  | 'remove'
+  | 'folder'
+  | 'allow'
+  | 'auto'
+  | 'reply'
+  | 'run'
+  | 'stop'
+  | 'processes'
+  | 'kill'
+  | 'answer'
+  | 'diff'
+  | 'accept'
+  | 'discard'
+  | 'undo';
 /** One step on the folder of a chat. Only the local runtime answers, and it checks what it gets. */
-export async function projectStep<T>(step: string, body: object): Promise<T> {
+export async function projectStep<T>(step: ProjectStep, body: object): Promise<T> {
   const value = await integrationRequest('POST', '/v1/project/' + step, body);
   if (!record(value)) return unexpected('folder ' + step);
   return value as T;

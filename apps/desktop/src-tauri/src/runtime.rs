@@ -950,6 +950,10 @@ mod tests {
             if !email_sign_in(CLOUD) && matches!(path, "/v1/account/email" | "/v1/account/otp") {
                 continue;
             }
+            // On macOS a folder comes only from the system dialog.
+            if cfg!(target_os = "macos") && path == "/v1/project/folder" {
+                continue;
+            }
             for assistant in ["hermes", "openclaw"] {
                 let path = path
                     .replace("{id}", "a-1")
