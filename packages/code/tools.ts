@@ -9,12 +9,13 @@ export interface Workbench {
   copy: Copy;
   step(label: string): void;
   changed(): void;
-  plan(steps: string[]): void;
-  claim(summary: string): void;
   command(argv: string[], options: { network: boolean; seconds: number }): Promise<string>;
-  start(name: string, argv: string[], network: boolean): Promise<string>;
-  output(id: string): string;
-  stop(id: string): string;
+  /** Absent where programs cannot be left running. */
+  processes?: {
+    start(name: string, argv: string[], network: boolean): Promise<string>;
+    output(id: string): string;
+    stop(id: string): string;
+  };
 }
 
 const maxFile = 2 * 1024 * 1024;
@@ -26,7 +27,7 @@ const text = (value: unknown, name: string, max: number): string => {
   if (typeof value !== 'string' || value.length > max) throw new Refused(`Give "${name}" as text.`);
   return value;
 };
-const argvOf = (value: unknown): string[] => {
+export const argvOf = (value: unknown): string[] => {
   if (
     !Array.isArray(value) ||
     !value.length ||
@@ -235,7 +236,7 @@ export function codeTools(bench: Workbench): Pick<ToolAccess, 'list' | 'call'> {
         ['name', 'argv'],
       ),
       run: (args) =>
-        bench.start(
+        bench.processes!.start(
           text(args.name, 'name', 80).replace(/\s+/g, ' ').trim() || 'Process',
           argvOf(args.argv),
           args.network === true,
@@ -245,41 +246,25 @@ export function codeTools(bench: Workbench): Pick<ToolAccess, 'list' | 'call'> {
       name: 'read_output',
       description: 'The newest output of a process you started.',
       inputSchema: schema({ process: string('Its id.') }, ['process']),
-      run: async (args) => bench.output(text(args.process, 'process', 80)),
+      run: async (args) => bench.processes!.output(text(args.process, 'process', 80)),
     },
     {
       name: 'stop_process',
       description: 'Stops a process you started.',
       inputSchema: schema({ process: string('Its id.') }, ['process']),
-      run: async (args) => bench.stop(text(args.process, 'process', 80)),
-    },
-    {
-      name: 'set_plan',
-      description: 'Shows the person your plan as short steps. Send it again when it changes.',
-      inputSchema: schema({ steps: { type: 'array', items: { type: 'string' } } }, ['steps']),
-      async run({ steps }) {
-        if (!Array.isArray(steps)) throw new Refused('Give "steps" as a list.');
-        bench.plan(steps.slice(0, 12).map((step) => String(step).slice(0, 200)));
-        return 'Shown.';
-      },
-    },
-    {
-      name: 'goal_reached',
-      description: 'Say that the goal is reached. The check of the person still decides.',
-      inputSchema: schema({ summary: string('What you did, in a few sentences.') }, ['summary']),
-      async run({ summary }) {
-        bench.claim(text(summary, 'summary', 4000));
-        return 'Noted. Answer now in a few sentences.';
-      },
+      run: async (args) => bench.processes!.stop(text(args.process, 'process', 80)),
     },
   ];
+  const offered = bench.processes
+    ? tools
+    : tools.filter(({ name }) => !['start_process', 'read_output', 'stop_process'].includes(name));
   // Vendor CLIs may call tools at the same time, and these share one folder.
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    list: tools,
+    list: offered,
     call(name, args) {
       const next = queue.then(async () => {
-        const tool = tools.find((entry) => entry.name === name);
+        const tool = offered.find((entry) => entry.name === name);
         if (!tool) return { text: 'There is no such tool.', failed: true };
         try {
           return { text: await tool.run(args) };

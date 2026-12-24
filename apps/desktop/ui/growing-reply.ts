@@ -69,7 +69,12 @@ export class GrowingReply {
     return this.#replies.get(roomId)?.ready ?? '';
   }
 
-  async follow<T>(roomId: string, draft: string, write: (draft: string) => Promise<T>): Promise<T> {
+  async follow<T>(
+    roomId: string,
+    draft: string,
+    write: (draft: string) => Promise<T>,
+    read = this.#read,
+  ): Promise<T> {
     const reply: Growing = { ready: '', shown: 0, thought: '', files: '', told: '' };
     this.#replies.set(roomId, reply);
     let reading = false;
@@ -77,7 +82,7 @@ export class GrowingReply {
       if (reading) return;
       reading = true;
       // Only a preview: the whole reply still arrives when this fails.
-      this.#read(draft)
+      read(draft)
         .then(({ text, thought }) => {
           if (text) {
             reply.ready = visibleDraft(text);

@@ -25,6 +25,7 @@ const DOCUMENTS_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const CLOUD: &str = include_str!("../../../../packages/sync/cloud.ts");
 const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
+const PROJECT: &str = "/v1/project/";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
@@ -412,6 +413,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input" | "disconnect"],
         ) => Some(Method::POST),
+        ("POST", ["", "v1", "project", step]) if super::project::fields(step).is_some() => {
+            Some(Method::POST)
+        }
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "assistants"]) => Some(Method::GET),
         ("POST", ["", "v1", "assistants", "hermes" | "openclaw"]) => Some(Method::POST),
@@ -626,6 +630,35 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
     Ok(key)
 }
 
+async fn project(app: AppHandle, path: String, mut body: Value) -> Result<Value, String> {
+    let key = match super::project::validate(&path[PROJECT.len()..], &body)? {
+        Some("openai") => Some(
+            crate::provider::read_key()
+                .await?
+                .ok_or("Add an OpenAI API key in Settings.")?,
+        ),
+        Some("gemini") => Some(gemini_key().await?),
+        Some("codex-sdk") => crate::provider::read_key().await.unwrap_or_default(),
+        _ => None,
+    };
+    if let Some(secret) = &key {
+        body["apiKey"] = Value::String(secret.clone());
+    }
+    send(app, Method::POST, path, Some(body), key).await
+}
+
+/// The folder comes from the system dialog, so this does not go through the web view.
+#[cfg(target_os = "macos")]
+pub async fn add_project_folder(
+    app: AppHandle,
+    room: String,
+    folder: String,
+) -> Result<Value, String> {
+    let body = serde_json::json!({ "room": room, "path": folder });
+    let path = format!("{PROJECT}folder");
+    send(app, Method::POST, path, Some(body), None).await
+}
+
 /// The providers whose keys travel between the person's devices.
 const SYNCED: [&str; 2] = ["openai", "gemini"];
 
@@ -745,6 +778,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(HIDDEN) && method == Method::POST {
         validate_hidden_request(body.as_ref().ok_or("Expected a table.")?)?;
+    }
+    if path.starts_with(PROJECT) {
+        return project(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
     }
     let model_key = if is_model_route(&path) {
         let request = body.as_mut().ok_or("Expected a model request.")?;

@@ -6,6 +6,10 @@ import {
   controlInstruction,
   controlTargets,
   fileInstruction,
+  folderInstruction,
+  checklistInstruction,
+  openChecklist,
+  folderChatInstruction,
   learningOn,
   meetingInstruction,
   meetingMessage,
@@ -147,6 +151,8 @@ export function conversationContext(
     services,
     meeting,
     offers = false,
+    folder = false,
+    lists = false,
     knowledge,
     chats,
   }: {
@@ -166,6 +172,10 @@ export function conversationContext(
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
     offers?: boolean;
+    /** This chat works in a folder, so only tools of that folder apply. */
+    folder?: boolean;
+    /** The agent may keep a task list in this chat. */
+    lists?: boolean;
     /** Documents shared with this agent. */
     knowledge?: KnowledgeContext | undefined;
     /** Other chats the person named: their text, and where a reply may offer to write. */
@@ -185,19 +195,26 @@ export function conversationContext(
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
     ...(excerpts || task || meeting ? [] : [recallInstruction]),
-    ...(excerpts || task || unattended || meeting
+    ...(excerpts || task || unattended || meeting || folder
       ? []
       : [automationInstructionFor(services), connectInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
       ? [meetingInstruction]
       : []),
-    ...(excerpts || spoken ? [] : [fileInstruction]),
+    ...(excerpts || spoken || folder ? [] : [fileInstruction]),
+    ...(folder ? [folderChatInstruction] : []),
+    ...(lists && !folder && !excerpts && !task && !unattended && !spoken && !meeting
+      ? [checklistInstruction, openChecklist(room.list ?? [])].filter(Boolean)
+      : []),
+    ...(offers && !folder && !excerpts && !task && !unattended && !spoken && !meeting
+      ? [folderInstruction]
+      : []),
     ...(chats?.targets.length && !task && !meeting ? [postInstruction(chats.targets)] : []),
     ...(document?.instruction ? [document.instruction] : []),
     ...(knowledge && !meeting && !task ? [knowledge.instruction] : []),
-    ...(searches && !task && !excerpts && !meeting ? [searchInstruction] : []),
+    ...(searches && !task && !excerpts && !meeting && !folder ? [searchInstruction] : []),
     ...(excerpts || task || meeting || !acts.length ? [] : [actInstruction(acts)]),
-    ...(excerpts || task || meeting || !targets.length
+    ...(excerpts || task || meeting || folder || !targets.length
       ? []
       : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),

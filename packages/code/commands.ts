@@ -174,35 +174,6 @@ export function matches(rule: Rule, argv: string[]): boolean {
   );
 }
 
-/** A command line the person typed, as arguments. No shell reads it, so nothing of one works. */
-export function splitCommand(text: string): string[] {
-  const argv: string[] = [];
-  let word = '';
-  let quote = '';
-  let started = false;
-  for (const char of text.trim()) {
-    if (quote) {
-      if (char === quote) quote = '';
-      else word += char;
-    } else if (char === '"' || char === "'") {
-      quote = char;
-      started = true;
-    } else if (/\s/.test(char)) {
-      if (started) argv.push(word);
-      word = '';
-      started = false;
-    } else if ('|&;<>`'.includes(char)) {
-      throw new Error('Write one command without pipes or "&&". Put longer checks in a script.');
-    } else {
-      word += char;
-      started = true;
-    }
-  }
-  if (quote) throw new Error('A quote in the command is not closed.');
-  if (started) argv.push(word);
-  return argv;
-}
-
 /** The command as a person reads it. */
 export const showCommand = (argv: readonly string[]): string =>
   argv.map((value) => (/^[\w./:=@,+-]+$/.test(value) ? value : JSON.stringify(value))).join(' ');

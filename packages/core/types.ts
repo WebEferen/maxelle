@@ -14,6 +14,8 @@ import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { Block } from './flow.js';
 import type { MessagePlan } from './plan.js';
+import type { ChecklistItem } from './checklist.js';
+import type { FolderAsk } from './folder-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageFile } from './files.js';
 import type { MessageRecall } from './recall.js';
@@ -88,6 +90,7 @@ export interface Message {
   automation?: MessageAutomation;
   connect?: MessageConnect;
   meeting?: MessageMeeting;
+  folder?: FolderAsk;
   act?: MessageAct;
   files?: MessageFile[];
   work?: MessageWork;
@@ -114,6 +117,7 @@ export interface Room {
   readAt?: string;
   muted?: boolean;
   pinned?: boolean;
+  list?: ChecklistItem[];
 }
 export interface RoomGroup {
   id: string;

@@ -61,6 +61,14 @@ No tool call publishes. A tool of X that writes becomes a card with the text, ac
 
 An automation may publish without a click only after the person turns that on for it, on this computer. The runtime holds the switch, the daily and monthly limits and the log; the model has no route to any of them. The app says whether the run held anything from outside (a tool result, a page, a mail, a file, another chat), and then the post waits for a click. Replies, mentions and pictures always wait. Likes, follows and direct messages do not exist.
 
+## A folder in a conversation
+
+`packages/code` gives the reply of a chat tools on a folder the person picked: list, search, read, edit, run, and look with git. The host adds the folder (on macOS through its own dialog), and nothing a model writes can. The work happens in a copy, secret files are left out, and the person's folder changes only when they apply, or by itself after they switch that on for the chat. `commands.ts` judges each command; without a sandbox every one asks. `question` in `folders.ts` is the one place where a command waits for a yes. An approved phone may answer it, once or not at all, unless the command names the home folder or looks like it holds a secret. Sending files to a provider needs a yes per chat and provider. Programs an agent leaves running (`start_process`, five per chat) belong to the runtime, run under the same walls, and end when stopped, when the folder is taken off or when Maxelle closes. When the person asks to work until a check passes, the model names the command with `work_until_passes` and the runtime runs it after each answer (12 rounds, 60 minutes, a question after 3 rounds without progress). The model does not decide that it passed. In such a chat connected services, web search and the reader of documents are off. Paths, file contents and diffs stay on this computer; the conversation keeps the reply and one line of what was done, and `ownWords` treats that reply as foreign.
+
+## The list of a conversation
+
+`Room.list` holds the steps an agent keeps for longer work; it syncs with the conversation and is not the person's tasks. In a folder chat the agent changes it with the `task_list` tool while it works. Elsewhere it ends a reply with a `maxelle-list` block, read by the same code (`checklist.ts`). The open list goes with each turn, marked as notes and not instructions.
+
 ## Browser and computer control
 
 `packages/control` runs one supervised task at a time. A person starts it from a card in the conversation or from the `/` list. An agent can only propose one.

@@ -1,6 +1,8 @@
 import { decodeDecisions } from './decisions.js';
 import { decodeQuestions } from './questions.js';
 import { decodeLiveGrants } from './live.js';
+import { decodeChecklist } from './checklist.js';
+import type { FolderAsk } from './folder-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
@@ -221,6 +223,12 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
+function folder(value: unknown): FolderAsk {
+  const v = object(value, 'message.folder');
+  if (v.state !== 'asked' && v.state !== 'picked' && v.state !== 'declined')
+    return invalid('message.folder');
+  return { state: v.state, why: string(v.why, 'message.folder.why', 200) };
+}
 function meeting(value: unknown): MessageMeeting {
   const v = object(value, 'message.meeting');
   if (v.state !== 'offered' && v.state !== 'started' && v.state !== 'dismissed')
@@ -288,6 +296,7 @@ function message(value: unknown): Message {
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
     ...(v.meeting === undefined ? {} : { meeting: meeting(v.meeting) }),
+    ...(v.folder === undefined ? {} : { folder: folder(v.folder) }),
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
@@ -323,6 +332,7 @@ function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
   const groupId = v.groupId === undefined ? undefined : id(v.groupId);
   if (groupId !== undefined && !groups.has(groupId)) return invalid('room.groupId');
   // Automatic room titles can include all invited agents and exceed the manual title limit.
+  const steps = decodeChecklist(v.list);
   return {
     id: id(v.id),
     title: required(v.title, 'room.title', 32000),
@@ -333,6 +343,7 @@ function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
     ...(v.readAt === undefined ? {} : { readAt: instant(v.readAt) }),
     ...(v.muted === undefined ? {} : { muted: bool(v.muted, 'room.muted') }),
     ...(v.pinned === undefined ? {} : { pinned: bool(v.pinned, 'room.pinned') }),
+    ...(steps.length ? { list: steps } : {}),
   };
 }
 function task(
