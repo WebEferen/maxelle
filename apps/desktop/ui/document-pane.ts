@@ -2,6 +2,7 @@ import { newestVersion, parseScene, type WorkDocument } from '@maxelle/core';
 import type { Desk, OpenDocument } from './desk.js';
 import { exportChoices } from './document-export.js';
 import { kindOf, type Kind, type KindId } from './kinds.js';
+import { chatWidth, splitFrom } from './split.js';
 import type { Tool } from './writer.js';
 import { documentPane, paneMenus, paragraphStyles, saveText } from './views/documents.js';
 
@@ -30,9 +31,6 @@ const extraTools: Partial<Record<KindId, readonly (readonly [string, string])[]>
     ['[data-format="table"]', 'Insert a table'],
   ],
 };
-
-const chatWidth = 400;
-const splitFrom = 1080;
 
 interface PaneContext {
   desk: Desk;
@@ -144,6 +142,7 @@ export class DocumentPane {
       if (copy.writer.kind === 'document')
         copy.writer.place.style.maxWidth = copy.writer.width + 'px';
       this.#find('.doc-pages').replaceChildren(copy.writer.place);
+      this.#fit();
       this.#print(readPrintView());
       this.#root.removeAttribute('data-loading');
       if (copy.writer.kind === 'sheet') copy.writer.shown();
@@ -153,6 +152,14 @@ export class DocumentPane {
       if (this.#id === id) await this.close();
       throw error;
     }
+  }
+  /** Makes the page smaller where the pane is narrower than paper. */
+  #fit(): void {
+    const writer = this.#copy?.writer;
+    if (writer?.kind !== 'document') return;
+    const room = this.#find('.doc-pages').clientWidth - 36;
+    const scale = Math.min(1, Math.max(0.5, room / writer.width));
+    if (writer.editor.getZoom() !== scale) writer.editor.setZoom(scale);
   }
   #menus(document: WorkDocument, kind: Kind | undefined): void {
     const more = [
@@ -332,7 +339,7 @@ export class DocumentPane {
       const side = dock && dock.offsetHeight > dock.offsetWidth ? dock.offsetWidth : 12;
       page.documentElement.style.setProperty(
         '--document-start',
-        side + (split ? chatWidth : 0) + 'px',
+        side + (split ? chatWidth(side) : 0) + 'px',
       );
       const title = this.#find<HTMLInputElement>('.doc-title');
       if (page.activeElement !== title) title.value = found.title;
@@ -341,5 +348,6 @@ export class DocumentPane {
       if (readers.textContent !== label) readers.textContent = label;
     }
     page.body.toggleAttribute('data-document-beside', split);
+    if (shown) this.#fit();
   }
 }

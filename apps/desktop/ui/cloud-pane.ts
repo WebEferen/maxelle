@@ -3,6 +3,7 @@ import type { Input } from '../../../packages/cloud-computer/protocol.js';
 import type { LiveControl } from './control.js';
 import { createHomeArt } from './home-art.js';
 import { movable } from './movable.js';
+import { chatWidth, splitFrom } from './split.js';
 import {
   cloudPane,
   cloudStatusLine,
@@ -14,8 +15,6 @@ import {
 } from './views/cloud-pane.js';
 
 const smallWidth = 576;
-const chatWidth = 400;
-const splitFrom = 1080;
 const cloudArt =
   '<div class="art-body"><span class="art-piece"><img src="./assets/maxelle.svg" alt=""></span></div>';
 /** Apart and together again without a rest, so it reads as something going on. */
@@ -198,7 +197,7 @@ export class CloudPane {
       const dock = document.querySelector<HTMLElement>('.dock-slot');
       // On a narrow window the dock lies along the bottom and takes no width.
       const side = dock && dock.offsetHeight > dock.offsetWidth ? dock.offsetWidth : 12;
-      const start = side + (beside ? chatWidth : 0);
+      const start = side + (beside ? chatWidth(side) : 0);
       document.documentElement.style.setProperty('--cloud-start', start + 'px');
     }
     document.body.toggleAttribute('data-cloud-beside', large && beside);

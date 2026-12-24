@@ -23,6 +23,47 @@ body[data-document-beside] .workspace-shell {
 body[data-document-beside] .workspace-content {
   padding-inline: 6px 18px;
 }
+.split-handle {
+  position: fixed;
+  z-index: 32;
+  top: 36px;
+  bottom: 36px;
+  left: calc(var(--split-start) - 14px);
+  display: none;
+  width: 14px;
+  outline: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+body[data-document-beside] .split-handle {
+  --split-start: var(--document-start);
+  display: block;
+}
+body[data-web-beside] .split-handle {
+  --split-start: var(--web-start);
+  display: block;
+}
+body[data-cloud-beside] .split-handle {
+  --split-start: var(--cloud-start);
+  display: block;
+}
+.split-handle::after {
+  position: absolute;
+  top: calc(50% - 22px);
+  left: 5px;
+  width: 4px;
+  height: 44px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 26%);
+  content: '';
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
+}
+.split-handle:is(:hover, [data-held], :focus-visible)::after {
+  background: #f4f4f4;
+  transform: scaleY(1.4);
+}
 #document-pane header {
   display: flex;
   align-items: center;

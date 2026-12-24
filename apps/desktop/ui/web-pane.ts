@@ -8,6 +8,7 @@ import {
 } from '@maxelle/desktop-platform';
 import type { LiveControl } from './control.js';
 import { movable } from './movable.js';
+import { chatWidth, splitFrom } from './split.js';
 import {
   addressOf,
   shownTab,
@@ -21,8 +22,6 @@ import {
 const beatMs = 420;
 const smallPicture = 640;
 /** Below this width the conversation and the page do not fit next to each other. */
-const splitFrom = 1080;
-const chatWidth = 400;
 const startPage = 'https://duckduckgo.com/';
 const nothing: WebViewState = { tabs: [], shown: 0 };
 
@@ -252,7 +251,8 @@ export class WebPane {
   #layOut(): void {
     const dock = document.querySelector<HTMLElement>('.dock-slot');
     const beside = this.#context.inRoom() && innerWidth >= splitFrom;
-    const start = (dock?.offsetWidth ?? 0) + (beside ? chatWidth : 0);
+    const side = dock?.offsetWidth ?? 0;
+    const start = side + (beside ? chatWidth(side) : 0);
     document.documentElement.style.setProperty('--web-start', start + 'px');
     document.body.toggleAttribute('data-web-beside', this.#large && beside);
   }

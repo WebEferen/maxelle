@@ -78,3 +78,48 @@ walk('the header of a document stays on one line at every width', async (open) =
     assert.equal(await header.getByRole('button', { name: 'More' }).isVisible(), !inLine);
   }
 });
+
+walk('the person gives the conversation or the document more room', async (open) => {
+  const { page } = await open({ workspace: ready() });
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await newDocument(page, 'Document');
+  await page.locator('#document-pane:not([data-loading])').waitFor();
+  const handle = page.getByRole('separator', { name: 'Width of the conversation' });
+  const left = async () => (await page.locator('#document-pane').boundingBox())?.x ?? 0;
+  const start = await left();
+  const drag = async (by: number) => {
+    const { x, y, width, height } = (await handle.boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + by, y + height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await drag(200);
+  await waitFor(async () => (await left()) === start + 200, 'The conversation did not grow.');
+  const cut = () =>
+    page.locator('.doc-pages').evaluate((pages) => pages.scrollWidth - pages.clientWidth);
+  await waitFor(async () => (await cut()) <= 0, 'The page of the document is cut off.');
+  await page.screenshot({ path: '.build/scratch/split-wide.png' });
+  assert.deepEqual(await faults(page), []);
+  assert.equal(await page.evaluate(() => String(getSelection())), '');
+
+  // It stops where one of the two would become too narrow to use.
+  await drag(1200);
+  await waitFor(async () => (await left()) === 1500 - 440, 'The document has no least width.');
+  await drag(-1300);
+  await waitFor(async () => (await left()) === start - 60, 'The conversation has no least width.');
+  await page.screenshot({ path: '.build/scratch/split-narrow.png' });
+
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await waitFor(async () => (await left()) === start - 36, 'The arrow did nothing.');
+  await page.reload();
+  await newDocument(page, 'Document');
+  await waitFor(async () => (await left()) === start - 36, 'The width was not kept.');
+  await handle.dblclick();
+  await waitFor(async () => (await left()) === start, 'A double click did not bring it back.');
+
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await handle.waitFor({ state: 'hidden' });
+});
