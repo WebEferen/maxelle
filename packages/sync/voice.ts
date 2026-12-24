@@ -54,8 +54,8 @@ const liveTools = [
 export const lockedSetup = () => ({
   model: 'models/' + liveModel,
   generationConfig: { responseModalities: ['AUDIO'] },
-  // Every turn is billed with the whole context, so it stays small.
-  contextWindowCompression: { triggerTokens: '16000', slidingWindow: { targetTokens: '8000' } },
+  // Every turn is billed again with the whole context, so it stays small.
+  contextWindowCompression: { triggerTokens: '8000', slidingWindow: { targetTokens: '4000' } },
   tools: [{ functionDeclarations: liveTools }],
 });
 export const lockedFields =
