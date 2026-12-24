@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { Page } from 'playwright';
 import { faults } from '../harness/app.js';
 import { fakeCloud } from '../harness/cloud.js';
 import { planning } from '../harness/model.js';
@@ -8,9 +9,26 @@ import { waitFor, walk } from '../harness/walk.js';
 import { addPhone, go, say, signIn, synced, syncNow } from './steps.js';
 
 const mailed = { to: 'bob@example.com', subject: 'Keys', body: 'They are at the desk.' };
-// The web export is a phone screen in a browser: it has no landmarks, and a row is named by its
-// title, not by the hint under it.
+// The web export is a phone screen in a browser and has no landmarks. The naming rule of axe also
+// counts the hint under a title as its label, so misnamed() looks at the title alone.
 const phoneOnly = ['region', 'label-content-name-mismatch'];
+
+/** Controls whose spoken name leaves out the title they show, which voice commands go by. */
+const misnamed = (page: Page) =>
+  page.evaluate(() => {
+    const plain = (text: string) =>
+      text
+        .toLowerCase()
+        .match(/[\p{L}\p{N}]+/gu)
+        ?.join(' ') ?? '';
+    const roles = ['button', 'link', 'tab', 'radio', 'checkbox', 'switch'];
+    return [...document.querySelectorAll<HTMLElement>('[aria-label]')]
+      .filter((node) => node.checkVisibility())
+      .filter((node) => roles.includes(node.getAttribute('role') ?? node.tagName.toLowerCase()))
+      .map((node) => [node.getAttribute('aria-label')!, node.innerText.trim().split('\n')[0]!])
+      .filter(([name, title]) => !plain(name!).includes(plain(title!)))
+      .map(([name, title]) => `"${title}" is called "${name}"`);
+  });
 
 walk('the screens of the phone, and an approval tapped on one', async (open) => {
   const cloud = await fakeCloud();
@@ -43,6 +61,7 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       const holds = async (screen: string, words: string | RegExp) => {
         await page.getByText(words).filter({ visible: true }).first().waitFor();
         assert.deepEqual(await faults(page, phoneOnly), [], screen);
+        assert.deepEqual(await misnamed(page), [], screen);
       };
       const visit = (path: string) => page.goto(new URL(path, page.url()).href);
 
@@ -52,6 +71,20 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       await holds('settings', 'ann@example.com');
       await page.getByRole('textbox', { name: 'Code from your computer' }).fill(approval);
       await page.getByRole('button', { name: 'Use this code' }).click();
+      for (const [path, title] of [
+        ['/plan', 'Today'],
+        ['/team', 'Your team'],
+        ['/activity', 'What Maxelle knows'],
+        ['/automations', 'Automations'],
+        ['/automation', 'New automation'],
+        ['/mind', 'What Maxelle knows'],
+        ['/add', 'Add'],
+        ['/agent/new', 'New agent'],
+        ['/documents', 'Documents'],
+      ] as const) {
+        await visit(path);
+        await holds(path, title);
+      }
       await visit('/chats');
       await page
         .getByText(/Mail Bob/)
