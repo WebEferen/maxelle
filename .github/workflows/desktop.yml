@@ -92,6 +92,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
           npm run build:web
+          npm run compile
       - name: Keep the speech models between builds
         uses: actions/cache@v4
         with:
@@ -155,7 +156,7 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
       # Tauri signs its own programs only, and Apple refuses an app with an unsigned library inside.
-      - name: Sign the speech library
+      - name: Sign the speech and model libraries
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -170,7 +171,7 @@ jobs:
           security import "$RUNNER_TEMP/speech.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" apps/desktop/.runtime/node_modules/sherpa-onnx-darwin-arm64/*.{dylib,node}
+          codesign --force --timestamp --options runtime --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" apps/desktop/.runtime/node_modules/sherpa-onnx-darwin-arm64/*.{dylib,node} apps/desktop/.runtime/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/*.{dylib,node}
           security list-keychains -d user -s login.keychain-db
       - name: Build installer
         if: ${{ !inputs.version }}

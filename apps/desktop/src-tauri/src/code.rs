@@ -12,6 +12,7 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "remove" | "scripts" | "forget-rules" | "project" => &["project"],
         "project-settings" => &["project", "agent", "instructions"],
         "allow-provider" => &["project", "provider"],
+        "cloud-outline" | "allow-cloud" => &["project"],
         "send" => &[
             "project",
             "chat",
@@ -28,6 +29,7 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
             "agent",
             "agentName",
             "instructions",
+            "where",
         ],
         "continue" => &[
             "chat",

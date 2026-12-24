@@ -30,9 +30,12 @@ function scripted(...script: ((call: Call, prompt: string) => Promise<unknown>)[
 }
 
 async function open(t: TestContext, reply: CodeReply, dir?: string, minute?: number) {
+  const opened: { code?: Code } = {};
+  // Before the folders go: Windows keeps the folder of a running program.
+  t.after(() => opened.code?.close());
   dir ??= await folder(t);
   const code = createCode({ dir, appData: await folder(t), reply, ...(minute ? { minute } : {}) });
-  t.after(() => code.close());
+  opened.code = code;
   return { code, dir };
 }
 

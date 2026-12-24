@@ -18,8 +18,18 @@ function migrations(): string {
     .join('\n');
 }
 
-export const roles =
-  'create role anon; create role authenticated; create role supabase_auth_admin;';
+/** The roles of Supabase, and its storage tables with the rights it gives by default. */
+export const roles = `create role anon; create role authenticated; create role supabase_auth_admin;
+create schema storage;
+create table storage.buckets (id text primary key, name text not null, public boolean default false,
+  file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id serial primary key, bucket_id text references storage.buckets, name text);
+alter table storage.buckets enable row level security;
+alter table storage.objects enable row level security;
+grant usage on schema storage to anon, authenticated;
+grant all on all tables in schema storage to anon, authenticated;
+grant usage on all sequences in schema storage to anon, authenticated;
+`;
 export const schema = roles + migrations();
 
 interface Session {

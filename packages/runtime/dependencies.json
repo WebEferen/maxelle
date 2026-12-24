@@ -9,6 +9,7 @@
     "@modelcontextprotocol/sdk": "1.32.3",
     "@openai/codex-sdk": "0.179.0",
     "ollama": "0.6.4",
+    "onnxruntime-node": "1.31.1",
     "openai": "6.16.0",
     "sherpa-onnx-node": "2.0.4"
   }

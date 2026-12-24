@@ -15,6 +15,8 @@ import AutomationForm from '../src/app/automation';
 import Automations from '../src/app/automations';
 import Chat from '../src/app/chat/[id]';
 import Clash from '../src/app/clash';
+import DocumentPage from '../src/app/documents/[id]';
+import Documents from '../src/app/documents/index';
 import FilePage from '../src/app/file/[id]';
 import Mind from '../src/app/mind';
 import Settings from '../src/app/settings';
@@ -49,6 +51,8 @@ export async function open(services: Services, path = '/') {
       automation: AutomationForm,
       automations: Automations,
       clash: Clash,
+      'documents/index': Documents,
+      'documents/[id]': DocumentPage,
       'file/[id]': FilePage,
       mind: Mind,
       settings: Settings,

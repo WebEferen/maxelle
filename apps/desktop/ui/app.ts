@@ -47,6 +47,8 @@ import {
   cloudEnterCode,
   cloudOtp,
   cloudKeep,
+  documentsKeep,
+  documentsPass,
   cloudStatus,
   cloudComputer,
   cloudSendFile,
@@ -140,6 +142,7 @@ import { codeLength } from '../../../packages/sync/auth.js';
 import { accountSection, codeDialog, deleteDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
 import { monthSection } from './views/usage.js';
+import { DocumentSync } from './document-sync.js';
 import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
 import { updateButton, updateDialog, updateRow } from './views/updates.js';
 import { switchRow } from './views/switches.js';
@@ -163,6 +166,8 @@ import {
   startOnboarding,
   type OnboardingContext,
 } from './onboarding.js';
+import { LocalModelsControl } from './local-models.js';
+import { localModelsView } from './views/local-models.js';
 import { settingChange } from './settings-actions.js';
 import { createNotices, type NoticeKind } from './notices.js';
 import { createPainter } from './stable-render.js';
@@ -612,6 +617,7 @@ const cloud = new CloudSync({
       .then(() => approvals.tend())
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
+    documentsFollow();
     const typing = document.activeElement?.matches('input, textarea');
     if (!dialog.open && !typing) render(true);
     // Nothing is drawn again under someone typing the code, so the button wakes up on its own.
@@ -636,6 +642,62 @@ const approvals: Approvals = new Approvals({
   carry: carryAnswer,
   store: localStorage,
 });
+const papers = new DocumentSync({
+  current: () => store.current,
+  on: () => native && cloud.view.state === 'on',
+  visible: () => document.hasFocus(),
+  run: documentsPass,
+  keep: documentsKeep,
+  async apply(changes, sent) {
+    const ids = new Set(changes.map(({ id }) => id));
+    // An open document with work not saved, or one an agent writes in, is left until later.
+    if ([...edits.values()].some((session) => ids.has(session.id))) return false;
+    for (const id of ids) if (await desk.busy(id)) return false;
+    let applied = false;
+    const before = store.current;
+    // Not through commit: what another device did is not this person's activity here.
+    await dropFiles(() =>
+      store.update(
+        (now) => {
+          applied = core.canApplyChanges(now, changes, sent);
+          return applied ? core.applyDocumentChanges(now, changes) : now;
+        },
+        () => {},
+      ),
+    );
+    if (!applied) return false;
+    const open = documentPane?.id ?? '';
+    const was = before.documents?.find((entry) => entry.id === open);
+    // Typed during the save: it becomes the next version on top of what arrived.
+    if (was && ids.has(open) && !(await desk.busy(open))) {
+      const now = store.current.documents?.find((entry) => entry.id === open);
+      if (!now) await documentPane?.close();
+      else if (core.newestVersion(now).file.id !== core.newestVersion(was).file.id) {
+        await desk.forget(open);
+        await documentPane?.again();
+      }
+    }
+    return true;
+  },
+  done: (acts, sent) =>
+    store.update(
+      (now) => core.forgetActs(now, acts, sent),
+      () => {},
+    ),
+  changed() {
+    const typing = document.activeElement?.matches('input, textarea');
+    if (!dialog.open && !typing && (ui.page === 'documents' || ui.page === 'settings'))
+      render(true);
+  },
+});
+let documentsOn = false;
+/** The passes start and stop with the sign-in. */
+function documentsFollow() {
+  const on = cloud.view.state === 'on';
+  if (on === documentsOn) return;
+  documentsOn = on;
+  papers.start();
+}
 const waiting = new WaitingLine();
 const follow = new ThreadFollow();
 /** The suggestion on Home, and the one the person moved on from. */
@@ -713,6 +775,28 @@ const documentPane = native
       failed: fail,
     })
   : undefined;
+const localModels = new LocalModelsControl({
+  request: integrationRequest,
+  visible: () =>
+    !document.hidden &&
+    (onboardingDraft() ? onboardingDraft()!.step === 4 : ui.page === 'settings'),
+  changed: () => render(true),
+  async use(model) {
+    const setup = onboardingDraft();
+    if (setup) Object.assign(setup, { provider: 'ollama', model, local: true, custom: false });
+    else await commit((s) => core.setSettings(s, { provider: 'ollama', model }));
+    accounts.models.delete('ollama');
+  },
+  modal,
+  close,
+  open: openLink,
+  confirmRemoval: (model) =>
+    '<p>Ollama deletes this model from this computer. Other apps that use it lose it too.</p>' +
+    '<div class="actions">' +
+    btn('close', 'Cancel', { variant: 'ghost', className: '' }) +
+    btn('local-remove-confirmed', 'Remove', { id: model, className: 'primary' }) +
+    '</div>',
+});
 const anonymiser = new Anonymiser({
   current: () => store.current,
   commit,
@@ -724,6 +808,10 @@ const anonymiser = new Anonymiser({
   close,
   notice,
   open: openDocument,
+  async models() {
+    await go('settings');
+    await activityAction('assist-section', 'local', activityContext());
+  },
 });
 /** Opens it with its conversation. A document whose conversation is gone gets a new one. */
 async function openDocument(id: string) {
@@ -950,31 +1038,58 @@ async function documentAction(action: string, id: string): Promise<unknown> {
     const room = after.rooms.find((entry) => entry.id === roomId);
     const returns = core.ofDocument(store.current, roomId) && !core.ofDocument(after, roomId);
     const fate = !returns
-      ? ' The conversation stays.'
+      ? ''
       : room?.messages.length
         ? ' Its conversation moves to Conversations.'
         : '';
     return modal(
       'Delete this document?',
-      `<p>“${e(title)}” and its versions go away for good.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
+      `<p>“${e(title)}” and its versions move to Recently deleted and go for good after ${core.recentlyDeletedDays} days. If it is synced, your other devices do the same.${fate}</p><div class="actions">${btn('close', 'Cancel')}${btn('document-delete-yes', 'Delete', { id, className: 'primary' })}</div>`,
     );
   }
   if (action === 'document-delete-yes') {
     if ([...edits.values()].some((session) => session.id === id))
       throw new Error('An agent is writing in this document. Wait until it is done.');
     await desk.forget(id);
-    if (documentById(id).anonymised) await anonymiser.forget(id);
-    const { roomId } = documentById(id);
-    // An empty conversation nobody ever saw goes with its document.
-    const unused =
-      core.ofDocument(store.current, roomId) &&
-      !store.current.rooms.find((room) => room.id === roomId)?.messages.length;
-    await dropFiles(() =>
-      commit((s) => {
-        const next = core.deleteDocument(s, id);
-        return unused && !core.documentOfRoom(next, roomId) ? core.deleteRoom(next, roomId) : next;
-      }),
+    await commit((s) => core.trashDocument(s, id));
+    close();
+    return render();
+  }
+  if (action === 'document-sync-now') return papers.run(true);
+  if (action === 'document-stay' || action === 'document-share') {
+    await commit((s) => core.setStays(s, id, action === 'document-stay' ? 'chosen' : 'shared'));
+    return render();
+  }
+  if (action === 'document-why')
+    return modal(
+      'Only on this computer',
+      `<p>This document holds real data: it is either the original of an anonymised copy or a copy with the real values put back. It is never uploaded. The anonymised copy can sync.</p><div class="actions">${btn('close', 'Close')}</div>`,
     );
+  if (action === 'document-remove-yes') return papers.answer(papers.view.confirm.elsewhere, []);
+  if (action === 'document-remove-no') return papers.answer([], papers.view.confirm.elsewhere);
+  if (action === 'document-everywhere-yes') return papers.answer(papers.view.confirm.here, []);
+  if (action === 'document-everywhere-no') {
+    const back = papers.view.confirm.here;
+    await commit((s) => back.reduce(core.restoreDocument, s));
+    return papers.answer([], []);
+  }
+  if (action === 'document-fetch') return papers.download(papers.view.missing);
+  if (action === 'document-dismiss') return papers.dismiss(id);
+  if (action === 'document-recover') {
+    await commit((s) => core.restoreDocument(s, id));
+    render();
+    return notice('The document is back.');
+  }
+  if (action === 'document-purge') {
+    const found = store.current.deletedDocuments?.find((entry) => entry.document.id === id);
+    if (!found) return;
+    return modal(
+      'Delete for good?',
+      `<p>“${e(found.document.title)}” and its versions go away for good.</p><div class="actions">${btn('close', 'Cancel')}${btn('document-purge-yes', 'Delete for good', { id, className: 'primary' })}</div>`,
+    );
+  }
+  if (action === 'document-purge-yes') {
+    await purgeDocuments(id);
     close();
     return render();
   }
@@ -1058,7 +1173,21 @@ async function dropFiles(work: () => Promise<void>) {
   await work();
   shelf.remove(core.droppedFiles(before, store.current));
 }
+/** Recently deleted documents that waited long enough, or the one given, go with their files. */
+async function purgeDocuments(id?: string) {
+  const { purged } = core.purgeDocuments(store.current, { id });
+  if (!purged.length) return;
+  for (const paper of purged) if (paper.anonymised) await anonymiser.forget(paper.id);
+  await dropFiles(() => commit((s) => core.purgeDocuments(s, { id }).state));
+}
 /** Makes the files an agent wrote. The reply is kept even when one of them fails. */
+/** The newest scene of the document a file belongs to. Only a document holds pictures. */
+async function sceneOfFile(fileId: string): Promise<core.Scene | undefined> {
+  const known = core.documentOfFile(store.current, fileId);
+  if (!known?.images?.length) return undefined;
+  const data = await shelf.bytes(core.newestVersion(known).file.id);
+  return core.parseScene(new TextDecoder().decode(data));
+}
 async function makeFiles(
   roomId: string,
   reply: string,
@@ -1071,10 +1200,16 @@ async function makeFiles(
     for (const file of files) {
       const scene = core.sceneEnding(file.name);
       let { content } = file;
+      const earlier = core.earlierFile(messages, file.name);
       if (scene) {
         const { loadSceneFonts, measureText } = await import('./scene/fonts.js');
         await loadSceneFonts();
-        const written = core.writtenScene(scene, content, measureText);
+        const written = core.writtenScene(
+          scene,
+          content,
+          measureText,
+          earlier && (await sceneOfFile(earlier.id)),
+        );
         if (!written) {
           notes.push(`${file.name} was not made, because it held no list of operations.`);
           continue;
@@ -1083,7 +1218,6 @@ async function makeFiles(
         const note = core.skippedNote(written.skipped);
         if (note) notes.push(note);
       }
-      const earlier = core.earlierFile(messages, file.name);
       made.push(await shelf.create({ ...file, content }, earlier));
     }
     if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
@@ -1203,6 +1337,11 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
   if (before !== store.current) {
     scheduleAssistant();
     cloud.soon();
+    if (
+      before.documents !== store.current.documents ||
+      before.deletedDocuments !== store.current.deletedDocuments
+    )
+      papers.soon();
   }
 }
 async function askForDraft(roomId: string, text: string) {
@@ -1519,11 +1658,20 @@ function render(background = false) {
     postponed = true;
     return;
   }
-  const setup = onboardingScreen(store.current, chooserState(), permissions.state);
+  const onThisComputer = (inUse: string, setup: boolean) =>
+    native ? localModelsView(localModels.view, inUse, setup) : '';
+  const draft = onboardingDraft();
+  const setup = onboardingScreen(
+    store.current,
+    chooserState(),
+    permissions.state,
+    onThisComputer(draft?.provider === 'ollama' ? draft.model : '', true),
+  );
   if (setup) {
     paint(setup, background);
     rendered();
     permissions.rendered(app);
+    if (native && onboardingDraft()?.step === 4) localModels.watch();
     return;
   }
   let body;
@@ -1535,6 +1683,7 @@ function render(background = false) {
     body = documentsView(store.current, native ? (id) => shelf.look(id) : undefined, native, {
       query: ui.drafts.get('document-search') ?? '',
       used: ui.drafts.has('document-used'),
+      sync: { plan: cloud.view.plan, signedIn: cloud.view.state === 'on', view: papers.view },
     });
   else if (ui.page === 'code' && codeTab?.shown) body = codeTab.view();
   else if (ui.page === 'calendar')
@@ -1560,6 +1709,8 @@ function render(background = false) {
   else if (ui.page === 'settings') {
     assistants.load();
     loadComputerHours();
+    if (native) localModels.watch();
+    const { provider, model } = store.current.settings;
     body = views.settingsView(
       store.current,
       chooserState(),
@@ -1586,7 +1737,9 @@ function render(background = false) {
         minutes: cloud.view.billing?.minutes,
         computerSeconds,
         limits: accounts.limits,
+        documents: papers.view,
       }),
+      onThisComputer(provider === 'ollama' ? model : '', false),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -3191,6 +3344,7 @@ async function handleAction(
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
   if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
+  if (action.startsWith('local-')) return localModels.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
@@ -4190,7 +4344,10 @@ async function init() {
           () => {},
         );
     });
-    window.addEventListener('focus', () => cloud.returned());
+    window.addEventListener('focus', () => {
+      cloud.returned();
+      papers.soon();
+    });
   }
   await onFocus({
     mode(on) {
@@ -4206,6 +4363,7 @@ async function init() {
       .resumeAfterLoad()
       .then(() => meetings.forgetOrphans())
       .catch(fail);
+  if (native) await purgeDocuments().catch(fail);
   checkIssueRule();
   await checkReminders();
   void checkAutomations();
@@ -4223,6 +4381,7 @@ async function init() {
       ?.style.setProperty('--now', String(now.getHours() * 60 + now.getMinutes()));
     checkReminders();
     checkIssueRule();
+    if (native) void purgeDocuments().catch(fail);
     void checkAutomations();
     social.poll();
     scheduleAssistant(0);

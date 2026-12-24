@@ -84,3 +84,25 @@ test('the pictures of a document go away with it and never before', () => {
   assert.deepEqual(droppedFiles(before, { ...before, rooms: [...before.rooms] }), []);
   assert.deepEqual(droppedFiles(before, deleteDocument(before, 'doc')), [id(3), id(4)]);
 });
+
+test('a rewritten deck keeps the pictures of the old one that it names', () => {
+  const ops = '[{"op":"add","page":1,"item":{"type":"image","file":"picture-1","width":200}}]';
+  assert.equal(writtenScene('slides', ops)!.skipped.length, 1);
+  const before = writtenScene('slides', '[]')!.scene;
+  before.pages[0]!.items.push({
+    id: 'i1',
+    type: 'image',
+    file: 'picture-1',
+    x: 0,
+    y: 0,
+    width: 300,
+    height: 100,
+    rotation: 0,
+    ratio: 3,
+  } as (typeof before.pages)[number]['items'][number]);
+  const made = writtenScene('slides', ops, undefined, before)!;
+  assert.deepEqual(made.skipped, []);
+  const [picture] = made.scene.pages[0]!.items;
+  assert.equal(picture?.type === 'image' && picture.file, 'picture-1');
+  assert.equal(picture?.type === 'image' && picture.ratio, 3);
+});

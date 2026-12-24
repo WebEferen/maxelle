@@ -1,4 +1,4 @@
-import type { WorkDocument } from './documents.js';
+import type { DeletedDocument, DocumentActs, WorkDocument } from './documents.js';
 import type { MessageSource } from './knowledge.js';
 import type { Meeting, MessageMeeting } from './meetings.js';
 import type { MessageCode } from './code-offer.js';
@@ -169,8 +169,10 @@ export interface Workspace {
   decisions?: Decision[];
   /** Files other devices want from the computer that holds them. */
   fileAsks?: FileAsk[];
-  /** Documents on this computer. They do not travel to other ones yet. */
+  /** Documents on this computer. They have their own sync and do not travel with the rest. */
   documents?: WorkDocument[];
+  deletedDocuments?: DeletedDocument[];
+  documentSync?: DocumentActs;
   /** Notes of meetings. They do not travel to other computers, their transcripts never do. */
   meetings?: Meeting[];
 }

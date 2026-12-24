@@ -109,6 +109,10 @@ A project holds chats and a to-do list. Each chat has its own copy, made with it
 
 The pane beside a chat shows its changes, files, processes and a preview. The preview is a native web view of its own (`web_view.rs`), placed over the pane. It is not a Tauri window and has no handler for commands, its navigation is limited to loopback addresses (without the runtime's port and the local model's), it opens no windows and no agent sees it. The page of the app keeps `frame-src 'none'`. A browser build shows only the address.
 
+A chat runs its commands on this computer or in the person's cloud computer, chosen with its first message and fixed after it (`packages/code/cloud.ts`). The copy on this computer stays the one that the model reads and writes and that is reviewed and accepted, and the model is called from this computer, so a chat in the cloud stops when the app closes. Before a command the runtime sends what differs from the copy; after it, it brings back what the command changed. The first time for a project the person is shown the number of files, their size and what is left out, and says yes. Ignored files, secrets, keys, `node_modules`, `.git`, links and files over 5 MB are not sent. Every path, size and hash that comes back is checked like model output: nothing is written outside the copy, behind a link, into an ignored or secret file, and accepting works as before. A file that changed on both sides since they last agreed stays as it is on this computer and is named in the chat; what was on its way when a push broke is remembered, so it does not count as a change made there. After each complete exchange a stamp is written there, outside the chat's folder. A computer that holds another one, for example after coming back from an older snapshot, is treated as reset: nothing is taken from it, and the copy is sent again in place of what was there. Folders the ignore rules name are not opened there, and a file is read again only when its size or time changed.
+
+In the cloud computer a socket `code` of the same program, opened with the agent's token, passes requests to `desktop/code-agent.mjs`. It runs as a user of its own, `maxelle-code`, with its own `/tmp`. A command without a yes for the network runs in a network namespace with only its own loopback. With one it reaches the internet, while firewall rules keep it from the computer itself, so from the browser and its proxy, and from private addresses. Where the namespace cannot be made, the program offers no `code` socket. Hours count as for the rest of the cloud computer: work under way keeps the session, a program left running does not. A removed chat has its files removed there the next time the computer is connected. A page served inside the cloud computer is not previewed, because its browser does not open loopback addresses.
+
 ## Kinds of documents
 
 `apps/desktop/ui/kinds.ts` holds what the app knows about each kind: Word, spreadsheet, presentation, canvas, web page and Markdown text. A kind says which files it opens, how to make a new one, which editor to load, how to draw its card, which words search and agents read, how an agent is told to change it, and `document-export.ts` what it exports to. Editors load only when one is opened.
@@ -129,11 +133,19 @@ A conversation made for a document is left out of lists of conversations (`ofDoc
 
 ## Hidden personal data
 
-A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it, so a local model can be added to the list in `findPersonalData`. The rules do not find names, companies or streets, and the person marks those in the review.
+A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it. Without the model below, the rules do not find names, companies or streets, and the person marks those in the review. With it, `withModel` joins the two and the rules win wherever a checksum or a fixed shape decides. A found name is searched in its other Polish cases too.
 
 `apps/desktop/ui/anonymise-files.ts` edits the zipped XML of Word files and workbooks. It reads and replaces text through one walk, so what is reviewed is what gets replaced, also across runs. The copy keeps only known parts: no properties, author names, change history, custom XML, attachments or cached formula results. The finished file is searched again, and when a hidden value is still found there, no copy is made. Pictures stay and their words are not read.
 
 The table of replacements and real values is sealed by the vault of the local runtime under the id of the copy (`/v1/hidden/{id}`). It is not part of the workspace, is not synced, goes into no request to a model and is deleted with the copy. Showing the real data draws the text on the screen and writes nothing.
+
+## Models on this computer
+
+`packages/runtime/local-models.ts` downloads the files of a model from a list that pins the revision and the SHA-256 of each one. A download can be paused and resumed, is checked for free space first and verified before the model counts as there. Redirects are followed only within the listed host and Hugging Face's file hosts. Removing a model deletes its folder, which lies beside the runtime's data folder. The speech models are still packed into the app and do not use this.
+
+`privacy.ts` runs `pii-worker.ts`, a process of its own, only while a document is read, and ends it afterwards. It uses `onnxruntime-node`, of which `scripts/prepare-runtime.ts` keeps the binaries of the system being built. `pii-decode.ts` tokenizes, cuts long texts into overlapping windows and turns labels into places. A word counts as nothing only when the model is at least 95% sure, because a person reviews the list.
+
+`local-ollama.ts` lists, downloads and removes the models of an Ollama the person installed; Maxelle ships no language model engine. `local-routes.ts` answers `/v1/local/` in front of the control service, with the same token and the same refusal of browser requests.
 
 ## Phone, syncing and the service
 
@@ -151,6 +163,22 @@ The table of replacements and real values is sealed by the vault of the local ru
 A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service, and the computer keeps it out of the workspace. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.
 
 The computer (`apps/desktop/ui/approvals.ts`) claims a decision, syncs, and only then carries it out through the same code as a click, so a take back or a second computer that was faster wins. It refuses an unknown or removed phone, a card that changed, and an answer older than a day, and the phone shows why. Each id is written down before the call, so an answer runs at most once.
+
+## Synced documents
+
+Premium and Ultimate. The app (`apps/desktop/ui/document-sync.ts`) runs a pass on open, after a change settles, every few minutes and on Sync now, through the account steps `documents` and `documents-keep`. What arrives is applied only to documents nothing changed meanwhile, and not under an open document with work not saved.
+
+A document is sealed with the key of the sync code before it leaves, in chunks of 1 MiB, each bound to its document, content and place. Its name and title are sealed with the version, which is bound to the document and names its parents, so the service can neither swap two documents nor bring back an older version to a device that saw a newer one. It can still hold back changes, and a new device has nothing to compare with.
+
+The bytes are in a private Storage bucket under random names. `api/documents.ts` checks the person, the plan and the room, then signs one address for an upload or a download. An upload counts once Storage confirms its size. Rows that go, also by cascade, leave their object names in `document_trash` until Storage has deleted them. The service keeps one version of a document. Without a plan it can be read and deleted.
+
+A document missing from the list the app sends is never taken as deleted: the app names what the person deleted, until a pass confirms it. More than 5 deletions in one pass, and more than a quarter of all, wait for a yes, on both sides. A removal that arrives tells the app to keep the document for 30 days. Files made for an answer the app never kept are removed on the next pass, except those it says it holds.
+
+Content the service already left behind, as after a restored backup, is never taken as a new edit unless the app names it: both are kept. A missing document can be fetched again. A change in two places keeps both: the later one becomes a copy. An edit beats a deletion. A document marked `stays` never goes up, and one synced before is withdrawn, which leaves the copies on other devices.
+
+A document with pictures, readers or a link to its original travels as one content (`packages/sync/bundle.ts`). Older versions, conversations and exports stay on the computer that made them. The original of an anonymised copy and a document with the real data are marked `stays` by the app. For a copy made before the app remembered its original, every document that could be it stays until the person says otherwise.
+
+The phone lists the documents and fetches one when it is opened, to read Word, sheets, Markdown and text. It writes nothing back.
 
 ## Accounts and the server database
 

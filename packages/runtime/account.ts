@@ -30,6 +30,7 @@ import {
   type SyncState,
   type Vault as ApiKeys,
 } from '../sync/engine.js';
+import { freshDocuments, syncDocuments, type DocumentState } from '../sync/documents.js';
 import { billingOf, paymentHosts, planOf, type Billing, type Plan } from '../sync/plan.js';
 import { sendParcel } from '../sync/parcel.js';
 import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
@@ -40,6 +41,14 @@ import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 import { openInBrowser } from '../integrations/sign-in.js';
 import type { AccountParts, PersonalAccount } from '../integrations/server.js';
+import {
+  clearDownloads,
+  documentStore,
+  documentTransport,
+  syncedDocuments,
+  removeUnkept,
+  namedIds,
+} from './documents.js';
 
 export interface AccountOptions extends AccountParts {
   openPage?: (url: URL) => void;
@@ -138,6 +147,8 @@ export function createAccount({
   /** The window stops asking once it hears anything other than `signing-in`. */
   let finishing = false;
   let pending: { ticket: string; state: SyncState; workspace: Workspace } | undefined;
+  let moving = false;
+  let arrived: { ticket: string; state: DocumentState } | undefined;
 
   const read = <T>(name: string): T | undefined => {
     const value = vault.get('account:' + name, cloud.origin);
@@ -150,7 +161,8 @@ export function createAccount({
   };
   const forgetCopy = () => {
     pending = undefined;
-    drop('code', 'state', 'alerts');
+    arrived = undefined;
+    drop('code', 'state', 'alerts', 'documents');
   };
 
   const send: Send = (url, init, ms) => request(url, { ...init, signal: AbortSignal.timeout(ms) });
@@ -544,6 +556,76 @@ export function createAccount({
         // The data is safe already. Reminders for the phone go again with the next change.
         await planAlerts(workspace).catch(() => {});
         await tendHooks().catch(() => {});
+      }
+      return { ok: true };
+    },
+    /** Brings the documents of this computer and the others together. */
+    async documents(body) {
+      const code = read<string>('code');
+      if (!code || !files) throw new ApiError(409, 'Syncing is off.');
+      if (moving) throw new ApiError(429, 'Documents are already syncing.');
+      if (!Array.isArray(body.holds)) throw new ApiError(400, 'The documents could not be read.');
+      moving = true;
+      try {
+        const listed = syncedDocuments(body.documents);
+        const holds = new Set([
+          ...namedIds(body.holds, 100_000),
+          ...listed.map(({ file }) => file.id),
+        ]);
+        // An answer not kept by now never will be.
+        arrived = undefined;
+        await removeUnkept(files, read<string[]>('arriving') ?? [], holds);
+        drop('arriving');
+        const made: string[] = [];
+        const { store, changes, clean } = documentStore(files, listed, (id) => {
+          made.push(id);
+          write('arriving', made);
+        });
+        const answers = isObject(body.answers) ? body.answers : {};
+        const named = {
+          deleted: namedIds(body.deleted),
+          edited: namedIds(body.edited),
+          fetch: namedIds(body.fetch),
+          answers: { remove: namedIds(answers.remove), keep: namedIds(answers.keep) },
+        };
+        await clearDownloads(files).catch(() => {});
+        const before = read<DocumentState>('documents') ?? freshDocuments();
+        const post = (input: object) => call('POST', '/api/documents', input);
+        const { state, sent, ...result } = await syncDocuments(
+          before,
+          await openKeys(code),
+          store,
+          documentTransport(post, request),
+          { device: device()?.name ?? 'Computer', ...named },
+        ).finally(clean);
+        if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
+        // What went up is true already. The rest waits until the app has applied it.
+        write('documents', {
+          ...before,
+          known: { ...before.known, ...sent },
+          pending: state.pending,
+        });
+        const ticket = randomUUID();
+        arrived = { ticket, state };
+        return { ...result, ticket, changes };
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 409 && read('code')) {
+          forgetCopy();
+          error = 'This account now uses a different sync code.';
+        }
+        throw reason;
+      } finally {
+        moving = false;
+      }
+    },
+    /** With `applied` false the app did not take the changes, and they come again. */
+    async 'documents-keep'(body) {
+      if (arrived && arrived.ticket === body.ticket) {
+        const { state } = arrived;
+        arrived = undefined;
+        if (body.applied !== false) write('documents', state);
+        else if (files) await removeUnkept(files, read<string[]>('arriving') ?? [], new Set());
+        drop('arriving');
       }
       return { ok: true };
     },

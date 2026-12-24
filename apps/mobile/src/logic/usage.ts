@@ -6,6 +6,8 @@ export interface AccountUsage {
   billing?: Billing | undefined;
   /** Of the cloud computer, or nothing when the service did not say. */
   computerSeconds?: number | undefined;
+  /** Bytes of the copy of documents, and how many the plan holds. */
+  documents?: { used: number; space: number } | undefined;
 }
 export interface UsageTile {
   title: string;
@@ -22,7 +24,10 @@ function duration(seconds: number): string {
   return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
 }
 
-export function usageTiles({ plan, billing, computerSeconds }: AccountUsage, now: Date) {
+const size = (bytes: number) =>
+  bytes < 1e9 / 2 ? `${Math.ceil(bytes / 2 ** 20)} MB` : `${+(bytes / 2 ** 30).toFixed(1)} GB`;
+
+export function usageTiles({ plan, billing, computerSeconds, documents }: AccountUsage, now: Date) {
   // Hours and minutes count by calendar month, in UTC.
   const month = `New on ${day(new Date(now.getFullYear(), now.getUTCMonth() + 1, 1))}`;
   const tiles: UsageTile[] = [];
@@ -44,6 +49,12 @@ export function usageTiles({ plan, billing, computerSeconds }: AccountUsage, now
       title: 'Model credits',
       value: `${money(billing.credits)} left`,
       note: `${money(billing.spent ?? 0)} used this month`,
+    });
+  if (documents)
+    tiles.push({
+      title: 'Space for documents',
+      value: `${size(Math.max(0, documents.space - documents.used))} left`,
+      note: `${size(documents.used)} of ${size(documents.space)} used`,
     });
   return tiles;
 }

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { startServer, ApiError } from '../integrations/server.js';
@@ -29,6 +30,10 @@ import { createCloudComputer } from './computer.js';
 import { maxelleAdapter } from './maxelle-models.js';
 import { maxelleModels, maxelleSays } from '../sync/models.js';
 import { createFiles } from './files.js';
+import { createLocalModels } from './local-models.js';
+import { createLocalOllama } from './local-ollama.js';
+import { serveLocal } from './local-routes.js';
+import { createPrivacy } from './privacy.js';
 import { createVoice } from './voice.js';
 import { Browser } from '../control/browser.js';
 import { Chromium } from '../control/chromium.js';
@@ -196,6 +201,7 @@ const code = createCode({
   reply: (input, tools, signal, onText, onThought) =>
     modelReply(input, { tools, signal }, onText, undefined, onThought),
   attach: (input) => files.attach(input),
+  cloud: { socket: () => cloud.code(), hold: () => cloud.hold(), view: () => cloud.view() },
 });
 /** The host writes the vault key as the first line, before anything else can reach this process. */
 async function readVaultKey(): Promise<Buffer | undefined> {
@@ -243,6 +249,14 @@ const server = await startServer({
   voice,
   ...(vaultKey ? { vaultKey } : {}),
 });
+const models = createLocalModels(join(dirname(dataDir), 'models'));
+const privacy = createPrivacy(models);
+const ollama = createLocalOllama();
+serveLocal(server.server, (await readFile(join(dataDir, 'control-token'), 'utf8')).trim(), {
+  models,
+  ollama,
+  privacy,
+});
 process.stdout.write('MAXELLE_RUNTIME_READY\n');
 let stopping = false;
 async function stop(): Promise<void> {
@@ -251,6 +265,8 @@ async function stop(): Promise<void> {
   shutdown.abort();
   accounts.close();
   voice.close();
+  privacy.close();
+  ollama.stop();
   // The host waits a moment only, so nothing here waits for another.
   await Promise.allSettled([
     control.close(),
@@ -258,6 +274,7 @@ async function stop(): Promise<void> {
     browser.close(),
     cloud.close(),
     server.close(),
+    models.close(),
   ]);
   process.exitCode = 0;
 }

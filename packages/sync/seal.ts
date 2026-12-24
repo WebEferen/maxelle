@@ -14,6 +14,9 @@ export interface Keys {
   name(key: string): Promise<string>;
   seal(name: string, value: unknown): Promise<string>;
   open(name: string, sealed: string): Promise<unknown>;
+  /** The same for a piece of a file, which travels as bytes. */
+  sealBytes(name: string, value: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
+  openBytes(name: string, sealed: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>;
 }
 
 const encode = (bytes: Uint8Array): string => {
@@ -78,31 +81,35 @@ export async function openKeys(code: string): Promise<Keys> {
     false,
     ['sign'],
   );
+  /** The name is authenticated with the value, so the service cannot swap two of them. */
+  const sealBytes = async (name: string, value: Bytes): Promise<Bytes> => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const body = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: text.encode(name) },
+      data,
+      value,
+    );
+    const sealed = new Uint8Array(12 + body.byteLength);
+    sealed.set(iv);
+    sealed.set(new Uint8Array(body), 12);
+    return sealed;
+  };
+  const openBytes = async (name: string, sealed: Bytes): Promise<Bytes> =>
+    new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: sealed.slice(0, 12), additionalData: text.encode(name) },
+        data,
+        sealed.subarray(12),
+      ),
+    );
   return {
+    sealBytes,
+    openBytes,
     proof: encode(await derive('maxelle/proof')),
     name: async (key) =>
       encode(new Uint8Array(await crypto.subtle.sign('HMAC', names, text.encode(key)))),
-    async seal(name, value) {
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      // The name is authenticated with the value, so the service cannot swap two records.
-      const body = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv, additionalData: text.encode(name) },
-        data,
-        text.encode(JSON.stringify(value)),
-      );
-      const sealed = new Uint8Array(12 + body.byteLength);
-      sealed.set(iv);
-      sealed.set(new Uint8Array(body), 12);
-      return encode(sealed);
-    },
-    async open(name, sealed) {
-      const bytes = decode(sealed);
-      const body = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: text.encode(name) },
-        data,
-        bytes.slice(12),
-      );
-      return JSON.parse(new TextDecoder().decode(body)) as unknown;
-    },
+    seal: async (name, value) => encode(await sealBytes(name, text.encode(JSON.stringify(value)))),
+    open: async (name, sealed) =>
+      JSON.parse(new TextDecoder().decode(await openBytes(name, decode(sealed)))) as unknown,
   };
 }

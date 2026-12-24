@@ -99,6 +99,9 @@ async function runtime(t: TestContext) {
       everyMs: 20,
     },
     files: {
+      locate: () => assert.fail('No document is synced here.'),
+      scratch: () => assert.fail('No document is synced here.'),
+      adopt: () => assert.fail('No document is synced here.'),
       save: async () => ({}),
       read: async () => ({ name: 'a.png', data: Buffer.from('png').toString('base64') }),
       look: async () => ({}),

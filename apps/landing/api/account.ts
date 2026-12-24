@@ -2,10 +2,11 @@ import { accountExists, removeAccount } from '../../../packages/sync/service.ts'
 import { billingState, settingsFrom } from '../server/billing.ts';
 import { eraseComputer } from '../server/computer.ts';
 import { deleteAccount } from '../server/deletion.ts';
+import { sweepObjects } from '../server/documents.ts';
 import { endpoint, signedIn, withDatabase } from '../server/http.ts';
 import { withMetering } from '../server/metering.ts';
 import { planFor } from '../server/plan.ts';
-import { computerParts } from '../server/service.ts';
+import { computerParts, documentParts } from '../server/service.ts';
 
 export const GET = endpoint(async (sql, user) => {
   const account = await accountExists(sql, user);
@@ -25,13 +26,22 @@ async function eraseOwnComputer(user: string): Promise<void> {
   if (computer) await eraseComputer(computer, user);
 }
 
+/** A failure leaves the objects in the list for the next run. */
+async function removeDocuments(): Promise<void> {
+  const parts = documentParts();
+  if (parts)
+    await sweepObjects(parts).catch(() => console.error('Stored documents wait to be deleted.'));
+}
+
 const eraseCopy = signedIn(async (user) => {
   // The computer goes first, so a failure leaves the account to try again with.
   await eraseOwnComputer(user);
-  return withDatabase((sql) => removeAccount(sql, user));
+  const removed = await withDatabase((sql) => removeAccount(sql, user));
+  await removeDocuments();
+  return removed;
 });
-const eraseEverything = signedIn((user) =>
-  withDatabase((sql) =>
+const eraseEverything = signedIn(async (user) => {
+  const removed = await withDatabase((sql) =>
     deleteAccount(sql, user, {
       async charging() {
         const billing = await billingState(settingsFrom(), sql, user);
@@ -40,8 +50,10 @@ const eraseEverything = signedIn((user) =>
       computer: () => eraseOwnComputer(user),
       supabaseSecret: process.env.SUPABASE_SECRET_KEY,
     }),
-  ),
-);
+  );
+  await removeDocuments();
+  return removed;
+});
 
 /** `?everything=1` deletes the account too. Without it only the synced copy goes. */
 export const DELETE = (request: Request): Promise<Response> =>

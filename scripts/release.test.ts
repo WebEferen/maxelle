@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { latestTag, nextVersion, releaseNotes, updateFeed } from './release.js';
+import { latestTag, nextVersion, noted, releaseNotes, updateFeed } from './release.js';
 
 test('versions count up from the newest tag, and a higher one in the code wins', () => {
   assert.equal(latestTag(['v0.9.0', 'v0.10.0', 'vnext', '1.0.0', '']), 'v0.10.0');
@@ -27,6 +27,12 @@ test('the changelog groups what people notice and leaves out the rest', () => {
     '### New\n\n- Add voice calls\n\n### Improved\n\n- Loosen reply spacing\n\n### Fixed\n\n- Fix a menu that opened twice',
   );
   assert.equal(releaseNotes(['Bump the lock file']), '');
+});
+
+test('a commit can say what people read about it, or that they read nothing', () => {
+  assert.equal(noted('Rework the queue\0Answers arrive in order'), 'Answers arrive in order');
+  assert.equal(noted('Split a module\0Skip'), '');
+  assert.equal(noted('Add voice calls\0'), 'Add voice calls');
 });
 
 test('the update feed names its version in every address and refuses unsigned files', () => {

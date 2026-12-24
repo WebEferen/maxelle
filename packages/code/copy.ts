@@ -53,7 +53,7 @@ interface Manifest {
 
 const hashOf = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
 
-const skipped = (path: string): boolean =>
+export const skipped = (path: string): boolean =>
   path
     .split('/')
     .some((part) => isGitName(part) || part === 'node_modules' || part === '..' || part === '') ||
@@ -114,7 +114,7 @@ async function unignored(taskDir: string, folder: string): Promise<string[]> {
 }
 
 /** True when the folder is the top of a git repository that has a commit. */
-async function isRepository(project: string): Promise<boolean> {
+export async function isRepository(project: string): Promise<boolean> {
   try {
     const top = await git(['rev-parse', '--show-toplevel'], { cwd: project });
     await git(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: project });
@@ -177,11 +177,13 @@ export async function createCopy(
   project: string,
   taskDir: string,
   name: string,
+  /** Installed packages are cloned only where commands run on this computer. */
+  install = true,
 ): Promise<{ copy: Copy; notes: string[] }> {
   const root = await realpath(project);
   const dir = join(await realpath(taskDir), name);
   try {
-    return await fill(root, taskDir, dir);
+    return await fill(root, taskDir, dir, install);
   } catch (error) {
     await dropWorktree(root, dir);
     throw error;
@@ -194,7 +196,7 @@ export async function clearCopy(taskDir: string): Promise<void> {
     await rm(join(taskDir, name), { recursive: true, force: true, maxRetries: 10 });
 }
 
-async function sourceFiles(root: string, repo: boolean, taskDir: string): Promise<string[]> {
+export async function sourceFiles(root: string, repo: boolean, taskDir: string): Promise<string[]> {
   return repo
     ? listed(
         await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: root }),
@@ -237,6 +239,7 @@ async function fill(
   root: string,
   taskDir: string,
   dir: string,
+  install: boolean,
 ): Promise<{ copy: Copy; notes: string[] }> {
   await mkdir(join(taskDir, 'base'), { recursive: true, mode: 0o700 });
   const repo = await isRepository(root);
@@ -290,14 +293,14 @@ async function fill(
     notes.push(
       `Links that lead out of the project are not in the copy: ${links.slice(0, 5).join(', ')}.`,
     );
-  const packages = await packageFolders(root);
+  const packages = install ? await packageFolders(root) : [];
   for (const folder of packages)
     await cloneFolder(join(root, folder), join(dir, folder)).catch(() =>
       notes.push(`Installed packages in ${folder} could not be copied.`),
     );
-  if (!packages.length && existsSync(join(root, 'package.json')))
+  if (install && !packages.length && existsSync(join(root, 'package.json')))
     notes.push('Packages are not installed in this project, so the copy has none either.');
-  manifest.packages = await packageStamp(root, packages);
+  if (install) manifest.packages = await packageStamp(root, packages);
   const copy = new Copy(taskDir, manifest);
   await copy.save();
   return { copy, notes };
@@ -421,6 +424,23 @@ export class Copy {
     return [...new Set([...Object.keys(this.#manifest.base), ...now])]
       .filter((path) => !path.endsWith('/') && !skipped(path))
       .sort();
+  }
+
+  /** Which of these the ignore rules of the copy keep out, whether or not they exist yet. */
+  async ignored(paths: readonly string[]): Promise<Set<string>> {
+    if (!paths.length) return new Set();
+    const store = join(this.#task, 'ignore.git');
+    if (!existsSync(store)) await unignored(this.#task, this.dir);
+    const out = await git(
+      ['--git-dir', store, '--work-tree', this.dir, 'check-ignore', '--no-index', '-z', '--stdin'],
+      // With "./" a name that starts with ":" is a name and not a magic pathspec.
+      { cwd: this.dir, own: true, input: paths.map((path) => `./${path}\0`).join('') },
+    ).catch((error: { code?: unknown }) => {
+      // It exits with 1 when none of them is ignored.
+      if (error.code === 1) return '';
+      throw error;
+    });
+    return new Set(listed(out).map((path) => path.slice(2)));
   }
 
   /** What the project holds now, as the agent may see it. */

@@ -25,6 +25,11 @@ test('tiles show what the service said, and only that', () => {
     ],
   );
   assert.equal(usageTiles({ plan: 'premium' }, now)[0]!.note, 'A month in your plan');
+  const space = usageTiles(
+    { plan: 'basic', documents: { used: 300 * 2 ** 20, space: 5 * 2 ** 30 } },
+    now,
+  );
+  assert.deepEqual([space[0]!.value, space[0]!.note], ['4.7 GB left', '300 MB of 5 GB used']);
   assert.equal(planDates(billing), 'Your plan renews on January 12.');
   assert.equal(planDates(undefined), '');
 });

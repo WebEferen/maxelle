@@ -2,6 +2,9 @@
 
 export const personalKinds = {
   person: 'Person',
+  company: 'Company',
+  address: 'Address',
+  place: 'Place',
   email: 'E-mail',
   phone: 'Phone',
   pesel: 'PESEL',
@@ -27,7 +30,7 @@ export interface Found {
   end: number;
   kind: PersonalKind;
 }
-/** A detector reads one piece of text. A local model would be one more of these. */
+/** A detector reads one piece of text. */
 export type Detector = (unit: TextUnit) => Found[] | Promise<Found[]>;
 
 export interface Candidate {
@@ -273,6 +276,82 @@ export const findByRules: Detector = ({ text, label = '' }) => {
   return kept.sort((a, b) => a.start - b.start);
 };
 
+/** What the labels of the model on this computer are called here. The rest is left alone. */
+const modelKinds: Readonly<Record<string, PersonalKind>> = {
+  PERSON_NAME: 'person',
+  PERSON_ALIAS: 'person',
+  ORGANIZATION_NAME: 'company',
+  POSTAL_ADDRESS: 'address',
+  LOCATION: 'place',
+  GEO_LOCATION: 'place',
+  EMAIL_ADDRESS: 'email',
+  PHONE_NUMBER: 'phone',
+  DATE_OF_BIRTH: 'birth-date',
+  ...Object.fromEntries(
+    [
+      'PERSON_IDENTIFIER',
+      'DOCUMENT_IDENTIFIER',
+      'ACCOUNT_IDENTIFIER',
+      'BANK_ACCOUNT_IDENTIFIER',
+      'ORGANIZATION_IDENTIFIER',
+      'VEHICLE_IDENTIFIER',
+      'DEVICE_IDENTIFIER',
+      'PAYMENT_CARD',
+      'PAYMENT_CARD_SECURITY',
+      'IP_ADDRESS',
+      'AUTH_SECRET',
+      'CONTACT_HANDLE',
+    ].map((label) => [label, 'other' as const]),
+  ),
+};
+/** A check digit or a fixed form says more than the model can. */
+const certain: readonly PersonalKind[] = [
+  'email',
+  'pesel',
+  'nip',
+  'regon',
+  'iban',
+  'card',
+  'id-card',
+  'passport',
+];
+
+/** The word before the name of a street, which the model often leaves out. */
+const street = /(?<!\p{L})(?:ul|al|os|pl)\. ?$/iu;
+
+export interface ModelSpan {
+  start: number;
+  end: number;
+  label: string;
+}
+
+/** The rules together with what the model saw in each of these pieces. */
+export function withModel(
+  units: readonly TextUnit[],
+  spans: readonly (readonly ModelSpan[])[],
+): Detector {
+  const read = new Map(units.map((unit, index) => [unit, spans[index] ?? []]));
+  return async (unit) => {
+    let rules = await findByRules(unit);
+    const added: Found[] = [];
+    for (const span of read.get(unit) ?? []) {
+      const kind = Object.hasOwn(modelKinds, span.label) ? modelKinds[span.label]! : undefined;
+      let { start, end } = span;
+      if (!kind || [...unit.text.slice(start, end)].filter((sign) => word.test(sign)).length < 2)
+        continue;
+      const over = rules.filter((item) => item.start < end && item.end > start);
+      if (over.some((item) => certain.includes(item.kind))) continue;
+      // Both saw a part of one value, such as a street with its postcode and town.
+      for (const item of over)
+        [start, end] = [Math.min(start, item.start), Math.max(end, item.end)];
+      if (kind === 'address') start -= street.exec(unit.text.slice(0, start))?.[0].length ?? 0;
+      rules = rules.filter((item) => !over.includes(item));
+      added.push({ kind, start, end });
+    }
+    return [...rules, ...added].sort((a, b) => a.start - b.start);
+  };
+}
+
 const numbered: readonly PersonalKind[] = [
   'phone',
   'pesel',
@@ -305,7 +384,37 @@ function bounded(source: string, first: string, last: string): string {
   return (before && `(?<!${before})`) + source + (after && `(?!${after})`);
 }
 
-/** Finds a value however it is spaced. */
+/** Endings of Polish names in their cases, the longest first. */
+const endings =
+  'owie|iego|iemu|iej|ego|emu|owi|iem|ami|ach|ich|ych|imi|ymi|em|om|ów|ie|ej|ym|im|a|ą|ę|e|y|i|o|u'.split(
+    '|',
+  );
+/** Consonants that change before “e”: Robert, o Robercie; Piotr, o Piotrze. */
+const softened: Record<string, string> = { t: 'c', d: 'dz', r: 'rz', ł: 'l', k: 'c', g: 'dz' };
+
+/** One word of a name in any of its cases, as written or all in capitals. */
+function inflected(name: string): string {
+  if (!/^\p{Lu}\p{Ll}+$/u.test(name)) return plain(name);
+  const ending = endings.find((entry) => name.endsWith(entry) && name.length - entry.length >= 2);
+  const stem = ending ? name.slice(0, -ending.length) : name;
+  if (stem.length < 2) return plain(name);
+  const last = stem.at(-1)!;
+  // The “e” that comes and goes: Marek, Marka; Paweł, Pawła.
+  const head = stem.slice(0, -1).replace(/(?<=\p{L}{2})e(?=$)/u, /[kłc]/.test(last) ? '' : 'e');
+  const fleeting = /[kłc]/.test(last) && /[^aąeęioóuy]$/u.test(head) ? 'e?' : '';
+  const any = `(?:${endings.join('|')})${stem.length < 3 ? '' : '?'}`;
+  const soft = softened[last];
+  const forms = (start: string, tail: string, rest: string, soften?: string) =>
+    start + fleeting + (soften ? `(?:${tail}${rest}|${soften}(?:ie|IE|e|E))` : tail + rest);
+  return `(?:${name}|${forms(head, last, any, soft)}|${forms(
+    head.toUpperCase(),
+    last.toUpperCase(),
+    any.toUpperCase(),
+    soft?.toUpperCase(),
+  )})`;
+}
+
+/** Finds a value however it is spaced. A name is found in its other cases too. */
 export function valuePattern(kind: PersonalKind, value: string): RegExp {
   const key = valueKey(kind, value);
   if (numbered.includes(kind)) {
@@ -331,6 +440,13 @@ export function valuePattern(kind: PersonalKind, value: string): RegExp {
     );
   }
   const words = value.trim().split(/\s+/);
+  if (kind === 'person') {
+    const forms = words.map((name) => name.split('-').map(inflected).join('-'));
+    const boundedName = (source: string) => `(?<![\\p{L}\\p{N}])${source}(?![\\p{L}\\p{N}])`;
+    // The family name alone means the same person.
+    const alone = words.length > 1 && words.at(-1)!.length > 2 ? [forms.at(-1)!] : [];
+    return new RegExp([forms.join('\\s+'), ...alone].map(boundedName).join('|'), 'gu');
+  }
   const source = words.map(plain).join('\\s+');
   return new RegExp(bounded(source, words[0]![0]!, words.at(-1)!.at(-1)!), 'giu');
 }
@@ -391,6 +507,16 @@ export async function findPersonalData(
         const value = unit.text.slice(start, end);
         const key = kind + '\n' + valueKey(kind, value);
         if (seen.has(key)) continue;
+        // Another case of a name that is on the list already.
+        if (
+          kind === 'person' &&
+          candidates.some(
+            (item) =>
+              item.kind === 'person' &&
+              valuePattern('person', item.value).exec(value)?.[0] === value,
+          )
+        )
+          continue;
         seen.add(key);
         const taken = candidates.map(({ replacement }) => replacement);
         candidates.push({

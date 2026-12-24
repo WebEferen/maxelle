@@ -125,6 +125,13 @@ interface LocalVoice {
   say(input: JsonObject): Promise<object>;
 }
 interface FileStore {
+  locate(id: string): Promise<{ name: string; path: string }>;
+  scratch(key: string): Promise<string>;
+  adopt(
+    name: string,
+    path: string,
+    id?: string,
+  ): Promise<{ id: string; name: string; size: number }>;
   save(input: JsonObject): Promise<object>;
   read(id: string): Promise<object>;
   look(id: string): Promise<object>;
@@ -595,7 +602,9 @@ export async function startServer({
           return send(res, 200, personal.status());
         const accountStep = /^\/v1\/account\/([a-z-]+)$/.exec(path)?.[1];
         if (accountStep && req.method === 'POST' && personal) {
-          const body = asObject(await readBody(req, accountStep === 'sync' ? maxWorkspace : 4096));
+          // Both carry what the app holds, which can be long.
+          const large = accountStep === 'sync' || accountStep === 'documents';
+          const body = asObject(await readBody(req, large ? maxWorkspace : 4096));
           return send(res, 200, await personal.act(accountStep, body));
         }
         if (path === '/v1/integrations/find' && req.method === 'POST') {

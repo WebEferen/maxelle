@@ -90,7 +90,7 @@ export const fileInstruction = [
   'The whole content of the file.',
   '~~~~',
   'The first line holds the file name with its ending: .docx, .pdf, .md, .html, .txt, .csv, .maxslides or .maxcanvas. Use .docx for writing the user may want to keep working on, such as a letter, a contract, an article or a plan: it opens in the editor of the app. Use .md for Markdown the user wants as text, such as notes or a README, which also opens in the editor. Use .html for a web page, one file with its styles, scripts and pictures inside, because its preview loads nothing from the internet. Use .pdf when the user asks for a PDF. For a Word document or a PDF write Markdown: headings, lists, tables, bold and links are laid out by the app. Write the complete content, because the app adds nothing. To change a file, write it again as a whole. Never say that you cannot create or attach files, and do not repeat the content outside the block.',
-  'Use .maxslides for a presentation or slides, and .maxcanvas for a canvas: a board of frames for a poster, a social post or a layout. Their content is not Markdown but a JSON list of operations on an empty one, which already has its first page:',
+  'Use .maxslides for a presentation or slides, and .maxcanvas for a canvas: a board of frames for a poster, a social post or a layout. Their content is not Markdown but a JSON list of operations on an empty one, which already has its first page. One that is open beside the conversation is changed with a maxelle-scene block instead, not written again: writing it again starts from empty and keeps only the pictures you name by their id.',
   '~~~~maxelle-file Spring plan.maxslides',
   '[{"op":"theme","name":"dark"},',
   ' {"op":"layout","page":1,"layout":"title","title":"Spring plan","subtitle":"What we ship"},',
@@ -213,15 +213,25 @@ const filesOf = (state: Workspace): string[] => [
   ...state.rooms.flatMap((room) =>
     room.messages.flatMap((message) => (message.files ?? []).map(({ id }) => id)),
   ),
-  ...(state.documents ?? []).flatMap(({ versions, images = [], exports = [] }) => [
+  ...[
+    ...(state.documents ?? []),
+    ...(state.deletedDocuments ?? []).map((entry) => entry.document),
+  ].flatMap(({ versions, images = [], exports = [] }) => [
     ...versions.map(({ file }) => file.id),
     ...images,
     ...exports,
   ]),
 ];
+/** Every file the workspace points to. */
+export const keptFiles = (state: Workspace): string[] => [...new Set(filesOf(state))];
 /** Files no message points to any more. */
 export function droppedFiles(before: Workspace, after: Workspace): string[] {
-  if (before.rooms === after.rooms && before.documents === after.documents) return [];
+  if (
+    before.rooms === after.rooms &&
+    before.documents === after.documents &&
+    before.deletedDocuments === after.deletedDocuments
+  )
+    return [];
   const kept = new Set(filesOf(after));
   return [...new Set(filesOf(before))].filter((id) => !kept.has(id));
 }

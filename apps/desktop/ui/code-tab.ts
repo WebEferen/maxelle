@@ -4,9 +4,11 @@ import { otherAssistant } from '@maxelle/providers/catalog';
 import type {
   CodeChat,
   CodeChatSummary,
+  CodeCloudOutline,
   CodeDraft,
   CodeFile,
   CodeFolder,
+  CodePlace,
   CodeProject,
   CodeState,
 } from '../../../packages/code/types.js';
@@ -84,6 +86,8 @@ export class CodeTab {
   #drafts = new Map<string, string>();
   #goals = new Map<string, view.GoalDraft>();
   #agents = new Map<string, string>();
+  /** Where a chat that has no message yet would run. */
+  #wheres = new Map<string, CodePlace>();
   #checks: string[] = [];
   #folder: CodeFolder | undefined;
   #overview: view.OverviewDraft = { title: '', details: '', instructions: undefined };
@@ -160,6 +164,11 @@ export class CodeTab {
           project: this.#project,
           agent: target.value,
         }).catch(context.fail);
+      if (target.name === 'codeWhere') {
+        this.#wheres.set(this.#key, target.value === 'cloud' ? 'cloud' : 'here');
+        this.#patch();
+        return root.querySelector<HTMLSelectElement>('select[name=codeWhere]')?.focus();
+      }
       if (target.name !== 'codeAgent') return;
       this.#agents.set(this.#key, target.value);
       this.#patch();
@@ -221,6 +230,10 @@ export class CodeTab {
     return (
       wanted.find((id) => id && agents.some((agent) => agent.id === id)) ?? agents[0]?.id ?? ''
     );
+  }
+
+  get #where(): CodePlace {
+    return this.#wheres.get(this.#key) ?? this.#projectNow()?.where ?? 'here';
   }
 
   #projectNow(): CodeProject | undefined {
@@ -362,6 +375,15 @@ export class CodeTab {
       model: modelLine(state, agent),
       goal: this.#goal,
       checks: this.#checks,
+      ...(this.#state?.cloud
+        ? {
+            place: {
+              where: chat?.where ?? this.#where,
+              choose: this.#open === 'new',
+              cloud: this.#state.cloud,
+            },
+          }
+        : {}),
     });
   }
 
@@ -626,6 +648,7 @@ export class CodeTab {
           agent: agent.id,
           agentName: agent.name,
           instructions: agent.instructions,
+          ...(this.#state?.cloud ? { where: this.#projectNow()?.where ?? 'here' } : {}),
         });
       }
       case 'code-task-until': {
@@ -683,6 +706,13 @@ export class CodeTab {
           .find((entry) => entry.id === id);
         if (file) await this.#context.files.preview(file);
         return;
+      }
+      case 'code-allow-cloud': {
+        const pending = this.#pending;
+        if (!pending) return;
+        this.#state = await this.#bridge.step<CodeState>('allow-cloud', { project: this.#project });
+        this.#context.close();
+        return this.#send(pending);
       }
       case 'code-allow': {
         const pending = this.#pending;
@@ -806,6 +836,13 @@ export class CodeTab {
         ),
       );
     }
+    if (body.where === 'cloud' && !project.cloud) {
+      this.#pending = body;
+      const about = await this.#bridge.step<CodeCloudOutline>('cloud-outline', {
+        project: project.id,
+      });
+      return this.#context.modal('Copy to the cloud?', view.cloudBody(project.name, about));
+    }
     this.#pending = undefined;
     const sent = await this.#bridge.step<{ chat?: string }>(step, body);
     if (step === 'send') {
@@ -817,6 +854,7 @@ export class CodeTab {
       this.#forTask.delete(from);
       this.#goals.delete(from);
       this.#agents.delete(from);
+      this.#wheres.delete(from);
       this.#context.files.sent(box);
       this.#followed = '';
       this.#open = sent.chat!;
@@ -870,7 +908,7 @@ export class CodeTab {
     const files = await this.#context.files.ready(this.box);
     await this.#send({
       project: project.id,
-      ...(chat ? { chat: chat.id } : {}),
+      ...(chat ? { chat: chat.id } : this.#state?.cloud ? { where: this.#where } : {}),
       ...(this.#forTask.has(this.#key) ? { task: this.#forTask.get(this.#key) } : {}),
       text,
       ...(files.length ? { files: files.map(({ id, name, size }) => ({ id, name, size })) } : {}),
