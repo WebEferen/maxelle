@@ -46,7 +46,11 @@ const refusals: Record<Refusal, [number, string]> = {
 };
 const refused = (reason: Refusal) => new ServiceError(...refusals[reason]);
 
-async function liveToken(parts: VoiceParts, ends: number, now: number): Promise<string> {
+export async function liveToken(
+  parts: Pick<VoiceParts, 'key' | 'request'>,
+  ends: number,
+  now: number,
+): Promise<string> {
   const answer = await (parts.request ?? fetch)(
     'https://generativelanguage.googleapis.com/v1beta/auth_tokens',
     {
