@@ -246,6 +246,7 @@ button.chat-list-title[aria-expanded='true'] > svg:last-child {
 }
 .running-list pre {
   max-height: 160px;
+  padding-inline: 12px;
 }
 @media (max-width: 630px) {
   /* At the end of the bar, not on a row of its own. */
