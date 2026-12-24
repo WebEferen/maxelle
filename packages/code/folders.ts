@@ -582,7 +582,13 @@ export function createFolders({
           : [];
         list = applyChecklist(list, changes);
         run.view.list = list;
-        return { text: openChecklist(list) || 'Every step is done.', failed: false };
+        const open = openChecklist(list);
+        return {
+          text: open
+            ? `${open}\nBefore you answer, mark here every step you finished.`
+            : 'Every step is done.',
+          failed: false,
+        };
       },
     };
     return tools;
