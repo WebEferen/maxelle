@@ -1,16 +1,24 @@
 import {
   acceptPlan,
   addMessage,
+  chatContext,
+  chatLimits,
+  chatsToRead,
+  onlyHere,
+  personTurn,
   createRoom,
   extractPlan,
   inviteAgents,
   mentionedAgents,
+  mentionsIn,
   messageTitle,
   newId,
   planInstruction,
   proposePlan,
   type Agent,
+  type ChatMention,
   type MessageFile,
+  type MessageRead,
   type Room,
   type Workspace,
 } from '@maxelle/core';
@@ -25,7 +33,16 @@ export function replyContext(
   agent: Agent,
   now = new Date(),
   files: ReadonlyMap<string, Part> = new Map(),
-): { system: string; messages: Turn[] } {
+): { system: string; messages: Turn[]; read?: MessageRead } {
+  // Chats that stay on the computer are not sent anywhere from here either.
+  const turn = personTurn(room);
+  const named = chatsToRead(workspace, room.id, turn?.mentions ?? []);
+  const given = named.filter((entry) => !onlyHere(workspace, entry));
+  const reading = chatContext(workspace, given, {
+    withheld: named.length - given.length,
+    question: turn?.text ?? '',
+    limit: chatLimits.total,
+  });
   const participants = room.agentIds
     .map((id) => workspace.agents.find((person) => person.id === id)?.name)
     .filter(Boolean);
@@ -63,7 +80,15 @@ export function replyContext(
   }
   // A conversation sent to a model starts with the person.
   while (messages[0]?.role === 'assistant') messages.shift();
-  return { system, messages };
+  if (reading) {
+    const asked = messages.findLast((message) => message.role === 'user');
+    if (asked)
+      asked.content =
+        typeof asked.content === 'string'
+          ? asked.content + '\n\n' + reading.data
+          : [...asked.content, { type: 'text', text: reading.data }];
+  }
+  return { system, messages, ...(reading?.read.chats.length ? { read: reading.read } : {}) };
 }
 
 /** Says something in a conversation, starting one when `roomId` is empty. */
@@ -73,6 +98,7 @@ export function say(
   text: string,
   agentId = 'maxelle',
   files: MessageFile[] = [],
+  picked: readonly ChatMention[] = [],
 ): { workspace: Workspace; roomId: string; answering: string[] } {
   const mentions = mentionedAgents(workspace, text);
   const id = roomId || newId();
@@ -88,7 +114,13 @@ export function say(
         title: messageTitle({ text, files }).replace(/\s+/g, ' ').trim().slice(0, 80),
         agentIds: mentions.length ? mentions : [first],
       });
-  next = addMessage(next, id, { role: 'user', text, ...(files.length ? { files } : {}) });
+  const named = mentionsIn(text, picked);
+  next = addMessage(next, id, {
+    role: 'user',
+    text,
+    ...(files.length ? { files } : {}),
+    ...(named.length ? { mentions: named } : {}),
+  });
   const room = next.rooms.find((entry) => entry.id === id)!;
   const last = room.messages.findLast((message) => message.role === 'assistant')?.agentId;
   const usual = last && room.agentIds.includes(last) ? last : room.agentIds[0]!;
@@ -113,6 +145,7 @@ export function keepReply(
   agentId: string,
   reply: string,
   now = new Date(),
+  read?: MessageRead,
 ): { workspace: Workspace; missed: boolean } {
   const { text, items, invalid } = extractPlan(reply);
   const id = newId();
@@ -120,6 +153,7 @@ export function keepReply(
     id,
     role: 'assistant',
     agentId,
+    ...(read ? { read } : {}),
     text: (text || items.map((item) => item.title).join('\n') || 'I could not do that.').slice(
       0,
       32_000,

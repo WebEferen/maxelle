@@ -76,7 +76,7 @@ export default function Home() {
           )}
           <Composer
             placeholder="Message Maxelle"
-            onSend={(text, files) => say('', text, undefined, false, files)}
+            onSend={(text, files, mentions) => say('', text, undefined, false, files, mentions)}
           />
         </View>
       }

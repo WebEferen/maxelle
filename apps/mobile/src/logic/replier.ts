@@ -113,8 +113,9 @@ export class Replier {
     this.set(roomId, { replying: { agentId, draft: '' } });
     const { files } = this.options;
     const loaded = files ? await loadParts(room.messages.slice(-32), files) : undefined;
+    const { read, ...context } = replyContext(workspace, room, agent, now(), loaded);
     const reply = await streamReply(
-      { provider, model, key, ...replyContext(workspace, room, agent, now(), loaded) },
+      { provider, model, key, ...context },
       {
         fetch: this.options.fetch,
         signal,
@@ -123,7 +124,7 @@ export class Replier {
     );
     let missed = false;
     await store.update((current) => {
-      const kept = keepReply(current, roomId, agentId, reply, now());
+      const kept = keepReply(current, roomId, agentId, reply, now(), read);
       missed = kept.missed;
       return kept.workspace;
     });

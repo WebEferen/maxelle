@@ -92,3 +92,18 @@ test('a code that is not for approving adds nothing', async () => {
   await expect(phone.services.addApproval('MAXELLE-SYNC:abc')).rejects.toThrow(/approving/);
   expect(phone.services.phone.snapshot().approvers).toEqual([]);
 });
+
+test('"#" names a chat from the message field, and the message keeps what was named', async () => {
+  const phone = fakePlatform({ workspace: waiting() });
+  await open(phone.services, '/');
+  const field = screen.getByLabelText('Message');
+  await act(async () => void fireEvent.changeText(field, 'What about #an'));
+  await press(/#Ana/);
+  expect(screen.getByLabelText('Message').props.value).toBe('What about #Ana ');
+  await press('Send');
+  expect(phone.services.store.view.workspace.rooms.flatMap(({ messages }) => messages)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ mentions: [{ kind: 'chat', id: 'r', title: 'Ana' }] }),
+    ]),
+  );
+});

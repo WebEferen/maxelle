@@ -1,3 +1,4 @@
+import type { ChatMention } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useServices } from '../services/context';
 import type { Picked } from '../logic/attachments';
@@ -13,12 +14,13 @@ export function useSay() {
     agentId?: string,
     inPlace = false,
     picked: readonly Picked[] = [],
+    mentions: ChatMention[] = [],
   ) => {
     const files = await attach(picked);
     let said: ReturnType<typeof say> | undefined;
     try {
       await store.update((workspace) => {
-        said = say(workspace, roomId, text, agentId, files);
+        said = say(workspace, roomId, text, agentId, files, mentions);
         return said.workspace;
       });
     } catch (error) {

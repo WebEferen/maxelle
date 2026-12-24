@@ -1,6 +1,13 @@
-import { markRoomRead, undoPlan, type Message, type Room } from '@maxelle/core';
+import {
+  markRoomRead,
+  undoPlan,
+  type Message,
+  type Room,
+  mentionSpans,
+  type ChatMention,
+} from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -62,7 +69,8 @@ export default function Chat() {
   }, [room?.id, count]);
 
   // A new conversation replaces this screen, so going back does not return to an empty one.
-  const send = (text: string, files: Picked[]) => say(fresh ? '' : id, text, asked, fresh, files);
+  const send = (text: string, files: Picked[], mentions: ChatMention[]) =>
+    say(fresh ? '' : id, text, asked, fresh, files, mentions);
 
   if (!room && !fresh)
     return (
@@ -187,6 +195,23 @@ export default function Chat() {
   );
 }
 
+/** The text of the person, with what "#" named set apart. */
+function Named({ text, mentions }: { text: string; mentions: readonly ChatMention[] }) {
+  const spans = mentionSpans(
+    text,
+    mentions.map(({ title }) => title),
+    '#',
+  );
+  return [...spans, { start: text.length, end: text.length }].map((span, index) => (
+    <Fragment key={span.start}>
+      {text.slice(spans[index - 1]?.end ?? 0, span.start)}
+      {span.end > span.start ? (
+        <T style={styles.named}>{text.slice(span.start, span.end)}</T>
+      ) : null}
+    </Fragment>
+  ));
+}
+
 /** What happens to the last question while a computer has it. */
 function Waiting({ room }: { room: Room }) {
   const { answer, withdraw } = useServices();
@@ -255,7 +280,9 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
         {message.files?.length ? <Attached files={message.files} /> : null}
         {message.text ? (
           <View accessible accessibilityLabel={'You: ' + message.text} style={styles.mine}>
-            <T style={{ color: colors.inverse }}>{message.text}</T>
+            <T style={{ color: colors.inverse }}>
+              <Named text={message.text} mentions={message.mentions ?? []} />
+            </T>
           </View>
         ) : null}
       </>
@@ -340,6 +367,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.line,
   },
   thread: { padding: 18, gap: 14 },
+  named: { color: colors.inverse, fontWeight: '700', backgroundColor: 'rgba(0, 0, 0, 0.1)' },
   composer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14 },
   speaker: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   mine: {

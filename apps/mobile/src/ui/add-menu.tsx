@@ -21,6 +21,7 @@ export function AddMenu({
   count,
   onFiles,
   onMention,
+  onName,
   onClose,
   origin,
 }: {
@@ -29,6 +30,8 @@ export function AddMenu({
   count: number;
   onFiles: (found: Picked[]) => void;
   onMention: (name: string) => void;
+  /** Starts "#", which lists chats and groups. */
+  onName: () => void;
   onClose: () => void;
 }) {
   const services = useServices();
@@ -90,6 +93,14 @@ export function AddMenu({
             onPress={() => setPage('model')}
           />
           <MenuRow icon="user" title="Mention an agent" next onPress={() => setPage('agents')} />
+          <MenuRow
+            icon="chats"
+            title="Name a chat or group"
+            onPress={() => {
+              onName();
+              close();
+            }}
+          />
           <MenuRow icon="calendar" title="Add to plan" onPress={() => go('/add')} />
         </>
       ) : page === 'model' ? (
