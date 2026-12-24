@@ -15,6 +15,8 @@ fn main() {
         "voice_transcribe",
         "voice_on_device",
         "voice_level",
+        "voice_stream_start",
+        "voice_stream_take",
         "permission_status",
         "permission_request",
         "permission_open",

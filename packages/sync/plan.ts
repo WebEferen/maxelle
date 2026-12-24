@@ -40,7 +40,7 @@ export const boughtCreditsMonths: number | null = null;
 
 /** Minutes of calls and meetings each month. */
 export const includedMinutes: Record<Plan, number> = { basic: 0, premium: 100, ultimate: 300 };
-export const minutesTopUp = { usd: 10, minutes: 200 } as const;
+export const minutesTopUp = { usd: 10, minutes: 200, lookupKey: 'maxelle_minutes_10' } as const;
 /** Nothing uses minutes yet, so nobody is shown them. */
 export const callsOpen: boolean = false;
 

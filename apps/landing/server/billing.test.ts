@@ -15,6 +15,7 @@ const prices: Record<string, { lookup_key: string; unit_amount: number }> = {
   price_premium: { lookup_key: 'maxelle_premium_monthly', unit_amount: 2000 },
   price_ultimate: { lookup_key: 'maxelle_ultimate_monthly', unit_amount: 3900 },
   price_credits: { lookup_key: 'maxelle_credits_10', unit_amount: 1000 },
+  price_minutes: { lookup_key: 'maxelle_minutes_10', unit_amount: 1000 },
 };
 const priceOf = (id: string) => ({ id, metadata: {}, ...prices[id]! });
 const periodEnd = 1_800_000_000;
@@ -273,6 +274,23 @@ test('a top-up is counted once, however often and however it is announced', asyn
   await w.deliver(completed, session, { id: 'evt_a' });
   await w.deliver('checkout.session.async_payment_succeeded', session);
   assert.equal(await w.balance(), 6);
+});
+
+test('bought minutes are added once and taken back by a refund', async () => {
+  const w = await world();
+  const customer = await w.customerOf('ann');
+  const session = w.pay(customer, 'pi_1', { maxelle: 'minutes' });
+  await w.deliver(completed, session);
+  await w.deliver('checkout.session.async_payment_succeeded', session);
+  const minutes = async () =>
+    Number(
+      (await w.sql.query('select coalesce(sum(amount), 0) as n from maxelle.minutes')).rows[0]!.n,
+    );
+  assert.equal(await minutes(), 200);
+  w.refund('pi_1', 500);
+  await w.deliver('charge.refunded', { customer, payment_intent: 'pi_1' });
+  assert.equal(await minutes(), 100);
+  assert.equal(await w.balance(), 0);
 });
 
 test('a refund takes credits back, also when it arrives first', async () => {

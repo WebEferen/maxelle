@@ -387,7 +387,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("GET", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::GET),
         ("POST", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::POST),
         ("DELETE", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::DELETE),
-        ("POST", ["", "v1", "voice", "wake" | "say"]) => Some(Method::POST),
+        ("POST", ["", "v1", "voice", "wake" | "say" | "live"]) => Some(Method::POST),
         ("GET", ["", "v1", "local", "models"]) => Some(Method::GET),
         ("POST", ["", "v1", "local", "models", id]) if valid_id(id) => Some(Method::POST),
         ("POST", ["", "v1", "local", "ollama" | "privacy"]) => Some(Method::POST),
@@ -406,7 +406,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "checkout"
-            | "credits" | "portal" | "notify"],
+             | "credits" | "minutes" | "portal" | "notify"],
         ) => Some(Method::POST),
         (
             "POST",

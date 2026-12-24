@@ -138,6 +138,8 @@ export function createAccount({
   computer(body: JsonObject, ms?: number): Promise<unknown>;
   /** Asks the models on our account. The answer streams. */
   models(body: object, signal: AbortSignal): Promise<Response>;
+  /** Minutes and tokens of a call with the cloud voice. */
+  voice(body: object): Promise<unknown>;
 } {
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
@@ -665,6 +667,7 @@ export function createAccount({
       return pay({ step: 'checkout', plan: body.plan });
     },
     credits: () => pay({ step: 'credits' }),
+    minutes: () => pay({ step: 'minutes' }),
     portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');
@@ -716,6 +719,12 @@ export function createAccount({
     },
     computer: (body, ms) => call('POST', '/api/computer', body, ms),
     models,
+    async voice(body) {
+      const answer = await call('POST', '/api/voice', body);
+      // Minutes were used, so the next sync reads them again.
+      planChecked = 0;
+      return answer;
+    },
     async act(step: string, body: JsonObject): Promise<unknown> {
       if (!Object.hasOwn(steps, step)) throw new ApiError(404, 'Unknown local endpoint.');
       return steps[step]!(body);

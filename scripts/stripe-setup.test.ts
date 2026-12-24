@@ -67,7 +67,7 @@ test('setting up twice makes everything once, and the secret only reaches the fi
   assert.ok(![...first, ...second].join().includes('whsec_'));
   assert.deepEqual(
     Object.values(kept).map((list) => list.length),
-    [3, 3, 1, 1],
+    [4, 4, 1, 1],
   );
   assert.deepEqual(
     kept.prices.map(({ lookup_key, unit_amount, tax_behavior }) => [
@@ -79,6 +79,7 @@ test('setting up twice makes everything once, and the secret only reaches the fi
       ['maxelle_premium_monthly', 2000, 'inclusive'],
       ['maxelle_ultimate_monthly', 3900, 'inclusive'],
       ['maxelle_credits_10', 1000, 'inclusive'],
+      ['maxelle_minutes_10', 1000, 'inclusive'],
     ],
   );
   for (const { description, images, statement_descriptor } of kept.products) {
