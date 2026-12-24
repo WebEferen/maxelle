@@ -97,7 +97,28 @@ The main process launches and supervises the local service. Control requests and
 
 The host captures two sources, never to disk: the microphone, and what the computer plays (a Core Audio process tap without this app's own process on macOS 14.2 and newer, loaded by name so 13.5 still starts; WASAPI loopback on Windows; nothing on Linux yet). Each is cut at pauses into pieces of at most 28 seconds, which the local speech model reads one at a time. Sound that waits is capped at 20 minutes, a crashed speech process gets the piece again, and the text is saved line by line in a table of the local database. It is not encrypted there, like the rest of the workspace, and it is not synced. The meeting record with its short notes is not synced either; the conversation with the summary syncs like any other.
 
-A transcript is what other people said, so it reaches a model only as a JSON list marked as data. In the conversation of a meeting no connected tools, web search or computer control are offered, and tasks and events wait for a click. Lines come to the app through a `MeetingSource`, which a participant in the call could fill one day.
+A transcript is what other people said, so it reaches a model only as a JSON list marked as data. In the conversation of a meeting no connected tools, web search or computer control are offered, and tasks and events wait for a click. Lines come to the app through a `MeetingSource`; the bot below writes into the same table, with the speaker's name.
+
+## A bot in a Google Meet or Zoom call
+
+Closed by `meetingBotsOpen` in `packages/sync/plan.ts`: while it is false the service refuses to start one and no screen or text offers it. Local notes are in every plan; the bot is for Premium and Ultimate and uses the minutes of calls, a minute for each minute it writes.
+
+The person asks for it, in the chat (a link, or an event of their calendar), at the event, or on the phone (a link). A card says what will happen and nothing starts without a click. A model never gives the link: the app takes it from the person's own message or calendar. The bot is called `Maxelle, notes for <first name>`, posts one message in the meeting's chat, and is run by Recall.ai in Frankfurt with zero data retention and the free captions of the meeting platform. Zoom needs our Zoom app approved before the bot can join meetings of other accounts, and Zoom asks the host for consent.
+
+`/api/meeting` (`server/meeting.ts`) checks the plan, the minutes and the limits (one at once, 12 starts and 6 hours a day for a person, 100 hours a day for everyone, 3 hours for one meeting). It holds everything a meeting may use when it starts, because Recall's own time limit is fixed when the bot is made, and gives back what was not used. The provider's record decides what is charged: from the start of writing to leaving, nothing if it was never let in. The bot leaves when the person asks, when they leave the meeting (matched by first name), when they were not seen in 10 minutes, when nobody else is there, when the minutes are used and at the limit of time. `/api/meeting-hook` accepts only events with Recall's signature from the last five minutes, each once.
+
+Who can read what:
+
+- The meeting platform writes the captions. Recall.ai hears the call and has the link, the names and the sentences while it runs, and keeps none of it.
+- Our service receives each sentence readable and seals it at once to a key only the computer that takes the notes has. The title is sealed the same way. It does not store the link. Until the meeting ends it stores the person's first name readable, with Recall's bot id, times and minutes; the minutes stay in the ledger. A changed service could copy sentences as they arrive or hand over another key, so this is not end-to-end encryption.
+- The computer takes the sentences, then the service deletes them. What no computer took goes 3 days after the meeting ended, on the next request of any app (there is no timer).
+- On the computer the lines are in the local database like local notes, not encrypted. The transcript is also saved as a document, which travels with the encrypted sync. The summary is written by the person's chosen model, which therefore reads the transcript.
+
+A computer has to be on with syncing to read the notes. A meeting the phone starts is sealed to the computer that asked last.
+
+`node .build/scripts/meeting-cost.js` compares an hour of the bot with minutes of a plan. `node .build/scripts/meeting-check.js --run` sends one real bot into an empty meeting of the owner. Tests use a fake provider (`server/meeting.testing.ts`).
+
+Speaking when addressed is not built. It would join here: the webhook has each sentence, the cloud voice of calls (`packages/sync/voice.ts`) can make the answer and Recall can play sound from a bot. The rules above stay: text of a meeting never starts a tool.
 
 ## Calls
 
