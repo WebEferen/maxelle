@@ -41,7 +41,6 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
       busy: new Map(),
       stoppable: new Map(),
       errors: new Map(),
-      questions: new Map(),
       hasKey: false,
       source: null,
     },

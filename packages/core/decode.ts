@@ -1,3 +1,4 @@
+import { decodeDecisions } from './decisions.js';
 import { decodeCodeOffer, type MessageCode } from './code-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
@@ -498,6 +499,7 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(v.audit === undefined ? {} : { audit: decodeAudit(v.audit) }),
     ...(v.minds === undefined ? {} : { minds: decodeMinds(v.minds) }),
     ...(v.mindAsks === undefined ? {} : { mindAsks: decodeMindAsks(v.mindAsks) }),
+    ...(v.decisions === undefined ? {} : { decisions: decodeDecisions(v.decisions) }),
     ...(v.fileAsks === undefined ? {} : { fileAsks: decodeFileAsks(v.fileAsks) }),
     ...(v.documents === undefined ? {} : { documents: decodeDocuments(v.documents) }),
     ...(v.meetings === undefined ? {} : { meetings: decodeMeetings(v.meetings) }),

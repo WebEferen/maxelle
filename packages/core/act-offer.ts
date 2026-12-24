@@ -48,6 +48,13 @@ export interface XOffer {
   /** The post answered or deleted. */
   target: string;
 }
+/** What a service asks before it does something. Its words and its answers, not ours. */
+export interface ServiceQuestion {
+  id: string;
+  title: string;
+  text: string;
+  choices: { value: string; label: string }[];
+}
 export type ActOffer = (MailOffer | EventOffer | ChangeOffer | XOffer) & {
   service: string;
   serviceName: string;
@@ -59,6 +66,8 @@ export interface MessageAct {
   state: 'asked' | 'working' | 'done' | 'failed' | 'declined';
   offer: ActOffer;
   verb?: ActVerb;
+  /** Set while the service waits for the person to answer its own question. */
+  question?: ServiceQuestion;
   /** When it is meant to go out, for something scheduled. */
   when?: string;
   /** Where to see what was made, or why it did not work. */
@@ -170,14 +179,28 @@ export function decodeAct(value: unknown): MessageAct | undefined {
   );
   const url = line(value.url, 1000);
   const error = line(value.error, 300);
+  const question = state === 'asked' ? decodeQuestion(value.question) : undefined;
   return {
     state,
     offer,
     ...(verb ? { verb } : {}),
+    ...(question ? { question } : {}),
     ...(moment.test(line(value.when, 30)) ? { when: line(value.when, 30) } : {}),
     ...(url.startsWith('https://') ? { url } : {}),
     ...(error ? { error } : {}),
   };
+}
+
+export function decodeQuestion(value: unknown): ServiceQuestion | undefined {
+  if (!isRecord(value) || !Array.isArray(value.choices)) return undefined;
+  const id = line(value.id, 100);
+  const choices = value.choices.slice(0, 8).flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.value !== 'string' || entry.value.length > 400) return [];
+    const label = line(entry.label, 100);
+    return label ? [{ value: entry.value, label }] : [];
+  });
+  const text = typeof value.text === 'string' ? value.text.slice(0, 8000) : '';
+  return id && choices.length ? { id, title: line(value.title, 200), text, choices } : undefined;
 }
 
 /** What the text of a reply can hold. Changes come from the tools and never from the text. */
