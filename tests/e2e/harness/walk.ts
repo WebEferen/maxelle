@@ -12,8 +12,13 @@ after(closeBrowser);
 
 export type Open = (options?: Options) => Promise<App>;
 
-export function walk(title: string, steps: (open: Open) => Promise<void>): void {
-  test(title, async () => {
+export function walk(
+  title: string,
+  steps: (open: Open) => Promise<void>,
+  /** Why it does not run now. */
+  skip?: string | false,
+): void {
+  test(title, { skip: skip || false }, async () => {
     const apps: App[] = [];
     let failed = true;
     try {
