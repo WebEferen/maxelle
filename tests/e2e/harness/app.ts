@@ -89,7 +89,8 @@ export async function openApp(options: Options = {}): Promise<App> {
   const outside: string[] = [];
   await context.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === '127.0.0.1') return route.continue();
+    // A blob address is the app's own memory.
+    if (url.hostname === '127.0.0.1' || url.protocol === 'blob:') return route.continue();
     outside.push(url.href);
     return route.abort();
   });

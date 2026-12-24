@@ -16,9 +16,6 @@ import { ready } from '../harness/seed.js';
 import { walk } from '../harness/walk.js';
 import { go } from './steps.js';
 
-/** The editor of Word files asks for its pictures at an address the app's policy refuses. */
-const refused = /^Refused to load blob:.*img-src/;
-
 async function bring(page: Page, name: string, data: Uint8Array | string): Promise<void> {
   await go(page, 'Documents');
   await page.getByRole('button', { name: 'New document' }).click();
@@ -100,7 +97,6 @@ walk('a Word document becomes a PDF with the pages of the editor', async (open) 
   has(made.pages[1]!, 'Strona 2 z 2', 'Koniec dokumentu.');
   has(made.text, ...Array.from({ length: 22 }, (_, at) => `Akapit ${at + 1}.`));
   assert.deepEqual([...new Set(made.links)], ['https://example.com/plan']);
-  app.errors.splice(0, Infinity, ...app.errors.filter((error) => !refused.test(error)));
 });
 
 walk('a spreadsheet becomes a PDF with what its formulas give', async (open) => {

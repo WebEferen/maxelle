@@ -305,7 +305,7 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<Record<
     const lines = held.split('\n');
     held = lines.pop()!;
     for (const line of lines)
-      if (line.startsWith('data:')) {
+      if (line.startsWith('data:') && line.slice(5).trim() !== '[DONE]') {
         const value: unknown = JSON.parse(line.slice(5));
         if (isRecord(value)) yield value;
       }

@@ -74,7 +74,10 @@ async function world(plan: Plan | undefined = 'ultimate') {
         start(controller) {
           for (const chunk of provider.chunks)
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\r\n\r\n`));
-          if (!provider.hang) return controller.close();
+          if (!provider.hang) {
+            controller.enqueue(encoder.encode('data: [DONE]\r\n\r\n'));
+            return controller.close();
+          }
           init!.signal!.addEventListener('abort', () => controller.error(new Error('aborted')));
         },
       }),

@@ -5,7 +5,9 @@ import { waitFor, walk } from '../harness/walk.js';
 import { go, say, signIn, synced, syncNow } from './steps.js';
 
 const stream = (...chunks: object[]) =>
-  new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(''));
+  new Response(
+    chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n',
+  );
 const chunk = (delta: object, finish: string) => ({
   choices: [{ delta, finish_reason: finish }],
   usage: { prompt_tokens: 50, completion_tokens: 5, gateway_cost: 0.5 },

@@ -1036,7 +1036,7 @@ export async function wordPdf(
   language: string,
 ): Promise<Uint8Array> {
   const { Writer } = await import('./writer.js');
-  // The app's policy loads no blob address, so the picture behind one is kept when it is made.
+  // The app's policy fetches no blob address, so the picture behind one is kept when it is made.
   const blobs = new Map<string, Blob>();
   const address = URL.createObjectURL;
   URL.createObjectURL = (object) => {
