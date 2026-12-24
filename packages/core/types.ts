@@ -1,7 +1,6 @@
 import type { DeletedDocument, DocumentActs, WorkDocument } from './documents.js';
 import type { MessageSource } from './knowledge.js';
 import type { Meeting, MessageMeeting } from './meetings.js';
-import type { MessageCode } from './code-offer.js';
 import type { ChatMention, ChatRef, MessagePost, MessageRead } from './chat-mentions.js';
 import type { Proactive } from './proactive.js';
 import type { FileAsk } from './file-asks.js';
@@ -87,7 +86,6 @@ export interface Message {
   automation?: MessageAutomation;
   connect?: MessageConnect;
   meeting?: MessageMeeting;
-  code?: MessageCode;
   act?: MessageAct;
   files?: MessageFile[];
   work?: MessageWork;

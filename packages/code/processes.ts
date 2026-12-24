@@ -92,12 +92,9 @@ export function tail(limit = keptRaw) {
 const head = 4_000;
 const rest = 16_000;
 
-/** Starts a program somewhere and passes on what it prints. */
-export type Start = (output: (text: string) => void) => Supervised;
-
 /** One command from start to end, with the middle of a long output left out. */
 export async function runOnce(
-  begin: Start,
+  spec: Spawn,
   signal: AbortSignal,
   ms: number,
 ): Promise<{ code: number; output: string; timedOut: boolean }> {
@@ -105,7 +102,7 @@ export async function runOnce(
   let first = '';
   let total = 0;
   const last = tail(rest * 3);
-  const child = begin((text) => {
+  const child = supervise(spec, (text) => {
     if (first.length < head) first += text.slice(0, head - first.length);
     total += text.length;
     last.add(text);

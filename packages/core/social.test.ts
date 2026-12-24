@@ -55,7 +55,6 @@ test('only a conversation of own words may publish by itself', () => {
     { work: { ...thought, target: 'browser' } },
     { work: { seconds: 2, items: [{ kind: 'step', text: 'Opened a page' }] } },
     { meeting: { id: 'm' } as unknown as Message['meeting'] },
-    { code: { id: 'c' } as unknown as Message['code'] },
     { added: 'later' } as Partial<Message>,
     { steps: [{ connector: 'x', connectorName: 'X', tool: 'mentions', status: 'ok', detail: '' }] },
     {

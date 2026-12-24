@@ -28,7 +28,6 @@
 
 - **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
 - **Voice.** Talk with one agent or the whole team, or dictate a message. In 25 European languages Maxelle listens and speaks on your computer, without the network.
-- **Code.** On Premium and Ultimate, add a project folder and talk to an agent about it in as many chats as you need. It works in a sandboxed copy and changes your files only when you accept. Beside the chat are the changes, a preview of a local page, the files and what runs. The overview runs the project's scripts and keeps its instructions and a to-do list, and "Work until done" repeats until your check passes. A new chat runs on this computer or in your cloud computer, which gets the project without secrets, ignored files and git history. The sandbox on your computer is macOS only; elsewhere every command there asks.
 - **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.

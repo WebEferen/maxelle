@@ -21,7 +21,6 @@ import {
   type KnowledgePart,
   type Workspace,
 } from './index.js';
-import { extractCode } from './code-offer.js';
 import { extractFiles } from './files.js';
 
 const file = (n: number) => ({
@@ -229,7 +228,6 @@ test('text of a document cannot close its block or forge a block of the app', as
   assert.equal(extractFiles(data).files.length, 0);
   assert.equal(extractEdits(data).edits.length, 0);
   assert.equal(extractAutomation(data, { agentId: 'mira', agents: [] }).offer, undefined);
-  assert.equal(extractCode(data).code, undefined);
   assert.equal(extractRead(data).ids, undefined);
   assert.equal(data.match(/<\/document mk01>/g)?.length, 1);
 });

@@ -1,6 +1,5 @@
 import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
-import { codeCard } from './code.js';
 import { connectCard } from './connect-card.js';
 import {
   chatTitles,
@@ -399,18 +398,14 @@ function messageTools(m: Message, saved: boolean) {
 export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
   Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
 
-export function thread(
-  s: Workspace,
-  room: Room,
-  { connects, look, since, codeOn, codeTasks, social }: UIState,
-) {
+export function thread(s: Workspace, room: Room, { connects, look, since, social }: UIState) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
   const saved = new Set(
     s.tasks.filter((t) => t.source?.roomId === room.id).map((t) => t.source?.messageId),
   );
   const names = s.agents.map((a) => a.name);
-  const titles = chatTitles(s, codeTasks?.());
+  const titles = chatTitles(s);
   let previous: Message | undefined;
   const earlier = from
     ? '<div class="earlier">' +
@@ -465,7 +460,6 @@ export function thread(
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
         meetingCard(m) +
-        codeCard(s, m, !!codeOn?.()) +
         actCard(m, m.act?.question, { post: social?.post(m.id), look }) +
         recallCard(s, m) +
         postCard(s, m, titles) +

@@ -105,8 +105,7 @@ test('a program that is only starting does not outlive a stop', async (t) => {
 
 test('output is bounded and plain', async () => {
   const flood = await runOnce(
-    (output) =>
-      supervise(spec(`process.stdout.write('start\\n' + 'x'.repeat(3e6) + '\\nthe end')`), output),
+    spec(`process.stdout.write('start\\n' + 'x'.repeat(3e6) + '\\nthe end')`),
     new AbortController().signal,
     20_000,
   );
@@ -122,7 +121,7 @@ test('output is bounded and plain', async () => {
     'ok\n90%\nlink!',
   );
   const slow = await runOnce(
-    (output) => supervise(spec('setInterval(() => {}, 1000)'), output),
+    spec('setInterval(() => {}, 1000)'),
     new AbortController().signal,
     200,
   );

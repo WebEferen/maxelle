@@ -26,32 +26,22 @@ test('what does not fit moves behind one button, and the open page is named ther
   assert.equal(menuRoom(1440, 700), 9);
   assert.equal(menuRoom(1440, 700, true), 8);
   assert.equal(menuRoom(1440, 100), 4);
-  const all = desktopShell('home', false, '', '', 'premium', 'on', 11);
+  const all = desktopShell('home', false, '', '', 'premium', 11);
   assert.doesNotMatch(all, /dock-tray/);
   const ids = (html: string) => [...html.matchAll(/data-id="(\w+)"/g)].map(([, id]) => id);
-  const small = desktopShell('documents', false, '', '', 'premium', 'on', 9);
+  const small = desktopShell('documents', false, '', '', 'premium', 9);
   const apart = (html: string) => {
     const [, tray = ''] = /id="dock-tray"(.*?)<\/div>/s.exec(html) ?? [];
     return [html.replace(tray, ''), tray] as const;
   };
   const [menu, tray] = apart(small);
   assert.equal([...menu.matchAll(/class="dock-link"/g)].length, 9);
-  for (const id of ['documents', 'code', 'integrations']) {
+  for (const id of ['documents', 'integrations']) {
     assert.ok(!ids(menu).includes(id), id);
     assert.ok(ids(tray).includes(id), id);
   }
   assert.match(menu, /data-id="chats"(?:(?!data-id).)*id="dock-more-button"/s);
   assert.match(menu, /aria-label="More, Documents is open"[^>]*aria-current="true"/);
-  const [least] = apart(desktopShell('home', false, '', '', 'premium', 'on', 4));
+  const [least] = apart(desktopShell('home', false, '', '', 'premium', 4));
   assert.deepEqual(ids(least), ['home', 'home', 'chats', 'settings']);
-});
-
-test('Code opens the plans for people who do not have it', () => {
-  const offer = desktopShell('home', false, '', '', 'basic', 'offer');
-  assert.match(
-    offer,
-    /data-action="premium" data-focus="offer-code" aria-label="Code, comes with Premium"/,
-  );
-  assert.doesNotMatch(offer, /data-id="code"/);
-  assert.doesNotMatch(desktopShell('home', false, ''), /Code/);
 });

@@ -29,11 +29,6 @@ pub fn web_view_picture(width: f64) -> Result<Value, String> {
     Err(NONE.into())
 }
 #[tauri::command]
-pub fn web_preview(action: String, url: String, area: Value) -> Result<Value, String> {
-    let _ = (action, url, area);
-    Err(NONE.into())
-}
-#[tauri::command]
 pub fn web_view_forget() -> Result<(), String> {
     Err(NONE.into())
 }

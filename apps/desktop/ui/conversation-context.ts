@@ -2,7 +2,6 @@ import {
   actInstruction,
   actNote,
   automationInstructionFor,
-  codeInstruction,
   connectInstruction,
   controlInstruction,
   controlTargets,
@@ -148,7 +147,6 @@ export function conversationContext(
     services,
     meeting,
     offers = false,
-    code = false,
     knowledge,
     chats,
   }: {
@@ -168,8 +166,6 @@ export function conversationContext(
     meeting?: { title: string; lines: readonly MeetingLine[]; live: boolean };
     /** The app can record a meeting when the person asks. */
     offers?: boolean;
-    /** The Code tab is on. */
-    code?: boolean;
     /** Documents shared with this agent. */
     knowledge?: KnowledgeContext | undefined;
     /** Other chats the person named: their text, and where a reply may offer to write. */
@@ -194,9 +190,6 @@ export function conversationContext(
       : [automationInstructionFor(services), connectInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
       ? [meetingInstruction]
-      : []),
-    ...(code && offers && !excerpts && !task && !unattended && !spoken && !meeting
-      ? [codeInstruction]
       : []),
     ...(excerpts || spoken ? [] : [fileInstruction]),
     ...(chats?.targets.length && !task && !meeting ? [postInstruction(chats.targets)] : []),

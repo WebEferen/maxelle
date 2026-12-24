@@ -4,7 +4,6 @@ import {
   modelFor,
   type ChatMention,
   type Message,
-  type NamedTask,
   type Workspace,
 } from '@maxelle/core';
 import { button as controlButton, icon } from '@maxelle/design-system';
@@ -13,8 +12,8 @@ import { action as btn, escapeText as e } from '../view-helpers.js';
 
 export type ChatTitles = ReadonlyMap<string, string>;
 /** The titles chips show now, by the id of what "#" named. */
-export const chatTitles = (state: Workspace, tasks?: readonly NamedTask[]): ChatTitles =>
-  new Map(chatChoices(state, tasks).map((entry) => [entry.id, entry.title]));
+export const chatTitles = (state: Workspace): ChatTitles =>
+  new Map(chatChoices(state).map((entry) => [entry.id, entry.title]));
 
 const chip = (kind: ChatMention['kind'], id: string, title: string) =>
   `<button type="button" class="mention chat-mention" data-action="hash-open" data-id="${e(kind + ':' + id)}">${e(title)}</button>`;
@@ -44,16 +43,16 @@ const moment = new Intl.DateTimeFormat('en-GB', {
 export function readChips({ read }: Message, titles: ChatTitles): string {
   if (!read) return '';
   const chips = read.chats
-    .map(({ roomId, title, code, messageId }) => {
+    .map(({ roomId, title, messageId }) => {
       const now = titles.get(roomId);
       return controlButton({
         className: 'msg-source',
-        icon: icon(code ? 'code' : 'chats'),
-        label: now ?? title + (code ? '' : ' (deleted)'),
+        icon: icon('chats'),
+        label: now ?? title + ' (deleted)',
         disabled: now === undefined,
         attrs: {
           'data-action': 'hash-open',
-          'data-id': (code ? 'code:' : 'chat:') + roomId + (messageId ? ':' + messageId : ''),
+          'data-id': 'chat:' + roomId + (messageId ? ':' + messageId : ''),
         },
       });
     })

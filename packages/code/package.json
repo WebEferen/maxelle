@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "An agent that works on a code project in a copy of it",
+  "description": "Work on a folder in a sandboxed copy of it",
   "exports": {},
   "dependencies": {
     "@maxelle/core": "0.1.0",

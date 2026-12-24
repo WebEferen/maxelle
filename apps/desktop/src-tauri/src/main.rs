@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod banner;
-mod code;
 mod control;
 mod focus;
 #[cfg(windows)]
@@ -102,7 +101,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             runtime::runtime_request,
-            code::code_add_folder,
             load_workspace,
             save_workspace,
             notify_reminder,
@@ -142,7 +140,6 @@ fn main() {
             web_view::web_view_do,
             web_view::web_view_picture,
             web_view::web_view_forget,
-            web_view::web_preview,
             meeting::meeting_start,
             meeting::meeting_pause,
             meeting::meeting_resume,

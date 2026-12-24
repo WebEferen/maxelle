@@ -17,7 +17,6 @@ export const settingsSections = [
   ['model', 'Model'],
   ['local', 'On this computer'],
   ['assistants', 'Other assistants'],
-  ['code', 'Code'],
   ['dictation', 'Dictation'],
   ['learning', 'Suggestions'],
   ['permissions', 'Permissions'],
@@ -293,7 +292,6 @@ export function settingsView(
   account = '',
   cloud?: CloudSetting,
   assistants = '',
-  code = '',
   month = '',
   local = '',
 ) {
@@ -341,7 +339,6 @@ export function settingsView(
         (local || '<p class="set-hint">You can download them in the desktop app.</p>'),
     ) +
     section('assistants', 'Other assistants', assistants) +
-    section('code', 'Code', code) +
     dictationSection(s) +
     learningSection(s) +
     permissionSection(s, now, system, cloud) +

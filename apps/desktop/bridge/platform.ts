@@ -720,20 +720,6 @@ export const controlAnswer = async (id: string, ask: string, allowed: boolean): 
 export const controlStop = async (id: string): Promise<void> =>
   void (await integrationRequest('POST', `/v1/control/${id}/stop`));
 
-/** One step of the Code tab. Only the local runtime answers, and it checks what it gets. */
-export async function codeStep<T>(step: string, body: object = {}): Promise<T> {
-  const value = await integrationRequest('POST', '/v1/code/' + step, body);
-  if (!record(value)) return unexpected('code ' + step);
-  return value as T;
-}
-/** Opens the folder dialog where there is one. Null when the person closed it. */
-export async function codeAddFolder(): Promise<{ project: string } | null> {
-  const value = await call('code_add_folder');
-  if (value === null) return null;
-  if (!record(value) || typeof value.project !== 'string') return unexpected('code_add_folder');
-  return { project: value.project };
-}
-
 export interface CloudComputerView {
   state: 'off' | 'starting' | 'on';
   /** This person has taken over. */
@@ -825,15 +811,6 @@ export async function webViewState(): Promise<WebViewState> {
 }
 export const webViewPlace = (area: WebArea | null): Promise<void> =>
   callVoid('web_view_place', { area });
-/** A page of this computer in a view of its own, which has no way into the app. */
-export async function webPreview(
-  action: 'show' | 'go' | 'reload' | 'close',
-  url: string,
-  area: WebArea | null,
-): Promise<string> {
-  const value = await call('web_preview', { action, url, area });
-  return record(value) && typeof value.url === 'string' ? value.url : '';
-}
 export const webViewDo = (action: string, tab: number, url: string): Promise<void> =>
   callVoid('web_view_do', { action, tab, url });
 /** JPEG, base64. */

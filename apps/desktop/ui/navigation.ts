@@ -23,7 +23,6 @@ const navigation = [
 
 /** What moves behind the last button first, when the window is too small for everything. */
 const leaveFirst = [
-  'code',
   'documents',
   'integrations',
   'automations',
@@ -93,8 +92,6 @@ export function desktopShell(
   content: string,
   update = '',
   plan: Plan = 'basic',
-  /** An offer opens the plans instead of the page. */
-  code: 'on' | 'offer' | '' = '',
   room = Infinity,
   more = false,
 ): string {
@@ -106,27 +103,17 @@ export function desktopShell(
         : page;
   const planName = plan === 'ultimate' ? 'Ultimate' : 'Premium';
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
-  type Item = readonly [NavigationPage | 'code', string];
-  const wanted: Item[][] = navigation.map((group) => [
-    ...group,
-    ...(code && group[0][0] === 'home' ? [['code', 'Code'] as const] : []),
-  ]);
+  type Item = readonly [NavigationPage, string];
+  const wanted: readonly (readonly Item[])[] = navigation;
   const total = wanted.flat().length;
   // The button itself takes a place too.
   const away = new Set<string>(total > room ? leaveFirst.slice(0, total - room + 1) : []);
   const tray = wanted.flat().filter(([id]) => away.has(id));
-  const offered = (id: string) => id === 'code' && code === 'offer';
-  const target = (id: string) =>
-    offered(id)
-      ? `data-action="premium" data-focus="offer-${id}"`
-      : `data-action="go" data-id="${id}"`;
-  const named = (id: string, label: string) =>
-    offered(id) ? `${label}, comes with Premium` : label;
   const link = ([id, label]: Item) => {
     const current = active === id ? ' aria-current="page"' : '';
-    return `<button type="button" class="dock-link" ${target(id)} aria-label="${named(id, label)}"${current}>
-      <span class="dock-glyph">${icon(id)}${offered(id) ? gem('premium') : ''}</span><span class="dock-label" aria-hidden="true">${label}</span>
-      <span class="dock-tip" aria-hidden="true">${label}${offered(id) ? ' · Premium' : ''}</span></button>`;
+    return `<button type="button" class="dock-link" data-action="go" data-id="${id}" aria-label="${label}"${current}>
+      <span class="dock-glyph">${icon(id)}</span><span class="dock-label" aria-hidden="true">${label}</span>
+      <span class="dock-tip" aria-hidden="true">${label}</span></button>`;
   };
   const inside = tray.find(([id]) => id === active);
   const moreButton = tray.length
@@ -136,7 +123,7 @@ export function desktopShell(
       <div class="dock-tray" id="dock-tray" role="group" aria-label="More pages"${more ? '' : ' inert'}>${tray
         .map(
           ([id, label]) =>
-            `<button type="button" ${target(id)} aria-label="${named(id, label)}"${active === id ? ' aria-current="page"' : ''}>${icon(id)}<span aria-hidden="true">${label}</span>${offered(id) ? gem('premium') : ''}</button>`,
+            `<button type="button" data-action="go" data-id="${id}" aria-label="${label}"${active === id ? ' aria-current="page"' : ''}>${icon(id)}<span aria-hidden="true">${label}</span></button>`,
         )
         .join('')}</div></div>`
     : '';

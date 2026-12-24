@@ -3,7 +3,6 @@ import { pictureType, picturesFrom } from './scene-pictures.js';
 import { kindById, kindOf, titleOfFile } from './kinds.js';
 import { DocumentPane } from './document-pane.js';
 import { Meetings } from './meetings.js';
-import { CodeTab } from './code-tab.js';
 import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
@@ -152,7 +151,6 @@ import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
 import { assistantDialog, assistantsSection } from './views/assistants.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
-import { codeSettings } from './views/code.js';
 import { GrowingReply } from './growing-reply.js';
 import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
@@ -206,7 +204,6 @@ import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
 import { createCalls } from './views/voice-call.js';
 import { icon, installControls } from '@maxelle/design-system';
-import { micButton } from './views/mic.js';
 import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -220,23 +217,16 @@ const dialogBody = requiredElement<HTMLElement>('#dialog-content');
 const toast = requiredElement<HTMLElement>('#toast');
 const paint = createPainter(app);
 const ui: UIState = {
-  codeTasks: () => codeTab?.named(() => render()) ?? [],
   toShare: (roomId) => {
     const messageId = consents.get(roomId)?.messageId;
     const turn = store.current.rooms
       .find((room) => room.id === roomId)
       ?.messages.find((message) => message.id === messageId);
     const agentIds = consents.get(roomId)?.agentIds ?? [];
-    const tasks = codeTab?.named(() => render()) ?? [];
-    const labels = new Map(
-      core.chatChoices(store.current, tasks).map((entry) => [entry.id, entry.title]),
-    );
+    const labels = new Map(core.chatChoices(store.current).map((entry) => [entry.id, entry.title]));
     const titles =
       turn &&
-      [
-        ...(agentIds.some(leavesHere) ? heldChats(roomId, turn) : []),
-        ...heldTasks(turn, agentIds),
-      ].map(({ id }) => labels.get(id)!);
+      (agentIds.some(leavesHere) ? heldChats(roomId, turn) : []).map(({ id }) => labels.get(id)!);
     return titles?.length ? { messageId: turn!.id, titles } : undefined;
   },
   native,
@@ -395,35 +385,6 @@ if (cloudPane) ui.remote = hasCloudComputer;
 const hasMaxelleModels = () =>
   cloud.view.state === 'on' && cloud.view.plan === 'ultimate' && !!cloud.view.billing?.models;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
-const codeTab = native
-  ? new CodeTab({
-      current: () => store.current,
-      plan: () => cloud.view.plan,
-      here: () => ui.page === 'code',
-      root: app,
-      render: () => render(),
-      go: () => void go('code'),
-      modal,
-      close,
-      notice,
-      announce: (message) => {
-        requiredElement<HTMLElement>('#announce').textContent = message;
-      },
-      fail,
-      fit: fitComposer,
-      copy: copyText,
-      tray: (box) => trayOf(box),
-      hasTray: (box) => shelf.tray(box).length > 0,
-      mic: (box) => micButton(box),
-      files: {
-        ready: (box) => shelf.ready(box),
-        sent: (box) => shelf.sent(box),
-        drop: (ids) => shelf.remove(ids),
-        preview: (file) => showFile(file, 'preview'),
-      },
-    })
-  : undefined;
-ui.codeOn = () => !!codeTab?.shown;
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */
 const allowControl = async () => {
@@ -476,9 +437,8 @@ function chatSuggestions(field: HTMLTextAreaElement, query: string): Choice[] {
   if (here && core.meetingOfRoom(store.current, here)) return [];
   // A picked title followed by more words is the message going on.
   if (picks.get(box)?.some(({ title }) => query.startsWith(title + ' '))) return [];
-  const tasks = codeTab?.named(() => mentions.refresh()) ?? [];
   const found = core
-    .matchingChats(core.chatChoices(store.current, tasks), query)
+    .matchingChats(core.chatChoices(store.current), query)
     .filter(
       ({ kind, id }) =>
         !(kind === 'chat' && (id === here || core.ofDocument(store.current, id))) &&
@@ -512,7 +472,6 @@ const chatSections = [
   ['chat', 'Conversations', 'chats'],
   ['group', 'Groups', 'team'],
   ['document', 'Documents', 'documents'],
-  ['code', 'Code', 'code'],
 ] as const;
 /** A meeting conversation names no chats. */
 const namedChats = (box: string, text: string) =>
@@ -533,7 +492,7 @@ const modelPanel = createModelPanel({
   room: () =>
     ui.page === 'room'
       ? { room: currentRoom(), agentId: ui.speaker }
-      : { room: undefined, agentId: ui.page === 'code' ? (codeTab?.agentId ?? '') : ui.selected },
+      : { room: undefined, agentId: ui.selected },
   hasKey: (provider) =>
     provider === 'maxelle'
       ? hasMaxelleModels()
@@ -1110,12 +1069,7 @@ async function documentAction(action: string, id: string): Promise<unknown> {
 }
 const homeBox = 'home';
 const focusBox = 'focus';
-const boxOf = (formId: string | undefined) =>
-  formId === 'code-compose' && codeTab
-    ? codeTab.box
-    : formId === 'home-compose'
-      ? homeBox
-      : ui.roomId;
+const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
 const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
 ui.tray = trayOf;
 function attachTo(formId: string, files: readonly File[]) {
@@ -1140,11 +1094,7 @@ function fileById(id: string): core.MessageFile {
 async function fileAction(action: string, id: string) {
   if (action === 'file-open') return void (await shelf.show(id, 'open'));
   if (action === 'file-reveal') return void (await shelf.show(id, 'reveal'));
-  if (action === 'file-drop')
-    return shelf.takeOut(
-      ui.page === 'code' && codeTab ? codeTab.box : ui.page === 'home' ? homeBox : ui.roomId,
-      id,
-    );
+  if (action === 'file-drop') return shelf.takeOut(ui.page === 'home' ? homeBox : ui.roomId, id);
   const file = fileById(id);
   if (action === 'file-add') {
     close();
@@ -1687,7 +1637,6 @@ function render(background = false) {
       used: ui.drafts.has('document-used'),
       sync: { plan: cloud.view.plan, signedIn: cloud.view.state === 'on', view: papers.view },
     });
-  else if (ui.page === 'code' && codeTab?.shown) body = codeTab.view();
   else if (ui.page === 'calendar')
     body = views.calendarView(store.current, ui.day, ui.calendarView);
   else if (ui.page === 'tasks')
@@ -1731,7 +1680,6 @@ function render(background = false) {
         (native && cloud.view.state === 'on' ? approvalSection(approvals.phones()) : ''),
       native ? { plan: cloud.view.plan, signedIn: cloud.view.state === 'on' } : undefined,
       assistantsSection(assistants.view),
-      codeTab?.settings() ?? codeSettings('basic', false, false),
       monthSection({
         plan: cloud.view.plan,
         signedIn: cloud.view.state === 'on',
@@ -1763,7 +1711,6 @@ function render(background = false) {
       body,
       updateButton(updates.state),
       cloud.view.plan,
-      codeTab?.shown ? 'on' : native && cloud.view.plan === 'basic' ? 'offer' : '',
       (menuPlaces = placesNow()),
       moreOpen,
     ),
@@ -1886,7 +1833,6 @@ function rendered() {
   flowEditor.rendered();
   meetingPane?.rendered();
   meetingPane?.mark();
-  codeTab?.rendered();
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -1979,7 +1925,6 @@ function go(page: Page, from?: DOMRect) {
   if (from && changed) bubbleTo(from, draw);
   else draw();
   if (page === 'automations') loadFlowServices();
-  if (page === 'code') codeTab?.opened();
   if (page === 'integrations' || page === 'automations')
     return loadIntegrations(integrationContext()).catch(fail);
 }
@@ -2088,17 +2033,6 @@ const consents = new Map<string, { messageId: string; agentIds: readonly string[
 const leavesHere = (agentId: string) =>
   !core.modelStaysHere(store.current, agentId) &&
   !otherAssistant(core.modelFor(store.current, agentId).provider);
-/** Named code tasks whose project never went to the provider of one of these agents. */
-function heldTasks(turn: core.Message, agentIds: readonly string[]) {
-  const providers = agentIds
-    .filter(leavesHere)
-    .map((id) => core.modelFor(store.current, id).provider);
-  return (codeTab?.named(() => render()) ?? []).filter(
-    (task) =>
-      turn.mentions?.some(({ kind, id }) => kind === 'code' && id === task.id) &&
-      providers.some((provider) => !task.providers.includes(provider)),
-  );
-}
 /** Chats the named message would send away from this computer. */
 const heldChats = (roomId: string, turn: core.Message) =>
   core
@@ -2108,7 +2042,7 @@ function asksToShare(roomId: string, agentIds: readonly string[]): boolean {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   const turn = room && core.personTurn(room);
   if (!turn || mayShare.has(turn.id) || !agentIds.some(leavesHere)) return false;
-  if (!heldChats(roomId, turn).length && !heldTasks(turn, agentIds).length) return false;
+  if (!heldChats(roomId, turn).length) return false;
   consents.set(roomId, { messageId: turn.id, agentIds });
   if (ui.roomId === roomId && ui.page === 'room') render();
   return true;
@@ -2118,9 +2052,6 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
   const direct = core.directControl(room?.messages.at(-1)?.text ?? '');
   if (direct) return runControl(roomId, agentIds[0] ?? 'maxelle', direct);
-  // Which providers a named task may go to is known only with the list.
-  if (room?.messages.at(-1)?.mentions?.some(({ kind }) => kind === 'code'))
-    await codeTab?.load().catch(fail);
   if (asksToShare(roomId, agentIds)) return;
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
@@ -2189,25 +2120,9 @@ async function requestReply(
       const past = core.meetingOfRoom(store.current, entry.id);
       if (past && meetings) told.set(entry.id, await meetings.lines(past.id).catch(() => []));
     }
-    const code = turn?.mentions?.filter(({ kind }) => kind === 'code') ?? [];
-    if (code.length) await codeTab?.load().catch(fail);
-    const kept = turn && !mayShare.get(turn.id) ? heldTasks(turn, [agentId]) : [];
-    const reports: core.TaskReport[] = [];
-    // A task that is not on the list is not read, since its consent cannot be told.
-    const listed = codeTab?.named(() => {}) ?? [];
-    for (const { id } of code)
-      if (
-        !kept.some((task) => task.id === id) &&
-        listed.some((task) => task.id === id) &&
-        codeTab
-      ) {
-        const report = await codeTab.report(id).catch(() => undefined);
-        if (report) reports.push(report);
-      }
     const reading = core.chatContext(store.current, given, {
       heard: told,
-      withheld: held.length + kept.length,
-      tasks: reports,
+      withheld: held.length,
       question: turn?.text ?? '',
       ...(leavesHere(agentId) ? {} : { limit: core.chatLimits.localTotal }),
     });
@@ -2271,7 +2186,6 @@ async function requestReply(
         unattended,
         services: flowServices.list,
         spoken: calls.roomId === roomId,
-        code: codeTab?.shown,
         acts,
         cloud: hasCloudComputer(),
         knowledge: shared?.context(),
@@ -2349,9 +2263,8 @@ async function requestReply(
     const offer = made && (await social.offer(made, roomId));
     const planned = core.extractPlan(prepared.text);
     const noted = core.extractMeeting(planned.text);
-    const coded = core.extractCode(noted.text);
     const { items, invalid } = planned;
-    const { text } = coded;
+    const { text } = noted;
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -2366,7 +2279,6 @@ async function requestReply(
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
-          (coded.code ? 'I can take this on in Code.' : '') ||
           (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -2412,8 +2324,6 @@ async function requestReply(
         carried;
       if (noted.meeting && from === 'here' && !meeting)
         next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
-      if (coded.code && from === 'here' && !meeting)
-        next = core.setCodeOffer(next, roomId, id, { state: 'offered', ...coded.code });
       if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits && core.offerReady(next, repeated.offer))
@@ -2551,20 +2461,6 @@ async function runControl(
     ui.busy.delete(roomId);
     refresh();
   }
-}
-async function codeOffer(action: string, messageId: string) {
-  const offer = messageById(messageId)?.code;
-  if (!offer) return;
-  const roomId = ui.roomId;
-  const set = (state: core.MessageCode['state']) =>
-    commit((s) => core.setCodeOffer(s, roomId, messageId, { ...offer, state }));
-  if (action === 'code-offer-no') {
-    await set('dismissed');
-    return render();
-  }
-  if (!codeTab?.shown) return void go('settings');
-  await set('started');
-  await codeTab.offer(offer.task);
 }
 async function controlAction(action: string, id: string) {
   const { roomId } = ui;
@@ -3148,7 +3044,6 @@ async function chatAction(action: string, id: string) {
       return;
     }
     if (kind === 'document') return openDocument(target);
-    if (kind === 'code') return codeTab?.shown ? codeTab.open(target) : void go('settings');
     collapsedGroups.delete(target);
     await go('chats');
     const head = app.querySelector<HTMLElement>(
@@ -3373,8 +3268,6 @@ async function handleAction(
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('hash-')) return chatAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
-  if (action.startsWith('code-offer')) return codeOffer(action, id);
-  if (action.startsWith('code-')) return codeTab?.action(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-remove') {
@@ -3829,7 +3722,6 @@ async function handleForm(form: HTMLFormElement) {
     return flowEditor.describe(description);
   }
   if (form.id === 'meeting-form') return meetingSubmit(form, meetingContext());
-  if (form.id.startsWith('code-')) return codeTab?.submit(form);
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);
@@ -4119,16 +4011,14 @@ function switchChanged(input: HTMLInputElement) {
   const done =
     key === 'updates'
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
-      : key === 'code'
-        ? (codeTab?.setEnabled(input.checked) ?? Promise.resolve())
-        : key === 'reminders'
-          ? handleAction('notifications', '', document.createElement('button'), false)
-          : key === 'cloud-keys'
-            ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
-            : settingChange(key, input.checked, {
-                ...activityContext(),
-                render: () => void switchesSettled().then(() => render()),
-              });
+      : key === 'reminders'
+        ? handleAction('notifications', '', document.createElement('button'), false)
+        : key === 'cloud-keys'
+          ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
+          : settingChange(key, input.checked, {
+              ...activityContext(),
+              render: () => void switchesSettled().then(() => render()),
+            });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();
@@ -4347,8 +4237,6 @@ async function init() {
     updates.start();
     void cloud.start().then(() => {
       const { device } = cloud.view;
-      // Tells of tasks that wait since the app was last open.
-      void codeTab?.refresh().catch(fail);
       if (device)
         return store.update(
           (now) => core.interruptAsks(now, device.id),

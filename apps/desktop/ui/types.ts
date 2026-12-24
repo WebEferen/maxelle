@@ -10,7 +10,6 @@ export const routes = [
   'activity',
   'chats',
   'documents',
-  'code',
   'calendar',
   'tasks',
   'automations',
@@ -40,9 +39,6 @@ export interface UIState {
   /** Draft ids of replies of other assistants that are still coming. */
   stoppable: Map<string, string>;
   errors: Map<string, string>;
-  /** What a service itself asks before it does an approved act, by message. */
-  /** Code tasks "#" can name. */
-  codeTasks?(): readonly { id: string; title: string; updatedAt: string }[];
   /** Chats kept on this computer that a reply here is waiting to be allowed to send. */
   toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;
   control?: { of(roomId: string): LiveControl | undefined };
@@ -53,8 +49,6 @@ export interface UIState {
   tray?(roomId: string): string;
   hasKey: boolean;
   hasGeminiKey?: boolean;
-  /** The Code tab is on. */
-  codeOn?: () => boolean;
   /** There is a cloud computer to open. */
   remote?: () => boolean;
   source: Source | null;

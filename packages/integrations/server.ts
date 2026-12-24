@@ -76,8 +76,6 @@ export interface PersonalAccount {
 }
 export interface ServerOptions {
   control?: ControlEndpoints;
-  /** Code projects on this computer. */
-  code?: { act(step: string, body: JsonObject): Promise<unknown> };
   /** The person's computer in the cloud. */
   cloud?: { act(step: string, body: JsonObject): Promise<unknown> };
   listModels?: (input: JsonObject) => Promise<unknown>;
@@ -288,7 +286,6 @@ export async function startServer({
   listModels,
   accounts,
   control,
-  code,
   cloud,
   host = '127.0.0.1',
   port = 47831,
@@ -564,9 +561,6 @@ export async function startServer({
           else control.answer(id, String(body.ask), body.allowed === true);
           return send(res, 200, control.status(id));
         }
-        const project = /^\/v1\/code\/([a-z-]+)$/.exec(path)?.[1];
-        if (project && req.method === 'POST' && code)
-          return send(res, 200, await code.act(project, asObject(await readBody(req, 65536))));
         const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
         if (remote && req.method === 'POST' && cloud)
           return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));

@@ -1,5 +1,4 @@
 import { decodeDecisions } from './decisions.js';
-import { decodeCodeOffer, type MessageCode } from './code-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
@@ -220,13 +219,6 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
-function code(value: unknown): MessageCode {
-  const v = object(value, 'message.code');
-  const offer = decodeCodeOffer(v);
-  if (!offer || (v.state !== 'offered' && v.state !== 'started' && v.state !== 'dismissed'))
-    return invalid('message.code');
-  return { state: v.state, ...offer };
-}
 function meeting(value: unknown): MessageMeeting {
   const v = object(value, 'message.meeting');
   if (v.state !== 'offered' && v.state !== 'started' && v.state !== 'dismissed')
@@ -294,7 +286,6 @@ function message(value: unknown): Message {
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
     ...(v.meeting === undefined ? {} : { meeting: meeting(v.meeting) }),
-    ...(v.code === undefined ? {} : { code: code(v.code) }),
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),
