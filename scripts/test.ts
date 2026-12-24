@@ -48,6 +48,7 @@ for (const directory of [
   'apps/landing',
   'apps/mobile/src/logic',
   'scripts',
+  'tests',
 ]) {
   await discover(join(root, directory), join(root, '.build', directory));
 }
