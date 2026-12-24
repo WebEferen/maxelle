@@ -406,7 +406,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "checkout"
-             | "credits" | "minutes" | "portal" | "notify"],
+            | "credits" | "minutes" | "portal" | "notify"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -900,6 +900,29 @@ async fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The list the window is checked against. A route added for it belongs in both places.
+    #[test]
+    fn every_route_the_window_calls_is_taken() {
+        let listed: Vec<_> = include_str!("../../routes.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect();
+        assert!(listed.len() > 80);
+        for line in listed {
+            let (method, path) = line.split_once(' ').expect(line);
+            // Sign-in by email is only taken once maxelle.ai offers it.
+            if !email_sign_in(CLOUD) && matches!(path, "/v1/account/email" | "/v1/account/otp") {
+                continue;
+            }
+            for assistant in ["hermes", "openclaw"] {
+                let path = path
+                    .replace("{id}", "a-1")
+                    .replace("{assistant}", assistant);
+                assert!(route(method, &path).is_some(), "{line}");
+            }
+        }
+    }
+
     #[test]
     fn renderer_cannot_supply_or_override_model_credentials() {
         let valid = serde_json::json!({"provider":"openai","model":"small","messages":[{"role":"user","content":"Hi."}]});

@@ -2,6 +2,7 @@
  * The desktop host of Tauri, replaced for every test. `host.test.ts` compares these commands with
  * the ones in main.rs, so a new command has to be answered here too.
  */
+import { routeListed } from './routes.js';
 import type { Runtime } from './runtime.js';
 
 type Args = Record<string, unknown>;
@@ -16,6 +17,8 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
   /** What runtime.rs does: adds the saved keys, and never lets one reach the window. */
   async function request({ method, path, body }: Args): Promise<unknown> {
     calls.push(`${method} ${path}`);
+    if (!routeListed(String(method), String(path)))
+      throw new Error('Unsupported integration route.');
     let sent = body as Args | null;
     if (method === 'POST') {
       sent = { ...sent };
