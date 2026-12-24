@@ -1,5 +1,10 @@
 import type { FolderAsk as Asked, Message } from '@maxelle/core';
-import type { FolderChange, FolderDiff, FolderView } from '@maxelle/desktop-platform';
+import type {
+  FolderChange,
+  FolderDiff,
+  FolderProcess,
+  FolderView,
+} from '@maxelle/desktop-platform';
 import { button, icon, menu } from '@maxelle/design-system';
 import type { LiveFolder } from '../folders.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
@@ -160,4 +165,67 @@ export function folderChanges(
       : '') +
     '</section>'
   );
+}
+
+const address = (url: string | undefined) =>
+  url ? `<a class="md-link" href="${e(url)}">${e(url)}</a>` : '';
+export function ranFor(startedAt: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(startedAt)) / 60_000);
+  if (minutes < 1) return 'under a minute';
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+const lastLines = (output: string) => output.trimEnd().split('\n').slice(-8).join('\n');
+
+/** One line in the chat for each program it left running. */
+export function folderRunning(processes: readonly FolderProcess[], roomId: string): string {
+  return processes
+    .filter(({ room }) => room === roomId)
+    .map(
+      ({ id, name, url }) =>
+        `<p class="folder-running" data-key="${e('process:' + id)}"><i aria-hidden="true"></i><span>${e(name)} is running</span>${address(url)}${btn('running-stop', 'Stop', { id, aria: 'Stop ' + name })}</p>`,
+    )
+    .join('');
+}
+
+/** At the bottom of the sidebar, only while something runs. */
+export function runningButton(count: number): string {
+  if (!count) return '';
+  const label = `${count} running in the background`;
+  return `<button type="button" class="dock-link dock-running" data-action="running-open" aria-label="${label}">
+      <span class="dock-glyph"><b>${count}</b></span><span class="dock-label" aria-hidden="true">Running</span>
+      <span class="dock-tip" aria-hidden="true">${label}</span></button>`;
+}
+
+export function runningPanel(
+  processes: readonly FolderProcess[],
+  titleOf: (roomId: string) => string,
+): string {
+  if (!processes.length) return '<p>Nothing is running.</p>';
+  return (
+    '<ul class="running-list">' +
+    processes
+      .map(
+        ({ id, room, name, url, startedAt, output }) =>
+          `<li data-id="${e(id)}"><div class="folder-row"><span><strong>${e(name)}</strong><small>${e(titleOf(room))} · <span data-for="time">${ranFor(startedAt)}</span></small></span>${btn('running-stop', 'Stop', { id, aria: 'Stop ' + name })}</div>` +
+          address(url) +
+          `<pre class="folder-diff" tabindex="0" aria-label="${e('Last output of ' + name)}">${e(lastLines(output))}</pre></li>`,
+      )
+      .join('') +
+    '</ul><div class="actions">' +
+    btn('running-stop', 'Stop all', { id: '', className: 'primary' }) +
+    '</div>'
+  );
+}
+
+/** Brings an open panel up to date without moving the focus. False when it has to be drawn anew. */
+export function updateRunning(panel: Element, processes: readonly FolderProcess[]): boolean {
+  const rows = [...panel.querySelectorAll<HTMLElement>('.running-list > li')];
+  if (rows.length !== processes.length) return false;
+  return processes.every(({ id, url, startedAt, output }, index) => {
+    const row = rows[index];
+    if (row.dataset.id !== id || !!row.querySelector('.md-link') !== !!url) return false;
+    row.querySelector('[data-for="time"]')!.textContent = ranFor(startedAt);
+    row.querySelector('pre')!.textContent = lastLines(output);
+    return true;
+  });
 }

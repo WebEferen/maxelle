@@ -12,6 +12,8 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "auto" => &["room", "on"],
         "reply" => &["room", "provider", "model", "effort", "messages", "list"],
         "run" | "stop" => &["id"],
+        "processes" => &[],
+        "kill" => &["process"],
         "answer" => &["id", "ask", "answer"],
         "diff" | "accept" | "discard" | "undo" => &["room", "path"],
         _ => return None,

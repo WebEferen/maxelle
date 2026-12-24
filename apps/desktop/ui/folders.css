@@ -204,3 +204,66 @@ button.chat-list-title[aria-expanded='true'] > svg:last-child {
 .chat-list li button:is(:hover, :focus-visible) {
   opacity: 1;
 }
+.dock-running .dock-glyph b {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid #ffffff80;
+  border-radius: 50%;
+  font-size: 11px;
+}
+.folder-running {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.folder-running i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6fbf8b;
+}
+.running-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.running-list li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.running-list small {
+  display: block;
+  color: var(--muted);
+}
+.running-list pre {
+  max-height: 160px;
+}
+@media (max-width: 630px) {
+  /* At the end of the bar, not on a row of its own. */
+  .workspace-shell .workspace-dock:has(.dock-running) {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+  .workspace-dock .dock-navigation:has(~ .dock-running) {
+    flex: 1;
+    min-width: 0;
+  }
+  .workspace-shell .workspace-dock .dock-link.dock-running {
+    flex: 0 0 34px;
+  }
+}
+@media (max-width: 630px) {
+  .folder-running button {
+    margin-left: auto;
+  }
+}

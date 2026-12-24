@@ -214,6 +214,7 @@ import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
 import { icon, installControls } from '@maxelle/design-system';
 import { FolderChats } from './folders.js';
+import { runningButton, runningPanel, updateRunning } from './views/folder-card.js';
 import type { FolderRun } from '@maxelle/desktop-platform';
 import { Anonymiser } from './anonymise.js';
 
@@ -513,6 +514,11 @@ const folders = native
       render: () => render(),
       fail,
       asked: folderAsked,
+      ran(redraw) {
+        const panel = document.querySelector('#running');
+        if (panel && !updateRunning(panel, folders!.processes)) panel.innerHTML = runningHtml();
+        if (redraw) render();
+      },
       askPath: (roomId) =>
         modal(
           'Work in a folder',
@@ -1974,7 +1980,7 @@ function render(background = false) {
       ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
       expanded,
       body,
-      updateButton(updates.state),
+      runningButton(folders?.processes.length ?? 0) + updateButton(updates.state),
       cloud.view.plan,
       (menuPlaces = placesNow()),
       moreOpen,
@@ -2702,6 +2708,16 @@ async function listAction(action: string, id: string) {
   await commit((s) => core.addTask(s, { title: item.text, agentId: room.agentIds[0] }));
   render();
   notice('Added to your Tasks.', undefined, 'info');
+}
+const runningHtml = () =>
+  runningPanel(
+    folders?.processes ?? [],
+    (roomId) => store.current.rooms.find((room) => room.id === roomId)?.title ?? 'A deleted chat',
+  );
+async function runningAction(action: string, id: string) {
+  if (action === 'running-open')
+    return modal('Running now', `<div id="running">${runningHtml()}</div>`);
+  if (action === 'running-stop') return folders?.kill(id);
 }
 async function folderAction(action: string, id: string) {
   const { roomId } = ui;
@@ -3673,6 +3689,7 @@ async function handleAction(
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('folder-')) return folderAction(action, id);
   if (action.startsWith('list-')) return listAction(action, id);
+  if (action.startsWith('running-')) return runningAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-cloud') {
@@ -4627,6 +4644,8 @@ window.addEventListener('storage', (ev) => {
 const opened = openingSplash(document.querySelector('#splash'));
 async function init() {
   await store.load();
+  // A reloaded window finds what it left running.
+  void folders?.watch().catch((error) => console.warn('Folders:', error));
   picturesFrom({ load: documentPicture, arrived: () => render() });
   installControls(document);
   mentions.install(document);

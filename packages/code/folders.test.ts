@@ -246,3 +246,35 @@ test('the list of the chat goes in with each turn and comes back as it changes',
   assert.match(s.inputs[0], /2\. \[todo\]/);
   assert.doesNotMatch(s.inputs[0], /"list":/);
 });
+
+test('a program left running is listed, stopped on request and ended with the folder', async (t) => {
+  const s = await setup(t, { sandbox: false });
+  await s.act('folder', { path: s.project });
+  const serve = [
+    'node',
+    '-e',
+    'console.log("http://localhost:4321/"); setInterval(() => {}, 1000)',
+  ];
+  s.plays(async (call) => {
+    assert.match((await call('start_process', { name: 'Server', argv: serve })).text, /Running/);
+  });
+  const run = async () => {
+    const id = await s.ask();
+    const { ask } = await s.until(id, 'waiting');
+    await s.on('answer', id, { ask: ask!.id, answer: 'once' });
+    await s.until(id, 'done');
+  };
+  const listed = async () =>
+    (await s.act<{ processes: { id: string; room: string; url?: string }[] }>('processes'))
+      .processes;
+  await run();
+  const [one] = await listed();
+  assert.equal(one.room, 'r1');
+  assert.equal(one.url, 'http://localhost:4321/');
+  await s.act('kill', { process: one.id });
+  assert.deepEqual(await listed(), []);
+  await run();
+  assert.equal((await listed()).length, 1);
+  await s.act('remove');
+  assert.deepEqual(await listed(), []);
+});

@@ -2,6 +2,7 @@ import {
   projectAddFolder,
   projectStep,
   type FolderDiff,
+  type FolderProcess,
   type FolderReplyResult,
   type FolderRun,
   type FolderView,
@@ -20,6 +21,8 @@ interface Host {
   fail(error: unknown): void;
   /** A command waits for a yes, or no longer does. */
   asked(roomId: string, ask?: { id: string; text: string }): void;
+  /** News of what runs in the background. `redraw` when something came, went or got an address. */
+  ran(redraw: boolean): void;
   /** Where there is no folder dialog, the path is typed. */
   askPath(roomId: string): void;
 }
@@ -33,10 +36,40 @@ export class FolderChats {
   /** Chats that wait for a yes before their folder goes to a model provider. */
   readonly consents = new Map<string, { agentId: string; provider: string }>();
   readonly #host: Host;
+  /** Programs agents left running, in every chat. */
+  processes: FolderProcess[] = [];
+  #watching = false;
   /** Chats whose list of changes is open. */
   readonly opened = new Set<string>();
   constructor(host: Host) {
     this.#host = host;
+  }
+
+  /** Asks about running programs for as long as there is one, or a reply that may start one. */
+  async watch(): Promise<void> {
+    if (this.#watching) return;
+    this.#watching = true;
+    try {
+      let shown = '';
+      for (;;) {
+        const { processes } = await projectStep<{ processes: FolderProcess[] }>('processes', {});
+        this.processes = processes;
+        const now = processes.map(({ id, url }) => id + url).join();
+        this.#host.ran(now !== shown);
+        shown = now;
+        if (!processes.length && !this.#live.size) return;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    } finally {
+      this.#watching = false;
+    }
+  }
+
+  /** The named program, or every one. */
+  async kill(process = ''): Promise<void> {
+    const left = await projectStep<{ processes: FolderProcess[] }>('kill', { process });
+    this.processes = left.processes;
+    this.#host.ran(true);
   }
 
   of(roomId: string): FolderView | undefined {
@@ -137,6 +170,7 @@ export class FolderChats {
         draft(run);
         const now = [run.state, run.ask?.id, run.steps.length, run.steps.at(-1)].join();
         this.#live.set(roomId, { ...run, id });
+        this.watch().catch((error) => this.#host.fail(error));
         if (run.ask?.id !== asked) {
           asked = run.ask?.id;
           const phone = run.ask?.phone;

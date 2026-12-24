@@ -834,6 +834,15 @@ export interface FolderView {
   changes: FolderChange[];
   run?: string;
 }
+export interface FolderProcess {
+  id: string;
+  room: string;
+  name: string;
+  command: string;
+  startedAt: string;
+  url?: string;
+  output: string;
+}
 export interface FolderReplyResult {
   text: string;
   steps: MessageStep[];
