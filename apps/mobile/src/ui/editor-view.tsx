@@ -54,7 +54,8 @@ export function EditorView({ title, onMessage, ref }: EditorProps) {
       cacheEnabled={false}
       domStorageEnabled={false}
       allowsLinkPreview={false}
-      dataDetectorTypes="none"
+      // A list, because Android ends the app over a plain word here.
+      dataDetectorTypes={['none']}
       keyboardDisplayRequiresUserAction={false}
       // The page lays itself out, so only its own parts scroll.
       scrollEnabled={false}

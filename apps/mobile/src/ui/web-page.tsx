@@ -13,7 +13,7 @@ export function WebPage({ html, title }: { html: string; title: string }) {
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={(request) => request.url === 'about:blank'}
       allowsLinkPreview={false}
-      dataDetectorTypes="none"
+      dataDetectorTypes={['none']}
     />
   );
 }

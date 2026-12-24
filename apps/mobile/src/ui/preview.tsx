@@ -174,7 +174,7 @@ export function Preview({ file, uri }: { file: MessageFile; uri: string }) {
           uri.startsWith('file://') && plain(request.url) === plain(uri)
         }
         allowsLinkPreview={false}
-        dataDetectorTypes="none"
+        dataDetectorTypes={['none']}
       />
     );
   return <Without>There is no preview for this file on this phone.</Without>;

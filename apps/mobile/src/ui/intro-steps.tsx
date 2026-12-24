@@ -266,7 +266,7 @@ export function HowStep({ onDone }: { onDone: () => void }) {
     <Step
       art={<DotArt drawing="link" />}
       title="How Maxelle thinks"
-      lead="When your computer is on, your agents answer through it, with the model you use there. When it is off, they can work on a cloud computer, or on this phone with your own key."
+      lead="This phone answers you at once, with the credits of your plan or your own key. Work that needs your files or apps goes to your computer, or to a cloud computer."
       actions={<Button label="Continue" onPress={onDone} />}
     />
   );
