@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { ToolAccess } from '../providers/registry.js';
-import { createFolders, type FolderReply, type FolderRun, type FolderView } from './folders.js';
+import {
+  createFolders,
+  phoneWords,
+  type FolderReply,
+  type FolderRun,
+  type FolderView,
+} from './folders.js';
 import { folder, repository, write } from './fixtures.js';
 
 type Agent = (call: ToolAccess['call']) => Promise<unknown>;
 
-async function setup(t: TestContext, { git = true, sandbox = true } = {}) {
+async function setup(
+  t: TestContext,
+  { git = true, sandbox = true, unwatched = undefined as number | undefined } = {},
+) {
   const files = { 'a.txt': 'one\n', '.env': 'KEY=secret\n', '.gitignore': '.env\n' };
   const project = git ? await repository(t, files) : await folder(t, files);
   const data = await folder(t);
@@ -20,7 +30,13 @@ async function setup(t: TestContext, { git = true, sandbox = true } = {}) {
     await agent(tools.call);
     return { text: 'Done.' };
   };
-  const folders = createFolders({ dir: join(data, 'folders'), appData: data, reply, sandbox });
+  const folders = createFolders({
+    dir: join(data, 'folders'),
+    appData: data,
+    reply,
+    sandbox,
+    unwatched,
+  });
   t.after(() => folders.close());
   const act = <T = FolderView>(step: string, body: Record<string, unknown> = {}) =>
     folders.act(step, { room: 'r1', ...body }) as Promise<T>;
@@ -153,4 +169,55 @@ test('stopping a reply ends it and leaves the folder alone', async (t) => {
   assert.equal((await s.on('stop', id)).state, 'stopped');
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.ok(!existsSync(join(s.project, 'b.txt')));
+});
+
+test('a damaged state file is moved aside and the runtime still starts', async (t) => {
+  const data = await folder(t, {
+    'folders/state.json': '{"rooms":{"r1":',
+    'other/state.json': '{"rooms":{"r1":{}}}',
+  });
+  for (const name of ['folders', 'other']) {
+    const dir = join(data, name);
+    const folders = createFolders({ dir, appData: data, reply: async () => ({ text: '' }) });
+    t.after(() => folders.close());
+    const view = (await folders.act('state', { room: 'r1' })) as FolderView;
+    assert.equal(view.folder, undefined);
+    assert.match((await readdir(dir)).join(), /^state\.json\.damaged-\d+$/);
+  }
+});
+
+test('a waiting question outlasts a window that sleeps, a running reply does not', async (t) => {
+  const s = await setup(t, { sandbox: false, unwatched: 100 });
+  await s.act('folder', { path: s.project });
+  const sleep = () => new Promise((resolve) => setTimeout(resolve, 400));
+  s.plays((call) => call('run_command', { argv: ['node', '-v'] }));
+  const id = await s.ask();
+  await s.until(id, 'waiting');
+  await sleep();
+  const run = await s.on('run', id);
+  assert.equal(run.state, 'waiting');
+  assert.match(run.ask!.phone!, /node -v$/);
+  s.plays(sleep);
+  await s.on('stop', id);
+  const next = await s.ask();
+  await sleep();
+  assert.equal((await s.on('run', next)).state, 'stopped');
+});
+
+test('a phone is shown no home path and nothing that looks like a secret', () => {
+  const copy = join(homedir(), '.maxelle', 'copy');
+  assert.equal(phoneWords('It asks.', `node ${copy}/test.js`, [copy]), 'It asks.\nnode ./test.js');
+  for (const command of [
+    `cat ${homedir()}/notes.txt`,
+    'cat ~/notes.txt',
+    'cp a $HOME/b',
+    'type C:\\Users\\sam\\notes.txt',
+    'curl -H "Authorization: Bearer abc" https://a.test',
+    'git clone https://sam:hunter2@a.test/r.git',
+    'deploy --key sk-live_1234567890',
+    'PGPASSWORD=x psql',
+    'run 9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c',
+    'echo ' + 'x '.repeat(2500),
+  ])
+    assert.equal(phoneWords('It asks.', command, [copy]), undefined, command);
 });

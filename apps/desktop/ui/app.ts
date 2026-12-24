@@ -456,10 +456,62 @@ if (cloudPane) ui.remote = hasCloudComputer;
 const hasMaxelleModels = () =>
   cloud.view.state === 'on' && cloud.view.plan === 'ultimate' && !!cloud.view.billing?.models;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
+const folderAsks = new Map<string, string>();
+/** A command of a folder can be answered from an approved phone, once or not at all. */
+function folderAsked(roomId: string, ask?: { id: string; text: string }) {
+  const failed = (err: unknown) => console.warn('Phone:', messageText(err));
+  const before = folderAsks.get(roomId);
+  if (before) {
+    folderAsks.delete(roomId);
+    void questions.close(before).catch(failed);
+  }
+  if (!ask) return;
+  folderAsks.set(roomId, ask.id);
+  void questions
+    .open(
+      {
+        ...ask,
+        roomId,
+        agentId: ui.busy.get(roomId) ?? 'maxelle',
+        title: 'May I?',
+        choices: [
+          { value: 'once', label: 'Run once' },
+          { value: 'decline', label: 'Don’t' },
+        ],
+      },
+      async (value) => folders!.answer(roomId, value === 'once' ? 'once' : 'no'),
+    )
+    .catch(failed);
+}
+/** What deleting these chats or leaving their folder would drop. Empty when nothing would. */
+async function folderDrops(roomIds: readonly string[]): Promise<string> {
+  let files = 0;
+  let working = false;
+  for (const roomId of roomIds) {
+    const view = await folders?.load(roomId).catch(() => undefined);
+    working ||= !!folders?.live(roomId);
+    files += view?.changes.filter(({ state }) => state !== 'accepted').length ?? 0;
+  }
+  if (working) return 'The reply that is working stops, and changes not applied are dropped.';
+  if (!files) return '';
+  return `${files} changed ${files === 1 ? 'file that was' : 'files that were'} not applied will be dropped. The folder itself stays as it is.`;
+}
+let dropConfirmed: (() => unknown) | undefined;
+/** Goes on at once when nothing would be lost, and asks first otherwise. */
+async function beforeDropping(roomId: string, title: string, go: () => unknown) {
+  const lost = await folderDrops([roomId]);
+  if (!lost) return void (await go());
+  dropConfirmed = go;
+  modal(
+    title,
+    `<p>${lost}</p><div class="actions"><button type="button" class="jx-button jx-button--primary" data-action="folder-confirm" data-id="">Drop and go on</button></div>`,
+  );
+}
 const folders = native
   ? new FolderChats({
       render: () => render(),
       fail,
+      asked: folderAsked,
       askPath: (roomId) =>
         modal(
           'Work in a folder',
@@ -1729,6 +1781,10 @@ function threadContext(): ThreadContext {
     ui,
     getState: () => store.current,
     commit,
+    folderDrops,
+    async forgetFolders(roomIds) {
+      for (const id of roomIds) await folders?.remove(id).catch(fail);
+    },
     modal,
     close,
     notice,
@@ -2606,11 +2662,13 @@ async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0]) 
 async function folderAction(action: string, id: string) {
   const { roomId } = ui;
   if (!folders) return;
-  if (action === 'folder-pick') return void (await folders.pick(roomId));
-  if (action === 'folder-remove') return removeFolder(roomId);
-  if (action === 'folder-confirm-remove') {
+  const pick = () => folders.pick(roomId);
+  if (action === 'folder-pick') return beforeDropping(roomId, 'Choose another folder?', pick);
+  if (action === 'folder-remove')
+    return beforeDropping(roomId, 'Stop working in this folder?', () => folders.remove(roomId));
+  if (action === 'folder-confirm') {
     close();
-    return folders.remove(roomId);
+    return void (await dropConfirmed?.());
   }
   if (action === 'folder-auto') return folders.auto(roomId, id === 'on');
   if (action === 'folder-stop') return folders.stop(roomId);
@@ -2632,11 +2690,16 @@ async function folderAction(action: string, id: string) {
   if (action === 'folder-allow' || action === 'folder-deny') {
     const asked = folders.consents.get(roomId);
     if (!asked) return;
-    folders.consents.delete(roomId);
-    if (action === 'folder-deny') await folders.remove(roomId);
-    else await folders.allow(roomId, asked.provider);
-    render();
-    return requestReply(roomId, asked.agentId);
+    const go = async () => {
+      folders.consents.delete(roomId);
+      if (action === 'folder-deny') await folders.remove(roomId);
+      else await folders.allow(roomId, asked.provider);
+      render();
+      return requestReply(roomId, asked.agentId);
+    };
+    return action === 'folder-deny'
+      ? beforeDropping(roomId, 'Answer without the folder?', go)
+      : void (await go());
   }
   const message = messageById(id);
   if (!message?.folder) return;
@@ -2651,15 +2714,6 @@ async function folderAction(action: string, id: string) {
     render();
     return requestReply(roomId, message.agentId);
   }
-}
-/** Changes nobody applied go with the copy, so that is said first. */
-async function removeFolder(roomId: string) {
-  const waiting = folders!.of(roomId)?.changes.filter(({ state }) => state !== 'accepted');
-  if (!waiting?.length) return folders!.remove(roomId);
-  modal(
-    'Stop working in this folder?',
-    `<p>${waiting.length === 1 ? '1 change was' : `${waiting.length} changes were`} not applied and will be dropped. Your folder stays as it is.</p><div class="actions"><button type="button" class="jx-button jx-button--primary" data-action="folder-confirm-remove" data-id="">Drop and stop</button></div>`,
-  );
 }
 /** Its reply is shown and kept, and nothing in it is read for plans, memory or offers. */
 async function askOutside(roomId: string, agentId: string, { id, name }: OtherAssistant) {

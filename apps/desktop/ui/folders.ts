@@ -17,6 +17,8 @@ export interface LiveFolder extends FolderRun {
 interface Host {
   render(): void;
   fail(error: unknown): void;
+  /** A command waits for a yes, or no longer does. */
+  asked(roomId: string, ask?: { id: string; text: string }): void;
   /** Where there is no folder dialog, the path is typed. */
   askPath(roomId: string): void;
 }
@@ -64,7 +66,11 @@ export class FolderChats {
     let loading = this.#loading.get(roomId);
     if (!loading) {
       loading = projectStep<FolderView>('state', { room: roomId })
-        .then((view) => this.#set(roomId, view))
+        .then((view) => {
+          // Left by a window that was reloaded: nothing here follows it any more.
+          if (view.run) projectStep('stop', { id: view.run }).catch(() => {});
+          return this.#set(roomId, view);
+        })
         .finally(() => this.#loading.delete(roomId));
       this.#loading.set(roomId, loading);
     }
@@ -121,12 +127,18 @@ export class FolderChats {
       ...(effort ? { effort } : {}),
     });
     let shown = '';
+    let asked: string | undefined;
     try {
       for (;;) {
         const run = await projectStep<FolderRun>('run', { id });
         draft(run);
         const now = [run.state, run.ask?.id, run.steps.length, run.steps.at(-1)].join();
         this.#live.set(roomId, { ...run, id });
+        if (run.ask?.id !== asked) {
+          asked = run.ask?.id;
+          const phone = run.ask?.phone;
+          this.#host.asked(roomId, phone ? { id: run.ask!.id, text: phone } : undefined);
+        }
         if (run.state === 'done') return run.reply!;
         if (run.state === 'stopped') return null;
         if (run.state === 'failed') throw new Error(run.error);
@@ -137,6 +149,7 @@ export class FolderChats {
         await new Promise((resolve) => setTimeout(resolve, pollMs));
       }
     } finally {
+      if (asked) this.#host.asked(roomId);
       this.#live.delete(roomId);
       this.refresh(roomId).catch((error) => this.#host.fail(error));
     }

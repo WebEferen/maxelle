@@ -32,6 +32,8 @@ export interface CommandAsk {
   command: string;
   /** May be allowed for the rest of the chat. */
   remember?: boolean;
+  /** What an approved phone may be shown. Absent when it has to be answered here. */
+  phone?: string;
 }
 export type CommandAnswer = 'once' | 'chat' | 'no';
 
@@ -83,8 +85,31 @@ interface Run {
 }
 
 const replyMs = 30 * 60_000;
-/** A reply stops when the app that shows it no longer asks about it. */
-const unwatchedMs = 60_000;
+/**
+ * A reply stops when the app that shows it no longer asks about it. A hidden window can sleep for
+ * minutes, so this is long, and a waiting question is not stopped by it at all.
+ */
+const unwatchedMs = 10 * 60_000;
+
+const secretLike =
+  /passw(?:or)?d|\bpwd\b|secret|token|api[-_]?key|authorization|bearer|credential|private[-_]?key|access[-_]?key|cookie|\b(?:sk|rk|pk)[-_]|\bgh[pousr]_|github_pat_|\bAKIA|\bxox[abprs]-|\bAIza|whsec_|eyJ[\w-]{8,}\.|:\/\/[^/\s]*@|(?=[\w+=-]*\d)(?=[\w+=-]*[a-z])[\w+=-]{24,}/i;
+const personalPath = /(?:^|[\s='":])~|\$\{?HOME\b|%USERPROFILE%|[\\/](?:Users|home)[\\/]/i;
+
+/**
+ * The words of a question for a phone, which travel through sync. Paths into the copy become
+ * relative. Anything that names the home folder or looks like a secret stays on this computer.
+ */
+export function phoneWords(text: string, command: string, roots: readonly string[]) {
+  let shown = command;
+  for (const root of roots) shown = shown.split(root).join('.');
+  const all = text + '\n' + shown;
+  return secretLike.test(shown) ||
+    personalPath.test(all) ||
+    all.includes(homedir()) ||
+    all.length > 4000
+    ? undefined
+    : all;
+}
 
 const rules = [
   'The person picked a folder for this chat and you work in a private copy of it. Their files change only when your changes are applied.',
@@ -105,6 +130,27 @@ const field = (body: JsonObject, name: string, max: number, required = true): st
 
 const pending = (changes: readonly CodeChange[]) => changes.filter((c) => c.state !== 'accepted');
 
+/** A damaged file is moved aside, so it never keeps the runtime from starting. */
+function read(file: string): [string, Folder][] {
+  if (!existsSync(file)) return [];
+  try {
+    const found = Object.entries<Folder>(JSON.parse(readFileSync(file, 'utf8')).rooms);
+    if (
+      found.every(
+        ([, folder]) =>
+          typeof folder?.path === 'string' &&
+          Array.isArray(folder.providers) &&
+          Array.isArray(folder.rules),
+      )
+    )
+      return found;
+  } catch {
+    /* Moved aside below. */
+  }
+  renameSync(file, `${file}.damaged-${Date.now()}`);
+  return [];
+}
+
 export function createFolders({
   dir,
   appData,
@@ -123,9 +169,7 @@ export function createFolders({
 }) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, 'state.json');
-  const folders = new Map<string, Folder>(
-    existsSync(file) ? Object.entries(JSON.parse(readFileSync(file, 'utf8')).rooms) : [],
-  );
+  const folders = new Map<string, Folder>(read(file));
   const save = () => {
     writeFileSync(file + '.new', JSON.stringify({ rooms: Object.fromEntries(folders) }), {
       mode: 0o600,
@@ -272,7 +316,8 @@ export function createFolders({
     const always = verdict.always.length > 0;
     if (sandbox && !always && folder.rules.some((rule) => matches(rule, argv))) return false;
     const remember = sandbox && !always && !!verdict.rule;
-    const answer = await question(run, {
+    const command = showCommand(argv);
+    const why = {
       text: [
         always ? verdict.always.join(' ') : '',
         sandbox
@@ -283,8 +328,13 @@ export function createFolders({
       ]
         .filter(Boolean)
         .join(' '),
-      command: showCommand(argv),
+    };
+    const phone = phoneWords(why.text, command, [copy.dir, folder.path]);
+    const answer = await question(run, {
+      ...why,
+      command,
       ...(remember ? { remember } : {}),
+      ...(phone ? { phone } : {}),
     });
     if (answer === 'chat' && remember && verdict.rule) {
       folder.rules = [...folder.rules, verdict.rule].slice(-50);
@@ -455,7 +505,7 @@ export function createFolders({
     clock(run);
     const watch = setInterval(
       () => {
-        if (Date.now() - run.seen > unwatched) halt(run);
+        if (run.view.state === 'running' && Date.now() - run.seen > unwatched) halt(run);
       },
       Math.min(5000, unwatched),
     );

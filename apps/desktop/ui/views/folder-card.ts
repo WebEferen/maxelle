@@ -45,6 +45,7 @@ export function folderMenu(view: FolderView | undefined, roomId: string): string
       },
       { label: 'Choose another folder', action: 'folder-pick', id: '' },
       { label: 'Stop working in this folder', action: 'folder-remove', id: '' },
+      { label: 'No web search or services here', action: 'folder-note', id: '', disabled: true },
     ],
   });
 }
@@ -62,7 +63,8 @@ export function folderAskCard(message: Message, agent: string, has: boolean): st
 export function folderConsentCard(folder: string, provider: string): string {
   return `<section class="plan-card" data-state="proposed" aria-label="Permission to send the folder">
     <p class="recall-ask"><strong>Send parts of ${e(folder)} to ${e(provider)}?</strong>
-    <small>The agent reads files there to work. Files with secrets and ignored files are never read.</small></p>
+    <small>The agent reads files there to work. Files with secrets and ignored files are never read.</small>
+    <small>With a folder, this chat has no web search and no connected services.</small></p>
     <div class="plan-foot">${btn('folder-deny', 'Answer without', { id: '' })}${btn('folder-allow', 'Allow', { id: '', className: 'primary' })}</div></section>`;
 }
 

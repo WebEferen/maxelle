@@ -80,3 +80,24 @@ test('shared documents go with the question, and never in a meeting or a browser
   ])
     assert.doesNotMatch(sent(options), /KNOW/);
 });
+
+test('a long chat of a folder with a chat named in it still fits one request', () => {
+  let state = core.createWorkspace();
+  for (const id of ['r', 'other']) {
+    state = core.createRoom(state, { id, title: 'T', agentIds: ['mira'] });
+    for (let index = 0; index < 60; index++)
+      state = core.addMessage(state, id, { role: 'user', text: '"ź\n'.repeat(400) });
+  }
+  const other = state.rooms.find((room) => room.id === 'other')!;
+  const reading = core.chatContext(state, [other], { question: 'What did we decide?' });
+  const messages = conversationContext(
+    state,
+    state.rooms.find((room) => room.id === 'r')!,
+    agentOf(state),
+    { folder: true, offers: true, chats: { data: reading?.data, targets: [] } },
+  );
+  const body = JSON.stringify({ room: 'r', provider: 'openai', model: 'm'.repeat(160), messages });
+  assert.ok(Buffer.byteLength(body) < 196_608 - 8000, String(Buffer.byteLength(body)));
+  const content = messages.reduce((sum, message) => sum + Buffer.byteLength(message.content), 0);
+  assert.ok(content < 160_000 - 2000, String(content));
+});

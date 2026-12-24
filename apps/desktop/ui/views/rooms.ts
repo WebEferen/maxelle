@@ -409,6 +409,12 @@ function messageTools(m: Message, saved: boolean) {
 export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
   Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
 
+/** Who gets the files, as the question before sending them names it. */
+const companies: Record<string, string> = {
+  openai: 'OpenAI',
+  gemini: 'Google',
+  maxelle: 'Maxelle',
+};
 export function thread(
   s: Workspace,
   room: Room,
@@ -600,7 +606,10 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     (error && !busy ? replyError(error) : '') +
     (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
     (consent && folder?.folder
-      ? folderConsentCard(folder.folder.name, providerNames[consent.provider] ?? consent.provider)
+      ? folderConsentCard(
+          folder.folder.name,
+          companies[consent.provider] ?? providerNames[consent.provider] ?? consent.provider,
+        )
       : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
     icon('arrow') +
@@ -717,18 +726,20 @@ export function moveDialog(s: Workspace, room: Room) {
   );
 }
 
-export function deleteRoomDialog(room: Room) {
+export function deleteRoomDialog(room: Room, lost = '') {
   return (
     '<p>“' +
     e(room.title.slice(0, 180)) +
-    '” and its messages will be deleted. Tasks created from it are kept.</p><div class="actions">' +
+    '” and its messages will be deleted. Tasks created from it are kept.</p>' +
+    (lost ? '<p>' + e(lost) + '</p>' : '') +
+    '<div class="actions">' +
     button('close', 'Cancel') +
     button('thread-confirm-delete', 'Delete', room.id, 'primary') +
     '</div>'
   );
 }
 
-export function deleteGroupDialog(s: Workspace, group: RoomGroup) {
+export function deleteGroupDialog(s: Workspace, group: RoomGroup, lost = '') {
   const count = s.rooms.filter((room) => room.groupId === group.id).length;
   return (
     '<form id="thread-delete-group-form" class="stack" data-id="' +
@@ -741,7 +752,8 @@ export function deleteGroupDialog(s: Workspace, group: RoomGroup) {
     (count
       ? '<label class="thread-check"><input type="checkbox" name="deleteRooms"><span>Also delete ' +
         (count === 1 ? 'the 1 conversation' : 'all ' + count + ' conversations') +
-        ' in this group</span></label>'
+        ' in this group</span></label>' +
+        (lost ? '<p>If you delete them: ' + e(lost) + '</p>' : '')
       : '') +
     dialogActions('Delete group') +
     '</form>'

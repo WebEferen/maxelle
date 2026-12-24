@@ -844,7 +844,7 @@ export interface FolderRun {
   text: string;
   thought: string;
   steps: string[];
-  ask?: { id: string; text: string; command: string; remember?: boolean };
+  ask?: { id: string; text: string; command: string; remember?: boolean; phone?: string };
   error?: string;
   reply?: FolderReplyResult;
 }
