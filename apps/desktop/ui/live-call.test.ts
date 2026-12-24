@@ -1,24 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addAgent, addMessage, createRoom, createWorkspace } from '@maxelle/core';
-import type { VoiceEvent } from '../../../packages/sync/voice.js';
-import { BargeIn, LiveCall, liveInstruction, silent, type LiveHost } from './live-call.js';
+import { voiceSays, type VoiceEvent } from '../../../packages/sync/voice.js';
+import { LiveCall, liveInstruction, SpeechGate, type LiveHost } from './live-call.js';
 import type { CallState } from './voice-call.js';
 
 const sound = 'SGVsbG8gdGhlcmU=';
 
+test('only speech is sent, with a little before and after it', () => {
+  const gate = new SpeechGate();
+  const push = (level: number) => gate.push({ audio: sound, level }, false);
+  for (let i = 0; i < 6; i++) assert.deepEqual(push(0.002).send, []);
+  assert.equal(push(0.2).send.length, 4);
+  for (let i = 0; i < 11; i++) assert.equal(push(0.002).send.length, 1);
+  assert.deepEqual(push(0.002), { send: [], pause: true, cut: false });
+  assert.deepEqual(push(0.002), { send: [], pause: false, cut: false });
+  // A hum that stays stops being sent too.
+  let sent = 0;
+  for (let i = 0; i < 2000; i++)
+    sent += gate.push({ audio: sound, level: 0.05 }, false).send.length;
+  assert.ok(sent < 500, `${sent}`);
+});
+
 test('while an agent speaks, only a clearly louder voice gets through and cuts it off', () => {
-  const gate = new BargeIn();
-  const push = (level: number, speaking = true) => gate.push({ audio: sound, level }, speaking);
-  assert.deepEqual(push(0.001, false), { send: [sound], cut: false });
-  for (let i = 0; i < 5; i++) assert.deepEqual(push(0.05), { send: [silent(sound)], cut: false });
+  const gate = new SpeechGate();
+  const push = (level: number) => gate.push({ audio: sound, level }, true);
+  for (let i = 0; i < 5; i++) assert.deepEqual(push(0.05).send, []);
   // One loud moment is a click or an echo.
-  assert.deepEqual(push(0.3), { send: [silent(sound)], cut: false });
-  assert.deepEqual(push(0.05), { send: [silent(sound)], cut: false });
+  assert.deepEqual(push(0.3).send, []);
+  assert.deepEqual(push(0.05).send, []);
   push(0.3);
   push(0.3);
-  assert.deepEqual(push(0.3), { send: [sound, sound, sound], cut: true });
-  assert.equal(silent(sound), 'AAAAAAAAAAAAAAA=');
+  assert.deepEqual(push(0.3), { send: [sound, sound, sound], pause: false, cut: true });
 });
 
 /** A call whose service, microphone and player do what the test says. */
@@ -40,7 +53,7 @@ function call(script: (Partial<VoiceEvent>[] | Record<string, unknown>)[]) {
     act: async () => (log.push('act'), { text: 'Ready to send.', card: true }),
     changed: (next) => void shown.push(next),
     level: () => {},
-    over: (reason) => (log.push('over ' + reason), finish()),
+    over: (why) => (log.push('over ' + why), finish()),
   };
   const call = new LiveCall(
     {
@@ -53,21 +66,24 @@ function call(script: (Partial<VoiceEvent>[] | Record<string, unknown>)[]) {
           answer,
           instruction,
           say,
+          swap,
         } = body as {
           do: string;
           answer?: { result: string };
           instruction?: string;
           say?: string;
+          swap?: boolean;
         };
         if (step === 'open') return { id: 'r1' };
-        if (step === 'switch') log.push(`switch ${instruction === 'i:' + bruno.id} ${say}`);
+        if (step === 'prepare') log.push(`prepare ${instruction === 'i:' + bruno.id} ${say}`);
         if (step === 'close') log.push('close');
         if (step !== 'step') return {};
         if (answer) log.push('answer ' + answer.result);
         const next = script[asked++];
         if (asked > script.length + 3) finish();
         const events = Array.isArray(next) ? next : [];
-        return { events, ms: 200_000, left: 90, ...(Array.isArray(next) ? {} : next) };
+        const swapped = swap ? { swapped: true } : {};
+        return { events, ms: 100_000, left: 90, ...swapped, ...(Array.isArray(next) ? {} : next) };
       },
     },
     { now: () => 0, sleep: () => new Promise((resolve) => setTimeout(resolve, 1)) },
@@ -120,39 +136,43 @@ test('another agent is spoken to with its own voice, and low minutes are said', 
   ]);
   await made.call.start();
   await made.call.kept;
-  assert.ok(made.log.includes('switch true Bruno, thoughts?'), made.log.join('|'));
+  assert.ok(made.log.includes('prepare true Bruno, thoughts?'), made.log.join('|'));
   assert.ok(made.log.includes('heard Bruno, thoughts?'));
-  assert.equal(made.log.at(-1), 'over minutes');
+  assert.equal(made.log.at(-1), 'over Your minutes of Maxelle voice are used up.');
   assert.equal(made.shown.at(-1)!.note, 'About 4 minutes of Maxelle voice left.');
   assert.equal(made.call.agentId, made.bruno.id);
 });
 
-test('a session that cannot be opened hands the call to the local voice', async () => {
-  const log: string[] = [];
-  const nothing = {
-    push() {},
-    stop() {},
-    playing: () => false,
-    close() {},
-  };
-  const failing = new LiveCall(
-    {
-      listen: async () => {},
-      take: async () => ({ audio: '', level: 0 }),
-      discard: async () => {},
-      live: async () => Promise.reject(new Error('offline')),
-    },
-    { now: () => 0, sleep: async () => {} },
-    nothing,
-    {
-      changed() {},
-      level() {},
-      over: (reason: string) => void log.push(reason),
-    } as unknown as LiveHost,
-    'maxelle',
-  );
-  await failing.start();
-  assert.deepEqual(log, ['lost']);
+test('why a call did not start is said in plain words', async () => {
+  const nothing = { push() {}, stop() {}, playing: () => false, close() {} };
+  for (const [error, said] of [
+    ['A call with Maxelle voice is already going on.', voiceSays.other],
+    ['Your minutes of Maxelle voice are used up.', voiceSays.used],
+    ['Maxelle voice is busy today. Try again later.', voiceSays.busy],
+    ['fetch failed: ECONNREFUSED 127.0.0.1', voiceSays.offline],
+    ['Maxelle could not reach the sync service. It tries again later.', voiceSays.offline],
+  ]) {
+    const log: string[] = [];
+    const failing = new LiveCall(
+      {
+        listen: async () => {},
+        take: async () => ({ audio: '', level: 0 }),
+        discard: async () => {},
+        live: async () => Promise.reject(new Error(error)),
+      },
+      { now: () => 0, sleep: async () => {} },
+      nothing,
+      {
+        agent: () => ({ instruction: '', voice: '' }),
+        changed() {},
+        level() {},
+        over: (why: string) => void log.push(why),
+      } as unknown as LiveHost,
+      'maxelle',
+    );
+    await failing.start();
+    assert.deepEqual(log, [said]);
+  }
 });
 
 test('the voice is told who it is, what was said, and that words approve nothing', () => {
