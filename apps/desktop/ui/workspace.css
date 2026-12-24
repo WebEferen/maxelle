@@ -171,7 +171,8 @@ textarea {
 .dock-navigation {
   gap: 8px;
 }
-.dock-update .dock-glyph {
+.dock-update .dock-glyph,
+.dock-watched .dock-glyph {
   color: #141414;
   background: #ededed;
   border-radius: 12px;
@@ -608,6 +609,10 @@ textarea {
     font-size: 9px;
     line-height: 1.1;
     letter-spacing: 0;
+  }
+  /* It stands on a row of its own here, where an icon alone would not say enough. */
+  .workspace-shell .workspace-dock .dock-watched .dock-label {
+    display: inline;
   }
   .workspace-content {
     padding-inline: 19px;

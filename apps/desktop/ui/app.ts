@@ -120,6 +120,7 @@ import { replierFor } from './views/chat-cards.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
 import { CloudPane } from './cloud-pane.js';
+import { watchedButton } from './views/cloud-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
@@ -363,8 +364,27 @@ const cloudPane = native
       answer: (answer) => control.answer(answer),
       inRoom: () => ui.page === 'room',
       failed: fail,
+      toggled: () => {
+        // Not while the caller is in the middle of its own work.
+        if (phonesWatching) queueMicrotask(() => render(true));
+      },
     })
   : undefined;
+/** How many phones see the cloud computer. */
+let phonesWatching = 0;
+const watchedItem = () => (cloudPane?.shown ? '' : watchedButton(phonesWatching));
+function watchPhones() {
+  const asked = hasCloudComputer()
+    ? cloudComputer('status').then(({ phones = 0 }) => phones)
+    : Promise.resolve(0);
+  asked
+    .then((phones) => {
+      if (phones === phonesWatching) return;
+      phonesWatching = phones;
+      render(true);
+    })
+    .catch(() => {});
+}
 const meetings = native
   ? new Meetings({
       source: {
@@ -1904,7 +1924,7 @@ function render(background = false) {
       ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
       expanded,
       body,
-      updateButton(updates.state),
+      watchedItem() + updateButton(updates.state),
       cloud.view.plan,
       (menuPlaces = placesNow()),
       moreOpen,
@@ -3507,6 +3527,9 @@ async function handleAction(
     case 'update-check':
       await updates.check(true);
       break;
+    case 'phone-stop':
+      phonesWatching = (await cloudComputer('disconnect')).phones ?? 0;
+      return render(true);
     case 'update-show':
       modal(`Maxelle ${updates.state.version}`, updateDialog(updates.state));
       break;
@@ -4120,7 +4143,8 @@ document.addEventListener('focusout', (ev) => {
   if (ev.target.closest('.dock-more') && !next.closest('.dock-more')) openMore(false);
 });
 let menuPlaces = 0;
-const placesNow = () => menuRoom(innerWidth, innerHeight, !!updateButton(updates.state));
+const placesNow = () =>
+  menuRoom(innerWidth, innerHeight, !!(watchedItem() || updateButton(updates.state)));
 window.addEventListener('scroll', settingsScrolled, { passive: true });
 window.addEventListener('resize', () => {
   if (placesNow() === menuPlaces) return;
@@ -4485,6 +4509,7 @@ async function init() {
   )
     void social.load();
   scheduleAssistant(0);
+  if (native) setInterval(watchPhones, 5000);
   setInterval(() => {
     const now = new Date();
     app
