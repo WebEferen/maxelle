@@ -33,8 +33,7 @@ export function createPhones(file?: string) {
       // An empty list is kept too: it says that a computer spoke and allows nobody.
       computers.set(computer, (valid as string[]).slice(0, mostKeys));
       for (const old of [...computers.keys()].slice(0, -mostComputers)) computers.delete(old);
-      if (file)
-        writeFileSync(file, JSON.stringify(Object.fromEntries(computers)), { mode: 0o600 });
+      if (file) writeFileSync(file, JSON.stringify(Object.fromEntries(computers)), { mode: 0o600 });
     },
     stop(key: string): void {
       stopped.set(key, Date.now() + stoppedMs);

@@ -9,13 +9,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
 import { cloudViewKey, makeLiveRequest } from '../core/live.js';
-import {
-  socketAddress,
-  subprotocol,
-  ViewerClient,
-  type Input,
-  type Refusal,
-} from './protocol.js';
+import { socketAddress, subprotocol, ViewerClient, type Input, type Refusal } from './protocol.js';
 import type { Picture, Screen } from './screen.js';
 import { createComputer } from './server.js';
 import { signToken } from './token.js';

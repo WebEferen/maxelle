@@ -31,8 +31,7 @@ export function question(action: Action, target: Target): string | undefined {
     if (writes) return undefined;
     return `No text field is selected${on}, so the letters act as shortcuts. Go on?`;
   }
-  if (action.kind === 'tap')
-    return lastingStep(target) ? `Click ${called}${on}?` : undefined;
+  if (action.kind === 'tap') return lastingStep(target) ? `Click ${called}${on}?` : undefined;
   if (action.kind === 'Backspace')
     return writes ? undefined : `Press Delete${on}? It can remove what is selected.`;
   if (writes && messengers.test(host(target.url))) return `This sends the message${on}. Go on?`;
@@ -97,7 +96,11 @@ export function createPhoneInput({ look, act, say }: PhoneInputParts) {
       // A line break would press Enter past the question it needs.
       if (input.kind === 'text')
         return step({ text: String(input.text).replace(/[\u0000-\u001f\u007f]+/g, ' ') });
-      if (input.kind === 'key' && input.down && (input.key === 'Enter' || input.key === 'Backspace'))
+      if (
+        input.kind === 'key' &&
+        input.down &&
+        (input.key === 'Enter' || input.key === 'Backspace')
+      )
         return step({ kind: input.key });
     },
     async answer(id: number, yes: boolean): Promise<void> {
