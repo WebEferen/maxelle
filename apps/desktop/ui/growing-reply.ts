@@ -9,7 +9,9 @@ const frameMs = 32;
 const marks = ['```maxelle-', '~~~~maxelle-'];
 
 /** Blocks for the app come at the end of a reply. Not even their first characters may show. */
-export function visibleDraft(text: string): string {
+export function visibleDraft(written: string): string {
+  // Ids of messages named as sources become links only when the reply is whole.
+  const text = written.replace(/[ \t]*\[c\d+#\d+(?:[,; ]+c\d+#\d+)*\]|[ \t]*\[c\d*#?\d*$/g, '');
   const found = marks.map((mark) => text.indexOf(mark)).filter((at) => at >= 0);
   if (found.length) return text.slice(0, Math.min(...found)).trimEnd();
   for (const mark of marks)

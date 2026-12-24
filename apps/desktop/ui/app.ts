@@ -2234,6 +2234,8 @@ async function requestReply(
     if (editing) edits.set(roomId, editing);
     const question =
       prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
+    const past =
+      reading && core.chatSource({ state: () => store.current, rooms: givenNow, reading });
     // Never in a meeting: what others said there must not reach for documents.
     const reader = meeting
       ? undefined
@@ -2245,8 +2247,7 @@ async function requestReply(
           marker: core.newId().slice(0, 8),
           load: readParts,
           named: turn?.mentions?.flatMap(({ kind, id }) => (kind === 'document' ? [id] : [])) ?? [],
-          chats:
-            reading && core.chatSource({ state: () => store.current, rooms: givenNow, reading }),
+          chats: past,
         });
     const shared = reader && (await reader.prepare()) ? reader : undefined;
     // Read once: the numbers in it must stay the same while the agent asks for more.
@@ -2310,6 +2311,11 @@ async function requestReply(
     }
     const sources = shared?.sources() ?? [];
     if (shared) reply = { ...reply, text: core.extractRead(reply.text).text };
+    const sourced =
+      reading && past
+        ? core.takeCitations(store.current, reading.chats, past.shown, reply.text)
+        : undefined;
+    if (sourced) reply = { ...reply, text: sourced.text };
     const steps = [...before.flatMap((earlier) => earlier.steps), ...reply.steps].slice(0, 12);
     const work = core.workOf([{ kind: 'thought', text: reply.thought }], reply.thoughtSeconds);
     editing?.follow(reply.text);
@@ -2371,7 +2377,10 @@ async function requestReply(
                 : 'I could not do that.'),
         steps,
         sources,
-        read: reading?.read,
+        read: reading && {
+          ...reading.read,
+          ...(sourced?.cited.length ? { cited: sourced.cited } : {}),
+        },
         files: written.files,
         ...(work ? { work } : {}),
       });

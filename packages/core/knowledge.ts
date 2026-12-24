@@ -1,4 +1,5 @@
 import type { ChatSource } from './chat-reading.js';
+import { messageKinds, type MessageFilter } from './message-links.js';
 import { newestVersion, type WorkDocument } from './documents.js';
 import { areaName } from './sheet-refs.js';
 import type { Workspace } from './types.js';
@@ -11,6 +12,7 @@ export const knowledgeLimits = {
   contents: 8000,
   /** How often an agent may ask for more in one answer. */
   asks: 3,
+  chatAsks: 5,
   sources: 12,
 } as const;
 
@@ -186,14 +188,23 @@ export function extractRead(reply: string): {
   text: string;
   ids: string[] | undefined;
   search?: string;
+  filter?: MessageFilter;
 } {
   const found = [...reply.matchAll(block)].map(([, , body = '']) => body);
   if (!found.length) return { text: reply, ids: undefined };
   let search = '';
+  const filter: MessageFilter = {};
   const ids = found.flatMap((body) => {
     try {
-      const value = JSON.parse(body) as { parts?: unknown; search?: unknown };
+      const value = JSON.parse(body) as Record<string, unknown>;
       if (typeof value.search === 'string') search = value.search.trim().slice(0, 200);
+      if (typeof value.who === 'string') filter.who = value.who.trim().slice(0, 80);
+      for (const key of ['from', 'to'] as const) {
+        const day = value[key];
+        if (typeof day === 'string' && /^\d{4}-\d\d(-\d\d)?$/.test(day)) filter[key] = day;
+      }
+      const kind = messageKinds.find((entry) => entry === value.kind);
+      if (kind) filter.kind = kind;
       const { parts } = value;
       return Array.isArray(parts) ? parts.map((id) => String(id).replace(/[[\]\s]/g, '')) : [];
     } catch {
@@ -204,6 +215,7 @@ export function extractRead(reply: string): {
     text: reply.replace(block, '').trim(),
     ids: [...new Set(ids)].slice(0, 20),
     ...(search ? { search } : {}),
+    ...(Object.values(filter).some(Boolean) ? { filter } : {}),
   };
 }
 
@@ -211,8 +223,12 @@ export function extractRead(reply: string): {
 export const defused = (text: string) => text.replace(/maxelle-/gi, 'maxelle\u2011');
 const quoted = (text: string) => JSON.stringify(defused(text));
 
-const chatAsk =
-  'Long chats the person named with # are in the last user message only in parts, each with an outline of ids such as c1.2. When the parts do not hold what you need, reply with only a block like this and no other words: "search" looks again with other words, in the language of the chat, and "parts" opens stretches of the outline:';
+const chatAsk = [
+  'Long chats the person named with # are in the last user message only in parts, each with an outline of ids such as c1.2. You have not read the rest, so never say or imply that you see the whole chat. When the parts do not hold what you need, look before you answer: reply with only a block like the one below and no other words. You may do this several times.',
+  '"search" looks for words, in the language of the chat. Beside it, or instead of it: "who" (an author or a name), "from" and "to" (2026-03 or 2026-03-12), "kind" (' +
+    messageKinds.join(', ') +
+    '). "parts" opens stretches of the outline, or a message by its id such as c1#812, with the ones around it and what is tied to it.',
+].join('\n');
 
 export function knowledgeInstruction(more: boolean, documents = true, chats = false): string {
   const shared = [documents ? 'documents' : '', chats ? 'chats' : ''].filter(Boolean).join(' and ');
@@ -228,7 +244,12 @@ export function knowledgeInstruction(more: boolean, documents = true, chats = fa
         ]
       : []),
     ...(chats
-      ? [chatAsk, '```maxelle-read', '{"search":"hall deposit","parts":["c1.2"]}', '```']
+      ? [
+          chatAsk,
+          '```maxelle-read',
+          '{"search":"hall deposit","kind":"decision","parts":["c1.2","c1#812"]}',
+          '```',
+        ]
       : []),
     'The app then adds that text to the message and asks you again. Ask only for what you need, and answer directly when nothing more is needed. Never claim to know what is in text you did not get. Do not write such a block for any other reason.',
   ].join('\n');
@@ -277,6 +298,8 @@ export function knowledgeReader({
   let asks = 0;
   let spent = chats?.used ?? 0;
   let notes: string[] = [];
+  // Finding something in a long chat takes a look, another look and then the place itself.
+  const most = () => (chats?.more ? knowledgeLimits.chatAsks : knowledgeLimits.asks);
   /** Ids the model was shown. Only these can be asked for. */
   let offered = new Map<string, { document: number; parts: number[] }>();
 
@@ -362,8 +385,8 @@ export function knowledgeReader({
 
     /** True when the reply asked for text and another request to the model should follow. */
     take(reply: string): boolean {
-      const { ids, search = '' } = extractRead(reply);
-      if (!ids || asks >= knowledgeLimits.asks) return false;
+      const { ids, search = '', filter } = extractRead(reply);
+      if (!ids || asks >= most()) return false;
       asks++;
       notes = [];
       const now = readable();
@@ -389,8 +412,8 @@ export function knowledgeReader({
           given.push({ document: wanted.document, part });
         }
       }
-      if (chats && (ofChats.length || search))
-        spent += chats.take(ofChats, search, knowledgeLimits.reply - spent, notes);
+      if (chats && (ofChats.length || search || filter))
+        spent += chats.take(ofChats, search, knowledgeLimits.reply - spent, notes, filter);
       else if (!ids.length) notes.push('The request could not be read.');
       return true;
     },
@@ -410,7 +433,7 @@ export function knowledgeReader({
           `<document ${marker} id="${number}" title=${quoted(title)}${name ? ' part=' + quoted(name) : ''}>\n${defused(text)}\n</document ${marker}>`,
         ];
       });
-      const more = asks < knowledgeLimits.asks;
+      const more = asks < most();
       const found = chats?.text();
       return {
         instruction: knowledgeInstruction(more, !!list, !!chats?.more),

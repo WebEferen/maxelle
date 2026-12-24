@@ -130,7 +130,9 @@ test('the agent searches again and opens stretches, only in named chats and insi
   assert.ok(reader.take(block({ parts: ['c1.2', 'c1.3', 'c1.4', 'c1.5'] })));
   ({ data } = reader.context()!);
   assert.ok(reading.used + data.length < core.knowledgeLimits.reply + 4000, String(data.length));
-  assert.ok(!reader.take(block({ search: 'bocian' })), 'three asks at most');
+  assert.ok(reader.take(block({ search: 'bocian' })));
+  assert.ok(reader.take(block({ search: 'bocian' })));
+  assert.ok(!reader.take(block({ search: 'bocian' })), 'five asks at most for long chats');
   assert.match(reader.context()!.instruction, /cannot ask for more/);
   rooms = [];
   assert.equal(reader.context(), undefined);
@@ -158,4 +160,56 @@ test('recall and the list of conversations use the same search', () => {
   });
   assert.match(text, /4 200 zł/);
   assert.ok(text.length < 7000);
+});
+
+test('who, when and what kind narrow a search, and a message id opens what is tied to it', () => {
+  const list = long();
+  const put = (index: number, patch: Partial<Message>) =>
+    (list[index] = { ...list[index]!, ...patch });
+  put(1500, { role: 'user', text: 'Ustalamy, że tort zamawiamy w cukierni Malina.' });
+  put(1501, { text: 'Zapisane. Menu: https://example.com/menu' });
+  put(4500, { text: 'Link do menu jeszcze raz: https://example.com/menu' });
+  const state = workspace(list);
+  const rooms = big(state);
+  const reading = core.chatContext(state, rooms, { question: 'Co słychać?' })!;
+  const source = core.chatSource({ state: () => state, rooms: () => rooms, reading });
+  const month = list[1500]!.createdAt.slice(0, 7);
+  const notes: string[] = [];
+  source.take([], '', 20_000, notes, { kind: 'decision', from: month, to: month });
+  assert.match(source.text(), /\[c1#1501\][^\\]*cukierni Malina/);
+  source.take(['c1#1502'], '', 20_000, notes);
+  assert.match(source.text(), /around c1#1502\. Tied to it:[^\\]*same link c1#4501/);
+  assert.deepEqual(notes, []);
+  source.take(['c1#999999'], '', 20_000, notes);
+  assert.match(notes[0]!, /not available/);
+
+  const { text, cited } = core.takeCitations(
+    state,
+    reading.chats,
+    source.shown,
+    'Tort zamawiamy w Malinie [c1#1501, c1#4501]. Reszta [c1#3000] [c7#1].',
+  );
+  assert.equal(text, 'Tort zamawiamy w Malinie. Reszta.');
+  assert.deepEqual(
+    cited.map((entry) => entry.messageId),
+    [list[1500]!.id, list[4500]!.id],
+  );
+  const read = { ...reading.read, cited };
+  assert.deepEqual(core.decodeRead(read), read);
+});
+
+test('a message is known for what it is, by rules', () => {
+  const message = (text: string) => ({
+    id: 'x',
+    role: 'user' as const,
+    agentId: '',
+    text,
+    createdAt: '2026-01-01T10:00:00.000Z',
+  });
+  const kinds = (text: string) => [...core.kindsOf(message(text))].sort();
+  assert.deepEqual(kinds('We decided to ship on Friday.'), ['decision']);
+  assert.deepEqual(kinds('Zdecydowaliśmy: jedziemy pociągiem.'), ['decision']);
+  assert.deepEqual(kinds('Do zrobienia: wysłać fakturę'), ['task']);
+  assert.deepEqual(kinds('Widziałeś https://example.com?'), ['link', 'question']);
+  assert.deepEqual(kinds('Dzień dobry'), []);
 });

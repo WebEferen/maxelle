@@ -73,3 +73,10 @@ test('the Growth template fits an agent as it is', () => {
   const state = addAgent(createWorkspace(), { ...template, id: 'growth' });
   assert.equal(state.agents.at(-1)?.instructions, template.instructions);
 });
+
+test('what was found in another chat is never the person’s own words', () => {
+  const read = { chats: [{ roomId: 'other', title: 'Other' }] };
+  const cited = [{ roomId: 'other', title: 'Other', messageId: 'x', at: '2026-01-01' }];
+  for (const found of [read, { ...read, cited }])
+    assert.ok(!ownWords(room(message(), message({ role: 'assistant', read: found }))));
+});
