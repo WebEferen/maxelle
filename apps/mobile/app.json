@@ -15,8 +15,15 @@
     "android": {
       "package": "ai.maxelle.app",
       "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-android.png",
+        "monochromeImage": "./assets/icon-mono.png",
+        "backgroundColor": "#111111"
+      },
+      "permissions": ["android.permission.USE_EXACT_ALARM"],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
@@ -27,7 +34,13 @@
     "plugins": [
       "expo-router",
       "expo-font",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification.png",
+          "color": "#111111"
+        }
+      ],
       "expo-web-browser",
       [
         "expo-image-picker",
