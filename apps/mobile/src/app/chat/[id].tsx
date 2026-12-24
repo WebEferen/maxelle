@@ -4,6 +4,7 @@ import {
   type Message,
   type Room,
   mentionSpans,
+  openQuestions,
   type ChatMention,
 } from '@maxelle/core';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,7 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
 import type { Picked } from '../../logic/attachments';
 import { dayLabel } from '../../logic/views';
-import { ActCard, ControlCard } from '../../ui/act-card';
+import { ActCard, ControlCard, QuestionCard } from '../../ui/act-card';
 import { Attached } from '../../ui/attached';
 import { ChatMenu, type ChatPage } from '../../ui/chat-menu';
 import { Composer } from '../../ui/composer';
@@ -154,6 +155,15 @@ export default function Chat() {
               }
             />
           ))}
+          {openQuestions(workspace)
+            .filter((question) => question.roomId === room?.id)
+            .map((question) => (
+              <QuestionCard
+                key={question.id}
+                question={question}
+                agent={members.find((member) => member?.id === question.agentId)?.name ?? ''}
+              />
+            ))}
           {replying ? (
             <View style={{ gap: 8 }}>
               <Speaker agentId={replying.agentId} />

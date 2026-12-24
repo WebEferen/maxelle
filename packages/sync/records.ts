@@ -28,12 +28,13 @@ const kinds = [
   'fileask',
   'proactive',
   'decision',
+  'question',
 ];
 export const choicesKey = 'proactive:choices';
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 5;
+export const format = 6;
 
 /**
  * The default model, memory, learned routines and rules stay on the device they were made on. Other
@@ -56,6 +57,7 @@ export function split(workspace: Workspace): Records {
   for (const ask of workspace.mindAsks ?? []) records.set('mindask:' + ask.id, { ...ask });
   for (const ask of workspace.fileAsks ?? []) records.set('fileask:' + ask.id, { ...ask });
   for (const entry of workspace.decisions ?? []) records.set('decision:' + entry.id, { ...entry });
+  for (const entry of workspace.questions ?? []) records.set('question:' + entry.id, { ...entry });
   const choices = workspace.proactive && choicesOf(workspace.proactive);
   if (choices && Object.values(choices).some((list) => list.length))
     records.set(choicesKey, { ...choices });
@@ -184,6 +186,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
   const fileAsks = ordered(records, 'fileask', current.fileAsks ?? []);
   const mindAsks = ordered(records, 'mindask', current.mindAsks ?? []);
   const decisions = ordered(records, 'decision', current.decisions ?? []);
+  const questions = ordered(records, 'question', current.questions ?? []);
   const automations = ordered(records, 'automation', current.automations ?? []);
   for (const { agentId } of automations) need(String(agentId));
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
@@ -212,5 +215,6 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     ...(fileAsks.length || current.fileAsks ? { fileAsks } : {}),
     ...(mindAsks.length || current.mindAsks ? { mindAsks } : {}),
     ...(decisions.length || current.decisions ? { decisions } : {}),
+    ...(questions.length || current.questions ? { questions } : {}),
   });
 }

@@ -1,4 +1,9 @@
-import { controlNames, type MessageAct, type MessageControl } from '@maxelle/core';
+import {
+  controlNames,
+  type MessageAct,
+  type MessageControl,
+  type TaskQuestion,
+} from '@maxelle/core';
 import { dollars, xCost, xLength, xLimits, xPrice } from '@maxelle/integrations/x-text';
 
 /** The words of the cards that wait, the same as on the computer. */
@@ -73,6 +78,13 @@ export function actAnswers({ offer, question }: MessageAct): CardAnswer[] {
     quiet,
   ];
 }
+
+export const questionAnswers = ({ choices }: TaskQuestion): CardAnswer[] =>
+  choices.map(({ value, label }) => ({
+    answer: value,
+    label,
+    kind: value === 'decline' ? 'ghost' : 'primary',
+  }));
 
 export const controlAnswers: CardAnswer[] = [yes('allow', 'Start'), quiet];
 export const controlTitle = (agent: string, { target }: MessageControl) =>

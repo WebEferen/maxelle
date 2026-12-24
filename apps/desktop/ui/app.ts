@@ -9,6 +9,7 @@ import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
+import { Questions } from './questions.js';
 import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
 import { decodeCatalog } from './integration-responses.js';
 import { Social } from './social.js';
@@ -277,7 +278,44 @@ const assistants = new OtherAssistants(
     : undefined,
   () => render(true),
 );
-const control = new ControlRunner((roomId) => {
+const questions = new Questions({
+  device: () => cloud.view.device,
+  async wanted() {
+    if (!native || cloud.view.state !== 'on') return false;
+    if (!approvals.loaded) await approvals.load();
+    return approvals.phones().length > 0;
+  },
+  current: () => store.current,
+  async update(change) {
+    await store.update(change, () => {});
+    cloud.soon();
+  },
+});
+const asking = new Map<string, string>();
+/** What a running task asks goes to the phones too, and leaves with the question. */
+function controlAsked(roomId: string, ask?: { id: string; kind: string; text: string }) {
+  const failed = (err: unknown) => console.warn('Phone:', messageText(err));
+  const before = asking.get(roomId);
+  if (before) {
+    asking.delete(roomId);
+    void questions.close(before).catch(failed);
+  }
+  if (!ask) return;
+  asking.set(roomId, ask.id);
+  void questions
+    .open(
+      {
+        id: ask.id,
+        roomId,
+        agentId: ui.busy.get(roomId) ?? 'maxelle',
+        text: ask.text,
+        ...core.runQuestion(ask.kind === 'hand-over' ? 'hand-over' : 'approve'),
+      },
+      (value) => control.answerAsk(ask.id, value === 'allow'),
+    )
+    .catch(failed);
+}
+const control: ControlRunner = new ControlRunner((roomId) => {
   if (control.browsing()) webPane?.follow();
   if (control.remote()) cloudPane?.follow();
   if (ui.roomId === roomId && ui.page === 'room') render(true);
@@ -285,7 +323,7 @@ const control = new ControlRunner((roomId) => {
     webPane?.rendered();
     cloudPane?.rendered();
   }
-});
+}, controlAsked);
 ui.control = control;
 const webPane = native
   ? new WebPane({
@@ -593,7 +631,8 @@ const cloud = new CloudSync({
   // An answer from a phone must not wait half an hour for a window nobody looks at.
   visible: () =>
     document.hasFocus() ||
-    (approvals.phones().length > 0 && core.waitingCards(store.current).length > 0),
+    (approvals.phones().length > 0 &&
+      core.waitingCards(store.current).length + core.openQuestions(store.current).length > 0),
   replace: async (before, next) => {
     let replaced = false;
     if (next.proactive)
@@ -609,7 +648,9 @@ const cloud = new CloudSync({
     if (replaced) scheduleAssistant();
     return replaced;
   },
-  lively: () => Date.now() - answeredAt < 10 * 60_000,
+  lively: () =>
+    Date.now() - answeredAt < 10 * 60_000 ||
+    (approvals.phones().length > 0 && core.openQuestions(store.current).length > 0),
   synced: () =>
     void tendMind()
       .then(sendFiles)
@@ -655,6 +696,7 @@ const approvals: Approvals = new Approvals({
   },
 });
 async function tendPhones() {
+  await questions.tidy();
   if (!approvals.loaded && core.waitingCards(store.current).length) await approvals.load();
   await approvals.tend();
 }
@@ -2608,6 +2650,8 @@ function canCarry(roomId: string, messageId: string): boolean {
 }
 /** An answer an approved phone gave, taken the same way as a click here. */
 async function carryAnswer(roomId: string, messageId: string, answer: string): Promise<void> {
+  if (store.current.questions?.some(({ id }) => id === messageId))
+    return questions.answer(messageId, answer);
   const message = store.current.rooms
     .find((room) => room.id === roomId)
     ?.messages.find((entry) => entry.id === messageId);

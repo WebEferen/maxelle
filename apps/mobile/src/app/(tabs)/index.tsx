@@ -1,4 +1,4 @@
-import { waitingCards } from '@maxelle/core';
+import { openQuestions, waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -31,7 +31,7 @@ export default function Home() {
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [first, second] = headline(workspace, now);
   const next = nextUp(workspace, now);
-  const waiting = waitingCards(workspace).length;
+  const waiting = waitingCards(workspace).length + openQuestions(workspace).length;
   const [soon] = next;
   const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : '';
   const steps = firstSteps(workspace, {

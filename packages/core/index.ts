@@ -35,6 +35,7 @@ export * from './code-offer.js';
 export * from './act-offer.js';
 export * from './social.js';
 export * from './decisions.js';
+export * from './questions.js';
 export * from './agent-templates.js';
 export * from './files.js';
 export * from './diff.js';

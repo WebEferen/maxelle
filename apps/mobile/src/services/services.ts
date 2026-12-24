@@ -214,6 +214,7 @@ export function createServices(platform: Platform) {
       [
         ...asking().map(({ ask }) => ask!),
         ...(store.view.workspace.mindAsks ?? []),
+        ...(store.view.workspace.questions ?? []),
         ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
         ...(store.view.workspace.decisions ?? []).filter(
           ({ state }) => state === 'waiting' || state === 'claimed',

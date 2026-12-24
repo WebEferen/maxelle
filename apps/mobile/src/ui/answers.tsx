@@ -1,5 +1,4 @@
-import type { Message } from '@maxelle/core';
-import { decisionFor } from '@maxelle/core';
+import { decisionFor, type Device } from '@maxelle/core';
 import { View } from 'react-native';
 import type { CardAnswer } from '../logic/cards';
 import { usePhone, useServices, useWorkspace } from '../services/context';
@@ -10,22 +9,26 @@ import { useRun } from './use-run';
 /** The buttons of a waiting card, or what became of the answer given here. */
 export function Answers({
   roomId,
-  message,
+  id,
   answers,
+  computer,
 }: {
   roomId: string;
-  message: Message;
+  /** Of the message with the card, or of the question. */
+  id: string;
   answers: CardAnswer[];
+  /** The only one that can take this answer, when there is one. */
+  computer?: Device;
 }) {
   const workspace = useWorkspace();
   const { decide, takeBack } = useServices();
   const { approvers } = usePhone();
   const { error, run } = useRun();
-  const decision = decisionFor(workspace, message.id);
-  if (!approvers.length)
+  const decision = decisionFor(workspace, id);
+  if (!approvers.some((approver) => !computer || approver.id === computer.id))
     return (
       <T kind="note" accessibilityLiveRegion="polite">
-        Waits for your answer on your computer.
+        Waits for your answer on {computer?.name ?? 'your computer'}.
       </T>
     );
   if (decision?.state === 'waiting' || decision?.state === 'claimed')
@@ -55,7 +58,7 @@ export function Answers({
             key={answer}
             label={label}
             kind={kind}
-            onPress={() => void run(() => decide(roomId, message.id, answer))}
+            onPress={() => void run(() => decide(roomId, id, answer))}
           />
         ))}
       </View>

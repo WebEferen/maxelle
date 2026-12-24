@@ -162,6 +162,8 @@ The table of replacements and real values is sealed by the vault of the local ru
 
 A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service. The runtime keeps it in its vault (`packages/runtime/approvals.ts`), with the answers already used, and never returns it after showing it once. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.
 
+What runs on the computer and stops to ask (a browser or computer task, later a command) puts a question in the synced workspace through `apps/desktop/ui/questions.ts`, which takes it out when the question or the task ends. It is answered and checked like a card, and only by the computer that asks. Nothing is published when no phone was added there.
+
 The computer (`apps/desktop/ui/approvals.ts`) claims a decision, syncs, and only then carries it out through the same code as a click, so a take back or a second computer that was faster wins. It refuses an unknown or removed phone, a card that changed, and an answer older than a day, and the phone shows why. The runtime writes each id down before the call, so an answer runs at most once.
 
 ## Synced documents

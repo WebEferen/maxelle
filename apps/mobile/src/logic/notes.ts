@@ -1,4 +1,4 @@
-import { waitingCards, type Workspace } from '@maxelle/core';
+import { openQuestions, waitingCards, type Workspace } from '@maxelle/core';
 
 /** Something to tell the person about right away, unlike a reminder that was planned. */
 export interface Note {
@@ -37,6 +37,16 @@ export function arrived(
           roomId,
           title: 'Something waits for you',
           body: hideTitles ? 'Open Maxelle to see it.' : title,
+        });
+    const asked = new Set((before.questions ?? []).map(({ id }) => id));
+    for (const { id, roomId } of openQuestions(after, now))
+      if (!asked.has(id) && roomId !== viewing)
+        notes.push({
+          id: 'waiting:' + id,
+          kind: 'waiting',
+          roomId,
+          title: 'Something waits for you',
+          body: hideTitles ? 'Open Maxelle to see it.' : (known.get(roomId)?.title ?? ''),
         });
   }
   if (answers)

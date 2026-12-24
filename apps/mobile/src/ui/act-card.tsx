@@ -4,6 +4,7 @@ import {
   type Message,
   type MessageAct,
   type MessageControl,
+  type TaskQuestion,
 } from '@maxelle/core';
 import { StyleSheet, View } from 'react-native';
 import {
@@ -13,6 +14,7 @@ import {
   controlAbout,
   controlAnswers,
   controlTitle,
+  questionAnswers,
   xCounts,
 } from '../logic/cards';
 import { Answers } from './answers';
@@ -127,7 +129,7 @@ export function ActCard({ roomId, message }: { roomId: string; message: Message 
             </>
           ) : null}
           {hint ? <T kind="small">{hint}</T> : null}
-          <Answers roomId={roomId} message={message} answers={actAnswers(act)} />
+          <Answers roomId={roomId} id={message.id} answers={actAnswers(act)} />
         </View>
       )}
     </Card>
@@ -163,7 +165,32 @@ export function ControlCard({
       <View style={styles.foot}>
         <Line />
       </View>
-      <Answers roomId={roomId} message={message} answers={controlAnswers} />
+      <Answers roomId={roomId} id={message.id} answers={controlAnswers} />
+    </Card>
+  );
+}
+
+/** What a task running on a computer stopped to ask. */
+export function QuestionCard({ question, agent }: { question: TaskQuestion; agent: string }) {
+  return (
+    <Card>
+      <View style={styles.head}>
+        <Icon name="key" size={19} />
+        <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
+          {question.title}
+        </T>
+        <T kind="small">{agent}</T>
+      </View>
+      <T selectable>{question.text}</T>
+      <View style={styles.foot}>
+        <Line />
+      </View>
+      <Answers
+        roomId={question.roomId}
+        id={question.id}
+        computer={question.by}
+        answers={questionAnswers(question)}
+      />
     </Card>
   );
 }
