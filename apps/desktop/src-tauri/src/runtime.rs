@@ -787,7 +787,7 @@ pub async fn runtime_request(
         // What to control, or the id under which the growing reply can be read.
         let extra = match path.as_str() {
             CONTROL => "target",
-            "/v1/assist" => "draft",
+            "/v1/assist" | "/v1/models/reply" => "draft",
             _ => "",
         };
         let extra_value = request

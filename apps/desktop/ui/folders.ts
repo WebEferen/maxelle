@@ -150,13 +150,14 @@ export class FolderChats {
     this.#set(roomId, await projectStep<FolderView>('auto', { room: roomId, on }));
   }
 
-  /** One reply with the tools of the folder. Null when the person stopped it. */
+  /** One reply with the tools of the folder. Null when it was stopped from elsewhere. */
   async reply(
     roomId: string,
     { provider, model, effort, messages }: ModelTurn,
     list: ChecklistItem[],
     draft: (run: FolderRun) => void,
-  ): Promise<FolderReplyResult | null> {
+    stop: AbortSignal,
+  ): Promise<(FolderReplyResult & { stopped?: boolean }) | null> {
     const { id } = await projectStep<{ id: string }>('reply', {
       room: roomId,
       provider,
@@ -167,6 +168,9 @@ export class FolderChats {
     });
     let shown = '';
     let asked: string | undefined;
+    const halt = () => void projectStep('stop', { id }).catch(() => {});
+    stop.addEventListener('abort', halt, { once: true });
+    if (stop.aborted) halt();
     try {
       for (;;) {
         const run = await projectStep<FolderRun>('run', { id });
@@ -183,7 +187,10 @@ export class FolderChats {
           );
         }
         if (run.state === 'done') return run.reply!;
-        if (run.state === 'stopped') return null;
+        if (run.state === 'stopped')
+          return stop.aborted
+            ? { text: run.text, thought: run.thought, thoughtSeconds: 0, steps: [], stopped: true }
+            : null;
         if (run.state === 'failed') throw new Error(run.error);
         if (now !== shown) {
           shown = now;
@@ -192,6 +199,7 @@ export class FolderChats {
         await new Promise((resolve) => setTimeout(resolve, pollMs));
       }
     } finally {
+      stop.removeEventListener('abort', halt);
       if (asked) this.#host.asked(roomId);
       this.#live.delete(roomId);
       this.refresh(roomId).catch((error) => this.#host.fail(error));
@@ -202,11 +210,6 @@ export class FolderChats {
     const run = this.#live.get(roomId);
     if (!run?.ask) return;
     await projectStep('answer', { id: run.id, ask: run.ask.id, answer });
-  }
-
-  async stop(roomId: string): Promise<void> {
-    const run = this.#live.get(roomId);
-    if (run) await projectStep('stop', { id: run.id });
   }
 
   toggleList(roomId: string): void {

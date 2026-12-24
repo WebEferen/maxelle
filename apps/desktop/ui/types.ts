@@ -1,3 +1,4 @@
+import type { Queued } from './message-queue.js';
 import type { FolderChats } from './folders.js';
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
@@ -38,7 +39,8 @@ export interface UIState {
   since?: Map<string, number>;
   busy: Map<string, string>;
   /** Draft ids of replies of other assistants that are still coming. */
-  stoppable: Map<string, string>;
+  stoppable: Map<string, AbortController>;
+  queued?: (roomId: string) => readonly Queued[];
   errors: Map<string, string>;
   /** Chats kept on this computer that a reply here is waiting to be allowed to send. */
   toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;

@@ -86,12 +86,13 @@ export interface ServerOptions {
   };
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
-  modelReply?: (input: JsonObject) => Promise<unknown>;
+  modelReply?: (input: JsonObject, stop?: AbortSignal) => Promise<unknown>;
   assist?: (
     input: JsonObject,
     connectors: ConnectorGateway,
     onText: (text: string) => void,
     onThought: (text: string) => void,
+    stop?: AbortSignal,
   ) => Promise<unknown>;
   host?: string;
   port?: number;
@@ -330,7 +331,7 @@ export async function startServer({
   const registry = createConnectorRegistry(connectorManifests);
   const store = openStore(dataDir, registry, vaultKey);
   const assistants = openAssistants?.({ vault: store.vault, dataDir });
-  // Replies of other assistants that can still be stopped, under their draft id.
+  // Replies that can still be stopped, under their draft id.
   const stops = new Map<string, AbortController>();
   const googleActs = createGoogleActs(googleTransport);
   const callback = () => {
@@ -447,6 +448,29 @@ export async function startServer({
   );
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, { text: string; thought: string }>();
+  /** Answers with what was written so far when the reply is stopped under its draft id. */
+  async function stoppable(
+    res: ServerResponse,
+    draft: unknown,
+    work: (stop: AbortSignal, grown: { text: string; thought: string }) => Promise<unknown>,
+  ): Promise<void> {
+    const id = typeof draft === 'string' && draftId.test(draft) ? draft : '';
+    const stop = new AbortController();
+    const grown = { text: '', thought: '' };
+    if (id) {
+      drafts.set(id, grown);
+      stops.set(id, stop);
+    }
+    try {
+      send(res, 200, await work(stop.signal, grown));
+    } catch (error) {
+      if (!stop.signal.aborted) throw error;
+      send(res, 200, { ...grown, steps: [], stopped: true });
+    } finally {
+      drafts.delete(id);
+      stops.delete(id);
+    }
+  }
   const modelRequest = async (req: IncomingMessage) => {
     const body = asObject(await readBody(req, 196608));
     return files ? files.attach(body) : body;
@@ -519,30 +543,27 @@ export async function startServer({
         if (path === '/v1/models/reply' && req.method === 'POST') {
           if (typeof modelReply !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
-          const body = await modelRequest(req);
-          const result = await modelResult(() => modelReply(body));
-          return send(res, 200, { text: result.text });
+          const { draft, ...body } = await modelRequest(req);
+          return await stoppable(res, draft, async (stop) => {
+            const result = await modelResult(() => modelReply(body, stop));
+            return { text: result.text };
+          });
         }
         if (path === '/v1/assist' && req.method === 'POST') {
           if (typeof assist !== 'function')
             throw new ApiError(503, 'The model runtime is not available in this process.');
           const { draft, ...body } = await modelRequest(req);
-          const id = typeof draft === 'string' && draftId.test(draft) ? draft : '';
-          try {
-            const grown = { text: '', thought: '' };
-            if (id) drafts.set(id, grown);
-            const reply = await modelResult(() =>
+          return await stoppable(res, draft, (stop, grown) =>
+            modelResult(() =>
               assist(
                 body,
                 gateway,
                 (text) => (grown.text = text),
                 (thought) => (grown.thought = thought),
+                stop,
               ),
-            );
-            return send(res, 200, reply);
-          } finally {
-            drafts.delete(id);
-          }
+            ),
+          );
         }
         if (path === '/v1/assistants' && req.method === 'GET' && assistants)
           return send(res, 200, { assistants: await assistants.list() });

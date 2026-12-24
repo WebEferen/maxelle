@@ -100,6 +100,7 @@ async function modelReply(
   onText?: (text: string) => void,
   onSearch?: (query: string) => void,
   onThought?: (text: string) => void,
+  stop?: AbortSignal,
 ): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
@@ -118,6 +119,7 @@ async function modelReply(
       signal: AbortSignal.any([
         shutdown.signal,
         task?.signal ?? AbortSignal.timeout(onSearch ? 170_000 : 90_000),
+        ...(stop ? [stop] : []),
       ]),
     });
   } catch (error) {
@@ -230,9 +232,9 @@ const liveCalls = createLiveCalls({
   },
 });
 const server = await startServer({
-  modelReply: (input) => modelReply(input),
-  assist: createAssist((input, onText, onSearch, onThought) =>
-    modelReply(input, undefined, onText, onSearch, onThought),
+  modelReply: (input, stop) => modelReply(input, undefined, undefined, undefined, undefined, stop),
+  assist: createAssist((input, onText, onSearch, onThought, stop) =>
+    modelReply(input, undefined, onText, onSearch, onThought, stop),
   ),
   control,
   folders,

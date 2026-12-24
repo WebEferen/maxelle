@@ -44,6 +44,7 @@ type Model = (
   onText?: (text: string) => void,
   onSearch?: (query: string) => void,
   onThought?: (text: string) => void,
+  signal?: AbortSignal,
 ) => Promise<unknown>;
 type Decision =
   | { action: 'answer' }
@@ -295,8 +296,9 @@ export function createAssist(
   connectors: ConnectorGateway,
   onText?: (text: string) => void,
   onThought?: (text: string) => void,
+  stop?: AbortSignal,
 ) => Promise<AssistReply> {
-  return async (input, connectors, onText, onThought) => {
+  return async (input, connectors, onText, onThought, stop) => {
     let turn: ModelTurn;
     let thought = '';
     let thoughtSeconds = 0;
@@ -307,7 +309,9 @@ export function createAssist(
       throw new ApiError(400, error instanceof Error ? error.message : 'Invalid request.');
     }
     const search = input.search === true;
-    const total = AbortSignal.timeout(search ? Math.max(totalMs, 180_000) : totalMs);
+    const limit = (ms: number) =>
+      AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]);
+    const total = limit(search ? Math.max(totalMs, 180_000) : totalMs);
     const searches: string[] = [];
     const onSearch = (query: string) => void searches.push(query);
     /** Shows that the web was used, and makes what came of it wait for a click. */
@@ -323,7 +327,7 @@ export function createAssist(
             },
           ]
         : [];
-    const planning = AbortSignal.timeout(planMs);
+    const planning = limit(planMs);
     const steps: AssistStep[] = [];
     async function ask(
       messages: ModelMessage[],
@@ -352,6 +356,7 @@ export function createAssist(
                 onThought?.(text);
               }
             : undefined,
+          stop,
         ),
         signal,
       );

@@ -228,6 +228,8 @@ export async function assist(
   thought: string;
   thoughtSeconds: number;
   change?: ActOffer;
+  /** The person stopped it, and this is what had been written. */
+  stopped?: boolean;
 }> {
   const value = await integrationRequest('POST', '/v1/assist', {
     draft,
@@ -238,13 +240,15 @@ export async function assist(
     ...(search ? { search } : {}),
     ...(guarded === undefined ? {} : { guarded }),
   });
-  if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
+  const stopped = record(value) && value.stopped === true;
+  if (!record(value) || typeof value.text !== 'string' || (!stopped && !value.text.trim()))
     return unexpected('model reply');
   const change = record(value.change)
     ? decodeOffer({ ...value.change, kind: 'change', verbs: ['change'] })
     : undefined;
   return {
     ...(change ? { change } : {}),
+    ...(stopped ? { stopped } : {}),
     text: value.text,
     steps: parseSteps(value.steps),
     thought: typeof value.thought === 'string' ? value.thought : '',
@@ -520,18 +524,19 @@ export async function stopAssistantReply(draft: string): Promise<void> {
 }
 
 /** One model call without connected tools, so private text cannot end up in a tool request. */
-export async function plainReply({
-  provider,
-  model,
-  messages,
-  effort,
-}: ModelTurn): Promise<string> {
+export async function plainReply(
+  { provider, model, messages, effort }: ModelTurn,
+  draft?: string,
+): Promise<string> {
   const value = await integrationRequest('POST', '/v1/models/reply', {
+    ...(draft ? { draft } : {}),
     provider,
     model,
     messages,
     ...(effort ? { effort } : {}),
   });
+  // A stopped one brings nothing: nothing of it was shown yet.
+  if (record(value) && value.stopped === true) return '';
   if (!record(value) || typeof value.text !== 'string' || !value.text.trim())
     return unexpected('model reply');
   return value.text;

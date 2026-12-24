@@ -487,6 +487,34 @@
 .composer-start {
   min-width: 0;
 }
+.queued {
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.queued li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  color: var(--jx-ink-muted);
+}
+.queued li svg {
+  flex: none;
+  width: 14px;
+}
+.queued li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queued .jx-button {
+  min-height: 28px;
+  padding: 0 8px;
+}
 .composer .composer-add .jx-button,
 .composer .composer-send,
 .composer .composer-stop {

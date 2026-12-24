@@ -86,7 +86,8 @@ export async function fakeModel() {
       return end();
     }
     send(chunks[0]!);
-    if (reply.open === true) return response.on('close', () => stopped++);
+    response.on('close', () => !response.writableEnded && stopped++);
+    if (reply.open === true) return;
     void reply.open.then(() => {
       chunks.slice(1).forEach(send);
       end();
