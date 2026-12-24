@@ -10,7 +10,7 @@ export function approvalSection(phones: readonly ApprovedPhone[]): string {
         `<div class="set-row"><span class="set-copy"><span class="set-title">${e(name)}</span><span class="set-hint">Added ${new Date(added).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span>${btn('approve-remove', 'Take away', { id, className: 'text-button' })}</div>`,
     )
     .join('');
-  return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from this phone</span><span class="set-hint">${
+  return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from your phone</span><span class="set-hint">${
     phones.length
       ? 'These phones can send, add, post and allow what waits here. Keep Maxelle open, so it carries out their answers.'
       : 'Off. Add a phone to answer from it what waits for you here.'
