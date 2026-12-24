@@ -11,6 +11,7 @@ function setup() {
   let events!: ViewerEvents;
   const live = createLiveView({
     now: () => now,
+    requests: async () => [],
     async computer(step) {
       asked.push(step);
       return step === 'token' ? { url: 'https://box', token: 't' } : { state: 'on' };
@@ -23,6 +24,7 @@ function setup() {
         take: () => done.push('take'),
         give: () => done.push('give'),
         input: (input) => inputs.push(input),
+        answer: (id, yes) => done.push(`answer ${id} ${yes}`),
         close: () => done.push('close'),
       };
     },
@@ -80,4 +82,27 @@ test('it ends without a touch, and a late frame or a late start changes nothing'
   s.live.close();
   await opening;
   assert.equal(s.live.state.phase, 'closed');
+});
+
+test('a step that stays waits for a yes, and anything else done drops the question', async () => {
+  const s = setup();
+  await s.live.open(640);
+  s.events().control(true, true);
+  s.events().ask!(1, 'Click "Send"?');
+  assert.equal(s.live.state.ask?.id, 1);
+  s.live.answer(true);
+  s.live.answer(true);
+  assert.equal(s.live.state.ask, undefined);
+  s.events().ask!(2, 'Click "Buy"?');
+  s.live.tap(0.1, 0.1);
+  assert.equal(s.live.state.ask, undefined);
+  s.live.answer(true);
+  s.events().ask!(3, 'Click "Pay"?');
+  s.events().control(false, false);
+  assert.equal(s.live.state.ask, undefined);
+  assert.deepEqual(
+    s.done.filter((line) => line.startsWith('answer')),
+    ['answer 1 true'],
+  );
+  s.live.close();
 });

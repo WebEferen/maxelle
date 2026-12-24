@@ -385,13 +385,10 @@ export function createCalls(deps: CallsDeps) {
           act: (agentId) => cloud.act(roomId, agentId),
           level,
           changed,
-          over(reason) {
+          over(why) {
             if (open?.dialog !== dialog) return;
             const call = local(live!.agentId);
-            call.state.note =
-              reason === 'minutes'
-                ? 'Your minutes of Maxelle voice are used up. The call goes on with the voice on this computer.'
-                : 'Maxelle voice is not reachable. The call goes on with the voice on this computer.';
+            call.state.note = `${why} The call goes on with the voice on this computer.`;
             open = { ...open, call, cloud: false };
             dialog.querySelector('.call-cloud')?.remove();
             void call.start();

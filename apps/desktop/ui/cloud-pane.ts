@@ -27,6 +27,8 @@ interface PaneContext {
   answer(answer: string): Promise<void>;
   inRoom(): boolean;
   failed(error: unknown): void;
+  /** The pane was opened or closed. */
+  toggled(): void;
 }
 
 /** The live view of the cloud computer, in the place where the browser of the app sits. */
@@ -84,6 +86,7 @@ export class CloudPane {
     if (this.#root.hidden) {
       this.#root.hidden = false;
       this.#seen = 0;
+      this.#context.toggled();
     }
     this.#paint();
     void this.#poll();
@@ -108,6 +111,7 @@ export class CloudPane {
     this.#large = false;
     this.#root.hidden = true;
     this.#paint();
+    this.#context.toggled();
   }
 
   async #start(): Promise<void> {
@@ -130,6 +134,7 @@ export class CloudPane {
       return this.hide();
     }
     if (action === 'start') return this.#start();
+    if (action === 'disconnect') return this.#update(await cloudComputer('disconnect'));
     if (action === 'take') return this.takeOver();
     if (action === 'give') {
       await this.#giveBack();

@@ -1,5 +1,10 @@
 import { escapeText as e, field, select } from '@maxelle/design-system';
-import { minutesTopUp, type Billing, type Plan } from '../../../../packages/sync/plan.js';
+import {
+  callsOpen,
+  minutesTopUp,
+  type Billing,
+  type Plan,
+} from '../../../../packages/sync/plan.js';
 import { act } from './activity.js';
 
 export type VoiceChoice = 'local' | 'maxelle';
@@ -19,16 +24,19 @@ const renews = (now: Date): string =>
     timeZone: 'UTC',
   });
 
+/** Nothing while calls are closed: there is nothing to choose and nothing to sell. */
 export function voiceSection(
   { choice, signedIn, plan, billing }: VoiceSetting,
   now = new Date(),
+  calls = callsOpen,
 ): string {
   const minutes = signedIn ? billing?.minutes : undefined;
+  if (!calls && !minutes) return '';
   const left = minutes ? Math.max(0, minutes.included - minutes.used) : 0;
   const about = minutes
     ? `${left} of ${minutes.included} minutes of Maxelle voice left. Your plan’s minutes renew on ${renews(now)}.`
     : signedIn && plan !== 'basic'
-      ? 'Maxelle voice is not open yet.'
+      ? 'Your minutes of Maxelle voice could not be read yet.'
       : 'Maxelle voice comes with Premium and Ultimate.';
   return (
     '<div class="set-panel"><div class="set-form">' +

@@ -1,18 +1,22 @@
 import {
-  blockMinutes,
   liveModel,
   lockedFields,
   lockedSetup,
+  renewSeconds,
+  tokenSeconds,
+  voiceSays,
+  voiceSlack,
 } from '../../../packages/sync/voice.ts';
 import { callsOpen, includedMinutes, type Plan } from '../../../packages/sync/plan.ts';
 import { ServiceError, type Sql } from '../../../packages/sync/service.ts';
 import {
+  allowToken,
   balance,
-  growCall,
   openCall,
   release,
   reserveMinutes,
   settle,
+  slackLeft,
   type Limits,
   type Refusal,
 } from './ledger.ts';
@@ -28,7 +32,7 @@ export interface VoiceParts {
   now?: () => number;
 }
 
-/** Per person: one call at a time. The day's figures are minutes a token could be used for. */
+/** Per person: one call at a time. The day's figures are minutes that tokens could be used for. */
 export const voiceLimits = (env: Record<string, string | undefined> = process.env): Limits => ({
   atOnce: 1,
   perMinute: 6,
@@ -36,13 +40,12 @@ export const voiceLimits = (env: Record<string, string | undefined> = process.en
   dayAll: Number(env.VOICE_DAILY_MINUTES_ALL) || 3000,
 });
 
-const graceMs = 60_000;
 const refusals: Record<Refusal, [number, string]> = {
-  balance: [402, 'Your minutes of Maxelle voice are used up.'],
-  'at-once': [409, 'A call with Maxelle voice is already going on.'],
-  rate: [429, 'Too many calls in a short time. Try again in a minute.'],
-  'day-each': [429, 'That was a lot of calls for one day. Maxelle voice is back tomorrow.'],
-  'day-all': [503, 'Maxelle voice is busy today. Try again later.'],
+  balance: [402, voiceSays.used],
+  'at-once': [409, voiceSays.other],
+  rate: [429, voiceSays.rate],
+  'day-each': [429, voiceSays.dayEach],
+  'day-all': [503, voiceSays.busy],
 };
 const refused = (reason: Refusal) => new ServiceError(...refusals[reason]);
 
@@ -71,7 +74,7 @@ export async function liveToken(
   const body = answer?.ok ? ((await answer.json()) as { name?: unknown }) : undefined;
   if (typeof body?.name !== 'string') {
     console.error('Google gave no voice token.', answer?.status ?? 'No answer.');
-    throw new ServiceError(502, 'Maxelle voice could not be reached.');
+    throw new ServiceError(502, voiceSays.offline);
   }
   return body.name;
 }
@@ -93,24 +96,23 @@ export async function voice(parts: VoiceParts, user: string, input: unknown) {
     const charged = await parts.database(async (sql) => {
       const call = await openCall(sql, user, named, now);
       if (!call) return 0;
-      // The service knows when it started and that it ends now. A token that was handed out stays
-      // good at Google, so a fifth of what the tokens allow is the least that is charged.
+      // The service knows when the call started and until when its tokens work. What they allowed
+      // beyond that time is charged too, except for the slack.
+      const free = await slackLeft(sql, user, voiceSlack, now);
       const took = Math.max(
         1,
-        Math.ceil((now - call.started) / 60_000),
-        Math.ceil(call.exposed / blockMinutes),
+        Math.ceil((Math.min(now, call.ends) - call.started) / 60_000),
+        Math.ceil((call.allowed - free) / 60),
       );
-      return settle(sql, named, { amount: took, cost: call.exposed }, now);
+      return settle(sql, named, { amount: took, cost: call.allowed }, now);
     });
     return { charged, left: await left(0) };
   }
 
-  if (!(parts.calls ?? callsOpen) || !parts.key)
-    throw new ServiceError(403, 'Maxelle voice is not open yet.');
+  if (!(parts.calls ?? callsOpen) || !parts.key) throw new ServiceError(403, voiceSays.closed);
   const plan = await parts.plan(user);
-  if (!plan) throw new ServiceError(503, 'Your plan could not be checked. Try again soon.');
-  if (!includedMinutes[plan])
-    throw new ServiceError(402, 'Maxelle voice comes with Premium and Ultimate.');
+  if (!plan) throw new ServiceError(503, voiceSays.unknownPlan);
+  if (!includedMinutes[plan]) throw new ServiceError(402, voiceSays.plan);
 
   let call = named;
   if (step === 'start') {
@@ -118,37 +120,36 @@ export async function voice(parts: VoiceParts, user: string, input: unknown) {
       reserveMinutes(sql, {
         user,
         plan,
-        minutes: blockMinutes,
+        minutes: Math.ceil(tokenSeconds / 60),
         now,
-        ms: blockMinutes * 60_000 + graceMs,
-        limits: parts.limits,
+        ms: (tokenSeconds + 60) * 1000,
+        // The day's ceilings are in what tokens allow, and are checked with the token.
+        limits: { ...parts.limits, dayEach: 1e9, dayAll: 1e9 },
       }),
     );
     if ('refused' in held) throw refused(held.refused);
     call = held.id;
   }
-  const grown = await parts.database(async (sql) => {
-    const open = await openCall(sql, user, call, now);
-    if (!open) return { refused: 'balance' as const };
-    const soon = open.started + open.held * 60_000 - now < 90_000;
-    return growCall(sql, {
-      user,
-      id: call,
-      more: step === 'token' && soon ? blockMinutes : 0,
-      now,
-      graceMs,
-      limits: parts.limits,
-    });
-  });
   try {
-    if ('refused' in grown) throw refused(grown.refused);
-    const token = await liveToken(parts, grown.ends, now);
+    const grant = await parts.database((sql) =>
+      allowToken(sql, {
+        user,
+        id: call,
+        now,
+        seconds: tokenSeconds,
+        renewSeconds,
+        slack: voiceSlack,
+        limits: parts.limits,
+      }),
+    );
+    if ('refused' in grant) throw refused(grant.refused);
+    const token = await liveToken(parts, grant.until, now);
     return {
       id: call,
       token,
       model: liveModel,
-      ms: grown.ends - now,
-      left: await left(grown.held),
+      ms: grant.until - now,
+      left: await left(grant.held),
     };
   } catch (error) {
     if (step === 'start') await parts.database((sql) => release(sql, call, now));

@@ -115,14 +115,23 @@ test('a server that goes away is reported once', async () => {
   assert.deepEqual(events, [{ type: 'lost' }]);
 });
 
-function held({ ms = 300_000 } = {}) {
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+function held({ ms = 120_000 } = {}) {
   let at = 1000;
   const asked: Record<string, unknown>[] = [];
   const voices = fakeVoices();
   const granted = { ms };
+  let release = () => {};
+  const gate = {
+    hold: false,
+    open: () => release(),
+  };
   const calls = createLiveCalls({
     service: async (body) => {
       asked.push(body as Record<string, unknown>);
+      if (gate.hold && (body as { do: string }).do === 'token')
+        await new Promise<void>((resolve) => (release = resolve));
       return (body as { do: string }).do === 'end'
         ? { left: 90 }
         : { id: 'r1', token: 't' + asked.length, ms: granted.ms, left: 95 };
@@ -131,25 +140,38 @@ function held({ ms = 300_000 } = {}) {
     now: () => at,
   });
   const act = (body: Record<string, unknown>) =>
-    calls.act(body as never) as Promise<{ events: unknown[]; renew: boolean; ended: string }>;
+    calls.act(body as never) as Promise<{
+      events: unknown[];
+      renew: boolean;
+      ended?: string;
+      swapped?: boolean;
+    }>;
   const open = () => act({ do: 'open', instruction: 'x', voice: 'Kore' });
-  return { act, open, asked, voices, granted, calls, pass: (by: number) => (at += by) };
+  return { act, open, asked, voices, granted, calls, gate, pass: (by: number) => (at += by) };
 }
 
 test('the window gets events and time, and never a token', async () => {
   const { act, open, asked, voices, pass } = held();
   const opened = await open();
-  assert.deepEqual(opened, { id: 'r1', ms: 300_000, left: 95 });
+  assert.deepEqual(opened, { id: 'r1', ms: 120_000, left: 95 });
   voices.last().emit({ type: 'said', text: 'Yes.' });
   const first = await act({ do: 'step', id: 'r1', audio: 'AAAA' });
   assert.deepEqual(first.events, [{ type: 'said', text: 'Yes.' }]);
   assert.equal(first.renew, false);
   assert.ok(!JSON.stringify([opened, first]).includes('t1'));
   assert.deepEqual(voices.last().heard, ['AAAA']);
-  pass(260_000);
+  await act({ do: 'step', id: 'r1', pause: true });
+  assert.equal(voices.last().paused, 1);
+  pass(110_000);
   assert.equal((await act({ do: 'step', id: 'r1' })).renew, true);
   const before = voices.last();
-  await act({ do: 'switch', id: 'r1', instruction: 'y', voice: 'Puck', say: 'Go on.' });
+  await act({ do: 'prepare', id: 'r1', instruction: 'y', voice: 'Puck', say: 'Go on.' });
+  await settled();
+  // Until the window says it is quiet, the running connection goes on serving.
+  assert.equal((await act({ do: 'step', id: 'r1', audio: 'BBBB' })).swapped, undefined);
+  assert.deepEqual(before.heard, ['AAAA', 'BBBB']);
+  assert.equal(before.ended, false);
+  assert.equal((await act({ do: 'step', id: 'r1', swap: true })).swapped, true);
   assert.equal(before.ended, true);
   assert.equal(voices.last().token, 't2');
   assert.deepEqual(voices.last().said, ['Go on.']);
@@ -158,6 +180,23 @@ test('the window gets events and time, and never a token', async () => {
   assert.deepEqual(await act({ do: 'close', id: 'r1' }), { left: 90 });
   assert.deepEqual(asked.at(-1), { do: 'end', id: 'r1' });
   await assert.rejects(act({ do: 'step', id: 'r1' }), { status: 409 });
+});
+
+test('a token that ends before the next connection is ready loses nothing said', async () => {
+  const { act, open, voices, pass, gate } = held();
+  await open();
+  pass(115_000);
+  gate.hold = true;
+  await act({ do: 'prepare', id: 'r1', instruction: 'y', voice: 'Kore' });
+  pass(10_000);
+  const before = voices.last();
+  before.emit({ type: 'lost' });
+  const waiting = await act({ do: 'step', id: 'r1', audio: 'CCCC' });
+  assert.equal(waiting.ended, undefined);
+  gate.open();
+  await settled();
+  assert.equal((await act({ do: 'step', id: 'r1' })).swapped, true);
+  assert.deepEqual(voices.last().heard, ['CCCC']);
 });
 
 test('out of time or out of connection, the call is ended and says which', async () => {
@@ -176,6 +215,9 @@ test('out of time or out of connection, the call is ended and says which', async
 test('a session that does not start gives the minutes back', async () => {
   const { open, asked, voices } = held();
   voices.fail = true;
-  await assert.rejects(open(), { status: 502 });
+  await assert.rejects(open(), {
+    status: 502,
+    message: 'There is no connection to Maxelle voice.',
+  });
   assert.deepEqual(asked.at(-1), { do: 'end', id: 'r1' });
 });

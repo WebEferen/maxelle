@@ -8,8 +8,27 @@ export const liveUrl =
   'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
 export const inputRate = 16_000;
 export const outputRate = 24_000;
-/** A call is reserved and given a token this many minutes at a time. */
-export const blockMinutes = 5;
+/** A token is good for this long. A new one is given only in its last seconds, for the same call. */
+export const tokenSeconds = 120;
+export const renewSeconds = 15;
+/**
+ * The most that tokens may have allowed beyond what was charged, per person. It covers the rest of
+ * a token at the end of a call and the seconds two tokens overlap.
+ */
+export const voiceSlack = { dayMinutes: 6, monthMinutes: 60 };
+
+/** Why a call with the cloud voice did not start or cannot go on, in the words the person reads. */
+export const voiceSays = {
+  used: 'Your minutes of Maxelle voice are used up.',
+  other: 'A call with Maxelle voice is already going on.',
+  rate: 'Too many calls in a short time. Try again in a minute.',
+  dayEach: 'That was a lot of calls for one day. Maxelle voice is back tomorrow.',
+  busy: 'Maxelle voice is busy today. Try again later.',
+  closed: 'Maxelle voice is not open yet.',
+  plan: 'Maxelle voice comes with Premium and Ultimate.',
+  unknownPlan: 'Your plan could not be checked. Try again soon.',
+  offline: 'There is no connection to Maxelle voice.',
+} as const;
 
 const liveVoices = [
   'Puck',
@@ -55,7 +74,7 @@ export const lockedSetup = () => ({
   model: 'models/' + liveModel,
   generationConfig: { responseModalities: ['AUDIO'] },
   // Every turn is billed again with the whole context, so it stays small.
-  contextWindowCompression: { triggerTokens: '8000', slidingWindow: { targetTokens: '4000' } },
+  contextWindowCompression: { triggerTokens: '4000', slidingWindow: { targetTokens: '2000' } },
   tools: [{ functionDeclarations: liveTools }],
 });
 export const lockedFields =
@@ -81,6 +100,8 @@ export interface VoiceSession {
   start(token: string, setup: VoiceSetup): Promise<void>;
   /** 16 bit mono PCM at `inputRate`, base64. */
   audio(chunk: string): void;
+  /** No more sound for now: silence is not sent. */
+  pause(): void;
   say(words: string): void;
   answer(id: string, name: string, result: string): void;
   end(): void;
@@ -167,6 +188,10 @@ export function geminiLive(
                   speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
                 },
                 systemInstruction: { parts: [{ text: instruction }] },
+                realtimeInputConfig: {
+                  turnCoverage: 'TURN_INCLUDES_ONLY_ACTIVITY',
+                  automaticActivityDetection: { silenceDurationMs: 600 },
+                },
                 inputAudioTranscription: {},
                 outputAudioTranscription: {},
               },
@@ -208,6 +233,9 @@ export function geminiLive(
     },
     audio(chunk) {
       send({ realtimeInput: { audio: { data: chunk, mimeType: `audio/pcm;rate=${inputRate}` } } });
+    },
+    pause() {
+      send({ realtimeInput: { audioStreamEnd: true } });
     },
     say(words) {
       send({ realtimeInput: { text: words } });

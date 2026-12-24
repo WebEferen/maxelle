@@ -227,7 +227,7 @@ async function settleLapsed(sql: Sql, user: string, now: number): Promise<void> 
     await settle(
       sql,
       String(row.id),
-      { amount: Number(row.held), cost: Number(row.cost ?? row.held) },
+      { amount: Number(row.held), cost: Number(row.cost ?? 0) },
       now,
     );
 }
@@ -258,13 +258,17 @@ export async function reserveMinutes(
   });
 }
 
-/** A call that is still going, as the service recorded it. */
+/** A call that is still going, as the service recorded it. Its tokens stop working by `ends`. */
 export interface OpenCall {
   started: number;
+  ends: number;
   held: number;
-  /** Minutes its tokens could be used for, added up. */
-  exposed: number;
+  /** Seconds the tokens of this call could be used for, added up. */
+  allowed: number;
 }
+
+/** How long after its last token an unended call is still waited for. */
+const callGraceMs = 60_000;
 
 export async function openCall(
   sql: Sql,
@@ -274,60 +278,106 @@ export async function openCall(
 ): Promise<OpenCall | undefined> {
   await settleLapsed(sql, user, now);
   const { rows } = await sql.query(
-    `select started_at, held, cost from maxelle.usage
+    `select started_at, expires_at, held, cost from maxelle.usage
      where id = $1 and user_id = $2 and unit = 'minutes' and ended_at is null`,
     [id, user],
   );
   const row = rows[0];
+  const time = (value: unknown) => new Date(value as string | Date).getTime();
   return row
     ? {
-        started: new Date(row.started_at as string | Date).getTime(),
+        started: time(row.started_at),
+        ends: time(row.expires_at) - callGraceMs,
         held: Number(row.held),
-        exposed: Number(row.cost ?? 0),
+        allowed: Number(row.cost ?? 0),
       }
     : undefined;
 }
 
+/** Seconds that tokens may still allow beyond what gets charged, today and in this month. */
+export async function slackLeft(
+  sql: Sql,
+  user: string,
+  most: { dayMinutes: number; monthMinutes: number },
+  now: number,
+): Promise<number> {
+  const used = (from: number) =>
+    number(
+      sql,
+      `select coalesce(sum(greatest(cost - charged * 60, 0)), 0) as n from maxelle.usage
+       where user_id = $1 and unit = 'minutes' and ended_at is not null and started_at >= $2`,
+      [user, iso(from)],
+    );
+  return Math.max(
+    0,
+    Math.min(
+      most.dayMinutes * 60 - (await used(dayStart(now))),
+      most.monthMinutes * 60 - (await used(monthStart(now))),
+    ),
+  );
+}
+
 /**
- * Holds more minutes for a call, as far as the balance goes, and notes what one more token may use.
- * Refused when the day's ceiling on that is reached.
+ * Records one more token of a call before it is made, and holds enough minutes for it: the time the
+ * tokens span, and all they allow beyond the slack. A call gets more time only in the last seconds of
+ * its token. A token asked for earlier, to change the voice, ends when the running one does.
  */
-export const growCall = (
+export const allowToken = (
   sql: Sql,
   {
     user,
     id,
-    more,
     now,
-    graceMs,
+    seconds,
+    renewSeconds,
+    slack,
     limits,
-  }: { user: string; id: string; more: number; now: number; graceMs: number; limits: Limits },
-): Promise<(OpenCall & { ends: number }) | { refused: Refusal }> =>
+  }: {
+    user: string;
+    id: string;
+    now: number;
+    seconds: number;
+    renewSeconds: number;
+    slack: { dayMinutes: number; monthMinutes: number };
+    /** `dayEach` and `dayAll` are minutes of what tokens allow. */
+    limits: Limits;
+  },
+): Promise<(OpenCall & { until: number }) | { refused: Refusal }> =>
   inTransaction(sql, async () => {
     await lock(sql, 'metering:all');
     await lock(sql, 'metering:' + user);
     const call = await openCall(sql, user, id, now);
     if (!call) return { refused: 'balance' as const };
-    const room = (await balance(sql, 'minutes', user, now)) - call.held;
-    const held = call.held + Math.max(0, Math.min(more, room));
-    const ends = call.started + held * 60_000;
-    if (ends <= now) return { refused: 'balance' as const };
-    const exposed = call.exposed + Math.ceil((ends - now) / 60_000);
-    const today = `select coalesce(sum(coalesce(cost, held)), 0) as n from maxelle.usage
+    const minutes = await balance(sql, 'minutes', user, now);
+    const free = await slackLeft(sql, user, slack, now);
+    const extends_ = !call.allowed || call.ends - now < renewSeconds * 1000;
+    const wanted = extends_ ? now + seconds * 1000 : call.ends;
+    const lifetime = Math.floor(
+      Math.min(
+        (Math.min(wanted, call.started + minutes * 60_000) - now) / 1000,
+        minutes * 60 + free - call.allowed,
+      ),
+    );
+    if (lifetime < 5) return { refused: 'balance' as const };
+    const until = now + lifetime * 1000;
+    const ends = call.allowed ? Math.max(call.ends, until) : until;
+    const allowed = call.allowed + lifetime;
+    const held = Math.min(
+      minutes,
+      Math.max(1, Math.ceil((ends - call.started) / 60_000), Math.ceil((allowed - free) / 60)),
+    );
+    const today = `select coalesce(sum(cost), 0) as n from maxelle.usage
       where unit = 'minutes' and started_at >= $1 and id <> $2`;
     const since = [iso(dayStart(now)), id];
-    if (
-      (await number(sql, today + ' and user_id = $3', [...since, user])) + exposed >
-      limits.dayEach
-    )
-      return { refused: 'day-each' as const };
-    if ((await number(sql, today, since)) + exposed > limits.dayAll)
+    const mine = await number(sql, today + ' and user_id = $3', [...since, user]);
+    if (mine + allowed > limits.dayEach * 60) return { refused: 'day-each' as const };
+    if ((await number(sql, today, since)) + allowed > limits.dayAll * 60)
       return { refused: 'day-all' as const };
     await sql.query(
       'update maxelle.usage set held = $2, cost = $3, expires_at = $4 where id = $1',
-      [id, held, exposed, iso(ends + graceMs)],
+      [id, held, allowed, iso(ends + callGraceMs)],
     );
-    return { started: call.started, held, exposed, ends };
+    return { started: call.started, ends, held, allowed, until };
   });
 
 /** Once per payment, like bought credits. */

@@ -10,6 +10,10 @@ export function pageAgent(): unknown {
     clear(ref: number): unknown;
     choose(ref: number, option: string): string;
     scroll(ref: number, screens: number): void;
+    /** What a tap at this point of the screen reaches, or null when it is not on this page. */
+    under(screenPointX: number, screenPointY: number): unknown;
+    /** What has the keyboard, or null when this page does not. */
+    focused(): unknown;
     quiet(calm: number, limit: number): Promise<void>;
   }
   const world = globalThis as unknown as { __maxelle?: Agent };
@@ -210,7 +214,75 @@ export function pageAgent(): unknown {
     };
   }
 
+  /** The element inside shadow trees and frames. A frame from elsewhere cannot be looked into. */
+  function about(el: Element) {
+    let at: Element | null = el;
+    // A tap on a part of a button is a tap on the button.
+    while (at && !roleOf(at))
+      at = at.parentElement ?? (at.getRootNode() as Partial<ShadowRoot>).host ?? null;
+    const found = at ?? el;
+    // A bare element with a few words is often a button in all but markup.
+    const text = el.children.length ? '' : clean((el as HTMLElement).innerText, 60);
+    const field = found as HTMLInputElement;
+    return {
+      role: roleOf(found),
+      name: at ? nameOf(found) : text.length < 40 ? text : '',
+      hint: found.getAttribute('autocomplete') ?? '',
+      submits:
+        (found.tagName === 'BUTTON' || found.tagName === 'INPUT') &&
+        field.type === 'submit' &&
+        !!field.form,
+      fields: field.form?.querySelectorAll('input:not([type=hidden]),textarea').length ?? 0,
+      method: field.form?.method ?? '',
+      editable:
+        found.matches(
+          'textarea,input:not([type=checkbox],[type=radio],[type=button],[type=submit])',
+        ) || !!(found as HTMLElement).isContentEditable,
+      url: location.href,
+    };
+  }
+  const blind = () => ({ blind: true, url: location.href });
+  const framed = (el: Element) => el.tagName === 'IFRAME' || el.tagName === 'FRAME';
+
+  function under(screenPointX: number, screenPointY: number) {
+    if (document.visibilityState !== 'visible') return null;
+    const zoom = devicePixelRatio || 1;
+    const edge = Math.max(0, (outerWidth - innerWidth * zoom) / 2);
+    let x = (screenPointX - screenX - edge) / zoom;
+    let y = (screenPointY - screenY - Math.max(0, outerHeight - innerHeight * zoom - edge)) / zoom;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    let el = document.elementFromPoint(x, y);
+    while (el) {
+      const inner: Element | null = el.shadowRoot?.elementFromPoint(x, y) ?? null;
+      if (inner && inner !== el) el = inner;
+      else if (framed(el)) {
+        const page = (el as HTMLIFrameElement).contentDocument;
+        if (!page) return blind();
+        const box = el.getBoundingClientRect();
+        x -= box.left + (el as HTMLElement).clientLeft;
+        y -= box.top + (el as HTMLElement).clientTop;
+        el = page.elementFromPoint(x, y);
+      } else break;
+    }
+    return el ? about(el) : null;
+  }
+
+  function focused() {
+    if (!document.hasFocus()) return null;
+    let el = document.activeElement ?? document.body;
+    for (;;) {
+      const inner =
+        el.shadowRoot?.activeElement ??
+        (framed(el) ? (el as HTMLIFrameElement).contentDocument?.activeElement : null);
+      if (!inner) break;
+      el = inner;
+    }
+    return framed(el) ? blind() : about(el);
+  }
+
   world.__maxelle = {
+    under,
+    focused,
     look,
     text: () => document.body?.innerText.replace(/\n{3,}/g, '\n\n').slice(0, 24_000) ?? '',
     place(ref) {

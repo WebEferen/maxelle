@@ -1,6 +1,9 @@
 import {
   addDecision,
   approvalKey,
+  type LiveRequest,
+  cloudViewKey,
+  makeLiveRequest,
   askComputer,
   assistantOf,
   droppedFiles,
@@ -364,6 +367,18 @@ export function createServices(platform: Platform) {
     phone,
     /** What the computer showed after the person added this phone there. */
     approvalKeys: approvals,
+    /** Proof for the cloud computer, one for each computer this phone is paired with. */
+    async cloudRequests(): Promise<LiveRequest[]> {
+      return Promise.all(
+        (await approvals()).map(async ({ computer, secret }) =>
+          makeLiveRequest(
+            { computer, secret: await cloudViewKey(secret, computer.id) },
+            'window',
+            Array.from(platform.random(16), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+          ),
+        ),
+      );
+    },
     async addApproval(text: string): Promise<void> {
       const key = approvalKey(text);
       if (!key) throw new Error('This is not the code your computer shows for approving.');

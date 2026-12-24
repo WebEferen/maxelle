@@ -302,6 +302,7 @@ export function settingsView(
     titleBlock('Settings') +
     '<div class="set-layout"><nav class="set-nav" aria-label="Settings sections">' +
     settingsSections
+      .filter(([id]) => id !== 'voice' || voice)
       .map(
         ([id, label], index) =>
           `<button type="button" data-action="assist-section" data-id="${id}"${index ? '' : ' aria-current="true"'}>${label}</button>`,
@@ -342,7 +343,7 @@ export function settingsView(
     ) +
     section('assistants', 'Other assistants', assistants) +
     dictationSection(s) +
-    section('voice', 'Voice', voice) +
+    (voice ? section('voice', 'Voice', voice) : '') +
     learningSection(s) +
     permissionSection(s, now, system, cloud) +
     notificationSection(s, now) +

@@ -1,15 +1,19 @@
 import { chmod, readdir } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
-import { WebSocketServer, type WebSocket as Peer } from 'ws';
+import { WebSocketServer, type RawData, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
+import { pageAgent } from '../control/page-script.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { allowedEvents, checkCommand, Private } from './filter.js';
+import { createPhoneInput, type Target } from './phone-input.js';
+import { createPhones } from './phones.js';
 import {
   packFrame,
   subprotocol,
-  type ControlMessage,
+  type ComputerMessage,
   type Input,
+  type Refusal,
   type Role,
   type ViewerMessage,
 } from './protocol.js';
@@ -35,6 +39,8 @@ const operations: Record<string, readonly string[]> = {
   screenshot: [],
 };
 const world = 'maxelle-private';
+/** A page that does not say in this time cannot be checked. */
+const lookMs = 2000;
 async function share(folder: string): Promise<void> {
   for (const name of await readdir(folder).catch(() => []))
     await chmod(join(folder, name), 0o664).catch(() => {});
@@ -70,6 +76,9 @@ const maskFields = `(() => {
 
 interface Viewer {
   socket: Peer;
+  /** The key a phone proved itself with. None for a computer of the person. */
+  phone?: string;
+  guard?: ReturnType<typeof createPhoneInput>;
   width: number;
   watching: boolean;
   /** The number of the last frame sent. */
@@ -91,14 +100,23 @@ export interface ComputerOptions {
   browser(url?: string): Promise<string>;
   /** Where files go that the person downloads. Agents download nothing. */
   downloads: string;
+  /** Where what phones are checked against is kept. */
+  phonesFile?: string;
 }
 
-export function createComputer({ secret, screen, browser, downloads }: ComputerOptions): {
+export function createComputer({
+  secret,
+  screen,
+  browser,
+  downloads,
+  phonesFile,
+}: ComputerOptions): {
   server: Server;
   openBrowser(url: string): Promise<void>;
   close(): void;
 } {
   const hidden = new Private();
+  const phones = createPhones(phonesFile);
   const viewers = new Set<Viewer>();
   const agents = new Set<Agent>();
   const pages = new Map<string, string>();
@@ -228,6 +246,24 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       }),
     );
   }
+  /** What a tap at this point, or a key, reaches in the pages that are visible. */
+  async function lookAt(at?: { x: number; y: number }): Promise<Target[]> {
+    const asked = at
+      ? `__maxelle.under(${Number(at.x) * size.width}, ${Number(at.y) * size.height})`
+      : '__maxelle.focused()';
+    const expression = `(${pageAgent.toString()})(); JSON.stringify(${asked})`;
+    let late: NodeJS.Timeout | undefined;
+    const unknown = new Promise<(string | undefined)[]>((resolve) => {
+      late = setTimeout(() => resolve([undefined]), lookMs);
+    });
+    const values = await Promise.race([inPages(expression), unknown]);
+    clearTimeout(late);
+    return values.flatMap((value) => {
+      if (value === undefined) return [{ blind: true as const, url: '' }];
+      const target = JSON.parse(value) as Target | null;
+      return target ? [target] : [];
+    });
+  }
   /** What goes into a web page stays private. A page that does not answer counts as one. */
   async function markTyped(text = ''): Promise<void> {
     for (const value of await inPages(markField)) {
@@ -248,11 +284,58 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       await markTyped(input.kind === 'text' ? input.text : typed);
   }
 
+  const say = (socket: Peer, message: ComputerMessage) => socket.send(JSON.stringify(message));
   function tell(): void {
+    const watched = [...viewers].filter((viewer) => viewer.phone).length;
     for (const viewer of viewers) {
-      const message: ControlMessage = { t: 'control', held: !!holder, mine: holder === viewer };
-      viewer.socket.send(JSON.stringify(message));
+      say(viewer.socket, { t: 'control', held: !!holder, mine: holder === viewer });
+      if (!viewer.phone) say(viewer.socket, { t: 'watched', phones: watched });
     }
+  }
+  function turnAway(socket: Peer, why: Refusal): void {
+    say(socket, { t: 'refused', why });
+    socket.close();
+  }
+  /** It leaves at once, not only when its side of the connection closes. */
+  function drop(viewer: Viewer, why: Refusal): void {
+    viewers.delete(viewer);
+    turnAway(viewer.socket, why);
+    void next(() => (holder === viewer ? give() : undefined));
+    cast();
+    tell();
+  }
+  /** Shows nothing until the phone proves that a computer of the person allows it. */
+  function greet(socket: Peer): void {
+    const silent = setTimeout(() => socket.terminate(), 10_000);
+    socket.on('close', () => clearTimeout(silent));
+    // A phone asks for pictures right behind its hello, before that is checked.
+    const early: RawData[] = [];
+    const wait = (data: RawData) => void (early.length < 20 && early.push(data));
+    socket.once('message', (data) => {
+      socket.on('message', wait);
+      clearTimeout(silent);
+      let message: unknown;
+      try {
+        message = JSON.parse(String(data));
+      } catch {
+        message = undefined;
+      }
+      if (!isObject(message) || message.t !== 'hello') return socket.close();
+      phones
+        .admit(message.requests)
+        .then((found) => {
+          if (socket.readyState !== socket.OPEN) return;
+          if ('why' in found) turnAway(socket, found.why);
+          // The permission may have been taken away while the request was checked.
+          else if (!phones.allowed(found.key)) turnAway(socket, 'not-allowed');
+          else {
+            socket.off('message', wait);
+            watch(socket, found.key);
+            for (const data of early) socket.emit('message', data);
+          }
+        })
+        .catch(() => socket.close());
+    });
   }
   const send = (agent: Agent, message: JsonObject) => {
     const id = Number(message.id);
@@ -298,18 +381,26 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
     moving = input.kind === 'move' ? entry : undefined;
     void next(() => {
       if (moving === entry) moving = undefined;
-      return holder === viewer ? act(entry.input) : undefined;
+      if (holder !== viewer) return undefined;
+      return viewer.guard ? viewer.guard.input(entry.input) : act(entry.input);
     });
   }
 
-  function watch(socket: Peer): void {
+  function watch(socket: Peer, phone?: string): void {
     const viewer: Viewer = {
       socket,
+      ...(phone ? { phone } : {}),
       width: widest,
       watching: false,
       sent: 0,
       flying: new Map(),
     };
+    if (phone)
+      viewer.guard = createPhoneInput({
+        look: lookAt,
+        act,
+        say: (message) => say(socket, message),
+      });
     viewers.add(viewer);
     socket.on('message', (data) => {
       let message: ViewerMessage;
@@ -318,6 +409,7 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       } catch {
         return;
       }
+      if (!viewers.has(viewer)) return;
       if (message.t === 'ack') {
         const left = viewer.flying.get(message.n);
         if (left === undefined) return;
@@ -343,9 +435,11 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
       } else if (message.t === 'unwatch') {
         viewer.watching = false;
         cast();
+        tell();
       } else if (message.t === 'take') {
         void next(async () => {
-          holder = message.first === true ? viewer : (holder ?? viewer);
+          if (!viewers.has(viewer)) return;
+          holder = message.first === true && !phone ? viewer : (holder ?? viewer);
           await rules();
           cast();
           tell();
@@ -354,12 +448,27 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
         void next(() => (holder === viewer ? give() : undefined));
       } else if (message.t === 'input' && isObject(message.input)) {
         enter(viewer, message.input);
+      } else if (message.t === 'answer') {
+        const { id, yes } = message;
+        void next(() => (holder === viewer ? viewer.guard?.answer(id, yes === true) : undefined));
+      } else if (message.t === 'phones' && !phone) {
+        phones.set(message.computer, message.keys);
+        for (const other of viewers)
+          if (other.phone && !phones.allowed(other.phone)) drop(other, 'not-allowed');
+        tell();
+      } else if (message.t === 'stop-phones' && !phone) {
+        for (const other of viewers)
+          if (other.phone) {
+            phones.stop(other.phone);
+            drop(other, 'stopped');
+          }
       }
     });
     socket.on('close', () => {
       viewers.delete(viewer);
       void next(() => (holder === viewer ? give() : undefined));
       cast();
+      tell();
     });
     tell();
   }
@@ -469,7 +578,10 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
     }
     sockets.handleUpgrade(request, socket, head, (peer) => {
       peer.on('error', () => peer.terminate());
-      (apps ? operate : role === 'agent' ? relay : watch)(peer);
+      if (apps) operate(peer);
+      else if (role === 'agent') relay(peer);
+      else if (role === 'phone') greet(peer);
+      else watch(peer);
     });
   });
   return {

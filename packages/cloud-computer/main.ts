@@ -11,7 +11,7 @@ import dock from './desktop/tint2rc';
 import wallpaper from './desktop/wallpaper.jpg';
 import { refusedUrl } from './address.js';
 import { home, person } from './install.js';
-import { programPort } from './protocol.js';
+import { phonesFile, programPort } from './protocol.js';
 import { filteringProxy } from './proxy.js';
 import { createScreen, display, size } from './screen.js';
 import { createComputer } from './server.js';
@@ -134,6 +134,7 @@ const computer = createComputer({
   secret,
   screen: createScreen(desktop),
   downloads: `/home/${person}/Downloads`,
+  phonesFile: `${home}/${phonesFile}`,
   browser: (url = 'about:blank') => (browser ??= startBrowser(url)).address,
 });
 computer.server.listen(programPort, '0.0.0.0');
