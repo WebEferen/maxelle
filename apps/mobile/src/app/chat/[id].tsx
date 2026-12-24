@@ -35,6 +35,8 @@ import { Icon } from '../../ui/icon';
 import { Markdown } from '../../ui/markdown';
 import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
+import { FolderWork, Sources } from '../../ui/reply-extras';
+import { TaskList } from '../../ui/task-list';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
 import { useNow } from '../../ui/use-now';
@@ -155,6 +157,7 @@ export default function Chat() {
               }
             />
           ))}
+          {room?.list ? <TaskList list={room.list} /> : null}
           {openQuestions(workspace)
             .filter((question) => question.roomId === room?.id)
             .map((question) => (
@@ -310,7 +313,9 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
     <View style={{ gap: 10 }}>
       {named ? <Speaker agentId={message.agentId} /> : null}
       {message.from ? <T kind="small">{'From #' + message.from.title}</T> : null}
+      <FolderWork message={message} />
       <Markdown text={message.text} />
+      <Sources message={message} />
       {message.post ? (
         <T kind="small">
           {message.post.state === 'sent'
