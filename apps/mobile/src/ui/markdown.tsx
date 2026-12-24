@@ -41,7 +41,12 @@ function Part({ block }: { block: Block }) {
   if (block.kind === 'rule') return <View style={styles.rule} />;
   if (block.kind === 'code')
     return (
-      <ScrollView horizontal tabIndex={0} style={styles.code} contentContainerStyle={{ padding: 13 }}>
+      <ScrollView
+        horizontal
+        tabIndex={0}
+        style={styles.code}
+        contentContainerStyle={{ padding: 13 }}
+      >
         <T selectable style={{ fontFamily: mono, fontSize: 13, lineHeight: 20 }}>
           {block.text}
         </T>
