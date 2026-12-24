@@ -240,6 +240,26 @@ test('the plan arrives with a sync, is not asked for every time, and leaves with
   assert.equal(laptop.account.status().plan, 'basic');
 });
 
+test('a plan is not shown once the session ends, nor to the next person', async () => {
+  const here = await world();
+  const { request, auth, sell } = here;
+  auth.lifetime = 1;
+  const laptop = device(here, request);
+  sell('ultimate');
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'ultimate');
+  auth.endSessions();
+  await assert.rejects(laptop.sync(), { status: 401 });
+  assert.equal(laptop.account.status().plan, 'basic');
+  sell('premium');
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'premium');
+  await laptop.signIn('bob');
+  assert.equal(laptop.account.status().plan, 'basic');
+});
+
 test('only a payment page of Stripe opens, and the plan is looked up right after it', async () => {
   const here = await world();
   const { request, sell, bill, pageIs, bought } = here;

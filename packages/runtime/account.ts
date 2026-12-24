@@ -288,8 +288,9 @@ export function createAccount({
       label: saved?.label ?? '',
       error,
       keys: read('keys') !== false,
-      plan: planOf(read('plan')),
-      ...billing(),
+      // What is kept belongs to the account, so it says nothing while nobody is signed in.
+      plan: saved ? planOf(read('plan')) : 'basic',
+      ...(saved ? billing() : {}),
       ...(mail && !saved ? { mail } : {}),
       ...(here ? { device: here } : {}),
     };
@@ -318,7 +319,10 @@ export function createAccount({
       const answer = (await call('GET', '/api/account')) as { exists: boolean; id?: string };
       const owner = answer.id ?? next.user;
       // A code and a history of another person must not touch this one's copy.
-      if (read<string>('owner') !== owner) forgetCopy();
+      if (read<string>('owner') !== owner) {
+        forgetCopy();
+        drop('plan', 'billing');
+      }
       write('owner', owner);
       // Without a copy on the service this is the first device, so it makes the code.
       if (!read('code') && !answer.exists) {
@@ -327,6 +331,7 @@ export function createAccount({
       }
       mail = undefined;
       error = '';
+      planChecked = 0;
     } catch (reason) {
       drop('session');
       error = 'Signing in did not work. Try again.';
