@@ -7,6 +7,7 @@ import {
   judgeDecision,
   refuseDecision,
   setAct,
+  signedBy,
   type MessageAct,
 } from '@maxelle/core';
 import { open, settle } from './app';
@@ -66,7 +67,7 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   expect(workspace.decisions).toHaveLength(1);
   const verdict = await judgeDecision(workspace, workspace.decisions![0]!, {
     computer,
-    secrets: [secret],
+    known: await signedBy(secret, computer.id, workspace.decisions![0]!),
     has: () => true,
   });
   expect(verdict.kind).toBe('carry');

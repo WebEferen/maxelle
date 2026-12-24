@@ -91,6 +91,16 @@ async function sign(secret: string, computer: string, decision: Decision): Promi
   return hex(await crypto.subtle.sign('HMAC', key, text.encode(value)));
 }
 
+/** Whether the holder of this secret signed the decision for this computer. */
+export async function signedBy(
+  secret: string,
+  computer: string,
+  decision: Decision,
+): Promise<boolean> {
+  const mine = decision.signs.find((entry) => entry.computer === computer);
+  return !!mine && (await sign(secret, computer, decision)) === mine.mac;
+}
+
 const scheme = 'MAXELLE-APPROVE:';
 /** What the computer shows for one phone. The secret never goes through the sync service. */
 export const approvalText = ({ computer, secret }: ApprovalKey): string =>
@@ -191,8 +201,8 @@ export type Verdict =
 
 export interface Judge {
   computer: Device;
-  /** Secrets of the phones that may approve on this computer now. */
-  secrets: readonly string[];
+  /** Whether a phone that may approve on this computer now signed it. */
+  known: boolean;
   /** Whether the service of a prepared change is connected here. */
   has(service: string): boolean;
   now?: Date;
@@ -202,14 +212,14 @@ export interface Judge {
 export async function judgeDecision(
   state: Workspace,
   decision: Decision,
-  { computer, secrets, has, now = new Date() }: Judge,
+  { computer, known, has, now = new Date() }: Judge,
 ): Promise<Verdict> {
-  const mine = decision.signs.find((entry) => entry.computer === computer.id);
-  if (!mine || decision.state === 'refused' || decision.state === 'withdrawn')
+  if (
+    !decision.signs.some((entry) => entry.computer === computer.id) ||
+    decision.state === 'refused' ||
+    decision.state === 'withdrawn'
+  )
     return { kind: 'leave' };
-  let known = false;
-  for (const secret of secrets)
-    if ((await sign(secret, computer.id, decision)) === mine.mac) known = true;
   const refuse = (reason: string): Verdict => ({ kind: 'refuse', reason });
   // Another computer the phone signed for may still take it.
   const alone = decision.signs.length === 1;

@@ -8,7 +8,7 @@ import { MeetingPane } from './meeting-pane.js';
 import { meetingAction, meetingSubmit } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { questionFrom } from './views/act-card.js';
-import { Approvals } from './approvals.js';
+import { Approvals, type ApprovedPhone } from './approvals.js';
 import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
 import { decodeCatalog } from './integration-responses.js';
 import { Social } from './social.js';
@@ -614,7 +614,7 @@ const cloud = new CloudSync({
     void tendMind()
       .then(sendFiles)
       .then(answerAsks)
-      .then(() => approvals.tend())
+      .then(tendPhones)
       .catch((err) => console.warn('Phone:', messageText(err))),
   changed() {
     documentsFollow();
@@ -639,9 +639,30 @@ const approvals: Approvals = new Approvals({
     decodeCatalog(await integrationRequest('GET', '/v1/integrations')).integrations.map(
       ({ id }) => id,
     ),
+  ready: canCarry,
   carry: carryAnswer,
-  store: localStorage,
+  vault: {
+    list: async () => approved(await integrationRequest('GET', '/v1/approvals')).phones,
+    add: async (name, computer) =>
+      approved(await integrationRequest('POST', '/v1/approvals/add', { name, computer })),
+    remove: async (id) =>
+      approved(await integrationRequest('POST', '/v1/approvals/remove', { id })).phones,
+    check: async (computer, decision) =>
+      approved(await integrationRequest('POST', '/v1/approvals/check', { computer, decision }))
+        .known,
+    use: async (computer, decision) =>
+      approved(await integrationRequest('POST', '/v1/approvals/use', { computer, decision })).fresh,
+  },
 });
+async function tendPhones() {
+  if (!approvals.loaded && core.waitingCards(store.current).length) await approvals.load();
+  await approvals.tend();
+}
+const approved = (value: unknown) =>
+  value as { phones: ApprovedPhone[]; text: string; known: boolean; fresh: boolean };
+// Earlier builds kept the secrets in the files of the window. No phone had been added with them.
+for (const key of ['maxelle.approval-phones', 'maxelle.approvals-used'])
+  localStorage.removeItem(key);
 const papers = new DocumentSync({
   current: () => store.current,
   on: () => native && documentsMay(),
@@ -1712,6 +1733,11 @@ function render(background = false) {
     assistants.load();
     loadComputerHours();
     if (native) localModels.watch();
+    if (native && cloud.view.state === 'on' && !approvals.loaded)
+      void approvals.load().then(
+        () => render(true),
+        (err) => console.warn('Phone:', messageText(err)),
+      );
     const { provider, model } = store.current.settings;
     body = views.settingsView(
       store.current,
@@ -2573,12 +2599,15 @@ async function controlAction(action: string, id: string) {
   await commit((s) => core.answerControl(s, roomId, id, 'declined'));
   render();
 }
+/** A task a phone starts waits for the one that runs in that conversation. */
+function canCarry(roomId: string, messageId: string): boolean {
+  const message = store.current.rooms
+    .find((room) => room.id === roomId)
+    ?.messages.find((entry) => entry.id === messageId);
+  return !(message && core.openCard(message) === 'control' && ui.busy.has(roomId));
+}
 /** An answer an approved phone gave, taken the same way as a click here. */
-async function carryAnswer(
-  roomId: string,
-  messageId: string,
-  answer: string,
-): Promise<'done' | 'later'> {
+async function carryAnswer(roomId: string, messageId: string, answer: string): Promise<void> {
   const message = store.current.rooms
     .find((room) => room.id === roomId)
     ?.messages.find((entry) => entry.id === messageId);
@@ -2586,15 +2615,14 @@ async function carryAnswer(
     const control = message.control!;
     if (answer === 'decline') {
       await commit((s) => core.answerControl(s, roomId, messageId, 'declined'));
-      return 'done';
+      return;
     }
-    if (ui.busy.has(roomId)) return 'later';
     if (!controlTargets().includes(control.target))
       throw new Error(`Using ${core.controlNames[control.target]} is turned off on your computer.`);
     void runControl(roomId, message.agentId, control, messageId).catch((err) =>
       console.warn('Phone:', messageText(err)),
     );
-    return 'done';
+    return;
   }
   const choice = message?.act?.question?.choices.findIndex(
     ({ value }) => 'choice:' + value === answer,
@@ -2604,7 +2632,6 @@ async function carryAnswer(
     messageId,
     roomId,
   );
-  return 'done';
 }
 /** Nothing leaves for another service without this click, here or on an approved phone. */
 async function actAction(action: string, id: string, roomId = ui.roomId) {
@@ -3369,7 +3396,7 @@ async function handleAction(
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-remove') {
-    approvals.remove(id);
+    await approvals.remove(id);
     return render();
   }
   if (action.startsWith('social-')) return social.action(action, id);
@@ -3846,7 +3873,7 @@ async function handleForm(form: HTMLFormElement) {
     return;
   }
   if (form.id === 'approve-add-form') {
-    const text = approvals.add(String(new FormData(form).get('name') ?? ''));
+    const text = await approvals.add(String(new FormData(form).get('name') ?? ''));
     render();
     return modal('Scan this on your phone', approvalDialog(text));
   }

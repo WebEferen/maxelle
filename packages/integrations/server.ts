@@ -99,6 +99,8 @@ export interface ServerOptions {
   vaultKey?: Buffer;
   account?: (parts: AccountParts) => PersonalAccount;
   assistants?: (parts: { vault: Vault; dataDir: string }) => AssistantEndpoints;
+  /** Phones that may approve from afar. Their secrets stay in the vault. */
+  approvals?: (parts: { vault: Vault; durable: boolean }) => ApprovalEndpoints;
   files?: FileStore;
   voice?: LocalVoice;
   programs?: ProgramsOptions;
@@ -106,6 +108,10 @@ export interface ServerOptions {
   /** Stands in for X and Product Hunt in tests. */
   social?: { net?: Net; now?: () => number; openPage?: (url: URL) => void; everyMs?: number };
 }
+type ApprovalEndpoints = { view(): object } & Record<
+  'add' | 'remove' | 'check' | 'use',
+  (body: JsonObject) => object
+>;
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
 interface AssistantEndpoints {
   list(): Promise<object[]>;
@@ -282,6 +288,7 @@ export async function startServer({
   vaultKey,
   account: openAccount,
   assistants: openAssistants,
+  approvals: openApprovals,
   files,
   voice,
   programs: programOptions,
@@ -337,6 +344,7 @@ export async function startServer({
       },
     },
   });
+  const approvals = openApprovals?.({ vault: store.vault, durable: vaultKey?.length === 32 });
   const present = (record: InstalledIntegration): InstalledIntegration => {
     if (record.kind === 'mcp') return record;
     const webhookUrl = personal?.hookAddress(record.id, store.get(record.id).nonce);
@@ -455,6 +463,14 @@ export async function startServer({
           const made = store.install(asObject(await readBody(req, 65536)));
           if (made.integration.kind !== 'mcp') await personal?.tendHooks();
           return send(res, 200, { ...made, integration: present(made.integration) });
+        }
+        if (path === '/v1/approvals' && req.method === 'GET' && approvals)
+          return send(res, 200, approvals.view());
+        const approving = /^\/v1\/approvals\/(add|remove|check|use)$/.exec(path)?.[1];
+        if (approving && req.method === 'POST' && approvals) {
+          const body = asObject(await readBody(req, 65536));
+          const step = approving as 'add' | 'remove' | 'check' | 'use';
+          return send(res, 200, await approvals[step](body));
         }
         if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());
         const posting = /^\/v1\/social\/(post|auto-post|auto|cancel|look)$/.exec(path)?.[1];

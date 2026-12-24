@@ -4,6 +4,8 @@ import * as core from '@maxelle/core';
 import type { ApprovalKey, Workspace } from '@maxelle/core';
 import { freshState, synchronize, type Send } from '../../../packages/sync/engine.js';
 import { createCode, openKeys, type Keys } from '../../../packages/sync/seal.js';
+import { createApprovals } from '../../../packages/runtime/approvals.js';
+import type { Vault } from '../../../packages/integrations/vault.js';
 import { Approvals } from './approvals.js';
 
 /** The sync service as far as two devices need it: versions, and no overwrite of a newer one. */
@@ -75,6 +77,12 @@ async function setup() {
   const phone = device(core.createWorkspace(), send, keys);
   await phone.sync();
   const kept = new Map<string, string>();
+  const rows: Vault = {
+    get: (id) => kept.get(id),
+    set: (id, _, value) => void kept.set(id, value),
+    delete: (id) => void kept.delete(id),
+  };
+  const runtime = createApprovals({ vault: rows, durable: true });
   const carried: string[] = [];
   const installed = ['gmail-1'];
   const approvals = new Approvals({
@@ -83,6 +91,7 @@ async function setup() {
     update: async (change) => void (mac.workspace = change(mac.workspace)),
     sync: () => mac.sync(),
     services: async () => installed,
+    ready: () => true,
     async carry(roomId, messageId, answer) {
       carried.push(answer);
       mac.workspace = core.setAct(mac.workspace, roomId, messageId, {
@@ -90,14 +99,16 @@ async function setup() {
         verb: 'mail-send',
         offer: mail,
       });
-      return 'done';
     },
-    store: {
-      getItem: (key) => kept.get(key) ?? null,
-      setItem: (key, value) => void kept.set(key, value),
+    vault: {
+      list: async () => runtime.view().phones,
+      add: async (name, device) => runtime.add({ name, computer: device }),
+      remove: async (id) => runtime.remove({ id }).phones,
+      check: async (id, decision) => (await runtime.check({ computer: id, decision })).known,
+      use: async (id, decision) => (await runtime.use({ computer: id, decision })).fresh,
     },
   });
-  const key = core.approvalKey(approvals.add('Phone'))!;
+  const key = core.approvalKey(await approvals.add('Phone'))!;
   const decide = async (answer = 'mail-send', using: ApprovalKey = key, now = new Date()) => {
     const made = await core.makeDecision(phone.workspace, 'r', 'm2', answer, [using], now);
     phone.workspace = core.addDecision(phone.workspace, made!);
@@ -105,7 +116,7 @@ async function setup() {
   };
   const card = (on: { workspace: Workspace }) => on.workspace.rooms[0]!.messages[1]!.act!;
   const decision = () => core.decisionFor(phone.workspace, 'm2');
-  return { mac, phone, approvals, carried, installed, key, decide, card, decision };
+  return { mac, phone, approvals, runtime, kept, carried, installed, key, decide, card, decision };
 }
 
 test('a yes from the phone is carried out once, also after a second tap and a replay', async () => {
@@ -150,7 +161,7 @@ test('a card that changed after the answer is not carried out, and the phone hea
 test('a removed or unknown phone decides nothing', async () => {
   const s = await setup();
   await s.decide();
-  s.approvals.remove(s.approvals.phones()[0]!.id);
+  await s.approvals.remove(s.approvals.phones()[0]!.id);
   await s.phone.sync();
   await s.mac.sync();
   await s.approvals.tend();
@@ -263,4 +274,27 @@ test('the question of a service goes to the phone and only its own answers are t
   await s.mac.sync();
   await s.approvals.tend();
   assert.deepEqual(s.carried, ['choice:ALLOW']);
+});
+
+test('the runtime gives a secret once, and says yes to one answer once', async () => {
+  const s = await setup();
+  assert.doesNotMatch(JSON.stringify(s.runtime.view()), new RegExp(s.key.secret));
+  const made = await s.decide();
+  const asked = { computer: 'mac', decision: made };
+  assert.deepEqual(await s.runtime.check(asked), { known: true });
+  assert.deepEqual(await s.runtime.check({ ...asked, computer: 'other' }), { known: false });
+  assert.deepEqual(await s.runtime.check({ ...asked, decision: { ...made, answer: 'allow' } }), {
+    known: false,
+  });
+  assert.deepEqual(await s.runtime.use(asked), { fresh: true });
+  assert.deepEqual(await s.runtime.use(asked), { fresh: false });
+  assert.match(s.kept.get('approvals:used')!, new RegExp(made.id));
+  assert.throws(
+    () =>
+      createApprovals({
+        vault: { get: () => undefined, set() {}, delete() {} },
+        durable: false,
+      }).add({ computer }),
+    /cannot keep the secret/,
+  );
 });

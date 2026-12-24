@@ -24,6 +24,7 @@ import {
 import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
+import { createApprovals } from './approvals.js';
 import { createAssist } from './assist.js';
 import { createAssistants } from './assistants.js';
 import { createCloudComputer } from './computer.js';
@@ -245,6 +246,7 @@ const server = await startServer({
   },
   cloud,
   assistants: createAssistants,
+  approvals: createApprovals,
   files,
   voice,
   ...(vaultKey ? { vaultKey } : {}),

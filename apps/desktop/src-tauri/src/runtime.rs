@@ -28,6 +28,7 @@ const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
+const APPROVALS: &str = "/v1/approvals/";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -373,6 +374,10 @@ fn route(method: &str, path: &str) -> Option<Method> {
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "accounts", "limits"]) => Some(Method::GET),
         ("GET", ["", "v1", "social"]) => Some(Method::GET),
+        ("GET", ["", "v1", "approvals"]) => Some(Method::GET),
+        ("POST", ["", "v1", "approvals", step]) if approval_fields(step).is_some() => {
+            Some(Method::POST)
+        }
         ("POST", ["", "v1", "social", step]) if social_fields(step).is_some() => Some(Method::POST),
         ("GET", ["", "v1", "integrations" | "inbox" | "accounts" | "account"]) => Some(Method::GET),
         ("POST", ["", "v1", "integrations" | "assist" | "control"]) => Some(Method::POST),
@@ -469,6 +474,58 @@ fn validate_social_request(path: &str, body: &Value) -> Result<(), String> {
         return Err("The request contains unsupported fields.".into());
     }
     Ok(())
+}
+
+/// Every step about approving from a phone with the fields it takes.
+fn approval_fields(step: &str) -> Option<&'static [&'static str]> {
+    Some(match step {
+        "add" => &["name", "computer"],
+        "remove" => &["id"],
+        "check" | "use" => &["computer", "decision"],
+        _ => return None,
+    })
+}
+
+fn only(value: &Value, allowed: &[&str]) -> bool {
+    value
+        .as_object()
+        .is_some_and(|fields| fields.keys().all(|key| allowed.contains(&key.as_str())))
+}
+
+fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
+    let step = path
+        .strip_prefix(APPROVALS)
+        .ok_or("Unsupported integration route.")?;
+    let allowed = approval_fields(step).ok_or("Unsupported integration route.")?;
+    let valid = only(body, allowed)
+        && match step {
+            "add" => only(&body["computer"], &["id", "name"]) && body["name"].is_string(),
+            "remove" => body["id"].is_string(),
+            _ => {
+                body["computer"].is_string()
+                    && only(
+                        &body["decision"],
+                        &[
+                            "id",
+                            "roomId",
+                            "messageId",
+                            "card",
+                            "hash",
+                            "answer",
+                            "at",
+                            "signs",
+                            "state",
+                            "by",
+                            "reason",
+                        ],
+                    )
+            }
+        };
+    if valid {
+        Ok(())
+    } else {
+        Err("The request contains unsupported fields.".into())
+    }
 }
 
 fn is_model_route(path: &str) -> bool {
@@ -684,6 +741,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(CODE) {
         return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
+    }
+    if path.starts_with(APPROVALS) {
+        validate_approval_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
     }
     if path.starts_with(SOCIAL) {
         validate_social_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
@@ -1114,6 +1174,37 @@ mod tests {
     }
 
     #[test]
+    fn approval_requests_take_only_their_fields() {
+        let ok = |step: &str, body: Value| {
+            validate_approval_request(&format!("/v1/approvals/{step}"), &body).is_ok()
+        };
+        let computer = serde_json::json!({"id":"mac","name":"Studio"});
+        assert!(ok(
+            "add",
+            serde_json::json!({"name":"Phone","computer":computer})
+        ));
+        assert!(ok("remove", serde_json::json!({"id":"a"})));
+        assert!(ok(
+            "use",
+            serde_json::json!({"computer":"mac","decision":{"id":"a","hash":"b"}})
+        ));
+        assert!(!ok(
+            "add",
+            serde_json::json!({"name":"Phone","computer":computer,"secret":"s"})
+        ));
+        assert!(!ok(
+            "add",
+            serde_json::json!({"name":"Phone","computer":{"id":"mac","secret":"s"}})
+        ));
+        assert!(!ok(
+            "check",
+            serde_json::json!({"computer":"mac","decision":{"secret":"s"}})
+        ));
+        assert!(!ok("remove", serde_json::json!([])));
+        assert!(!ok("list", serde_json::json!({})));
+    }
+
+    #[test]
     fn a_post_takes_only_its_own_fields() {
         let ok = |path: &str, body: Value| validate_social_request(path, &body).is_ok();
         assert!(ok(
@@ -1163,6 +1254,11 @@ mod tests {
             ("GET", "/v1/files/a-1"),
             ("GET", "/v1/files/a-1/look"),
             ("POST", "/v1/files/a-1/reveal"),
+            ("GET", "/v1/approvals"),
+            ("POST", "/v1/approvals/add"),
+            ("POST", "/v1/approvals/remove"),
+            ("POST", "/v1/approvals/check"),
+            ("POST", "/v1/approvals/use"),
             ("GET", "/v1/social"),
             ("POST", "/v1/social/post"),
             ("POST", "/v1/social/auto"),
@@ -1193,6 +1289,8 @@ mod tests {
             ("GET", "/v1/inbox?token"),
             ("GET", "//v1/inbox"),
             ("PUT", "/v1/inbox"),
+            ("GET", "/v1/approvals/add"),
+            ("POST", "/v1/approvals/secret"),
             ("POST", "/v1/social/like"),
             ("POST", "/v1/social/follow"),
         ] {
