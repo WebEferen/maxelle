@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["MaxelleDictationModule"] },
+  "android": { "modules": ["expo.modules.maxelledictation.MaxelleDictationModule"] }
+}

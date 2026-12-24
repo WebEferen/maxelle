@@ -10,7 +10,10 @@
     "backgroundColor": "#111111",
     "ios": {
       "bundleIdentifier": "ai.maxelle.app",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Maxelle turns what you dictate into text on this phone."
+      }
     },
     "android": {
       "package": "ai.maxelle.app",
@@ -20,7 +23,7 @@
         "monochromeImage": "./assets/icon-mono.png",
         "backgroundColor": "#111111"
       },
-      "permissions": ["android.permission.USE_EXACT_ALARM"],
+      "permissions": ["android.permission.USE_EXACT_ALARM", "android.permission.RECORD_AUDIO"],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -47,14 +50,14 @@
         {
           "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",
           "photosPermission": "Maxelle reads only the pictures you choose to send.",
-          "microphonePermission": false
+          "microphonePermission": "Maxelle uses the microphone only while you dictate, and turns speech into text on this phone."
         }
       ],
       [
         "expo-camera",
         {
           "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",
-          "microphonePermission": false,
+          "microphonePermission": "Maxelle uses the microphone only while you dictate, and turns speech into text on this phone.",
           "recordAudioAndroid": false
         }
       ],

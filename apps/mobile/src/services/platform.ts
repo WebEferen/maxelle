@@ -6,6 +6,7 @@ import { files } from './files';
 import { notifier } from './notifier';
 import { secrets } from './secrets';
 import type { Platform } from './services';
+import { speech } from './speech';
 import { encrypted, storage } from './storage';
 
 export const platform: Platform = {
@@ -14,6 +15,7 @@ export const platform: Platform = {
   secrets,
   notifier,
   files,
+  speech,
   async authorize(url, redirectUri) {
     const result = await WebBrowser.openAuthSessionAsync(url, redirectUri);
     return result.type === 'success' ? result.url : undefined;

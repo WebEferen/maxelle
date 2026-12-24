@@ -25,6 +25,7 @@ import { arrived, type Note } from '../logic/notes';
 import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import type { FileStore, Picked } from '../logic/attachments';
+import type { Speech } from '../logic/dictation';
 import { Fetcher } from '../logic/fetcher';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
@@ -58,6 +59,7 @@ export interface Platform {
   random: AccountOptions['random'];
   fetch: Options['fetch'];
   files: FileStore;
+  speech: Speech;
   syncAvailable: boolean;
   redirectUri: string;
   /** Set by tests only. The switch lives in packages/sync/cloud.ts. */
@@ -477,6 +479,7 @@ export function createServices(platform: Platform) {
     start,
     remind,
     files: platform.files,
+    speech: platform.speech,
     async attach(picked: readonly Picked[]): Promise<MessageFile[]> {
       const kept: MessageFile[] = [];
       for (const { uri, name, size } of picked) {

@@ -17,6 +17,7 @@ import { erased, nameable, pick, suggestions } from '../logic/named';
 import { useWorkspace } from '../services/context';
 import { AddMenu } from './add-menu';
 import { Notice, Round } from './controls';
+import { DictationButton } from './dictation-button';
 import { Glint } from './glint';
 import { Icon } from './icon';
 import { MenuRow } from './menu-row';
@@ -24,6 +25,10 @@ import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
 import { caret, colors, fonts, target } from './theme';
+import { dictationStatus, useDictation } from './use-dictation';
+
+/** The most one message may hold. */
+const longest = 12000;
 
 export function Composer({
   placeholder,
@@ -47,8 +52,11 @@ export function Composer({
   const { fontScale } = useWindowDimensions();
   const plus = useRef<ComponentRef<typeof View>>(null);
   const empty = !text.trim() && !files.length;
+  const dictation = useDictation(text, setText, longest, setProblem);
+  const listening = dictation.phase !== 'idle';
   const send = async () => {
     if (empty) return;
+    dictation.cancel();
     const said = text.trim();
     const sent = files;
     setText('');
@@ -133,33 +141,51 @@ export function Composer({
           <Notice text={problem} />
         </View>
       ) : null}
+      {listening ? (
+        <T kind="small" accessibilityLiveRegion="polite" style={styles.status}>
+          {dictationStatus[dictation.phase]}
+        </T>
+      ) : null}
       <View style={styles.line}>
         <Round
           ref={plus}
           icon="plus"
           label="Add to the message"
           onPress={(event) => {
+            dictation.cancel();
             fromPress(event, (origin) => setMenu({ origin }));
             Keyboard.dismiss();
           }}
         />
         <TextInput
           accessibilityLabel="Message"
-          placeholder={placeholder}
+          // The longer one does not fit beside the buttons in large text.
+          placeholder={dictation.available && fontScale > 1.3 ? 'Message' : placeholder}
           // Lighter than on a solid field: the glass can have something bright behind it.
           placeholderTextColor="#d0d0d0"
           keyboardAppearance="dark"
           {...caret}
           maxFontSizeMultiplier={2}
-          maxLength={12000}
+          maxLength={longest}
           multiline
           // A text area on the web starts two lines tall.
           {...(Platform.OS === 'web' ? { rows: 1 } : {})}
           value={text}
-          onChangeText={(next) => setText(erased(text, next, titles))}
+          onChangeText={(next) => {
+            // Typing takes over from speaking.
+            if (next !== text) dictation.cancel();
+            setText(erased(text, next, titles));
+          }}
           // iOS keeps the height of what was sent, which leaves the empty field above the buttons.
           style={[styles.input, !text && { height: 22 + 22 * Math.min(2, fontScale) }]}
         />
+        {dictation.available ? (
+          <DictationButton
+            listening={listening}
+            level={dictation.level}
+            onPress={dictation.toggle}
+          />
+        ) : null}
         {onStop ? (
           <Round icon="stop" label="Stop the reply" onPress={onStop} />
         ) : (
@@ -202,6 +228,7 @@ const styles = StyleSheet.create({
   name: { maxWidth: 140, color: colors.ink },
   remove: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 10, paddingBottom: 6 },
+  status: { paddingHorizontal: 10, paddingBottom: 6 },
   offered: { paddingHorizontal: 8, paddingBottom: 6 },
   named: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 8, paddingBottom: 6 },
   badge: {
@@ -212,6 +239,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     minHeight: 44,
     maxHeight: 140,
     paddingTop: 11,

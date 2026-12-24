@@ -1,4 +1,5 @@
 import { createWorkspace, type Workspace } from '@maxelle/core';
+import type { SpeechEvent } from '../src/logic/dictation';
 import { finishIntro } from '../src/logic/onboarding';
 import { createServices, type Platform } from '../src/services/services';
 import type { Alarm } from '../src/logic/reminders';
@@ -38,6 +39,14 @@ export function fakePlatform({
   });
   const bytes = new Map<string, string>();
   let ids = 0;
+  /** What a test says into the phone, and what the app asked of it. */
+  const mic = {
+    hear: (_event: SpeechEvent) => {},
+    allow: jest.fn(async (_language: string) => ''),
+    start: jest.fn(),
+    stop: jest.fn(),
+    cancel: jest.fn(),
+  };
   const platform: Platform = {
     files: {
       id: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
@@ -48,6 +57,15 @@ export function fakePlatform({
       write: async (file, data) => void bytes.set(file.id, `file:///kept/${file.name}#${data}`),
       share: jest.fn(async () => {}),
       remove: (gone) => gone.forEach((id) => bytes.delete(id)),
+    },
+    speech: {
+      available: true,
+      allow: mic.allow,
+      start: (language, on) => {
+        mic.start(language);
+        mic.hear = on;
+        return { stop: mic.stop, cancel: mic.cancel };
+      },
     },
     storage: {
       read: async (key) => stored.get(key) ?? null,
@@ -79,7 +97,16 @@ export function fakePlatform({
     redirectUri: 'maxelle://sign-in',
     visible: () => true,
   };
-  return { platform, services: createServices(platform), stored, secrets, alarms, fetch, bytes };
+  return {
+    platform,
+    services: createServices(platform),
+    stored,
+    secrets,
+    alarms,
+    fetch,
+    bytes,
+    mic,
+  };
 }
 
 const two = (value: number) => String(value).padStart(2, '0');
