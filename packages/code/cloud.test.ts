@@ -466,17 +466,16 @@ test('an ignored folder of 30,000 files is neither listed nor hashed', { skip },
     'dist/keep.js': 'keep\n',
   });
   await at.push();
+  const tops = ['target/debug', '.next/cache', 'src/target'];
   // What a build there would leave, without the time a command takes to write it.
-  for (const top of ['target/debug', '.next/cache', 'src/target'])
-    await mkdir(join(at.there, top), { recursive: true });
-  await Promise.all(
-    Array.from({ length: 30_000 }, (_, i) =>
-      writeFile(
-        join(at.there, ['target/debug', '.next/cache', 'src/target'][i % 3]!, `${i}.o`),
-        'o',
+  for (const top of tops) await mkdir(join(at.there, top), { recursive: true });
+  // In parts, below the number of files a system lets one program hold open.
+  for (let done = 0; done < 30_000; done += 200)
+    await Promise.all(
+      Array.from({ length: 200 }, (_, i) =>
+        writeFile(join(at.there, tops[i % 3]!, `${done + i}.o`), 'o'),
       ),
-    ),
-  );
+    );
   await write(at.there, { 'made.txt': 'made\n', 'dist/out.js': 'ignored\n' });
   assert.deepEqual(await at.pull(), { left: [], differ: [], reset: false });
   assert.equal(await at.here('made.txt'), 'made\n');
