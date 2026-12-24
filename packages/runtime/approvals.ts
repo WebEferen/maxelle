@@ -7,6 +7,7 @@ import {
   type Decision,
 } from '../core/decisions.js';
 import {
+  cloudViewKey,
   decodeLiveRequest,
   liveMark,
   liveRequestLife,
@@ -34,6 +35,9 @@ type Kept = ApprovedPhone & { secret: string };
 const phonesRow = 'approvals:phones';
 const usedRow = 'approvals:used';
 const watchedRow = 'approvals:live';
+const computerRow = 'approvals:computer';
+/** Set while a permission for the cloud computer was taken away and its sandbox may not know. */
+const owedRow = 'approvals:cloud-owed';
 const scope = 'maxelle:approvals';
 
 const id = (value: unknown): string => {
@@ -53,6 +57,14 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
     }
   }
   const keep = (row: string, value: unknown) => vault.set(row, scope, JSON.stringify(value));
+  const named = (computer: string) => vault.set(computerRow, scope, computer);
+  /** Everything that changes who may see the cloud computer goes through here. */
+  function keepPhones(phones: Kept[]): void {
+    const before = read<Kept>(phonesRow).filter((phone) => phone.cloud);
+    if (before.some(({ id }) => !phones.some((phone) => phone.id === id && phone.cloud)))
+      vault.set(owedRow, scope, 'yes');
+    keep(phonesRow, phones);
+  }
   const view = () => ({
     phones: read<Kept>(phonesRow).map(({ secret: _, ...phone }) => phone),
   });
@@ -81,15 +93,13 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
       const name =
         (typeof body.name === 'string' ? body.name.trim().slice(0, 40) : '') || 'My phone';
       const phone = { id: randomUUID(), name, added: new Date().toISOString(), secret };
-      keep(phonesRow, [...read<Kept>(phonesRow), phone].slice(-10));
+      named(device.id);
+      keepPhones([...read<Kept>(phonesRow), phone].slice(-10));
       return { text: approvalText({ computer: device, secret }), ...view() };
     },
     remove(body: Record<string, unknown>) {
       const gone = id(body.id);
-      keep(
-        phonesRow,
-        read<Kept>(phonesRow).filter((phone) => phone.id !== gone),
-      );
+      keepPhones(read<Kept>(phonesRow).filter((phone) => phone.id !== gone));
       return view();
     },
     async check(body: Record<string, unknown>) {
@@ -100,8 +110,7 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
       const chosen = id(body.id);
       const cloud = body.cloud === true;
       const watch = body.watch === true;
-      keep(
-        phonesRow,
+      keepPhones(
         read<Kept>(phonesRow).map((phone) =>
           phone.id === chosen
             ? { ...phone, cloud, watch, screen: watch && body.screen === true }
@@ -113,6 +122,7 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
     /** Tells the phones that may watch, in a way only they can check. */
     async marks(body: Record<string, unknown>) {
       const computer = id(body.computer);
+      named(computer);
       return {
         marks: await Promise.all(
           read<Kept>(phonesRow)
@@ -121,6 +131,21 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
         ),
       };
     },
+    /** What the program of the cloud computer checks phones against. */
+    async cloudKeys(): Promise<{ computer: string; keys: string[] } | undefined> {
+      const computer = vault.get(computerRow, scope);
+      if (!computer) return undefined;
+      return {
+        computer,
+        keys: await Promise.all(
+          read<Kept>(phonesRow)
+            .filter((phone) => phone.cloud)
+            .map((phone) => cloudViewKey(phone.secret, computer)),
+        ),
+      };
+    },
+    cloudOwed: () => vault.get(owedRow, scope) === 'yes',
+    cloudTold: () => vault.set(owedRow, scope, ''),
     /** Who asks to watch. A request is good once, and only for what this computer allowed. */
     async watcher(
       computer: string,

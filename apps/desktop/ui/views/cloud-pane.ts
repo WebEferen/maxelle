@@ -54,6 +54,17 @@ const tool = (action: string, label: string, pictogram: IconName) =>
 const answer = (action: string, label: string, primary = false) =>
   `<button type="button" class="jx-button${primary ? ' primary' : ' jx-button--ghost'}" data-cloud="${action}">${label}</button>`;
 
+const watchedText = (phones: number) =>
+  phones > 1 ? `${phones} phones are watching` : 'A phone is watching';
+
+/** In the sidebar while the pane is closed, so nobody watches without it showing. */
+export const watchedButton = (phones: number): string =>
+  phones
+    ? `<button type="button" class="dock-link dock-watched" data-action="phone-stop" aria-label="Stop phone. ${watchedText(phones)} your cloud computer">
+        <span class="dock-glyph">${icon('phone')}</span><span class="dock-label" aria-hidden="true">Stop phone</span>
+        <span class="dock-tip" aria-hidden="true">${watchedText(phones)}. Stop</span></button>`
+    : '';
+
 export type Holder = 'you' | 'other' | 'agent' | '';
 export const holderOf = (view: CloudComputerView, live: LiveControl | undefined): Holder =>
   view.held ? 'you' : view.elsewhere ? 'other' : live ? 'agent' : '';
@@ -84,7 +95,12 @@ export function cloudStatusLine(view: CloudComputerView, live: LiveControl | und
             ? answer('decline', 'I can’t') + answer('take', 'Sign in yourself', true)
             : answer('decline', 'Don’t') + answer('allow', 'Allow', true)
           : answer('take', 'Take over') + (live ? answer('stop', 'Stop') : '');
+  const watched = view.phones
+    ? `<span class="cloud-holder" data-holder="phone" role="status"><i aria-hidden="true"></i>${watchedText(view.phones)}</span>` +
+      answer('disconnect', 'Stop phone')
+    : '';
   return (
+    watched +
     badge +
     `<span class="web-now"${ask ? ' role="alert"' : ''}>${e(said)}</span>` +
     `<span class="web-answers">${buttons}</span>`

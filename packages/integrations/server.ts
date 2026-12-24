@@ -77,7 +77,11 @@ export interface PersonalAccount {
 export interface ServerOptions {
   control?: ControlEndpoints;
   /** The person's computer in the cloud. */
-  cloud?: { act(step: string, body: JsonObject): Promise<unknown> };
+  cloud?: {
+    act(step: string, body: JsonObject): Promise<unknown>;
+    phones?(source: CloudPhones): void;
+    phonesChanged?(): void;
+  };
   listModels?: (input: JsonObject) => Promise<unknown>;
   accounts?: AccountControl;
   modelReply?: (input: JsonObject) => Promise<unknown>;
@@ -109,7 +113,14 @@ export interface ServerOptions {
 type ApprovalEndpoints = { view(): object } & Record<
   'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use',
   (body: JsonObject) => object
->;
+> &
+  CloudPhones;
+/** Which phones may see the cloud computer. */
+interface CloudPhones {
+  cloudKeys(): Promise<{ computer: string; keys: string[] } | undefined>;
+  cloudOwed(): boolean;
+  cloudTold(): void;
+}
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
 interface AssistantEndpoints {
   list(): Promise<object[]>;
@@ -361,6 +372,7 @@ export async function startServer({
     },
   });
   const approvals = openApprovals?.({ vault: store.vault, durable: vaultKey?.length === 32 });
+  if (approvals) cloud?.phones?.(approvals);
   const present = (record: InstalledIntegration): InstalledIntegration => {
     if (record.kind === 'mcp') return record;
     const webhookUrl = personal?.hookAddress(record.id, store.get(record.id).nonce);
@@ -486,7 +498,9 @@ export async function startServer({
         if (approving && req.method === 'POST' && approvals) {
           const body = asObject(await readBody(req, 65536));
           const step = approving as 'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use';
-          return send(res, 200, await approvals[step](body));
+          const answer = await approvals[step](body);
+          if (step === 'remove' || step === 'allow' || step === 'marks') cloud?.phonesChanged?.();
+          return send(res, 200, answer);
         }
         if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());
         const posting = /^\/v1\/social\/(post|auto-post|auto|cancel|look)$/.exec(path)?.[1];

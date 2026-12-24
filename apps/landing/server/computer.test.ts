@@ -45,6 +45,7 @@ async function harness(plan: Plan | undefined = 'premium', start = Date.UTC(2026
     alive: async () => fake.alive,
     stop: async () => void calls.push('stop'),
     remove: async (name) => void calls.push('remove ' + name),
+    forgetPhones: async (name) => void calls.push('forget ' + name),
   };
   const parts: ComputerParts = {
     database: (work) => {
@@ -199,4 +200,19 @@ test('two heartbeats at once add the time to the sandbox once', async () => {
   clock.now += 8 * minute;
   await Promise.all([ask('status', { using: true }), ask('status', { using: true })]);
   assert.deepEqual(calls.slice(2), ['extend 10']);
+});
+
+test('a phone gets a token of its own kind, and forgetting phones needs no plan', async () => {
+  const s = await harness();
+  await s.ask('start');
+  const role = async (asked: string) => {
+    const { token } = await s.ask('token', { role: asked });
+    const [row] = await s.rows();
+    return verifyToken(sessionKey(key, String(row!.id)), String(token), s.clock.now);
+  };
+  assert.equal(await role('phone'), 'phone');
+  assert.equal(await role('owner'), 'viewer');
+  const basic = await harness('basic');
+  await basic.ask('forget');
+  assert.deepEqual(basic.calls, ['forget ' + sandboxName(key, 'u1')]);
 });

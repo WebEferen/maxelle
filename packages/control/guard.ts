@@ -19,6 +19,19 @@ const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${lasting})(?![\\p{L}\\p{N}])`
 
 export const looksLasting = (name: string): boolean => pattern.test(name);
 
+export interface Step {
+  role: string;
+  name: string;
+  submits: boolean;
+  method: string;
+  fields: number;
+}
+
+/** Whether a click, or Enter, does something that stays: a buy, a send, a delete. */
+export const lastingStep = (place: Step, enter = false): boolean =>
+  ((place.submits || enter) && place.method === 'post' && place.fields > 1) ||
+  (looksLasting(place.name) && !(enter && place.role === 'textbox'));
+
 /** Fields only the person fills in. */
 export const isSecretField = (role: string, name: string, hint = ''): boolean =>
   role === 'password' ||

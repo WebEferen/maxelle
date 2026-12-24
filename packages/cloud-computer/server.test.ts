@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import test from 'node:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocketServer, type WebSocket as Peer } from 'ws';
 import { Cdp } from '../control/cdp.js';
-import { socketAddress, subprotocol, ViewerClient, type Input } from './protocol.js';
+import { cloudViewKey, makeLiveRequest } from '../core/live.js';
+import {
+  socketAddress,
+  subprotocol,
+  ViewerClient,
+  type Input,
+  type Refusal,
+} from './protocol.js';
 import type { Picture, Screen } from './screen.js';
 import { createComputer } from './server.js';
 import { signToken } from './token.js';
@@ -233,4 +243,142 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   apps.close();
   agent.close();
   viewer.close();
+});
+
+const paired = { computer: { id: 'mac', name: 'Mac' }, secret: 's'.repeat(64) };
+const until = async (done: () => boolean) => {
+  for (let tries = 0; tries < 200 && !done(); tries++) await pause(10);
+  assert.ok(done());
+};
+
+async function computerFor(t: TestContext, phonesFile: string) {
+  const browser = await fakeBrowser();
+  const desktop = fakeScreen(() => {});
+  const computer = createComputer({
+    secret,
+    screen: desktop.screen,
+    downloads: '/nowhere',
+    browser: async () => browser.address,
+    phonesFile,
+  });
+  computer.server.listen(0, '127.0.0.1');
+  await once(computer.server, 'listening');
+  t.after(() => {
+    computer.close();
+    browser.server.clients.forEach((peer) => peer.terminate());
+    browser.server.close();
+  });
+  const base = `http://127.0.0.1:${(computer.server.address() as AddressInfo).port}`;
+  return { base, desktop };
+}
+
+const signed = async (nonce: string, from = paired) =>
+  makeLiveRequest(
+    { computer: from.computer, secret: await cloudViewKey(from.secret, from.computer.id) },
+    'window',
+    nonce,
+  );
+
+function phone(base: string, requests: Awaited<ReturnType<typeof signed>>[]) {
+  const seen = { frames: 0, mine: false, closed: false, why: undefined as Refusal | undefined };
+  const client = new ViewerClient(
+    base,
+    signToken(secret, 'phone', Date.now() + 60_000),
+    {
+      frame: () => seen.frames++,
+      control: (_held, mine) => (seen.mine = mine),
+      closed: () => (seen.closed = true),
+      refused: (why) => (seen.why = why),
+    },
+    requests,
+  );
+  return { client, seen };
+}
+
+test('a phone sees nothing until a computer of the person says it may', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'maxelle-phones-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, 'phones.json');
+  const { base, desktop } = await computerFor(t, file);
+  const later = Date.now() + 60_000;
+  await assert.rejects(
+    Cdp.connect(socketAddress(base, 'phone'), [subprotocol, signToken(secret, 'viewer', later)]),
+  );
+  await assert.rejects(
+    Cdp.connect(socketAddress(base, 'viewer'), [subprotocol, signToken(secret, 'phone', later)]),
+  );
+
+  const early = phone(base, [await signed('n0')]);
+  await until(() => early.seen.closed);
+  assert.equal(early.seen.why, 'none');
+
+  let watched = 0;
+  const own = new ViewerClient(base, signToken(secret, 'viewer', later), {
+    frame() {},
+    control() {},
+    closed() {},
+    watched: (phones) => (watched = phones),
+  });
+  await own.ready;
+  const key = await cloudViewKey(paired.secret, 'mac');
+  own.phones('mac', [key]);
+
+  // Somebody signed in who pairs with nothing, and one who sends nothing.
+  for (const requests of [[await signed('n1', { ...paired, secret: 'x'.repeat(64) })], []]) {
+    const stranger = phone(base, requests);
+    await until(() => stranger.seen.closed);
+    assert.equal(stranger.seen.why, 'not-allowed');
+  }
+  assert.equal(desktop.pictures.length, 0);
+
+  const request = await signed('n2');
+  const mine = phone(base, [request]);
+  await mine.client.ready;
+  await until(() => watched === 1);
+  mine.client.watch(640);
+  await until(() => desktop.pictures.length === 1);
+  desktop.draw(new Uint8Array(5));
+  await until(() => mine.seen.frames === 1);
+  mine.client.take();
+  await until(() => mine.seen.mine);
+  // What a computer says is not for a phone to say.
+  mine.client.phones('mac', []);
+  mine.client.stopPhones();
+  const again = phone(base, [request]);
+  await until(() => again.seen.closed);
+  assert.equal(again.seen.why, 'not-allowed');
+  assert.equal(watched, 1);
+
+  // Taking the permission away ends the view and the control.
+  own.phones('mac', []);
+  await until(() => mine.seen.closed && watched === 0);
+  assert.equal(mine.seen.why, 'not-allowed');
+  let held = true;
+  const second = new ViewerClient(base, signToken(secret, 'viewer', later), {
+    frame() {},
+    control: (somebody) => (held = somebody),
+    closed() {},
+  });
+  await second.ready;
+  second.watch(640);
+  await until(() => !held);
+
+  own.phones('mac', [key]);
+  const stopped = phone(base, [await signed('n3')]);
+  await until(() => watched === 1);
+  own.stopPhones();
+  await until(() => stopped.seen.closed && watched === 0);
+  assert.equal(stopped.seen.why, 'stopped');
+  const back = phone(base, [await signed('n4')]);
+  await until(() => back.seen.closed);
+  assert.equal(back.seen.why, 'stopped');
+
+  // Kept for the next session, and readable by the program alone.
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const next = await computerFor(t, file);
+  const kept = phone(next.base, [await signed('n5')]);
+  await kept.client.ready;
+  kept.client.watch(640);
+  await until(() => next.desktop.pictures.length === 1);
+  for (const client of [own, second, kept.client]) client.close();
 });

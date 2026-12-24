@@ -3,7 +3,14 @@ import test from 'node:test';
 import type { CloudComputerView } from '@maxelle/desktop-platform';
 import type { LiveControl } from './control.js';
 import { controlSwitches } from './views/access.js';
-import { cloudStatusLine, cloudWaiting, hoursLeft, keyInput, pointOn } from './views/cloud-pane.js';
+import {
+  cloudStatusLine,
+  cloudWaiting,
+  hoursLeft,
+  keyInput,
+  pointOn,
+  watchedButton,
+} from './views/cloud-pane.js';
 import { liveControl } from './views/control-card.js';
 
 const view: CloudComputerView = {
@@ -53,6 +60,15 @@ test('the pane says who is in control and offers what fits', () => {
   assert.match(cloudStatusLine(off, undefined), /No hours left/);
   assert.match(cloudWaiting({ ...view, state: 'starting' }), /Starting/);
   assert.match(cloudWaiting(off), /is off/);
+});
+
+test('a phone that watches is said, with a way to stop it', () => {
+  assert.equal(watchedButton(0), '');
+  assert.match(watchedButton(1), /data-action="phone-stop".*A phone is watching/);
+  assert.match(watchedButton(1), /aria-label="Stop phone\./);
+  const line = cloudStatusLine({ ...view, phones: 2 }, undefined);
+  assert.match(line, /2 phones are watching/);
+  assert.deepEqual(buttons(line), ['disconnect', 'take']);
 });
 
 test('hours and pointer positions', () => {
