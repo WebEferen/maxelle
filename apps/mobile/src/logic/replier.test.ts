@@ -60,7 +60,7 @@ test('a failure keeps who is left, and asking again finishes', async () => {
   let calls = 0;
   const { replier, roomId, answering, messages } = await phone(async () => {
     calls += 1;
-    return calls === 2 ? new Response('busy', { status: 529 }) : answer('Fine');
+    return calls === 2 ? new Response('broken', { status: 500 }) : answer('Fine');
   });
   await replier.answer(roomId, answering);
   const trouble = replier.snapshot()[roomId]!.trouble!;

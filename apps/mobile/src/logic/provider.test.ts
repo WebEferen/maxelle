@@ -153,3 +153,24 @@ test('what Gemini refuses is said plainly', async () => {
   await fails([said('Half'), 'data: [DONE]\n\n'], /cut off/);
   await fails([said('Half'), completed('failed')], /cut off/);
 });
+
+test('an overloaded provider is asked again, and Stop ends the waiting', async () => {
+  let busy = 1;
+  let sent = 0;
+  const fetch = async (url: string, init: RequestInit) =>
+    ++sent && busy-- > 0
+      ? new Response('{}', { status: 503 })
+      : stream([
+          data({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hi' } }),
+          data({ type: 'message_stop' }),
+        ]).fetch(url, init);
+  assert.equal(await streamReply(ask('anthropic'), { fetch }), 'Hi');
+  assert.equal(sent, 2);
+  busy = 99;
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 20);
+  await assert.rejects(streamReply(ask('anthropic'), { fetch, signal: stop.signal }), /Stopped/);
+  assert.equal(sent, 3);
+  await assert.rejects(streamReply(ask('anthropic'), { fetch }), /is busy right now/);
+  assert.equal(sent, 6);
+});

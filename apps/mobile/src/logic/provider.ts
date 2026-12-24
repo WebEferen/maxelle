@@ -141,6 +141,7 @@ function refused(status: number, label: string, files: boolean): string {
     return `${label} did not accept the key. Check it in Settings.`;
   if (status === 404) return `${label} does not know this model. Check its name in Settings.`;
   if (status === 429) return `${label} says there were too many requests, or the credit ran out.`;
+  if (status === 503 || status === 529) return `${label} is busy right now. Try again in a moment.`;
   if (status >= 500) return `${label} has a problem right now. Try again soon.`;
   return `${label} did not accept this request.`;
 }
@@ -171,17 +172,39 @@ export function eventReader(onData: (data: string) => void) {
   };
 }
 
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new Error('Stopped.'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+  });
+
 export async function streamReply(request: Request, options: Options): Promise<string> {
   const { url, label } = providers[request.provider];
-  let response: Response;
-  try {
-    response = await options.fetch(url, {
+  const send = () =>
+    options.fetch(url, {
       method: 'POST',
       headers: headers(request),
       body: JSON.stringify(body(request)),
       redirect: 'error',
       ...(options.signal ? { signal: options.signal } : {}),
     });
+  let response: Response;
+  try {
+    response = await send();
+    // An overloaded provider has done nothing yet, so the same request can go again.
+    for (const wait of [1000, 3000]) {
+      if (response.status !== 503 && response.status !== 529) break;
+      await pause(wait, options.signal);
+      response = await send();
+    }
   } catch {
     throw new Error(
       options.signal?.aborted
