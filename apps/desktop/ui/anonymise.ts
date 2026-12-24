@@ -5,6 +5,7 @@ import {
   fileKind,
   findHits,
   findPersonalData,
+  findByRules,
   hideSwaps,
   markAnonymised,
   modelStaysHere,
@@ -12,16 +13,26 @@ import {
   newId,
   restoreSwaps,
   setDocumentAccess,
+  withModel,
   type Candidate,
   type HiddenEntry,
   type MessageFile,
+  type ModelSpan,
   type Swap,
   type WorkDocument,
   type Workspace,
 } from '@maxelle/core';
 import type { FileUnit, OfficeKind } from './anonymise-files.js';
 import { fileNameOf } from './desk.js';
-import { hiddenCount, realText, reviewText, reviewView } from './views/anonymise.js';
+import { modelSpans } from './anonymise-model.js';
+import {
+  hiddenCount,
+  realText,
+  readingView,
+  reviewText,
+  reviewView,
+  type ReadBy,
+} from './views/anonymise.js';
 
 const mostLetters = 600_000;
 const suffix = ' (hidden)';
@@ -42,6 +53,8 @@ interface Host {
   close(): void;
   notice(text: string): void;
   open(id: string): Promise<void>;
+  /** Shows where the model is downloaded. */
+  models(): Promise<void>;
 }
 
 interface Review {
@@ -82,6 +95,8 @@ export class Anonymiser {
   #review: Review | undefined;
   /** Text selected in the review, kept while the focus moves to the button. */
   #selected = '';
+  /** Goes up when the dialog closes, so a reading nobody waits for stops. */
+  #run = 0;
 
   constructor(host: Host) {
     this.#host = host;
@@ -126,17 +141,38 @@ export class Anonymiser {
     units.unshift({ text: title, where: 'Title' });
     if (units.reduce((sum, { text }) => sum + text.length, 0) > mostLetters)
       throw new Error('This document is too long to review on one page.');
-    const candidates = await findPersonalData(units);
+    const run = ++this.#run;
+    let readBy: ReadBy = 'rules';
+    let spans: ModelSpan[][] | undefined;
+    try {
+      spans = await modelSpans(
+        (method, path, body) => this.#host.request(method, path, body),
+        units,
+        (done) => {
+          if (run !== this.#run) return false;
+          this.#host.modal('Hide personal data', readingView(done));
+          return true;
+        },
+      );
+      if (spans) readBy = 'model';
+    } catch {
+      readBy = 'failed';
+    }
+    if (run !== this.#run) return;
+    const candidates = await findPersonalData(units, [
+      spans ? withModel(units, spans) : findByRules,
+    ]);
     const earlier = (anonymised && (await this.table(id)).table) || [];
     this.#review = { id, kind, data, units, candidates, earlier };
     this.#selected = '';
     const state = this.#host.current();
     const readers = access === 'all' ? state.agents.map((agent) => agent.id) : (access ?? []);
     const offerShare = readers.some((agent) => !modelStaysHere(state, agent));
-    this.#host.modal('Hide personal data', reviewView(units, candidates, offerShare));
+    this.#host.modal('Hide personal data', reviewView(units, candidates, offerShare, readBy));
     document.querySelector<HTMLElement>('.pd-mark')?.focus();
   }
   closed(): void {
+    this.#run++;
     this.#review = undefined;
   }
 
@@ -216,6 +252,10 @@ export class Anonymiser {
       return this.#draw();
     }
     if (action === 'anonymise-make') return this.#make(review);
+    if (action === 'anonymise-model') {
+      this.#host.close();
+      return this.#host.models();
+    }
   }
 
   async #make({ id, kind, data, candidates, earlier }: Review): Promise<void> {

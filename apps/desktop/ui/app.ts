@@ -160,6 +160,8 @@ import {
   startOnboarding,
   type OnboardingContext,
 } from './onboarding.js';
+import { LocalModelsControl } from './local-models.js';
+import { localModelsView } from './views/local-models.js';
 import { settingChange } from './settings-actions.js';
 import { createNotices, type NoticeKind } from './notices.js';
 import { createPainter } from './stable-render.js';
@@ -690,6 +692,28 @@ const documentPane = native
       failed: fail,
     })
   : undefined;
+const localModels = new LocalModelsControl({
+  request: integrationRequest,
+  visible: () =>
+    !document.hidden &&
+    (onboardingDraft() ? onboardingDraft()!.step === 4 : ui.page === 'settings'),
+  changed: () => render(true),
+  async use(model) {
+    const setup = onboardingDraft();
+    if (setup) Object.assign(setup, { provider: 'ollama', model, local: true, custom: false });
+    else await commit((s) => core.setSettings(s, { provider: 'ollama', model }));
+    accounts.models.delete('ollama');
+  },
+  modal,
+  close,
+  open: openLink,
+  confirmRemoval: (model) =>
+    '<p>Ollama deletes this model from this computer. Other apps that use it lose it too.</p>' +
+    '<div class="actions">' +
+    btn('close', 'Cancel', { variant: 'ghost', className: '' }) +
+    btn('local-remove-confirmed', 'Remove', { id: model, className: 'primary' }) +
+    '</div>',
+});
 const anonymiser = new Anonymiser({
   current: () => store.current,
   commit,
@@ -701,6 +725,10 @@ const anonymiser = new Anonymiser({
   close,
   notice,
   open: openDocument,
+  async models() {
+    await go('settings');
+    await activityAction('assist-section', 'local', activityContext());
+  },
 });
 /** Opens it with its conversation. A document whose conversation is gone gets a new one. */
 async function openDocument(id: string) {
@@ -1036,6 +1064,13 @@ async function dropFiles(work: () => Promise<void>) {
   shelf.remove(core.droppedFiles(before, store.current));
 }
 /** Makes the files an agent wrote. The reply is kept even when one of them fails. */
+/** The newest scene of the document a file belongs to. Only a document holds pictures. */
+async function sceneOfFile(fileId: string): Promise<core.Scene | undefined> {
+  const known = core.documentOfFile(store.current, fileId);
+  if (!known?.images?.length) return undefined;
+  const data = await shelf.bytes(core.newestVersion(known).file.id);
+  return core.parseScene(new TextDecoder().decode(data));
+}
 async function makeFiles(
   roomId: string,
   reply: string,
@@ -1048,10 +1083,16 @@ async function makeFiles(
     for (const file of files) {
       const scene = core.sceneEnding(file.name);
       let { content } = file;
+      const earlier = core.earlierFile(messages, file.name);
       if (scene) {
         const { loadSceneFonts, measureText } = await import('./scene/fonts.js');
         await loadSceneFonts();
-        const written = core.writtenScene(scene, content, measureText);
+        const written = core.writtenScene(
+          scene,
+          content,
+          measureText,
+          earlier && (await sceneOfFile(earlier.id)),
+        );
         if (!written) {
           notes.push(`${file.name} was not made, because it held no list of operations.`);
           continue;
@@ -1060,7 +1101,6 @@ async function makeFiles(
         const note = core.skippedNote(written.skipped);
         if (note) notes.push(note);
       }
-      const earlier = core.earlierFile(messages, file.name);
       made.push(await shelf.create({ ...file, content }, earlier));
     }
     if (cut) notice('The document was cut short. Ask for a shorter one.', undefined, 'info');
@@ -1496,11 +1536,20 @@ function render(background = false) {
     postponed = true;
     return;
   }
-  const setup = onboardingScreen(store.current, chooserState(), permissions.state);
+  const onThisComputer = (inUse: string, setup: boolean) =>
+    native ? localModelsView(localModels.view, inUse, setup) : '';
+  const draft = onboardingDraft();
+  const setup = onboardingScreen(
+    store.current,
+    chooserState(),
+    permissions.state,
+    onThisComputer(draft?.provider === 'ollama' ? draft.model : '', true),
+  );
   if (setup) {
     paint(setup, background);
     rendered();
     permissions.rendered(app);
+    if (native && onboardingDraft()?.step === 4) localModels.watch();
     return;
   }
   let body;
@@ -1537,6 +1586,8 @@ function render(background = false) {
   else if (ui.page === 'settings') {
     assistants.load();
     loadComputerHours();
+    if (native) localModels.watch();
+    const { provider, model } = store.current.settings;
     body = views.settingsView(
       store.current,
       chooserState(),
@@ -1563,6 +1614,7 @@ function render(background = false) {
         computerSeconds,
         limits: accounts.limits,
       }),
+      onThisComputer(provider === 'ollama' ? model : '', false),
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
@@ -3133,6 +3185,7 @@ async function handleAction(
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
   if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
+  if (action.startsWith('local-')) return localModels.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
   if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));

@@ -177,6 +177,8 @@ export function applySceneOps(
   before: Scene,
   ops: readonly SceneOp[],
   measure: Measure = roughMeasure,
+  /** Items of another scene whose pictures may be named too. */
+  known: readonly Item[] = [],
 ): SceneEdited {
   let scene = before;
   const skipped: string[] = [];
@@ -184,17 +186,14 @@ export function applySceneOps(
   const numbered = before.pages.map(({ id }) => id);
   const pageAlias = new Map<string, string>();
   const itemAlias = new Map<string, string>();
-  const files = new Set(
-    before.pages.flatMap(({ items }) => items.flatMap((i) => (i.type === 'image' ? [i.file] : []))),
-  );
+  const seen = [...before.pages.flatMap(({ items }) => items), ...known];
+  const files = new Set(seen.flatMap((i) => (i.type === 'image' ? [i.file] : [])));
 
   // What is known about the shape of a picture goes with every new place it is put.
   const ratioOf = (file: unknown) =>
-    before.pages
-      .flatMap((page) => page.items)
-      .flatMap((item) =>
-        item.type === 'image' && item.file === file ? (item.ratio ?? []) : [],
-      )[0];
+    seen.flatMap((item) =>
+      item.type === 'image' && item.file === file ? (item.ratio ?? []) : [],
+    )[0];
 
   const pageOf = (value: unknown): Page | undefined => {
     const id =

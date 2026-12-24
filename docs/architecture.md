@@ -133,11 +133,19 @@ A conversation made for a document is left out of lists of conversations (`ofDoc
 
 ## Hidden personal data
 
-A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it, so a local model can be added to the list in `findPersonalData`. The rules do not find names, companies or streets, and the person marks those in the review.
+A person can make a copy of a document with personal data replaced. `packages/core/personal-data.ts` finds values by rules, with checksums where a number has one. A `Detector` is a function from a piece of text to the places in it. Without the model below, the rules do not find names, companies or streets, and the person marks those in the review. With it, `withModel` joins the two and the rules win wherever a checksum or a fixed shape decides. A found name is searched in its other Polish cases too.
 
 `apps/desktop/ui/anonymise-files.ts` edits the zipped XML of Word files and workbooks. It reads and replaces text through one walk, so what is reviewed is what gets replaced, also across runs. The copy keeps only known parts: no properties, author names, change history, custom XML, attachments or cached formula results. The finished file is searched again, and when a hidden value is still found there, no copy is made. Pictures stay and their words are not read.
 
 The table of replacements and real values is sealed by the vault of the local runtime under the id of the copy (`/v1/hidden/{id}`). It is not part of the workspace, is not synced, goes into no request to a model and is deleted with the copy. Showing the real data draws the text on the screen and writes nothing.
+
+## Models on this computer
+
+`packages/runtime/local-models.ts` downloads the files of a model from a list that pins the revision and the SHA-256 of each one. A download can be paused and resumed, is checked for free space first and verified before the model counts as there. Redirects are followed only within the listed host and Hugging Face's file hosts. Removing a model deletes its folder, which lies beside the runtime's data folder. The speech models are still packed into the app and do not use this.
+
+`privacy.ts` runs `pii-worker.ts`, a process of its own, only while a document is read, and ends it afterwards. It uses `onnxruntime-node`, of which `scripts/prepare-runtime.ts` keeps the binaries of the system being built. `pii-decode.ts` tokenizes, cuts long texts into overlapping windows and turns labels into places. A word counts as nothing only when the model is at least 95% sure, because a person reviews the list.
+
+`local-ollama.ts` lists, downloads and removes the models of an Ollama the person installed; Maxelle ships no language model engine. `local-routes.ts` answers `/v1/local/` in front of the control service, with the same token and the same refusal of browser requests.
 
 ## Phone, syncing and the service
 

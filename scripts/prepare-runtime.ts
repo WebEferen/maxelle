@@ -147,6 +147,18 @@ async function materializeLinks(directory: string, modules: string): Promise<voi
   }
 }
 
+/** The package carries every system. The app needs the one it is built for, once. */
+async function trimModelRuntime(modules: string): Promise<void> {
+  const binaries = join(modules, 'onnxruntime-node', 'bin', 'napi-v6');
+  const own = join(binaries, process.platform, process.arch);
+  for (const system of await readdir(binaries))
+    for (const arch of await readdir(join(binaries, system)))
+      if (join(binaries, system, arch) !== own)
+        await rm(join(binaries, system, arch), { recursive: true });
+  for (const name of await readdir(own))
+    if (/^libonnxruntime\.\d+\.\d+\.\d+\.dylib$/.test(name)) await rm(join(own, name));
+}
+
 async function checkVendors(target: string): Promise<void> {
   const node = join(target, nodeName);
   const scratch = await mkdtemp(join(tmpdir(), 'maxelle-sdk-check-'));
@@ -177,7 +189,7 @@ async function checkVendors(target: string): Promise<void> {
       [
         '--input-type=module',
         '--eval',
-        "await Promise.all(['@anthropic-ai/claude-agent-sdk','@openai/codex-sdk','openai','@google/genai','ollama','@modelcontextprotocol/sdk/client/index.js','node:sqlite'].map(s=>import(s)))",
+        "await Promise.all(['@anthropic-ai/claude-agent-sdk','@openai/codex-sdk','openai','@google/genai','ollama','onnxruntime-node','@modelcontextprotocol/sdk/client/index.js','node:sqlite'].map(s=>import(s)))",
       ],
       target,
       env,
@@ -283,6 +295,7 @@ try {
     await installVendors(stage);
     const modules = await realpath(join(stage, 'node_modules'));
     await materializeLinks(modules, modules);
+    await trimModelRuntime(modules);
     await stageVoiceModels(stage);
     await cp(join(source, 'voice-leads'), join(stage, 'voice', 'hear', 'leads'), {
       recursive: true,

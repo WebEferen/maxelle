@@ -15,6 +15,7 @@ export const settingsSections = [
   ['account', 'Account and sync'],
   ['usage', 'Usage'],
   ['model', 'Model'],
+  ['local', 'On this computer'],
   ['assistants', 'Other assistants'],
   ['code', 'Code'],
   ['dictation', 'Dictation'],
@@ -294,6 +295,7 @@ export function settingsView(
   assistants = '',
   code = '',
   month = '',
+  local = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
@@ -332,6 +334,12 @@ export function settingsView(
     section('account', 'Account and sync', account) +
     section('usage', 'Usage', month + daysSection(s, now)) +
     modelSection(s, chooser) +
+    section(
+      'local',
+      'On this computer',
+      '<p class="set-lead">Models that run here, so what they read stays on this computer.</p>' +
+        (local || '<p class="set-hint">You can download them in the desktop app.</p>'),
+    ) +
     section('assistants', 'Other assistants', assistants) +
     section('code', 'Code', code) +
     dictationSection(s) +

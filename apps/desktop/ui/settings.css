@@ -664,3 +664,43 @@ dialog:has(.plan-compare) {
     background: CanvasText;
   }
 }
+
+/* Models on this computer, in Settings and in setup. */
+.lm-row {
+  flex-wrap: wrap;
+}
+.lm-row .set-copy {
+  flex: 1 1 230px;
+}
+.lm-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lm-title {
+  font-size: 13px;
+  color: var(--jx-ink-muted);
+}
+.lm-progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: #2c2c2c;
+}
+.lm-progress::-webkit-progress-bar {
+  background: #2c2c2c;
+}
+.lm-progress::-webkit-progress-value {
+  background: var(--jx-ink, #ededed);
+}
+.lm-progress::-moz-progress-bar {
+  background: var(--jx-ink, #ededed);
+}
+.lm-error {
+  color: var(--jx-ink);
+}

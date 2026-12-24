@@ -328,6 +328,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("POST", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::POST),
         ("DELETE", ["", "v1", "hidden", id]) if valid_id(id) => Some(Method::DELETE),
         ("POST", ["", "v1", "voice", "wake" | "say"]) => Some(Method::POST),
+        ("GET", ["", "v1", "local", "models"]) => Some(Method::GET),
+        ("POST", ["", "v1", "local", "models", id]) if valid_id(id) => Some(Method::POST),
+        ("POST", ["", "v1", "local", "ollama" | "privacy"]) => Some(Method::POST),
         ("GET", ["", "v1", "files", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "files", id, "look"]) if valid_id(id) => Some(Method::GET),
         ("DELETE", ["", "v1", "files", id]) if valid_id(id) => Some(Method::DELETE),
@@ -817,6 +820,13 @@ mod tests {
             assert!(route("GET", path).is_none(), "{path}");
         }
         assert!(route("PUT", "/v1/hidden/a-1").is_none());
+        assert!(route("GET", "/v1/local/models").is_some());
+        assert!(route("POST", "/v1/local/models/privacy").is_some());
+        assert!(route("POST", "/v1/local/ollama").is_some());
+        assert!(route("POST", "/v1/local/privacy").is_some());
+        assert!(route("GET", "/v1/local/privacy").is_none());
+        assert!(route("POST", "/v1/local/models/../x").is_none());
+        assert!(route("DELETE", "/v1/local/models/privacy").is_none());
         let valid = serde_json::json!({"table":[{"replacement":"PESEL 1","value":"44051401359"}]});
         assert!(validate_hidden_request(&valid).is_ok());
         assert!(validate_hidden_request(&serde_json::json!({"table":[]})).is_ok());

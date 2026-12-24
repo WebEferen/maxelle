@@ -14,6 +14,8 @@ import {
   validPassport,
   validPesel,
   validRegon,
+  valuePattern,
+  withModel,
   type TextUnit,
 } from './personal-data.js';
 
@@ -166,4 +168,65 @@ test('a selection is hidden in every place, as whole words only', async () => {
   const again = addSelection([{ ...added.candidates[0]!, hidden: false }], ' testowy ', units)!;
   assert.equal(again.candidates.length, 1);
   assert.equal(again.candidates[0]!.hidden, true);
+});
+
+test('a name is found in its other cases, and a word that only begins like it is not', () => {
+  const all = (name: string, text: string) => text.match(valuePattern('person', name)) ?? [];
+  for (const [name, forms] of [
+    ['Jan Kowalski', 'Jan Kowalski; Jana Kowalskiego; Janowi Kowalskiemu; Janem Kowalskim'],
+    ['Anna Wiśniewska', 'Anny Wiśniewskiej; Annie Wiśniewskiej; Annę Wiśniewską'],
+    ['Marek Nowak', 'Marka Nowaka; Markowi Nowakowi; Markiem Nowakiem'],
+    ['Paweł Zając', 'Pawła Zająca; Pawłowi Zającowi'],
+    ['Robert Lis', 'Robercie Lisie'],
+    ['Monika', 'Monice; Moniki; Monikę'],
+    ['Pawła', 'Paweł; Pawłem'],
+    ['Kowalskiego', 'Kowalski; Kowalska; KOWALSKIEGO'],
+    ['Anna Nowak-Zielińska', 'Anny Nowak-Zielińskiej'],
+  ] as const)
+    for (const form of forms.split('; ')) assert.deepEqual(all(name, `z ${form} tu`), [form], form);
+  assert.deepEqual(all('Ola Kot', 'olej i kotlet, Olaf Kotarski'), []);
+  assert.deepEqual(all('Jan Kowalski', 'pan Kowalski i Janina Kowalczyk'), ['Kowalski']);
+});
+
+test('the model adds to the rules, and a number with a check digit stays with the rules', async () => {
+  const units = [
+    { text: 'Jan Kowalski, PESEL 44051401359, ul. Długa 5, 00-238 Warszawa.' },
+    { text: 'Umowę z Janem Kowalskim podpisał Orlen w środę.' },
+  ];
+  const span = (index: number, value: string, label: string) => {
+    const start = units[index]!.text.indexOf(value);
+    return { start, end: start + value.length, label };
+  };
+  const found = await findPersonalData(units, [
+    withModel(units, [
+      [
+        span(0, 'Jan Kowalski', 'PERSON_NAME'),
+        span(0, '44051401359', 'PHONE_NUMBER'),
+        span(0, 'ul. Długa 5, 00-238 Warszawa', 'POSTAL_ADDRESS'),
+      ],
+      [
+        span(1, 'Janem Kowalskim', 'PERSON_NAME'),
+        span(1, 'Orlen', 'ORGANIZATION_NAME'),
+        span(1, 'środę', 'DATE_TIME'),
+      ],
+    ]),
+  ]);
+  assert.deepEqual(
+    found.map(({ kind, value, replacement }) => [kind, value, replacement]),
+    [
+      ['person', 'Jan Kowalski', 'Person 1'],
+      ['pesel', '44051401359', 'PESEL 1'],
+      ['address', 'ul. Długa 5, 00-238 Warszawa', 'Address 1'],
+      ['company', 'Orlen', 'Company 1'],
+    ],
+  );
+  assert.equal(
+    findHits(units[1]!.text, hideSwaps(found))
+      .reverse()
+      .reduce(
+        (text, { start, end, to }) => text.slice(0, start) + to + text.slice(end),
+        units[1]!.text,
+      ),
+    'Umowę z Person 1 podpisał Company 1 w środę.',
+  );
 });
