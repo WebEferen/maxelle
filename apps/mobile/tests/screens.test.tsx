@@ -1,4 +1,4 @@
-import { fireEvent, screen } from 'expo-router/testing-library';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { AccessibilityInfo } from 'react-native';
 import { createCode } from '../../../packages/sync/seal';
 import { pairText } from '../../../packages/sync/pair';
@@ -202,5 +202,37 @@ describe('signed in on a second device', () => {
     expect(screen.queryByTestId('camera')).toBeNull();
     expect(screen.getByText(/may not use the camera/)).toBeTruthy();
     expect(screen.getByLabelText('Sync code')).toBeTruthy();
+  });
+
+  test('shows this month of the account, with nothing to buy', async () => {
+    const { services } = signedIn();
+    jest.spyOn(services.account, 'status').mockResolvedValue({
+      state: 'on',
+      label: '',
+      error: '',
+      keys: true,
+      plan: 'premium',
+    });
+    jest.spyOn(services.account, 'usage').mockResolvedValue({
+      plan: 'premium',
+      computerSeconds: 12 * 3600,
+      billing: {
+        open: true,
+        subscribed: true,
+        renewsAt: '2027-01-12T12:00:00Z',
+        credits: 4_200_000,
+      },
+    });
+    jest
+      .spyOn(services.account, 'sync')
+      .mockResolvedValue({ ticket: 't', plan: 'premium', apiKeys: {} });
+    jest.spyOn(services.account, 'keep').mockResolvedValue();
+    await open(services, '/settings');
+    await act(() => services.cloud.now());
+    await settle();
+    expect(screen.getByLabelText(/Cloud computer: 12 h left/)).toBeTruthy();
+    expect(screen.getByLabelText(/Model credits: \$4.20 left/)).toBeTruthy();
+    expect(screen.getByText('Your plan renews on January 12.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /buy|add credits/i })).toBeNull();
   });
 });

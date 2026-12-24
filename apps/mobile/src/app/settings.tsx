@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { MonthTiles } from '../ui/month-tiles';
 import { ApprovalPanel } from '../ui/approval-panel';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
@@ -56,6 +57,7 @@ export default function Settings() {
         ) : null}
       </Card>
       {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
+      <MonthTiles />
       <UsageTiles workspace={workspace} now={now} />
       <T kind="label" accessibilityRole="header">
         Model on this phone

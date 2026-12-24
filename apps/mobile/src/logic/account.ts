@@ -24,7 +24,8 @@ import {
   type Vault,
 } from '../../../../packages/sync/engine.js';
 import { takeParcel } from '../../../../packages/sync/parcel.js';
-import { planOf, type Plan } from '../../../../packages/sync/plan.js';
+import { planOf, type Plan, billingOf, computerHours } from '../../../../packages/sync/plan.js';
+import type { AccountUsage } from './usage.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
 
@@ -232,6 +233,25 @@ export function createAccount(options: AccountOptions) {
     return planOf(await read('plan'));
   }
 
+  /** Asked for only while somebody looks. */
+  async function usage(): Promise<AccountUsage | undefined> {
+    if (!(await read('session'))) return undefined;
+    const answer = (await call('GET', '/api/account')) as { plan?: unknown; billing?: unknown };
+    const plan = planOf(answer.plan ?? (await read('plan')));
+    // 'status' only reads. It never starts the computer or keeps it on.
+    const computer = computerHours[plan]
+      ? ((await call('POST', '/api/computer', { step: 'status' }).catch(() => undefined)) as
+          | { secondsLeft?: unknown }
+          | undefined)
+      : undefined;
+    const left = computer?.secondsLeft;
+    return {
+      plan,
+      billing: billingOf(answer.billing),
+      ...(typeof left === 'number' ? { computerSeconds: left } : {}),
+    };
+  }
+
   /** Tells the service when reminders are due. What they say is sealed. */
   async function plan(workspace: Workspace, code: string): Promise<void> {
     const now = new Date().toISOString();
@@ -366,6 +386,7 @@ export function createAccount(options: AccountOptions) {
 
   return {
     status,
+    usage,
     email,
     otp,
     async step(
