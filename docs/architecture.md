@@ -146,9 +146,13 @@ The table of replacements and real values is sealed by the vault of the local ru
 
 ### Approving from a phone
 
-A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service, and the computer keeps it out of the workspace. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.
+A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service. The runtime keeps it in its vault (`packages/runtime/approvals.ts`), with the answers already used, and never returns it after showing it once. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.
 
-The computer (`apps/desktop/ui/approvals.ts`) claims a decision, syncs, and only then carries it out through the same code as a click, so a take back or a second computer that was faster wins. It refuses an unknown or removed phone, a card that changed, and an answer older than a day, and the phone shows why. Each id is written down before the call, so an answer runs at most once.
+What runs on the computer and stops to ask (a browser or computer task, later a command) puts a question in the synced workspace through `apps/desktop/ui/questions.ts`, which takes it out when the question or the task ends. It is answered and checked like a card, and only by the computer that asks. Nothing is published when no phone was added there.
+
+A phone that wants to hear of answers or of things that wait for it says so with names derived from the sync code. When a card or a question appears, or a computer has answered the phone, the computer calls `/api/notify` once after its sync. The service rings those phones with a fixed line and sealed text, one event once and at most 30 an hour, and the phone opens the seal when tapped. The route stays closed until `CRON_SECRET` and `EXPO_ACCESS_TOKEN` are set.
+
+The computer (`apps/desktop/ui/approvals.ts`) claims a decision, syncs, and only then carries it out through the same code as a click, so a take back or a second computer that was faster wins. It refuses an unknown or removed phone, a card that changed, and an answer older than a day, and the phone shows why. The runtime writes each id down before the call, so an answer runs at most once.
 
 ## Synced documents
 

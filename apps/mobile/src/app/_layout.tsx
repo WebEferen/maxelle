@@ -16,6 +16,19 @@ import { Frame } from '../ui/frame';
 
 const services = createServices(platform);
 
+/** A push carries only sealed text, so it is opened here to know where a tap leads. */
+async function open(data: Record<string, unknown>) {
+  const { kind, recordId } =
+    typeof data.sealed === 'string'
+      ? await services.account
+          .readPush(String(data.id), data.sealed)
+          .catch(() => ({ kind: '', recordId: '' }))
+      : data;
+  if (kind === 'waiting') router.navigate('/waiting');
+  else if (kind === 'answer') router.navigate(`/chat/${String(recordId)}`);
+  else router.navigate('/plan');
+}
+
 export default function Layout() {
   const [fonts, fontError] = useFonts({
     Manrope_500Medium,
@@ -36,10 +49,7 @@ export default function Layout() {
       Platform.OS === 'web'
         ? undefined
         : Notifications.addNotificationResponseReceivedListener(({ notification }) => {
-            const { kind, recordId } = notification.request.content.data ?? {};
-            if (kind === 'waiting') router.navigate('/waiting');
-            else if (kind === 'answer') router.navigate(`/chat/${String(recordId)}`);
-            else router.navigate('/plan');
+            void open(notification.request.content.data ?? {});
           });
     return () => {
       state.remove();

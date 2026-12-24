@@ -7,7 +7,10 @@ import {
   accountExists,
   removeAccount,
   ServiceError,
+  type Push,
   synchronizeAccount,
+  saveDevice,
+  sendNotice,
   type Sql,
 } from '../sync/service.js';
 import { hookLimits, leaveHook, tendHooks } from '../sync/hooks.js';
@@ -33,6 +36,7 @@ async function world() {
   let billing: unknown;
   let page = 'https://checkout.stripe.com/c/1';
   const bought: unknown[] = [];
+  const rung: Push[] = [];
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
@@ -46,6 +50,13 @@ async function world() {
         return Response.json(await tendHooks(sql, user, JSON.parse(String(init?.body))));
       if (url.pathname === '/api/sync')
         return Response.json(await synchronizeAccount(sql, user, JSON.parse(String(init?.body))));
+      if (url.pathname === '/api/notify')
+        return Response.json(
+          await sendNotice(sql, user, JSON.parse(String(init?.body)), async (messages) => {
+            rung.push(...messages);
+            return [];
+          }),
+        );
       if (url.pathname === '/api/billing') {
         bought.push(JSON.parse(String(init?.body)));
         return Response.json({ url: page });
@@ -74,6 +85,7 @@ async function world() {
     bill: (next: unknown) => (billing = next),
     pageIs: (next: string) => (page = next),
     bought,
+    rung,
   };
 }
 
@@ -153,6 +165,30 @@ test('the first device makes a code and the second one needs it', async () => {
   await other.account.act('code', { code: (await laptop.code()).toLowerCase() });
   await other.sync();
   assert.equal(other.workspace.tasks[0]?.title, 'Pay rent');
+});
+
+test('a computer tells the phones of an event, with nothing the service can read', async () => {
+  const here = await world();
+  const laptop = device(here, here.request);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const { openKeys } = await import('../sync/seal.js');
+  const keys = await openKeys(await laptop.code());
+  await saveDevice(here.sql, 'ann', {
+    proof: keys.proof,
+    id: 'phone',
+    token: 'ExponentPushToken[abc]',
+    want: [await keys.name('notice:waiting')],
+  });
+  await laptop.account.act('notify', { id: 'message-1', kind: 'waiting', roomId: 'room-1' });
+  const [push] = here.rung;
+  assert.doesNotMatch(JSON.stringify(push), /message-1|room-1|waiting/);
+  assert.deepEqual(await keys.open(push!.data.id, push!.data.sealed), {
+    kind: 'waiting',
+    recordId: 'room-1',
+  });
+  for (const body of [{ id: 'm', kind: 'other', roomId: 'r' }, { kind: 'answer' }])
+    await assert.rejects(async () => laptop.account.act('notify', body), { status: 400 });
 });
 
 test('API keys travel sealed, and only while the switch is on', async () => {

@@ -1,4 +1,4 @@
-import { latestMind, nextOverlap, updateTask, waitingCards } from '@maxelle/core';
+import { latestMind, nextOverlap, updateTask, openQuestions, waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useCloud, useServices, useWorkspace } from '../../services/context';
@@ -22,7 +22,7 @@ export default function Activity() {
     latestMind(workspace)
       ?.nodes.filter((node) => node.group === 'habits')
       .slice(0, 3) ?? [];
-  const waiting = waitingCards(workspace).length;
+  const waiting = waitingCards(workspace).length + openQuestions(workspace).length;
   const forYou =
     waiting > 0 || overlap !== undefined || cloud.error !== '' || cloud.state === 'code';
 

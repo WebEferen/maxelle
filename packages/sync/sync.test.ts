@@ -35,6 +35,7 @@ import {
   planAlerts,
   removeAccount,
   saveDevice,
+  sendNotice,
   type Push,
   synchronizeAccount,
   type Sql,
@@ -302,6 +303,55 @@ test('a device that planned an alert itself gets no push for it', async () => {
     `two ${phone('holds')}`,
     `two ${phone('not')}`,
   ]);
+});
+
+test('a notification goes at once to the phones that asked, once, and not too often', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  await new Device(sql, keys, createWorkspace(), 'user_1').sync();
+  const { proof } = keys;
+  const phone = (n: string) => `ExponentPushToken[${n}]`;
+  await saveDevice(sql, 'user_1', { proof, id: 'a', token: phone('wants'), want: ['waiting'] });
+  await saveDevice(sql, 'user_1', {
+    proof,
+    id: 'b',
+    token: phone('only-answers'),
+    want: ['answer'],
+    reminders: false,
+  });
+  const sent: Push[] = [];
+  const send = async (messages: Push[]) => (sent.push(...messages), []);
+  const notice = (id: string, topic = 'waiting') => ({ proof, id, topic, sealed: 'x' });
+  assert.deepEqual(await sendNotice(sql, 'user_1', notice('one'), send), { sent: 1 });
+  assert.deepEqual(await sendNotice(sql, 'user_1', notice('one'), send), { sent: 0 });
+  assert.deepEqual(
+    sent.map(({ to, body, data }) => [to, body, data]),
+    [
+      [
+        phone('wants'),
+        'Open Maxelle to see what is new.',
+        { id: 'one', sealed: 'x', notice: true },
+      ],
+    ],
+  );
+  await assert.rejects(async () => sendNotice(sql, 'user_1', notice('two', 'no way'), send), {
+    status: 400,
+  });
+  await assert.rejects(sendNotice(sql, 'user_2', notice('two'), send), { status: 410 });
+  for (let n = 1; n < limits.notices; n++) await sendNotice(sql, 'user_1', notice('n' + n), send);
+  await assert.rejects(sendNotice(sql, 'user_1', notice('over'), send), { status: 429 });
+
+  // A phone that turned reminders off gets no reminder.
+  await planAlerts(sql, 'user_1', {
+    proof,
+    alerts: [{ id: 'due', due: new Date(Date.now() - 60_000).toISOString(), sealed: 'x' }],
+  });
+  sent.length = 0;
+  await dispatchAlerts(sql, send);
+  assert.deepEqual(
+    sent.map(({ to }) => to),
+    [phone('wants')],
+  );
 });
 
 test('a malformed request changes nothing', async () => {

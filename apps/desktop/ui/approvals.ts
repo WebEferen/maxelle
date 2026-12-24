@@ -5,7 +5,17 @@ export interface ApprovedPhone {
   id: string;
   name: string;
   added: string;
-  secret: string;
+}
+
+/** The runtime keeps the secrets and the list of used answers. None of them are read back. */
+export interface ApprovalVault {
+  list(): Promise<ApprovedPhone[]>;
+  /** The text the phone has to scan. It is returned this once. */
+  add(name: string, computer: Device): Promise<{ text: string; phones: ApprovedPhone[] }>;
+  remove(id: string): Promise<ApprovedPhone[]>;
+  check(computer: string, decision: Decision): Promise<boolean>;
+  /** False when unknown or already used. Recorded before it says true. */
+  use(computer: string, decision: Decision): Promise<boolean>;
 }
 
 export interface ApprovalHost {
@@ -16,61 +26,43 @@ export interface ApprovalHost {
   sync(): Promise<boolean>;
   /** Ids of the services connected on this computer. */
   services(): Promise<string[]>;
-  /** 'later' when it cannot start right now. */
-  carry(roomId: string, messageId: string, answer: string): Promise<'done' | 'later'>;
-  /** Stays on this computer: who may approve, and which answers were already used. */
-  store: Pick<Storage, 'getItem' | 'setItem'>;
+  /** Whether it can be started right now. */
+  ready(roomId: string, messageId: string): boolean;
+  carry(roomId: string, messageId: string, answer: string): Promise<void>;
+  vault: ApprovalVault;
 }
-
-const phonesKey = 'maxelle.approval-phones';
-const usedKey = 'maxelle.approvals-used';
 
 /** Carries out what an approved phone decided, at most once. */
 export class Approvals {
   #host: ApprovalHost;
   #running: Promise<void> | undefined;
+  #phones: ApprovedPhone[] | undefined;
   constructor(host: ApprovalHost) {
     this.#host = host;
   }
 
-  #read<T>(key: string): T[] {
-    try {
-      const value: unknown = JSON.parse(this.#host.store.getItem(key) ?? '[]');
-      return Array.isArray(value) ? (value as T[]) : [];
-    } catch {
-      return [];
-    }
-  }
-  #write(key: string, value: unknown): void {
-    this.#host.store.setItem(key, JSON.stringify(value));
-  }
-
+  /** As last read. Empty before `load`. */
   phones(): ApprovedPhone[] {
-    return this.#read<ApprovedPhone>(phonesKey);
+    return this.#phones ?? [];
+  }
+  get loaded(): boolean {
+    return !!this.#phones;
+  }
+  async load(): Promise<void> {
+    this.#phones = await this.#host.vault.list();
   }
 
   /** Returns what the phone has to scan. It is shown once. */
-  add(name: string, now = new Date()): string {
+  async add(name: string): Promise<string> {
     const device = this.#host.device();
     if (!device) throw new Error('Turn on syncing first.');
-    const secret = [...crypto.getRandomValues(new Uint8Array(32))]
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('');
-    const phone = {
-      id: crypto.randomUUID(),
-      name: name.trim().slice(0, 40) || 'My phone',
-      added: now.toISOString(),
-      secret,
-    };
-    this.#write(phonesKey, [...this.phones(), phone].slice(-10));
-    return core.approvalText({ computer: device, secret });
+    const { text, phones } = await this.#host.vault.add(name, device);
+    this.#phones = phones;
+    return text;
   }
 
-  remove(id: string): void {
-    this.#write(
-      phonesKey,
-      this.phones().filter((phone) => phone.id !== id),
-    );
+  async remove(id: string): Promise<void> {
+    this.#phones = await this.#host.vault.remove(id);
   }
 
   tend(): Promise<void> {
@@ -81,7 +73,7 @@ export class Approvals {
   async #judge(decision: Decision, device: Device, services: string[]) {
     return core.judgeDecision(this.#host.current(), decision, {
       computer: device,
-      secrets: this.phones().map((phone) => phone.secret),
+      known: await this.#host.vault.check(device.id, decision),
       has: (service) => services.includes(service),
     });
   }
@@ -125,25 +117,20 @@ export class Approvals {
       host.update((state) => core.refuseDecision(state, decision.id, reason));
     const verdict = await this.#judge(decision, device, services);
     if (verdict.kind === 'leave') return;
-    const used = this.#read<{ id: string; at: number }>(usedKey).filter(
-      (entry) => Date.now() - entry.at < 2 * core.decisionLife,
-    );
     if (verdict.kind === 'refuse') await refuse(verdict.reason);
     else if (verdict.kind === 'drop')
       await host.update((state) => core.dropDecision(state, decision.id));
-    else if (used.some((entry) => entry.id === decision.id))
+    else if (!host.ready(decision.roomId, decision.messageId)) return;
+    // Written down before the call, so nothing runs it a second time.
+    else if (!(await host.vault.use(device.id, decision)))
       await refuse('This answer was already used. Look at the card on your computer.');
-    else {
-      // Written down before the call, so nothing runs it a second time.
-      this.#write(usedKey, [...used, { id: decision.id, at: Date.now() }]);
+    else
       try {
-        if ((await host.carry(decision.roomId, decision.messageId, decision.answer)) === 'later')
-          return this.#write(usedKey, used);
+        await host.carry(decision.roomId, decision.messageId, decision.answer);
         await host.update((state) => core.dropDecision(state, decision.id));
       } catch (error) {
         await refuse(error instanceof Error ? error.message : String(error));
       }
-    }
     await host.sync();
   }
 }

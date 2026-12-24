@@ -8,7 +8,14 @@ interface Ticket {
 export async function sendPushes(messages: Push[], request = fetch): Promise<string[]> {
   const response = await request('https://exp.host/--/api/v2/push/send', {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      // Required by Expo once enhanced push security is on.
+      ...(process.env.EXPO_ACCESS_TOKEN
+        ? { Authorization: 'Bearer ' + process.env.EXPO_ACCESS_TOKEN }
+        : {}),
+    },
     body: JSON.stringify(messages),
     signal: AbortSignal.timeout(15_000),
   });

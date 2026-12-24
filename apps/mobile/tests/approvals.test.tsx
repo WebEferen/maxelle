@@ -2,11 +2,14 @@ import { act, fireEvent, screen } from 'expo-router/testing-library';
 import {
   addMessage,
   approvalText,
+  askQuestion,
+  runQuestion,
   askControl,
   createRoom,
   judgeDecision,
   refuseDecision,
   setAct,
+  signedBy,
   type MessageAct,
 } from '@maxelle/core';
 import { open, settle } from './app';
@@ -66,7 +69,7 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   expect(workspace.decisions).toHaveLength(1);
   const verdict = await judgeDecision(workspace, workspace.decisions![0]!, {
     computer,
-    secrets: [secret],
+    known: await signedBy(secret, computer.id, workspace.decisions![0]!),
     has: () => true,
   });
   expect(verdict.kind).toBe('carry');
@@ -108,4 +111,28 @@ test('"#" names a chat from the message field, and the message keeps what was na
       expect.objectContaining({ mentions: [{ kind: 'chat', id: 'r', title: 'Ana' }] }),
     ]),
   );
+});
+
+test('a question of a running task is answered from the phone, for the computer that asks', async () => {
+  const workspace = askQuestion(waiting(), {
+    id: 'ask-1',
+    roomId: 'r',
+    agentId: 'maxelle',
+    text: 'Press "Pay"?',
+    at: new Date().toISOString(),
+    by: computer,
+    ...runQuestion('approve'),
+  });
+  const phone = fakePlatform({ workspace });
+  await open(phone.services, '/waiting');
+  expect(screen.getByText('Waits for your answer on Studio Mac.')).toBeTruthy();
+  await act(() => phone.services.addApproval(approvalText({ computer, secret })));
+  await settle();
+  await press('Allow');
+  await screen.findAllByText('Waits for your computer. Keep Maxelle open there.');
+  expect(phone.services.store.view.workspace.decisions![0]).toMatchObject({
+    card: 'question',
+    messageId: 'ask-1',
+    answer: 'allow',
+  });
 });

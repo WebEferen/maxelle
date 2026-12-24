@@ -22,8 +22,13 @@ export interface LiveControl {
 export class ControlRunner {
   #live = new Map<string, LiveControl>();
   #changed: (roomId: string) => void;
-  constructor(changed: (roomId: string) => void) {
+  #asked: (roomId: string, ask?: ControlStatus['ask']) => void;
+  constructor(
+    changed: (roomId: string) => void,
+    asked: (roomId: string, ask?: ControlStatus['ask']) => void = () => {},
+  ) {
     this.#changed = changed;
+    this.#asked = asked;
   }
 
   /** The one task that uses the browser. */
@@ -47,8 +52,13 @@ export class ControlRunner {
     let status: ControlStatus = { id, state: 'running', steps: [], work: [], text: '' };
     let shown = '';
     let veiled = false;
+    let asking: string | undefined;
     try {
       while (status.state === 'running' || status.state === 'waiting') {
+        if (status.ask?.id !== asking) {
+          asking = status.ask?.id;
+          this.#asked(roomId, status.ask);
+        }
         if (veiled !== !!status.clear) {
           veiled = !!status.clear;
           shown = '';
@@ -70,10 +80,25 @@ export class ControlRunner {
       }
       return status;
     } finally {
+      if (asking) this.#asked(roomId);
       this.#live.delete(roomId);
       if (veiled) void focusVeil(false).catch(() => {});
       void controlBanner(null).catch(() => {});
     }
+  }
+
+  /** An answer to one question, and to no later one. */
+  async answerAsk(ask: string, allowed: boolean): Promise<void> {
+    for (const [roomId, live] of this.#live) {
+      if (live.status.ask?.id !== ask) continue;
+      await controlAnswer(live.status.id, ask, allowed);
+      this.#live.set(roomId, {
+        ...live,
+        status: { ...live.status, state: 'running', ask: undefined },
+      });
+      return this.#changed(roomId);
+    }
+    throw new Error('This question was already answered.');
   }
 
   /** Buttons in the chat and in the status window end up here. */

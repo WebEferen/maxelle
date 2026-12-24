@@ -1,8 +1,8 @@
-import { waitingCards } from '@maxelle/core';
+import { openQuestions, waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { usePhone, useWorkspace } from '../services/context';
-import { ActCard, ControlCard } from '../ui/act-card';
+import { ActCard, ControlCard, QuestionCard } from '../ui/act-card';
 import { Button, Empty } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
@@ -13,9 +13,12 @@ export default function Waiting() {
   const { approvers } = usePhone();
   const router = useRouter();
   const cards = waitingCards(workspace);
+  const questions = openQuestions(workspace);
+  const name = (agentId: string) =>
+    workspace.agents.find(({ id }) => id === agentId)?.name ?? 'This agent';
   return (
     <Screen back title="Waiting for you">
-      {!cards.length ? (
+      {!cards.length && !questions.length ? (
         <Empty art="calm" title="Nothing waits" text="What needs your yes shows up here." />
       ) : !approvers.length ? (
         <View style={{ gap: 8 }}>
@@ -25,6 +28,9 @@ export default function Waiting() {
           <Button label="Open Settings" kind="secondary" onPress={() => router.push('/settings')} />
         </View>
       ) : null}
+      {questions.map((question) => (
+        <QuestionCard key={question.id} question={question} agent={name(question.agentId)} />
+      ))}
       {cards.map(({ roomId, title, message }) => (
         <View key={message.id} style={{ gap: 6 }}>
           <Pressable
@@ -44,9 +50,7 @@ export default function Waiting() {
               roomId={roomId}
               message={message}
               control={message.control!}
-              agent={
-                workspace.agents.find(({ id }) => id === message.agentId)?.name ?? 'This agent'
-              }
+              agent={name(message.agentId)}
             />
           )}
         </View>

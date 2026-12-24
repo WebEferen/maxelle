@@ -22,6 +22,8 @@ export const limits = {
   alerts: 200,
   alert: 3000,
   devices: 10,
+  /** Notifications sent right away for one account in an hour. */
+  notices: 30,
   /** One sealed part of a file on its way, and all of them together. */
   part: 3_600_000,
   parcels: 40_000_000,
@@ -191,7 +193,15 @@ export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ sa
   if (typeof body.token !== 'string' || !pushToken.test(body.token)) return refuse();
   const have = body.have ?? [];
   if (!Array.isArray(have) || have.length > limits.alerts) return refuse();
-  const push = JSON.stringify({ token: body.token, have: have.map((name) => token(name)) });
+  const want = body.want ?? [];
+  if (!Array.isArray(want) || want.length > 4) return refuse();
+  const push = JSON.stringify({
+    token: body.token,
+    have: have.map((name) => token(name)),
+    // Names only the person's devices can make, so what they stand for is not told here.
+    want: want.map((name) => token(name)),
+    ...(body.reminders === false ? { reminders: false } : {}),
+  });
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
     // A phone belongs to whoever signed in on it last.
@@ -218,11 +228,69 @@ export interface Push {
   priority: 'high';
   mutableContent: true;
   /** The phone opens this with the sync code and shows what is really due. */
-  data: { id: string; sealed: string };
+  data: { id: string; sealed: string; notice?: true };
 }
 /** Answers with the addresses that no longer exist. */
 export type SendPushes = (messages: Push[]) => Promise<string[]>;
 export const pushBatch = 100;
+
+/**
+ * Rings the phones that asked for this kind of news, now. The same event rings once, whichever
+ * computer tells of it first, and what it is about stays sealed.
+ */
+export function sendNotice(
+  sql: Sql,
+  user: string,
+  input: unknown,
+  send: SendPushes,
+): Promise<{ sent: number }> {
+  const body = object(input);
+  const proof = token(body.proof);
+  const id = token(body.id);
+  const topic = token(body.topic);
+  const sealed = token(body.sealed, limits.alert);
+  return inTransaction(sql, async () => {
+    await withAccount(sql, user, proof, false);
+    await sql.query(
+      "delete from maxelle.notices where user_id = $1 and at < now() - interval '1 day'",
+      [user],
+    );
+    const { rows } = await sql.query(
+      "select count(*) as count from maxelle.notices where user_id = $1 and at > now() - interval '1 hour'",
+      [user],
+    );
+    if (Number(rows[0]!.count) >= limits.notices)
+      throw new ServiceError(429, 'Too many notifications. Try again later.');
+    const added = await sql.query(
+      'insert into maxelle.notices (user_id, id) values ($1, $2) on conflict do nothing returning id',
+      [user, id],
+    );
+    if (!added.rows.length) return { sent: 0 };
+    const devices = (
+      await sql.query(
+        "select push->>'token' as token from maxelle.devices where user_id = $1 and push->'want' ? $2",
+        [user, topic],
+      )
+    ).rows;
+    if (!devices.length) return { sent: 0 };
+    const gone = await send(
+      devices.map(
+        (device): Push => ({
+          to: String(device.token),
+          title: 'Maxelle',
+          body: 'Open Maxelle to see what is new.',
+          sound: 'default',
+          priority: 'high',
+          mutableContent: true,
+          data: { id, sealed, notice: true },
+        }),
+      ),
+    );
+    if (gone.length)
+      await sql.query("delete from maxelle.devices where push->>'token' = any($1::text[])", [gone]);
+    return { sent: devices.length };
+  });
+}
 
 /** Sends what is due. A failed send leaves the alert for the next run. */
 export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent: number }> {
@@ -239,7 +307,8 @@ export async function dispatchAlerts(sql: Sql, send: SendPushes): Promise<{ sent
       if (!fresh.length) return rows.length;
       const devices = (
         await sql.query(
-          "select user_id, push->>'token' as token, push->'have' as have from maxelle.devices where user_id = any($1::text[])",
+          `select user_id, push->>'token' as token, push->'have' as have from maxelle.devices
+           where user_id = any($1::text[]) and push->>'reminders' is distinct from 'false'`,
           [fresh.map((row) => row.user_id)],
         )
       ).rows;

@@ -261,3 +261,22 @@ test('registers for pushes once for the same token and reminders', async () => {
   );
   await db.close();
 });
+
+test('asks for the kinds of news it wants, and reads what a push was about', async () => {
+  const { db, sql } = await service();
+  const { account } = phone(sql);
+  await account.step('google');
+  await account.keep((await account.sync(createWorkspace(), none)).ticket);
+  const keys = await openKeys(await account.reveal());
+  await account.register('ExponentPushToken[abc]', [], { reminders: false, kinds: ['waiting'] });
+  const { rows } = await db.query<{ push: { want: string[]; reminders: boolean } }>(
+    'select push from maxelle.devices',
+  );
+  assert.deepEqual(rows[0]!.push.want, [await keys.name('notice:waiting')]);
+  assert.equal(rows[0]!.push.reminders, false);
+  const id = await keys.name('notice:m1');
+  const sealed = await keys.seal(id, { kind: 'waiting', recordId: 'r' });
+  assert.deepEqual(await account.readPush(id, sealed), { kind: 'waiting', recordId: 'r' });
+  await assert.rejects(account.readPush('other', sealed));
+  await db.close();
+});

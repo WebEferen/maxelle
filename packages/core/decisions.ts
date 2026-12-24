@@ -1,11 +1,15 @@
+import { questionLife, type TaskQuestion } from './questions.js';
 import type { Device, Message, Workspace } from './types.js';
 
 /** An answer given on a phone, for a computer to carry out. */
+type Card = 'act' | 'control' | 'question';
+
 export interface Decision {
   id: string;
   roomId: string;
+  /** Of the message with the card, or the id of the question. */
   messageId: string;
-  card: 'act' | 'control';
+  card: Card;
   /** Of the card as the person saw it. */
   hash: string;
   /** A verb of the card, "decline", "allow" or "choice:" and a value of the question. */
@@ -61,22 +65,25 @@ const text = new TextEncoder();
 const hex = (bytes: ArrayBuffer) =>
   [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-export async function cardHash(
-  roomId: string,
-  message: Message,
-  card: Decision['card'],
-): Promise<string> {
-  const content =
-    card === 'act'
-      ? { offer: message.act?.offer, question: message.act?.question }
-      : {
-          target: message.control?.target,
-          task: message.control?.task,
-          agent: message.agentId,
-        };
-  const value = stable({ roomId, messageId: message.id, card, content });
+const questionOf = (state: Workspace, roomId: string, id: string) =>
+  state.questions?.find((entry) => entry.id === id && entry.roomId === roomId);
+
+/** Of what the person was shown. */
+async function hashOf(roomId: string, id: string, card: Card, content: unknown): Promise<string> {
+  const value = stable({ roomId, messageId: id, card, content });
   return hex(await crypto.subtle.digest('SHA-256', text.encode(value)));
 }
+const contentOf = (message: Message, card: Card) =>
+  card === 'act'
+    ? { offer: message.act?.offer, question: message.act?.question }
+    : { target: message.control?.target, task: message.control?.task, agent: message.agentId };
+const asked = ({ title, text, choices, agentId, by }: TaskQuestion) => ({
+  title,
+  text,
+  choices,
+  agent: agentId,
+  computer: by.id,
+});
 
 async function sign(secret: string, computer: string, decision: Decision): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -89,6 +96,16 @@ async function sign(secret: string, computer: string, decision: Decision): Promi
   const { id, roomId, messageId, card, hash, answer, at } = decision;
   const value = stable({ id, roomId, messageId, card, hash, answer, at, computer });
   return hex(await crypto.subtle.sign('HMAC', key, text.encode(value)));
+}
+
+/** Whether the holder of this secret signed the decision for this computer. */
+export async function signedBy(
+  secret: string,
+  computer: string,
+  decision: Decision,
+): Promise<boolean> {
+  const mine = decision.signs.find((entry) => entry.computer === computer);
+  return !!mine && (await sign(secret, computer, decision)) === mine.mac;
 }
 
 const scheme = 'MAXELLE-APPROVE:';
@@ -126,21 +143,29 @@ export async function makeDecision(
   keys: readonly ApprovalKey[],
   now = new Date(),
 ): Promise<Decision | undefined> {
+  const question = questionOf(state, roomId, messageId);
   const message = find(state, roomId, messageId);
-  const card = message && openCard(message);
-  if (!message || !card || !keys.length) return undefined;
+  const card: Card | undefined = question ? 'question' : message && openCard(message);
+  // A question is answered by the computer that asks it.
+  const signers = question ? keys.filter(({ computer }) => computer.id === question.by.id) : keys;
+  if (!card || !signers.length) return undefined;
   const decision: Decision = {
     id: crypto.randomUUID(),
     roomId,
     messageId,
     card,
-    hash: await cardHash(roomId, message, card),
+    hash: await hashOf(
+      roomId,
+      messageId,
+      card,
+      question ? asked(question) : contentOf(message!, card),
+    ),
     answer,
     at: now.toISOString(),
     signs: [],
     state: 'waiting',
   };
-  for (const { computer, secret } of keys)
+  for (const { computer, secret } of signers)
     decision.signs.push({ computer: computer.id, mac: await sign(secret, computer.id, decision) });
   return decision;
 }
@@ -187,12 +212,12 @@ export type Verdict =
   /** Answered some other way already, so there is nothing to say. */
   | { kind: 'drop' }
   | { kind: 'refuse'; reason: string }
-  | { kind: 'carry'; message: Message };
+  | { kind: 'carry' };
 
 export interface Judge {
   computer: Device;
-  /** Secrets of the phones that may approve on this computer now. */
-  secrets: readonly string[];
+  /** Whether a phone that may approve on this computer now signed it. */
+  known: boolean;
   /** Whether the service of a prepared change is connected here. */
   has(service: string): boolean;
   now?: Date;
@@ -202,14 +227,14 @@ export interface Judge {
 export async function judgeDecision(
   state: Workspace,
   decision: Decision,
-  { computer, secrets, has, now = new Date() }: Judge,
+  { computer, known, has, now = new Date() }: Judge,
 ): Promise<Verdict> {
-  const mine = decision.signs.find((entry) => entry.computer === computer.id);
-  if (!mine || decision.state === 'refused' || decision.state === 'withdrawn')
+  if (
+    !decision.signs.some((entry) => entry.computer === computer.id) ||
+    decision.state === 'refused' ||
+    decision.state === 'withdrawn'
+  )
     return { kind: 'leave' };
-  let known = false;
-  for (const secret of secrets)
-    if ((await sign(secret, computer.id, decision)) === mine.mac) known = true;
   const refuse = (reason: string): Verdict => ({ kind: 'refuse', reason });
   // Another computer the phone signed for may still take it.
   const alone = decision.signs.length === 1;
@@ -220,6 +245,20 @@ export async function judgeDecision(
   const age = now.getTime() - Date.parse(decision.at);
   if (!(age <= decisionLife && age >= -ahead))
     return refuse('This answer is more than a day old, so nothing was done. Answer again.');
+  const changed = () =>
+    refuse('The card changed after you answered, so nothing was done. Look at it again.');
+  if (decision.card === 'question') {
+    const question = questionOf(state, decision.roomId, decision.messageId);
+    if (!question || now.getTime() - Date.parse(question.at) >= questionLife)
+      return { kind: 'drop' };
+    if (question.by.id !== computer.id) return { kind: 'leave' };
+    const { roomId, messageId, card } = decision;
+    if ((await hashOf(roomId, messageId, card, asked(question))) !== decision.hash)
+      return changed();
+    return question.choices.some(({ value }) => value === decision.answer)
+      ? { kind: 'carry' }
+      : refuse('That answer does not fit this card.');
+  }
   const message = find(state, decision.roomId, decision.messageId);
   if (!message || openCard(message) !== decision.card) return { kind: 'drop' };
   const offer = decision.card === 'act' ? message.act!.offer : undefined;
@@ -227,8 +266,9 @@ export async function judgeDecision(
     return alone
       ? refuse(`${offer.serviceName} is not connected on ${computer.name}.`)
       : { kind: 'leave' };
-  if ((await cardHash(decision.roomId, message, decision.card)) !== decision.hash)
-    return refuse('The card changed after you answered, so nothing was done. Look at it again.');
+  const { roomId, messageId, card } = decision;
+  if ((await hashOf(roomId, messageId, card, contentOf(message, card))) !== decision.hash)
+    return changed();
   const allowed =
     decision.answer === 'decline' ||
     (decision.card === 'control'
@@ -236,7 +276,7 @@ export async function judgeDecision(
       : message.act!.question
         ? message.act!.question.choices.some(({ value }) => 'choice:' + value === decision.answer)
         : (offer!.verbs as string[]).includes(decision.answer));
-  return allowed ? { kind: 'carry', message } : refuse('That answer does not fit this card.');
+  return allowed ? { kind: 'carry' } : refuse('That answer does not fit this card.');
 }
 
 const isId = (value: unknown): value is string =>
@@ -249,7 +289,7 @@ export function decodeDecisions(value: unknown): Decision[] {
   if (!Array.isArray(value)) return [];
   return value.slice(-200).flatMap((entry) => {
     const v = (entry ?? {}) as Record<string, unknown>;
-    const card = (['act', 'control'] as const).find((name) => name === v.card);
+    const card = (['act', 'control', 'question'] as const).find((name) => name === v.card);
     const state = (['waiting', 'claimed', 'refused', 'withdrawn'] as const).find(
       (name) => name === v.state,
     );
