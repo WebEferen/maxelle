@@ -1,0 +1,47 @@
+name: Walk the app
+
+on:
+  push:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+    inputs:
+      update_pictures:
+        description: Make the stored pictures anew and upload them
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walks:
+    name: Integration and visual walks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:e2e
+      - run: npm run test:visual
+        if: ${{ !cancelled() }}
+        env:
+          E2E_UPDATE: ${{ inputs.update_pictures && '1' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failures
+          path: .build/e2e-failures
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.update_pictures }}
+        with:
+          name: pictures
+          path: tests/e2e/pictures

@@ -1,0 +1,44 @@
+name: Let a model use the app (costs money)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Ids from tests/e2e/live/scenarios.ts, empty for all
+        type: string
+      run_usd:
+        description: Most the whole run may cost, in US dollars
+        default: '1'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live scenarios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:live -- --live $SCENARIOS
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+          E2E_LIVE_URL: ${{ vars.E2E_LIVE_URL }}
+          E2E_LIVE_MODEL: ${{ vars.E2E_LIVE_MODEL }}
+          E2E_LIVE_INPUT_USD: ${{ vars.E2E_LIVE_INPUT_USD }}
+          E2E_LIVE_OUTPUT_USD: ${{ vars.E2E_LIVE_OUTPUT_USD }}
+          E2E_LIVE_RUN_USD: ${{ inputs.run_usd }}
+          E2E_LIVE_KEY: ${{ secrets.E2E_LIVE_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: live-report
+          path: .build/e2e-live
+          include-hidden-files: true

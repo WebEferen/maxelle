@@ -56,6 +56,8 @@ npm run build:landing
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after runtime:prepare
 ```
 
+[Walks through the whole app](tests/e2e/README.md) run in WebKit with `npm run test:e2e` and `npm run test:visual`.
+
 ## Where things are
 
 | Path                                                                                               | What lives there                                                |
