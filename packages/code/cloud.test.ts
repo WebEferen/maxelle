@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -261,10 +261,16 @@ test('what the cloud computer names is checked', { skip }, async (t) => {
           socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) })),
         );
       let listed = 0;
+      let stamp = '';
       Object.assign(socket, {
         close() {},
         send(line: string) {
-          const { id, op } = JSON.parse(line) as { id: number; op: string };
+          const { id, op, ...body } = JSON.parse(line) as {
+            id: number;
+            op: string;
+            stamp: string;
+          };
+          if (op === 'mark') stamp = body.stamp;
           const named = [
             '../escape.txt',
             '.git/hooks/pre-commit',
@@ -278,6 +284,7 @@ test('what the cloud computer names is checked', { skip }, async (t) => {
               id,
               ok: {
                 exists: true,
+                stamp,
                 folders: [],
                 files: listed++ ? named.map((path) => [path, hashOfX, 1, false]) : [],
                 links: [],
@@ -382,6 +389,8 @@ async function linked(t: TestContext, content: Record<string, string>) {
     copy,
     link,
     there,
+    disk: computer.disk,
+    chat,
     breaking,
     push: (to = link) => push(to, copy, task, chat),
     list: async () => link.list(chat, opened(copy, await readAgreed(task))),
@@ -399,7 +408,7 @@ test('a push that breaks never turns into a change made there', { skip }, async 
   await assert.rejects(at.push(at.breaking('b.txt')), /line broke/);
   assert.equal(await at.cloud('a.txt'), 'a2\n');
   await write(at.copy.dir, { 'a.txt': 'a3\n', 'new.txt': 'n3\n' });
-  assert.deepEqual(await at.pull(), { left: [], differ: [] });
+  assert.deepEqual(await at.pull(), { left: [], differ: [], reset: false });
   assert.deepEqual(
     [await at.here('a.txt'), await at.here('b.txt'), await at.here('new.txt')],
     ['a3\n', 'b2\n', 'n3\n'],
@@ -469,7 +478,7 @@ test('an ignored folder of 30,000 files is neither listed nor hashed', { skip },
     ),
   );
   await write(at.there, { 'made.txt': 'made\n', 'dist/out.js': 'ignored\n' });
-  assert.deepEqual(await at.pull(), { left: [], differ: [] });
+  assert.deepEqual(await at.pull(), { left: [], differ: [], reset: false });
   assert.equal(await at.here('made.txt'), 'made\n');
   assert.equal(await at.here('dist/out.js'), undefined);
   await at.push();
@@ -483,4 +492,73 @@ test('an ignored folder of 30,000 files is neither listed nor hashed', { skip },
   assert.equal(after.hashed, 1);
   await at.pull();
   assert.equal(await at.here('src/a.ts'), 'b\n');
+});
+
+/** What a snapshot of the computer holds for this chat. */
+async function snapshot(t: TestContext, disk: string) {
+  const kept = await folder(t);
+  await cp(disk, kept, { recursive: true });
+  return async () => {
+    await rm(disk, { recursive: true, force: true, maxRetries: 10 });
+    await cp(kept, disk, { recursive: true });
+  };
+}
+
+test('an older snapshot gives nothing back and gets the copy again', { skip }, async (t) => {
+  const at = await linked(t, { 'a.txt': 'a1\n', 'b.txt': 'b1\n' });
+  await at.push();
+  const restore = await snapshot(t, at.disk);
+  await write(at.copy.dir, { 'a.txt': 'a2\n', 'new.txt': 'n\n' });
+  await at.push();
+  await write(at.there, { 'b.txt': 'b2\n' });
+  await at.pull();
+  await restore();
+  // Something the old disk holds that the copy does not.
+  await write(at.there, { 'old-build.txt': 'x\n' });
+  assert.deepEqual(await at.pull(), { left: [], differ: [], reset: true });
+  assert.deepEqual(
+    [await at.here('a.txt'), await at.here('b.txt'), await at.here('new.txt')],
+    ['a2\n', 'b2\n', 'n\n'],
+  );
+  assert.equal((await at.push()).reset, true);
+  assert.deepEqual(
+    [await at.cloud('a.txt'), await at.cloud('b.txt'), await at.cloud('old-build.txt')],
+    ['a2\n', 'b2\n', undefined],
+  );
+  assert.equal((await at.push()).reset, false);
+});
+
+test('a missing stamp, or one that something else wrote, is a reset', { skip }, async (t) => {
+  const at = await linked(t, { 'a.txt': 'a1\n' });
+  const stamp = join(at.disk, 'stamps', at.chat);
+  for (const spoil of [() => rm(stamp), () => writeFile(stamp, 'made-up')]) {
+    await at.push();
+    await write(at.there, { 'a.txt': 'there\n' });
+    await spoil();
+    assert.equal((await at.pull()).reset, true);
+    assert.equal(await at.here('a.txt'), 'a1\n');
+    assert.equal((await at.push()).reset, true);
+    assert.equal(await at.cloud('a.txt'), 'a1\n');
+  }
+});
+
+test('an exchange whose stamp did not arrive is not trusted', { skip }, async (t) => {
+  const at = await linked(t, { 'a.txt': 'a1\n' });
+  await at.push();
+  const restore = await snapshot(t, at.disk);
+  await write(at.copy.dir, { 'a.txt': 'a2\n' });
+  const unmarked: CloudLink = {
+    ...at.link,
+    mark: async () => {
+      throw new Error('The line broke.');
+    },
+  };
+  await assert.rejects(at.push(unmarked), /line broke/);
+  assert.equal((await at.pull()).reset, true);
+  assert.equal((await at.push()).reset, true);
+  // And the snapshot from before it, which holds the stamp of the exchange before.
+  await assert.rejects(at.push(unmarked));
+  await restore();
+  assert.equal((await at.pull()).reset, true);
+  assert.equal(await at.here('a.txt'), 'a2\n');
 });

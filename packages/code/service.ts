@@ -564,30 +564,42 @@ export function createCode({
   };
 
   const fetch = async (chat: Chat, from: CloudLink, copy: Copy) => {
-    const { left, differ } = await pull(from, copy, taskDir(chat.id), chat.id);
+    const { left, differ, reset } = await pull(from, copy, taskDir(chat.id), chat.id);
     leftThere(chat, left);
     if (differ.length)
       note(
         chat,
         `Changed here and in the cloud, so the one on this computer was kept: ${differ.slice(0, 6).join(', ')}${differ.length > 6 ? ` and ${differ.length - 6} more` : ''}.`,
       );
+    return reset;
   };
 
-  /** Brings back what commands changed there, then sends what changed here. */
-  const sync = (chat: Chat, to: CloudLink): Promise<void> =>
-    alone(chat.id, async (copy) => {
-      const dir = taskDir(chat.id);
-      await fetch(chat, to, copy);
-      const { first, reset, count, left } = await push(to, copy, dir, chat.id);
-      changed.delete(chat.id);
-      if (reset) step(chat, 'The cloud computer was reset, so the copy was sent again');
-      if (!first) return leftThere(chat, left);
+  /** Sends what differs. A computer that lost the last exchange gets the whole copy again. */
+  const send = async (chat: Chat, to: CloudLink, copy: Copy) => {
+    const { first, reset, count, left } = await push(to, copy, taskDir(chat.id), chat.id);
+    changed.delete(chat.id);
+    if (reset) {
+      const said =
+        'The cloud computer was reset: nothing was taken from it, and the copy was sent again';
+      // A program can end between turns, when there are no steps to add to.
+      if (runs.get(chat.id)?.message) step(chat, said);
+      else note(chat, said + '.');
+    }
+    if (first) {
       step(chat, `Sent ${count} files to your cloud computer`);
       note(
         chat,
         'Not sent to the cloud computer: files your ignore rules name, files with secrets and keys, installed packages and the git history.',
       );
-      leftThere(chat, left);
+    }
+    leftThere(chat, left);
+  };
+
+  /** Brings back what commands changed there, then sends what changed here. */
+  const sync = (chat: Chat, to: CloudLink): Promise<void> =>
+    alone(chat.id, async (copy) => {
+      await fetch(chat, to, copy);
+      await send(chat, to, copy);
     });
 
   /** Where a command of this chat starts, with its files in place. */
@@ -607,7 +619,10 @@ export function createCode({
         exited: child.exited.then(async (code) => {
           if (closed) return code;
           try {
-            await alone(chat.id, (copy) => fetch(chat, to, copy));
+            await alone(chat.id, async (copy) => {
+              // Said once, together with the copy going there again.
+              if (await fetch(chat, to, copy)) await send(chat, to, copy);
+            });
           } catch (error) {
             output(
               `${error instanceof Refused ? error.message : 'The changes could not be brought back.'}\n`,

@@ -1,6 +1,6 @@
 // Code in the cloud computer. The copy on this computer stays the one that is read, reviewed and
 // accepted. The cloud computer gets what a command needs and gives back what the command changed.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -26,6 +26,8 @@ const hashOf = (data: Buffer) => createHash('sha256').update(data).digest('hex')
 
 export interface Remote {
   exists: boolean;
+  /** What the app wrote there after the last complete exchange, as far as it is still there. */
+  stamp: string;
   /** How many files had to be read for this listing. */
   hashed: number;
   files: Map<string, { hash: string; size: number; exec: boolean }>;
@@ -40,6 +42,7 @@ export interface CloudLink {
   delete(chat: string, path: string): Promise<void>;
   get(chat: string, path: string, size: number): Promise<Buffer>;
   remove(chat: string): Promise<void>;
+  mark(chat: string, stamp: string): Promise<void>;
   run(
     chat: string,
     command: { argv: string[]; network: boolean; ci: boolean },
@@ -126,6 +129,7 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
       const files: Remote['files'] = new Map();
       const links = new Set<string>();
       let exists = false;
+      let stamp = '';
       let hashed = 0;
       let seen = 0;
       for (let level = ['']; level.length; ) {
@@ -151,11 +155,12 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
           for (const path of found.links) links.add(String(path));
           next.push(...found.folders.map(String));
           exists = found.exists === true;
+          stamp = String(found.stamp ?? '');
           hashed += Number(found.hashed) || 0;
         }
         level = next.length ? await enter(next) : [];
       }
-      return { exists, hashed, files, links };
+      return { exists, stamp, hashed, files, links };
     },
     async put(chat, path, data, exec) {
       let at = 0;
@@ -186,6 +191,7 @@ export async function openLink(socket: WebSocket): Promise<CloudLink> {
       return Buffer.concat(parts);
     },
     remove: async (chat) => void (await ask('remove', { chat })),
+    mark: async (chat, stamp) => void (await ask('mark', { chat, stamp })),
     run(chat, command, output) {
       const { id, answer } = call('run', { chat, ...command }, output, 0);
       const exited = answer.then(
@@ -214,6 +220,11 @@ export interface Agreed {
   sent: Record<string, string[]>;
   /** Too large to travel, so neither side touches the other's. */
   left: string[];
+  /**
+   * Written there after each complete exchange. A computer brought back from an older snapshot
+   * holds another one, and nothing on it is then taken for a change.
+   */
+  stamp?: string;
 }
 
 /** Stands for "no file at this path", among hashes. */
@@ -222,7 +233,7 @@ const none = 'none';
 export async function readAgreed(taskDir: string): Promise<Agreed> {
   try {
     const stored = JSON.parse(await readFile(join(taskDir, 'cloud.json'), 'utf8')) as Agreed;
-    return { files: stored.files, sent: stored.sent ?? {}, left: stored.left };
+    return { ...stored, sent: stored.sent ?? {} };
   } catch {
     return { files: {}, sent: {}, left: [] };
   }
@@ -233,6 +244,17 @@ async function keep(taskDir: string, agreed: Agreed): Promise<void> {
   await rename(file + '.new', file);
 }
 
+/** True when the computer no longer holds what was exchanged with it last. */
+const lost = (agreed: Agreed, remote: Remote): boolean =>
+  !!agreed.stamp && (!remote.exists || remote.stamp !== agreed.stamp);
+
+/** Saved here first: if it does not arrive there, the next look finds another one. */
+async function stamped(link: CloudLink, chat: string, taskDir: string, agreed: Agreed) {
+  const stamp = randomUUID();
+  await keep(taskDir, { ...agreed, stamp });
+  await link.mark(chat, stamp);
+}
+
 /** Sends what differs. Says when the computer had lost what was there before. */
 export async function push(
   link: CloudLink,
@@ -240,12 +262,20 @@ export async function push(
   taskDir: string,
   chat: string,
 ): Promise<{ first: boolean; reset: boolean; count: number; left: string[] }> {
-  const agreed = await readAgreed(taskDir);
-  const remote = await link.list(chat, opened(copy, agreed));
+  let agreed = await readAgreed(taskDir);
+  let remote = await link.list(chat, opened(copy, agreed));
   const first = !Object.keys(agreed.files).length && !Object.keys(agreed.sent).length;
-  const reset = !remote.exists && !first;
+  const reset = lost(agreed, remote);
   // Nothing there is left to agree about. A file that does not arrive must not look deleted there.
-  if (!remote.exists) [agreed.files, agreed.sent] = [{}, {}];
+  if (reset || !remote.exists) {
+    agreed = { files: {}, sent: {}, left: [] };
+    if (remote.exists) {
+      // All of it goes, so no file that the copy does not hold stays behind.
+      await keep(taskDir, agreed);
+      await link.remove(chat);
+      remote = await link.list(chat);
+    }
+  }
   const files: Agreed['files'] = {};
   const left: string[] = [];
   const sending: { path: string; data: Buffer; exec: boolean }[] = [];
@@ -291,7 +321,7 @@ export async function push(
   const broke = sent.find((result) => result.status === 'rejected');
   if (broke) throw broke.reason;
   for (const path of deleting) await link.delete(chat, path);
-  await keep(taskDir, { files, sent: {}, left });
+  await stamped(link, chat, taskDir, { files, sent: {}, left });
   return { first, reset, count: Object.keys(files).length, left };
 }
 
@@ -353,12 +383,13 @@ export async function pull(
   copy: Copy,
   taskDir: string,
   chat: string,
-): Promise<{ left: string[]; differ: string[] }> {
+): Promise<{ left: string[]; differ: string[]; reset: boolean }> {
   const agreed = await readAgreed(taskDir);
   const remote = await link.list(chat, opened(copy, agreed));
   const left: string[] = [];
   const differ: string[] = [];
-  if (!remote.exists) return { left, differ };
+  // Commands run only after a complete exchange, so without its stamp nothing there is theirs.
+  if (!agreed.stamp || lost(agreed, remote)) return { left, differ, reset: lost(agreed, remote) };
   const paths = new Set([
     ...remote.files.keys(),
     ...Object.keys(agreed.files),
@@ -414,8 +445,8 @@ export async function pull(
       left.push(path);
     }
   }
-  await keep(taskDir, agreed);
-  return { left, differ };
+  await stamped(link, chat, taskDir, agreed);
+  return { left, differ, reset: false };
 }
 
 /** What a first upload of this project would take, and what stays here. */

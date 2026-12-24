@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -19,6 +19,19 @@ const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
 function chatFolder(chat) {
   if (!/^[0-9a-f-]{8,64}$/.test(String(chat))) throw new Error('No such chat.');
   return join(root, 'chats', chat);
+}
+
+/** Outside the chat's folder. The app treats whatever it did not write here itself as a reset. */
+function stampFile(chat) {
+  chatFolder(chat);
+  return join(root, 'stamps', chat);
+}
+
+async function stampOf(chat) {
+  const file = stampFile(chat);
+  const about = await lstat(file).catch(() => null);
+  if (!about?.isFile() || about.size > 100) return '';
+  return String((await read(file, 0, about.size)) ?? '');
 }
 
 /** A plain path inside the chat, with no link on the way that could lead elsewhere. */
@@ -137,7 +150,7 @@ const steps = {
    */
   async list({ chat, folders }) {
     const base = chatFolder(chat);
-    const found = { exists: !!(await lstat(base).catch(() => null)), files: [], links: [], folders: [], hashed: 0 };
+    const found = { exists: !!(await lstat(base).catch(() => null)), files: [], links: [], folders: [], hashed: 0, stamp: await stampOf(chat) };
     for (const folder of folders) {
       const full = folder ? dirname(await inside(chat, folder + '/x')) : base;
       for (const entry of await readdir(full, { withFileTypes: true }).catch(() => [])) {
@@ -151,6 +164,12 @@ const steps = {
       }
     }
     return found;
+  },
+  async mark({ chat, stamp }) {
+    const file = stampFile(chat);
+    await mkdir(dirname(file), { recursive: true });
+    await rm(file, { recursive: true, force: true, maxRetries: 10 });
+    await writeFile(file, String(stamp).slice(0, 100), { flag: 'wx' });
   },
   // Written beside and moved into place with its last piece, so a file is old or new, never half.
   async put({ chat, path, data, first, last, exec }) {
@@ -184,7 +203,7 @@ const steps = {
     return { data: data.toString('base64') };
   },
   async remove({ chat }) {
-    for (const folder of [chatFolder(chat), join(root, 'homes', chat)])
+    for (const folder of [stampFile(chat), chatFolder(chat), join(root, 'homes', chat)])
       await rm(folder, { recursive: true, force: true, maxRetries: 10 });
   },
 };
