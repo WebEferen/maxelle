@@ -253,19 +253,37 @@ body[data-print-view] .paper {
   border-top: 1px solid var(--jx-edge);
   border-radius: 0 0 9px 9px;
 }
-/* The choices follow the steps, so the steps sit close to the title. */
-.doc-page .guide ol {
-  margin-top: 24px;
+/* Everything here fits a window without scrolling: the drawing gives way first. */
+.doc-page .guide {
+  padding: 0;
+}
+.doc-page .guide > svg {
+  height: clamp(96px, 100dvh - 580px, 270px);
+}
+.doc-page .guide h2 {
+  margin-top: 14px;
+}
+.doc-page .guide > button {
+  margin-top: 10px;
+}
+@media (max-height: 640px) {
+  .doc-page .guide > svg,
+  .doc-choices span {
+    display: none;
+  }
 }
 .doc-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   width: min(100%, 820px);
-  margin: 26px auto 0;
+  margin: 20px auto 0;
   padding: 0;
   list-style: none;
   text-align: left;
+}
+.doc-choices li {
+  display: grid;
 }
 .doc-choices button {
   display: grid;

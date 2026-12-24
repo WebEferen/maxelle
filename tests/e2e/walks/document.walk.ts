@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { faults } from '../harness/app.js';
 import { ready } from '../harness/seed.js';
 import { waitFor, walk } from '../harness/walk.js';
-import { newDocument, say } from './steps.js';
+import { go, newDocument, say } from './steps.js';
 
 walk('an agent writes a document, the person undoes, edits and exports it', async (open) => {
   const app = await open({ workspace: ready() });
@@ -37,4 +38,21 @@ walk('an agent writes a document, the person undoes, edits and exports it', asyn
   await page.getByText(/^Exported .*\.md\.$/).waitFor();
   const [exported] = app.workspace().documents![0]!.exports!;
   assert.match(await file(exported!), /^# Launch plan\n\nCall the printer\. Today\./);
+});
+
+walk('every kind of document is in sight without scrolling', async (open) => {
+  const { page } = await open({ workspace: ready() });
+  for (const [width, height] of [
+    [1180, 800],
+    [1075, 740],
+    [740, 530],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await go(page, 'Documents');
+    const last = page.getByRole('button', { name: 'Open a file from this computer' });
+    const box = (await last.boundingBox())!;
+    await page.screenshot({ path: `.build/scratch/documents-${width}.png` });
+    assert.ok(box.y + box.height <= height, `${width}x${height}: ends at ${box.y + box.height}`);
+    assert.deepEqual(await faults(page), []);
+  }
 });
