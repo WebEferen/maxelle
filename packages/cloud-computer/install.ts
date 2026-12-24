@@ -10,12 +10,10 @@ const packages = [
   'xfwm4 tint2 greybird-gtk-theme papirus-icon-theme fonts-inter fonts-noto-core fonts-noto-color-emoji',
   'thunar mousepad atril ristretto galculator',
   'libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3',
-  // Code: who may talk to whom, and walls around its commands.
-  'iptables iproute2',
 ].join(' ');
 
 /** Goes up when the list above changes, so computers that exist already get the rest. */
-const marker = `${home}/.desktop-2`;
+const marker = `${home}/.desktop-1`;
 export const installed = `test -x ${home}/chromium && test -e ${marker}`;
 export const install = [
   'export DEBIAN_FRONTEND=noninteractive',

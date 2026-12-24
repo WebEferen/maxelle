@@ -18,7 +18,3 @@ declare module '*.jpg' {
   const bytes: Uint8Array;
   export default bytes;
 }
-declare module '*/code-agent.mjs' {
-  const text: string;
-  export default text;
-}

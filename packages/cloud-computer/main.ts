@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { createInterface } from 'node:readline';
-import { holdCode } from './code.js';
 import helper from './desktop/helper.py';
 import openBrowser from './desktop/open-browser';
 import session from './desktop/session.sh';
@@ -52,9 +51,6 @@ const screen = spawn(
     '-noreset',
     '-nolisten',
     'tcp',
-    // Only the socket in /tmp, which Code does not see.
-    '-nolisten',
-    'local',
   ],
   { stdio: 'ignore' },
 );
@@ -134,12 +130,7 @@ function startBrowser(url: string) {
   return mine;
 }
 
-const code = await holdCode().catch((error: unknown) => {
-  console.error('Code is off: ' + (error instanceof Error ? error.message : 'failed'));
-  return undefined;
-});
 const computer = createComputer({
-  ...(code ? { code } : {}),
   secret,
   screen: createScreen(desktop),
   downloads: `/home/${person}/Downloads`,
