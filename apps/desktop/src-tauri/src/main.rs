@@ -117,6 +117,8 @@ fn main() {
             voice::voice_transcribe,
             voice::voice_on_device,
             voice::voice_level,
+            voice::voice_stream_start,
+            voice::voice_stream_take,
             permissions::permission_status,
             permissions::permission_request,
             permissions::permission_open,

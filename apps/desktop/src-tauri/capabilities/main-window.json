@@ -18,6 +18,8 @@
     "allow-voice-transcribe",
     "allow-voice-on-device",
     "allow-voice-level",
+    "allow-voice-stream-start",
+    "allow-voice-stream-take",
     "allow-permission-status",
     "allow-permission-request",
     "allow-permission-open",

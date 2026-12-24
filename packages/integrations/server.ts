@@ -123,6 +123,8 @@ interface LocalVoice {
   wake(input: JsonObject): Promise<object>;
   hear(input: JsonObject): Promise<object>;
   say(input: JsonObject): Promise<object>;
+  /** A call with the cloud voice. */
+  live?(input: JsonObject): Promise<unknown>;
 }
 interface FileStore {
   locate(id: string): Promise<{ name: string; path: string }>;
@@ -567,6 +569,8 @@ export async function startServer({
           else throw new ApiError(405, 'Unsupported method.');
           return send(res, 200, { ok: true });
         }
+        if (path === '/v1/voice/live' && req.method === 'POST' && voice?.live)
+          return send(res, 200, await voice.live(asObject(await readBody(req, 262_144))));
         const speech = /^\/v1\/voice\/(wake|hear|say)$/.exec(path)?.[1];
         if (speech && req.method === 'POST' && voice) {
           const body = asObject(await readBody(req, speech === 'hear' ? maxWorkspace : 8192));

@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, SizedSample, Stream, StreamConfig};
 use reqwest::{multipart, redirect::Policy, Client};
@@ -20,6 +21,9 @@ use crate::{runtime, speech};
 
 const LIMIT: u64 = 45;
 const RETENTION: Duration = Duration::from_secs(300);
+/// A stream that nobody takes from closes the microphone.
+const UNTAKEN: Duration = Duration::from_secs(3);
+const STREAM_RATE: u32 = 16_000;
 const UNAVAILABLE: &str = "Dictation is unavailable. Restart the application.";
 const NO_CLIP: &str = "No recording is available. Start dictation again.";
 const MIC_ERROR: &str = "Could not record audio. Check your microphone and system permissions.";
@@ -40,6 +44,27 @@ pub struct StopInfo {
 pub struct Level {
     level: f64,
     seconds: f64,
+}
+
+#[derive(Serialize)]
+pub struct Chunk {
+    /// 16 bit mono PCM at `STREAM_RATE`, base64.
+    audio: String,
+    level: f64,
+}
+
+fn chunk(samples: &[i16], rate: u32) -> Chunk {
+    let length = samples.len() * STREAM_RATE as usize / rate as usize;
+    let mut out = Vec::with_capacity(length * 2);
+    for index in 0..length {
+        let part = &samples[index * samples.len() / length..(index + 1) * samples.len() / length];
+        let sum: i64 = part.iter().map(|&s| i64::from(s)).sum();
+        out.extend_from_slice(&((sum / part.len().max(1) as i64) as i16).to_le_bytes());
+    }
+    Chunk {
+        audio: STANDARD.encode(out),
+        level: measure(samples, rate).level,
+    }
 }
 
 /// RMS of the last tenth of a second, 0 to 1.
@@ -208,11 +233,15 @@ enum Command {
     Acquire(ResultTx<(u64, Arc<Clip>)>),
     Finish(u64, bool, ResultTx<()>),
     Level(ResultTx<Level>),
+    Stream(ResultTx<()>),
+    Take(ResultTx<Chunk>),
 }
 
 enum State {
     Idle,
     Recording(Live),
+    /// A call with the cloud voice: taken piece by piece and never kept.
+    Streaming(Live),
     Review {
         clip: Arc<Clip>,
         expires: Instant,
@@ -227,6 +256,7 @@ impl State {
             Self::Review { clip, .. } => return Ok(clip.duration_ms()),
             Self::Failed => return Err(MIC_ERROR.into()),
             Self::Idle => return Err(NO_CLIP.into()),
+            Self::Streaming(_) => return Err(NO_CLIP.into()),
             Self::Recording(_) => {}
         }
         let Self::Recording(live) = mem::replace(self, State::Failed) else {
@@ -296,9 +326,21 @@ impl State {
         Ok(measure(&samples, live.rate))
     }
 
+    fn take(&mut self) -> Result<Chunk, String> {
+        let Self::Streaming(live) = self else {
+            return Err("The microphone stopped.".into());
+        };
+        if live.fault.load(Ordering::Acquire) {
+            return Err(MIC_ERROR.into());
+        }
+        live.deadline = Instant::now() + UNTAKEN;
+        let samples = mem::take(&mut *live.samples.lock().map_err(|_| MIC_ERROR)?);
+        Ok(chunk(&samples, live.rate))
+    }
+
     fn deadline(&self) -> Option<Instant> {
         match self {
-            Self::Recording(live) => Some(live.deadline),
+            Self::Recording(live) | Self::Streaming(live) => Some(live.deadline),
             Self::Review { expires, .. } => Some(*expires),
             _ => None,
         }
@@ -356,6 +398,20 @@ fn worker(rx: mpsc::Receiver<Command>) {
             Command::Level(out) => {
                 let _ = out.send(state.level());
             }
+            Command::Stream(out) => {
+                let result = if matches!(&state, State::Idle | State::Failed) {
+                    start_capture().map(|mut live| {
+                        live.deadline = Instant::now() + UNTAKEN;
+                        state = State::Streaming(live)
+                    })
+                } else {
+                    Err("Finish or discard the previous recording.".into())
+                };
+                let _ = out.send(result);
+            }
+            Command::Take(out) => {
+                let _ = out.send(state.take());
+            }
         }
     }
 }
@@ -396,6 +452,16 @@ pub async fn voice_stop() -> Result<StopInfo, String> {
 #[tauri::command]
 pub async fn voice_discard() -> Result<(), String> {
     ask(Command::Discard).await
+}
+
+#[tauri::command]
+pub async fn voice_stream_start() -> Result<(), String> {
+    ask(Command::Stream).await
+}
+
+#[tauri::command]
+pub async fn voice_stream_take() -> Result<Chunk, String> {
+    ask(Command::Take).await
 }
 
 #[tauri::command]
@@ -509,6 +575,15 @@ pub async fn voice_transcribe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_streamed_chunk_is_resampled_to_the_rate_of_the_service() {
+        let taken = chunk(&[1000; 4800], 48_000);
+        let bytes = STANDARD.decode(taken.audio).unwrap();
+        assert_eq!(bytes.len(), 1600 * 2);
+        assert_eq!(i16::from_le_bytes([bytes[0], bytes[1]]), 1000);
+        assert!(chunk(&[], 44_100).audio.is_empty());
+    }
 
     #[test]
     fn mono_capture_and_wav_header_are_bounded_and_little_endian() {

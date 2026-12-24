@@ -32,6 +32,7 @@ import { maxelleModels, maxelleSays } from '../sync/models.js';
 import { createFiles } from './files.js';
 import { createLocalModels } from './local-models.js';
 import { createLocalOllama } from './local-ollama.js';
+import { createLiveCalls } from './calls.js';
 import { serveLocal } from './local-routes.js';
 import { createPrivacy } from './privacy.js';
 import { createVoice } from './voice.js';
@@ -222,6 +223,12 @@ async function readVaultKey(): Promise<Buffer | undefined> {
 }
 const vaultKey = await readVaultKey();
 const voice = createVoice();
+const liveCalls = createLiveCalls({
+  service: async (body) => {
+    if (!personal) throw new ApiError(401, maxelleSays.signIn);
+    return personal.voice(body);
+  },
+});
 const server = await startServer({
   modelReply: (input) => modelReply(input),
   assist: createAssist((input, onText, onSearch, onThought) =>
@@ -238,7 +245,10 @@ const server = await startServer({
       ...account,
       async act(step, body) {
         // Signing out leaves nothing running that this account pays hours for.
-        if (step === 'leave' || step === 'erase') await cloud.close();
+        if (step === 'leave' || step === 'erase') {
+          await cloud.close();
+          await liveCalls.close();
+        }
         return account.act(step, body);
       },
     };
@@ -246,7 +256,7 @@ const server = await startServer({
   cloud,
   assistants: createAssistants,
   files,
-  voice,
+  voice: { ...voice, live: liveCalls.act },
   ...(vaultKey ? { vaultKey } : {}),
 });
 const models = createLocalModels(join(dirname(dataDir), 'models'));
@@ -265,6 +275,7 @@ async function stop(): Promise<void> {
   shutdown.abort();
   accounts.close();
   voice.close();
+  await liveCalls.close();
   privacy.close();
   ollama.stop();
   // The host waits a moment only, so nothing here waits for another.
