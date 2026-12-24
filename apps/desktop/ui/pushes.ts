@@ -27,13 +27,17 @@ export class Pushes {
     await this.#send(push).catch(() => {});
   }
 
-  /** Cards and questions that appeared since this computer started. */
-  async waiting(state: Workspace): Promise<void> {
+  /**
+   * Cards and questions that appeared since this computer started. One the person is looking at
+   * is left for later, in case they walk away from it.
+   */
+  async waiting(state: Workspace, looking: (roomId: string) => boolean = () => false) {
     const cards = core
       .waitingCards(state)
       .map(({ roomId, message }) => ({ id: message.id, roomId, at: message.createdAt }));
     const questions = core.openQuestions(state);
     for (const { id, roomId, at } of [...cards, ...questions])
-      if (Date.parse(at) >= this.#since) await this.tell({ id, roomId, kind: 'waiting' });
+      if (Date.parse(at) >= this.#since && !looking(roomId))
+        await this.tell({ id, roomId, kind: 'waiting' });
   }
 }
