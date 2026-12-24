@@ -140,7 +140,7 @@ The table of replacements and real values is sealed by the vault of the local ru
 
 ## Synced documents
 
-Premium and Ultimate. No screen uses it yet: the runtime has the account steps `documents` and `documents-keep`.
+Premium and Ultimate. The app (`apps/desktop/ui/document-sync.ts`) runs a pass on open, after a change settles, every few minutes and on Sync now, through the account steps `documents` and `documents-keep`. What arrives is applied only to documents nothing changed meanwhile, and not under an open document with work not saved.
 
 A document is sealed with the key of the sync code before it leaves, in chunks of 1 MiB, each bound to its document, content and place. Its name and title are sealed with the version, which is bound to the document and names its parents, so the service can neither swap two documents nor bring back an older version to a device that saw a newer one. It can still hold back changes, and a new device has nothing to compare with.
 
@@ -149,6 +149,10 @@ The bytes are in a private Storage bucket under random names. `api/documents.ts`
 A document missing from the list the app sends is never taken as deleted: the app names what the person deleted, until a pass confirms it. More than 5 deletions in one pass, and more than a quarter of all, wait for a yes, on both sides. A removal that arrives tells the app to keep the document for 30 days. Files made for an answer the app never kept are removed on the next pass, except those it says it holds.
 
 Content the service already left behind, as after a restored backup, is never taken as a new edit unless the app names it: both are kept. A missing document can be fetched again. A change in two places keeps both: the later one becomes a copy. An edit beats a deletion. A document marked `stays` never goes up, and one synced before is withdrawn, which leaves the copies on other devices.
+
+A document with pictures, readers or a link to its original travels as one content (`packages/sync/bundle.ts`). Older versions, conversations and exports stay on the computer that made them. The original of an anonymised copy and a document with the real data are marked `stays` by the app. For a copy made before the app remembered its original, every document that could be it stays until the person says otherwise.
+
+The phone lists the documents and fetches one when it is opened, to read Word, sheets, Markdown and text. It writes nothing back.
 
 ## Accounts and the server database
 

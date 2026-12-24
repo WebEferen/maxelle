@@ -101,7 +101,7 @@ export function syncSection(state: Workspace, shown: SyncShown, now: Date): stri
     (elsewhere.length
       ? note(
           'confirm-elsewhere',
-          `${counted(elsewhere.length)} were deleted on another device: ${named(state, elsewhere)}. Move them to Recently deleted here too?`,
+          `${counted(elsewhere.length)} deleted on another device: ${named(state, elsewhere)}. Move to Recently deleted here too?`,
           link('document-remove-yes', 'Delete here too') + link('document-remove-no', 'Keep them'),
         )
       : '') +
