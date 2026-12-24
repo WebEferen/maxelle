@@ -213,6 +213,7 @@ import { voiceSection, type VoiceChoice } from './views/voice-settings.js';
 import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
 import { icon, installControls } from '@maxelle/design-system';
+import { FolderChats } from './folders.js';
 import { Anonymiser } from './anonymise.js';
 
 function requiredElement<T extends Element>(selector: string): T {
@@ -455,6 +456,18 @@ if (cloudPane) ui.remote = hasCloudComputer;
 const hasMaxelleModels = () =>
   cloud.view.state === 'on' && cloud.view.plan === 'ultimate' && !!cloud.view.billing?.models;
 const controlTargets = () => core.controlTargets(store.current, hasCloudComputer());
+const folders = native
+  ? new FolderChats({
+      render: () => render(),
+      fail,
+      askPath: (roomId) =>
+        modal(
+          'Work in a folder',
+          `<form id="folder-form" class="stack" data-id="${roomId}"><label class="field">The whole path of the folder<input name="path" required autocomplete="off" spellcheck="false" maxlength="1024"></label><div class="actions"><button type="submit" class="jx-button jx-button--primary">Use this folder</button></div></form>`,
+        ),
+    })
+  : undefined;
+if (folders) ui.folders = folders;
 const permissions = new Permissions(() => render(true));
 /** Turning control on is the moment the system question makes sense. */
 const allowControl = async () => {
@@ -1913,6 +1926,7 @@ function render(background = false) {
   );
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
+  if (ui.page === 'room') folders?.load(ui.roomId).catch(() => {});
   if (ui.page === 'home') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
@@ -2326,7 +2340,17 @@ async function requestReply(
     // Text from another chat is in the request, so it gets the caution of a document.
     const carried = arrived || !!reading?.read.chats.length;
     // A failure here must not block the reply.
-    const connected = meeting ? [] : await connectedTools().catch(() => []);
+    // A chat with a folder works with its tools only, so nothing else meets its files.
+    const view =
+      folders && from === 'here' && !meeting && !core.documentOfRoom(store.current, roomId)
+        ? await folders.load(roomId).catch(() => undefined)
+        : undefined;
+    const folder = view?.folder;
+    if (folder && provider !== 'ollama' && !folder.providers.includes(provider)) {
+      folders!.consents.set(roomId, { agentId, provider });
+      return;
+    }
+    const connected = meeting || folder ? [] : await connectedTools().catch(() => []);
     const allowed = room.messages.find((message) => message.id === recallId)?.recall;
     const excerpts = allowed ? core.recallExcerpts(store.current, allowed) : '';
     const acts = allowed ? [] : connected.filter(({ verbs }) => verbs.length);
@@ -2347,18 +2371,20 @@ async function requestReply(
     const past =
       reading && core.chatSource({ state: () => store.current, rooms: givenNow, reading });
     // Never in a meeting: what others said there must not reach for documents.
-    const reader = meeting
-      ? undefined
-      : core.knowledgeReader({
-          state: () => store.current,
-          agentId,
-          except: editing && paper ? paper.id : '',
-          question,
-          marker: core.newId().slice(0, 8),
-          load: readParts,
-          named: turn?.mentions?.flatMap(({ kind, id }) => (kind === 'document' ? [id] : [])) ?? [],
-          chats: past,
-        });
+    const reader =
+      meeting || folder
+        ? undefined
+        : core.knowledgeReader({
+            state: () => store.current,
+            agentId,
+            except: editing && paper ? paper.id : '',
+            question,
+            marker: core.newId().slice(0, 8),
+            load: readParts,
+            named:
+              turn?.mentions?.flatMap(({ kind, id }) => (kind === 'document' ? [id] : [])) ?? [],
+            chats: past,
+          });
     const shared = reader && (await reader.prepare()) ? reader : undefined;
     // Read once: the numbers in it must stay the same while the agent asks for more.
     const shown = editing?.read(core.newId().slice(0, 8));
@@ -2369,13 +2395,14 @@ async function requestReply(
       model,
       ...(effort ? { effort } : {}),
       // A run that may post by itself reads nothing from the web.
-      ...(!allowed && !meeting && !carried && !ownPosting && searchesWeb(provider)
+      ...(!allowed && !meeting && !folder && !carried && !ownPosting && searchesWeb(provider)
         ? { search: true }
         : {}),
       ...(!allowed && !meeting && carried ? { guarded: arrived ? '' : question } : {}),
       messages: conversationContext(store.current, prompt ? only(room, prompt) : room, agent, {
         ...(heard ? { meeting: heard } : {}),
         offers: from === 'here' && !arrived,
+        folder: !!folder,
         chats: { data: reading?.data, targets },
         excerpts,
         unattended,
@@ -2407,7 +2434,8 @@ async function requestReply(
             change: undefined,
           }
         : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
-    let reply = await send(request());
+    let reply = folder ? await inFolder(roomId, request()) : await send(request());
+    if (!reply) return;
     const before = [];
     while (shared?.take(reply.text)) {
       before.push(reply);
@@ -2458,8 +2486,9 @@ async function requestReply(
     const offer = made && (await social.offer(made, roomId));
     const planned = core.extractPlan(prepared.text);
     const noted = core.extractMeeting(planned.text);
+    const wanted = core.extractFolder(noted.text);
     const { items, invalid } = planned;
-    const { text } = noted;
+    const { text } = wanted;
     const id = core.newId();
     await commit((s) => {
       const answered = allowed ? core.answerRecall(s, roomId, recallId, 'allowed') : s;
@@ -2474,6 +2503,7 @@ async function requestReply(
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
+          (wanted.why ? 'I need your folder for this.' : '') ||
           (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -2519,6 +2549,8 @@ async function requestReply(
         carried;
       if (noted.meeting && from === 'here' && !meeting)
         next = core.setMeetingOffer(next, roomId, id, { state: 'offered', ...noted.meeting });
+      if (wanted.why && from === 'here' && !meeting && !folder)
+        next = core.setFolderAsk(next, roomId, id, { state: 'asked', why: wanted.why });
       if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
         if (!waits && core.offerReady(next, repeated.offer))
@@ -2558,6 +2590,76 @@ async function requestReply(
     refresh();
     if (from === 'here' && !ui.errors.has(roomId)) ringIfAway(roomId);
   }
+}
+/** One reply with the tools of the folder of this chat. Null when the person stopped it. */
+async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0]) {
+  const draft = core.newId();
+  const grown = { text: '', thought: '' };
+  const done = await growing.follow(
+    roomId,
+    draft,
+    () => folders!.reply(roomId, turn, (run) => Object.assign(grown, run)),
+    async () => grown,
+  );
+  return done && { ...done, change: undefined };
+}
+async function folderAction(action: string, id: string) {
+  const { roomId } = ui;
+  if (!folders) return;
+  if (action === 'folder-pick') return void (await folders.pick(roomId));
+  if (action === 'folder-remove') return removeFolder(roomId);
+  if (action === 'folder-confirm-remove') {
+    close();
+    return folders.remove(roomId);
+  }
+  if (action === 'folder-auto') return folders.auto(roomId, id === 'on');
+  if (action === 'folder-stop') return folders.stop(roomId);
+  if (action === 'folder-answer') return folders.answer(roomId, id);
+  if (action === 'folder-list') return folders.toggleList(roomId);
+  if (action === 'folder-diff') return folders.toggleDiff(roomId, id);
+  if (action === 'folder-accept' || action === 'folder-discard' || action === 'folder-undo') {
+    const step =
+      action === 'folder-accept' ? 'accept' : action === 'folder-discard' ? 'discard' : 'undo';
+    const conflicts = await folders.write(roomId, step, id);
+    if (conflicts.length)
+      notice(
+        `Not applied, because you changed them too: ${conflicts.join(', ')}.`,
+        undefined,
+        'info',
+      );
+    return;
+  }
+  if (action === 'folder-allow' || action === 'folder-deny') {
+    const asked = folders.consents.get(roomId);
+    if (!asked) return;
+    folders.consents.delete(roomId);
+    if (action === 'folder-deny') await folders.remove(roomId);
+    else await folders.allow(roomId, asked.provider);
+    render();
+    return requestReply(roomId, asked.agentId);
+  }
+  const message = messageById(id);
+  if (!message?.folder) return;
+  const set = (state: 'picked' | 'declined') =>
+    commit((s) => core.setFolderAsk(s, roomId, id, { ...message.folder!, state }));
+  if (action === 'folder-decline') {
+    await set('declined');
+    return render();
+  }
+  if (action === 'folder-choose' && (await folders.pick(roomId))) {
+    await set('picked');
+    render();
+    return requestReply(roomId, message.agentId);
+  }
+}
+/** Changes nobody applied go with the copy, so that is said first. */
+async function removeFolder(roomId: string) {
+  const waiting = folders!.of(roomId)?.changes.filter(({ state }) => state !== 'accepted');
+  if (!waiting?.length) return folders!.remove(roomId);
+  modal(
+    'Stop working in this folder?',
+    `<p>${waiting.length === 1 ? '1 change was' : `${waiting.length} changes were`} not applied and will be dropped. Your folder stays as it is.</p><div class="actions"><button type="button" class="jx-button jx-button--primary" data-action="folder-confirm-remove" data-id="">Drop and stop</button></div>`,
+  );
 }
 /** Its reply is shown and kept, and nothing in it is read for plans, memory or offers. */
 async function askOutside(roomId: string, agentId: string, { id, name }: OtherAssistant) {
@@ -3471,6 +3573,7 @@ async function handleAction(
   if (action.startsWith('recall-')) return recallAction(action, id);
   if (action.startsWith('hash-')) return chatAction(action, id);
   if (action.startsWith('control-')) return controlAction(action, id);
+  if (action.startsWith('folder-')) return folderAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-cloud') {
@@ -3929,6 +4032,10 @@ async function handleForm(form: HTMLFormElement) {
     return flowEditor.describe(description);
   }
   if (form.id === 'meeting-form') return meetingSubmit(form, meetingContext());
+  if (form.id === 'folder-form') {
+    await folders!.typed(form.dataset.id!, String(new FormData(form).get('path') ?? '').trim());
+    return close();
+  }
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);

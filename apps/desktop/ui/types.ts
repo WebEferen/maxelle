@@ -1,3 +1,4 @@
+import type { FolderChats } from './folders.js';
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
@@ -42,6 +43,7 @@ export interface UIState {
   /** Chats kept on this computer that a reply here is waiting to be allowed to send. */
   toShare?(roomId: string): { messageId: string; titles: string[] } | undefined;
   control?: { of(roomId: string): LiveControl | undefined };
+  folders?: FolderChats;
   connects?: { of(messageId: string): ConnectProgress | undefined };
   /** What became of posts on X. */
   social?: { post(messageId: string): SocialPost | undefined };

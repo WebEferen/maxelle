@@ -76,6 +76,8 @@ export interface PersonalAccount {
 }
 export interface ServerOptions {
   control?: ControlEndpoints;
+  /** Work on a folder a person picked for a chat. */
+  folders?: { act(step: string, body: JsonObject): Promise<unknown> };
   /** The person's computer in the cloud. */
   cloud?: { act(step: string, body: JsonObject): Promise<unknown> };
   listModels?: (input: JsonObject) => Promise<unknown>;
@@ -294,6 +296,7 @@ export async function startServer({
   listModels,
   accounts,
   control,
+  folders,
   cloud,
   host = '127.0.0.1',
   port = 47831,
@@ -579,6 +582,9 @@ export async function startServer({
           else control.answer(id, String(body.ask), body.allowed === true);
           return send(res, 200, control.status(id));
         }
+        const step = /^\/v1\/project\/([a-z]+)$/.exec(path)?.[1];
+        if (step && req.method === 'POST' && folders)
+          return send(res, 200, await folders.act(step, asObject(await readBody(req, 196608))));
         const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
         if (remote && req.method === 'POST' && cloud)
           return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));

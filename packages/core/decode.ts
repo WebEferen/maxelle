@@ -1,6 +1,7 @@
 import { decodeDecisions } from './decisions.js';
 import { decodeQuestions } from './questions.js';
 import { decodeLiveGrants } from './live.js';
+import type { FolderAsk } from './folder-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
@@ -221,6 +222,12 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
+function folder(value: unknown): FolderAsk {
+  const v = object(value, 'message.folder');
+  if (v.state !== 'asked' && v.state !== 'picked' && v.state !== 'declined')
+    return invalid('message.folder');
+  return { state: v.state, why: string(v.why, 'message.folder.why', 200) };
+}
 function meeting(value: unknown): MessageMeeting {
   const v = object(value, 'message.meeting');
   if (v.state !== 'offered' && v.state !== 'started' && v.state !== 'dismissed')
@@ -288,6 +295,7 @@ function message(value: unknown): Message {
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
     ...(v.meeting === undefined ? {} : { meeting: meeting(v.meeting) }),
+    ...(v.folder === undefined ? {} : { folder: folder(v.folder) }),
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),
     ...(v.files === undefined ? {} : { files: parseFiles(v.files) }),
     ...(v.work === undefined ? {} : { work: parseWork(v.work) }),

@@ -2,6 +2,15 @@ import { automationCard } from './automation-card.js';
 import { actCard } from './act-card.js';
 import { connectCard } from './connect-card.js';
 import {
+  folderAskCard,
+  folderBadge,
+  folderChanges,
+  folderConsentCard,
+  folderLive,
+  folderMenu,
+} from './folder-card.js';
+import { providerNames } from './models.js';
+import {
   chatTitles,
   fromLine,
   mentionChips,
@@ -316,18 +325,20 @@ export function roomList(
 function stepStrip(steps: readonly MessageStep[] | undefined) {
   if (!steps?.length) return '';
   const items = steps
-    .map(
-      (item) =>
-        '<details class="turn-step"><summary>' +
-        icon('mcp') +
-        '<span>' +
-        e(item.connectorName + ' · ' + item.tool) +
-        '</span>' +
-        (item.status === 'error' ? '<strong>Failed</strong>' : '') +
-        icon('right') +
-        '</summary><pre>' +
-        e(item.detail) +
-        '</pre></details>',
+    .map((item) =>
+      // What was read or run in a folder stays on the computer that did it.
+      item.connector === 'folder'
+        ? '<p class="folder-step">' + icon('folder') + '<span>' + e(item.tool) + '</span></p>'
+        : '<details class="turn-step"><summary>' +
+          icon('mcp') +
+          '<span>' +
+          e(item.connectorName + ' · ' + item.tool) +
+          '</span>' +
+          (item.status === 'error' ? '<strong>Failed</strong>' : '') +
+          icon('right') +
+          '</summary><pre>' +
+          e(item.detail) +
+          '</pre></details>',
     )
     .join('');
   return '<div class="turn-steps">' + items + '</div>';
@@ -398,7 +409,11 @@ function messageTools(m: Message, saved: boolean) {
 export const firstShown = (room: Room, since?: ReadonlyMap<string, number>) =>
   Math.max(0, Math.min(since?.get(room.id) ?? Infinity, room.messages.length - part));
 
-export function thread(s: Workspace, room: Room, { connects, look, since, social }: UIState) {
+export function thread(
+  s: Workspace,
+  room: Room,
+  { connects, look, since, social, folders }: UIState,
+) {
   const from = firstShown(room, since);
   const last = room.messages.length - 1;
   const saved = new Set(
@@ -460,6 +475,7 @@ export function thread(s: Workspace, room: Room, { connects, look, since, social
         automationCard(s, m) +
         connectCard(m, connects?.of(m.id)) +
         meetingCard(m) +
+        folderAskCard(m, agent?.name ?? 'This agent', !!folders?.of(room.id)?.folder) +
         actCard(m, m.act?.question, { post: social?.post(m.id), look }) +
         recallCard(s, m) +
         postCard(s, m, titles) +
@@ -532,6 +548,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
   const toShare = busy ? undefined : ui.toShare?.(room.id);
+  const folder = ui.folders?.of(room.id);
+  const working = ui.folders?.live(room.id);
+  const consent = busy ? undefined : ui.folders?.consents.get(room.id);
   const intro =
     '<div class="room-silence">' +
     faceStack(agents) +
@@ -549,6 +568,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     e(room.title) +
     '</h1>' +
     agentsButton(agents) +
+    folderMenu(folder, room.id) +
     (ui.remote?.() ? iconButton('remote-open', '', 'Open the cloud computer', 'cloud') : '') +
     (ui.native ? iconButton('call-start', '', 'Start a voice call', 'phone') : '') +
     roomMenu(room) +
@@ -570,10 +590,18 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
           e(room.id) +
           '"></span></div>' +
-          (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '')
-        : '') +
+          (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '') +
+          (working ? folderLive(ownName(s, activeAgent), working, !!folder?.sandboxed) : '')
+        : folderChanges(
+            folder,
+            ui.folders?.diffsOf(room.id) ?? new Map(),
+            !!ui.folders?.opened.has(room.id),
+          )) +
     (error && !busy ? replyError(error) : '') +
     (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
+    (consent && folder?.folder
+      ? folderConsentCard(folder.folder.name, providerNames[consent.provider] ?? consent.provider)
+      : '') +
     '</div><div class="to-latest"><button type="button" class="jx-button" data-action="to-latest" data-id="" aria-label="Go to the latest message" hidden>' +
     icon('arrow') +
     '</button></div>' +
@@ -590,7 +618,8 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       model: modelLine(s, speaker.id),
       who: speakerControl(agents, speaker),
       members: room.agentIds,
-      tray: ui.tray?.(room.id) ?? '',
+      tray: folderBadge(folder) + (ui.tray?.(room.id) ?? ''),
+      folders: ui.native && !ofDocument(s, room.id),
       mic: ui.native ? micButton('chat:' + room.id) : '',
       busy,
     }) +

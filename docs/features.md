@@ -28,6 +28,7 @@
 
 - **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
 - **Voice.** Talk with one agent or the whole team, or dictate a message. In 25 European languages Maxelle listens and speaks on your computer, without the network.
+- **A folder.** Pick one in a conversation and agents read it, change files and run commands in a copy. You see what changed and apply it whole or file by file. Commands ask first. They run in a sandbox on macOS; Windows and Linux have none, so there each one asks.
 - **Calendar and tasks.** Fill them in by hand or by asking. Reminders follow a meeting when it moves.
 - **Automations.** A question answered on a schedule while the app is open.
 - **Memory.** Agents save lasting preferences. You see each note and can undo it.
