@@ -2,7 +2,9 @@ import Stripe from 'stripe';
 import { cloud } from '../../../packages/sync/cloud.ts';
 import {
   boughtCreditsMonths,
+  callsOpen,
   dollar,
+  minutesTopUp,
   monthlyCreditsCarryOver,
   offers,
   topUp,
@@ -10,7 +12,7 @@ import {
   type PaidPlan,
 } from '../../../packages/sync/plan.ts';
 import { inTransaction, ServiceError, type Sql } from '../../../packages/sync/service.ts';
-import { balance, spentThisMonth } from './ledger.ts';
+import { balance, spentThisMonth, topUpMinutes } from './ledger.ts';
 import { databasePeople, type People } from './plan.ts';
 
 export const apiVersion = '2026-12-16.endive';
@@ -159,7 +161,11 @@ export async function billingStep(
     if (!customer) throw new ServiceError(404, 'There is nothing to manage yet.');
     return portal(stripe, customer);
   }
-  if (step !== 'credits' && !(step === 'checkout' && (plan === 'premium' || plan === 'ultimate')))
+  if (
+    step !== 'credits' &&
+    step !== 'minutes' &&
+    !(step === 'checkout' && (plan === 'premium' || plan === 'ultimate'))
+  )
     throw new ServiceError(400, 'This request is not valid.');
 
   const customer = await ensureCustomer(settings, stripe, sql, user);
@@ -181,7 +187,16 @@ export async function billingStep(
       payment_intent_data: { metadata: { maxelle: 'credits', user } },
       invoice_creation: { enabled: true },
     };
-  else {
+  else if (step === 'minutes') {
+    if (!callsOpen) throw new ServiceError(403, 'Maxelle voice is not open yet.');
+    params = {
+      ...common,
+      mode: 'payment',
+      line_items: [{ price: await priceFor(stripe, minutesTopUp.lookupKey), quantity: 1 }],
+      payment_intent_data: { metadata: { maxelle: 'minutes', user } },
+      invoice_creation: { enabled: true },
+    };
+  } else {
     const wanted = offers[plan as PaidPlan];
     const price = await priceFor(stripe, wanted.lookupKey);
     const current = (await subscriptionsOf(stripe, customer)).find(
@@ -331,6 +346,7 @@ async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): 
   if (intent.status !== 'succeeded') return;
   if (intent.metadata?.maxelle === 'credits')
     await grant(sql, user, payment, topUp.modelsUsd * dollar, 'topup', payment, boughtUntil());
+  else if (intent.metadata?.maxelle === 'minutes') await topUpMinutes(sql, user, payment);
   else {
     const { data } = await stripe.invoicePayments.list({
       payment: { type: 'payment_intent', payment_intent: payment },
@@ -347,6 +363,14 @@ async function settle(stripe: Stripe, sql: Sql, user: string, payment: string): 
        $1::text, source
      from maxelle.credits where ref = $1::text and amount > 0
      on conflict (source) do update set amount = least(credits.amount, excluded.amount)`,
+    [payment, charge.amount_refunded, charge.amount],
+  );
+  await sql.query(
+    `insert into maxelle.minutes (user_id, source, amount, kind, ref, drawn_from)
+     select user_id, 'refund:' || $1::text, -round(amount::numeric * $2 / $3)::bigint, 'refund',
+       $1::text, source
+     from maxelle.minutes where ref = $1::text and amount > 0
+     on conflict (source) do update set amount = least(minutes.amount, excluded.amount)`,
     [payment, charge.amount_refunded, charge.amount],
   );
 }

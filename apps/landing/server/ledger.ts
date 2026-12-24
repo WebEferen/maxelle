@@ -97,7 +97,7 @@ export const reserve = (sql: Sql, wanted: Wanted): Promise<Reservation> =>
     // A request that died is charged nothing. Its `held` still counts against the ceilings.
     await sql.query(
       `update maxelle.usage set ended_at = expires_at, charged = 0, cost = held
-       where user_id = $1 and ended_at is null and expires_at <= $2`,
+       where user_id = $1 and unit <> 'minutes' and ended_at is null and expires_at <= $2`,
       [user, iso(now)],
     );
     const open = await sql.query(
@@ -214,22 +214,121 @@ async function monthlyMinutes(sql: Sql, user: string, plan: Plan, now: number): 
   return source;
 }
 
+/**
+ * A call that was never ended is charged all it held: its token could have been used that long.
+ */
+async function settleLapsed(sql: Sql, user: string, now: number): Promise<void> {
+  const { rows } = await sql.query(
+    `select id, held, cost from maxelle.usage
+     where user_id = $1 and unit = 'minutes' and ended_at is null and expires_at <= $2`,
+    [user, iso(now)],
+  );
+  for (const row of rows)
+    await settle(
+      sql,
+      String(row.id),
+      { amount: Number(row.held), cost: Number(row.cost ?? row.held) },
+      now,
+    );
+}
+
 /** Reserves up to `minutes`. `settle` with what the call took, `release` when it never began. */
 export async function reserveMinutes(
   sql: Sql,
-  { user, plan, minutes, now }: { user: string; plan: Plan; minutes: number; now: number },
+  {
+    user,
+    plan,
+    minutes,
+    now,
+    ms = 4 * 3_600_000,
+    limits,
+  }: { user: string; plan: Plan; minutes: number; now: number; ms?: number; limits?: Limits },
 ): Promise<Reservation> {
   if (!includedMinutes[plan]) return { refused: 'balance' };
   await monthlyMinutes(sql, user, plan, now);
+  await settleLapsed(sql, user, now);
   return reserve(sql, {
     user,
     unit: 'minutes',
     most: Math.ceil(minutes),
     least: 1,
-    ms: 4 * 3_600_000,
+    ms,
     now,
+    ...(limits ? { limits } : {}),
   });
 }
+
+/** A call that is still going, as the service recorded it. */
+export interface OpenCall {
+  started: number;
+  held: number;
+  /** Minutes its tokens could be used for, added up. */
+  exposed: number;
+}
+
+export async function openCall(
+  sql: Sql,
+  user: string,
+  id: string,
+  now: number,
+): Promise<OpenCall | undefined> {
+  await settleLapsed(sql, user, now);
+  const { rows } = await sql.query(
+    `select started_at, held, cost from maxelle.usage
+     where id = $1 and user_id = $2 and unit = 'minutes' and ended_at is null`,
+    [id, user],
+  );
+  const row = rows[0];
+  return row
+    ? {
+        started: new Date(row.started_at as string | Date).getTime(),
+        held: Number(row.held),
+        exposed: Number(row.cost ?? 0),
+      }
+    : undefined;
+}
+
+/**
+ * Holds more minutes for a call, as far as the balance goes, and notes what one more token may use.
+ * Refused when the day's ceiling on that is reached.
+ */
+export const growCall = (
+  sql: Sql,
+  {
+    user,
+    id,
+    more,
+    now,
+    graceMs,
+    limits,
+  }: { user: string; id: string; more: number; now: number; graceMs: number; limits: Limits },
+): Promise<(OpenCall & { ends: number }) | { refused: Refusal }> =>
+  inTransaction(sql, async () => {
+    await lock(sql, 'metering:all');
+    await lock(sql, 'metering:' + user);
+    const call = await openCall(sql, user, id, now);
+    if (!call) return { refused: 'balance' as const };
+    const room = (await balance(sql, 'minutes', user, now)) - call.held;
+    const held = call.held + Math.max(0, Math.min(more, room));
+    const ends = call.started + held * 60_000;
+    if (ends <= now) return { refused: 'balance' as const };
+    const exposed = call.exposed + Math.ceil((ends - now) / 60_000);
+    const today = `select coalesce(sum(coalesce(cost, held)), 0) as n from maxelle.usage
+      where unit = 'minutes' and started_at >= $1 and id <> $2`;
+    const since = [iso(dayStart(now)), id];
+    if (
+      (await number(sql, today + ' and user_id = $3', [...since, user])) + exposed >
+      limits.dayEach
+    )
+      return { refused: 'day-each' as const };
+    if ((await number(sql, today, since)) + exposed > limits.dayAll)
+      return { refused: 'day-all' as const };
+    await sql.query(
+      'update maxelle.usage set held = $2, cost = $3, expires_at = $4 where id = $1',
+      [id, held, exposed, iso(ends + graceMs)],
+    );
+    return { started: call.started, held, exposed, ends };
+  });
 
 /** Once per payment, like bought credits. */
 export async function topUpMinutes(sql: Sql, user: string, payment: string): Promise<void> {
@@ -249,6 +348,7 @@ export async function minutesState(
 ): Promise<Minutes | undefined> {
   if (!includedMinutes[plan]) return undefined;
   await monthlyMinutes(sql, user, plan, now);
+  await settleLapsed(sql, user, now);
   const used = await spentThisMonth(sql, 'minutes', user, now);
   return { used, included: used + Math.max(0, await balance(sql, 'minutes', user, now)) };
 }

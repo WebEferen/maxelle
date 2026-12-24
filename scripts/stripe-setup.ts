@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import Stripe from 'stripe';
 import { apiVersion, handledEvents } from '../apps/landing/server/billing.ts';
 import { cloud } from '../packages/sync/cloud.ts';
-import { offers, topUp } from '../packages/sync/plan.ts';
+import { minutesTopUp, offers, topUp } from '../packages/sync/plan.ts';
 
 export const webhookUrl = cloud.origin + '/api/stripe';
 
@@ -15,7 +15,7 @@ export const webhookUrl = cloud.origin + '/api/stripe';
 const taxCode = 'txcd_10103000';
 
 interface Wanted {
-  id: 'premium' | 'ultimate' | 'credits';
+  id: 'premium' | 'ultimate' | 'credits' | 'minutes';
   name: string;
   description: string;
   points: string[];
@@ -63,6 +63,14 @@ const wanted: Wanted[] = [
     description: `Adds $${topUp.modelsUsd} of model use to your Maxelle account. A one-time payment, not a subscription.`,
     points: [],
     ...topUp,
+    monthly: false,
+  },
+  {
+    id: 'minutes',
+    name: `Maxelle voice (${minutesTopUp.minutes} minutes)`,
+    description: `Adds ${minutesTopUp.minutes} minutes of Maxelle voice to your account. A one-time payment, not a subscription.`,
+    points: [],
+    ...minutesTopUp,
     monthly: false,
   },
 ];

@@ -6,6 +6,7 @@ import { supabaseStore } from './storage.ts';
 import { withDatabase } from './http.ts';
 import { limitsFrom, type ModelParts } from './models.ts';
 import { planFor } from './plan.ts';
+import { voiceLimits, type VoiceParts } from './voice.ts';
 import { ServiceError } from '../../../packages/sync/service.ts';
 
 /** The cloud computer as this deployment has it, or nothing when it is not set up. */
@@ -46,6 +47,15 @@ export function modelParts(): ModelParts {
     plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
     limits: limitsFrom(),
     keep: waitUntil,
+  };
+}
+
+export function voiceParts(): VoiceParts {
+  return {
+    key: process.env.GEMINI_API_KEY,
+    database: withDatabase,
+    plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
+    limits: voiceLimits(),
   };
 }
 
