@@ -99,6 +99,20 @@ The host captures two sources, never to disk: the microphone, and what the compu
 
 A transcript is what other people said, so it reaches a model only as a JSON list marked as data. In the conversation of a meeting no connected tools, web search or computer control are offered, and tasks and events wait for a click. Lines come to the app through a `MeetingSource`, which a participant in the call could fill one day.
 
+## Calls
+
+A call with agents uses one of two voices, chosen in Settings. The local one is free, is the default and works as described for the microphone above: the computer records a turn, turns it into text, the chat answers and a voice on this computer reads it. Maxelle voice is Gemini Live on our account, for people with minutes left.
+
+`packages/sync/voice.ts` is the layer between a call and the cloud model (`VoiceSession`: start, sound in and out, text of both sides, interruption, tool call, end, minutes used), with the Gemini Live implementation and a fake for tests in `voice-testing.ts`. The phone can use the same file. In the app both voices are a `CallSession` behind one call window (`VoiceCall`, and `LiveCall` in `apps/desktop/ui/live-call.ts`).
+
+The window's content security policy stays closed. The host takes the microphone in pieces (16 kHz PCM, stopped when nobody takes for three seconds, never stored), and the local service (`packages/runtime/calls.ts`) holds the connection to Google, so no token reaches the window. There is no echo cancellation yet: while an agent speaks, only sound clearly above what comes back from the speakers is sent, and it cuts the agent off.
+
+`/api/voice` holds minutes five at a time and answers with an ephemeral token of Google that is good for one session until the held time ends. The token fixes the model, the response type, the context compression and the two tools. `end` charges the time since the start, whole minutes, at least one and at least a fifth of what the tokens of the call allowed. A call that is never ended is charged what it held. One call at a time per person, and daily ceilings on the minutes that tokens allow (`VOICE_DAILY_MINUTES`, `VOICE_DAILY_MINUTES_ALL`). Because the service is not between the app and Google, an app that was changed can keep talking until its token runs out after saying the call ended.
+
+Each agent has its own voice and its own session: addressing another one closes the session and opens the next with the conversation in its instruction. The voice model has two tools. `ask_to_do` has the chat answer what was said, with the same tools and the same approval cards as a typed message, and takes nothing the voice model wrote. `hand_over` passes the turn to another participant. What was said is kept in the conversation, and after a call with more than one reply the agent writes a short summary and proposes tasks. When minutes or the connection run out the call goes on with the local voice. No sound is recorded or kept, by us; Google's terms for paid use apply to what it receives while the call lasts.
+
+`node .build/scripts/voice-check.js --run` checks the protocol, the token and its expiry against Google with a real key.
+
 ## Code
 
 The Code tab (`packages/code`) is off until the person turns it on, and is offered to paid plans. The app decides that; the local runtime does not check the plan. An agent never touches the project folder. In a git repository it works in a detached worktree that holds the files as they are now, uncommitted changes included; elsewhere in a plain copy. Files that look like secrets and files git ignores stay out, and `node_modules` is cloned. Accepting writes a file only where the person's one is still what the copy started from, and can be undone under the same condition. Nothing is committed or pushed.
@@ -190,11 +204,11 @@ The schema is in `supabase/migrations`. Everything is in the private schema `max
 
 ## Counting what the paid plans use
 
-`maxelle.credits` is the record of money in millionths of a dollar, `maxelle.minutes` the same for calls, and `maxelle.usage` holds one row for each paid request. `apps/landing/server/ledger.ts` first reserves the most a request can cost, under an advisory lock per person and one for the ceilings, then settles what was used, never more. A reservation that nobody settles lapses: nothing is charged and it still counts against the daily ceilings. Ultimate's monthly credits end with their period and are spent first; bought ones stay.
+`maxelle.credits` is the record of money in millionths of a dollar, `maxelle.minutes` the same for calls, and `maxelle.usage` holds one row for each paid request. `apps/landing/server/ledger.ts` first reserves the most a request can cost, under an advisory lock per person and one for the ceilings, then settles what was used, never more. A reservation for money that nobody settles lapses: nothing is charged and it still counts against the daily ceilings. One for minutes is charged in full. Ultimate's monthly credits end with their period and are spent first; bought ones stay.
 
 `/api/models` serves Maxelle models with our Gemini key (`GEMINI_API_KEY`, without it the route says it is not available). It accepts only the fields and models it knows, two requests at once and 30 a minute per person, and daily ceilings from `MODELS_DAILY_USD` and `MODELS_DAILY_USD_ALL`. Prices are in `server/prices.ts`. Contents are neither stored nor logged, and Google's error texts do not reach the app. In the app the provider is `maxelle`, shown only while the account answer says it is on; no other provider ever answers in its place.
 
-Nothing uses minutes yet: `callsOpen` in `packages/sync/plan.ts` keeps them off the screen. `node scripts/usage-report.ts 2026-12` prints a month in totals.
+Minutes are used by calls with Maxelle voice (above). `callsOpen` in `packages/sync/plan.ts` keeps them off the screen and closes `/api/voice` until the owner opens it. A top-up of 200 minutes is the Stripe price `maxelle_minutes_10`, made by `scripts/stripe-setup.ts`. `node scripts/usage-report.ts 2026-12` prints a month in totals.
 
 ### Implementation references
 
