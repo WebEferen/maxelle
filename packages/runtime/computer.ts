@@ -12,6 +12,8 @@ export interface CloudView {
   state: 'off' | 'starting' | 'on';
   /** This person has taken over. */
   held: boolean;
+  /** Another device has taken over, a phone for example. */
+  elsewhere: boolean;
   /** Seconds of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
@@ -75,6 +77,7 @@ export function createCloudComputer({
 }: CloudOptions) {
   let state: CloudView['state'] = 'off';
   let held = false;
+  let elsewhere = false;
   let taken = 0;
   let secondsLeft = -1;
   let error = '';
@@ -92,7 +95,7 @@ export function createCloudComputer({
   const changed = new Set<() => void>();
   const freed = new Set<() => void>();
 
-  const view = (): CloudView => ({ state, held, secondsLeft, error });
+  const view = (): CloudView => ({ state, held, elsewhere, secondsLeft, error });
   const wake = () => [...changed].forEach((resolve) => resolve());
   const release = () =>
     [...freed].splice(0).forEach((resolve) => (freed.delete(resolve), resolve()));
@@ -124,6 +127,7 @@ export function createCloudComputer({
     open?.close();
     state = 'off';
     held = false;
+    elsewhere = false;
     watching = 0;
     picture = { seq: picture.seq, width: 0, height: 0, data: '' };
     release();
@@ -156,9 +160,10 @@ export function createCloudComputer({
         };
         wake();
       },
-      control: (_somebody, me) => {
+      control: (somebody, me) => {
         if (me && !held) taken++;
         held = me;
+        elsewhere = somebody && !me;
         if (!held) release();
         wake();
       },
@@ -205,7 +210,7 @@ export function createCloudComputer({
 
   async function control(take: boolean): Promise<CloudView> {
     if (!viewer) throw new ApiError(409, 'The cloud computer is not running.');
-    if (take) viewer.take();
+    if (take) viewer.take(true);
     else viewer.give();
     await until(() => held === take, 10_000);
     used = Date.now();

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { MonthTiles } from '../ui/month-tiles';
 import { ApprovalPanel } from '../ui/approval-panel';
+import { useMayWatch } from '../ui/use-may-watch';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
@@ -21,6 +22,7 @@ export default function Settings() {
   const { keys, hideTitles, notifyAnswers, notifyWaiting } = usePhone();
   const { error, run } = useRun();
   const router = useRouter();
+  const mayWatch = useMayWatch();
   const plan = usePlan();
   const now = useNow();
   const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
@@ -39,6 +41,9 @@ export default function Settings() {
       <Card>
         <ApprovalPanel />
       </Card>
+      {mayWatch ? (
+        <Button label="Cloud computer" kind="secondary" onPress={() => router.push('/computer')} />
+      ) : null}
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <T kind="item" style={{ flex: 1 }}>

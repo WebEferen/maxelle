@@ -6,8 +6,9 @@ import type { ApprovedPhone } from '../approvals.js';
 export function approvalSection(phones: readonly ApprovedPhone[]): string {
   const rows = phones
     .map(
-      ({ id, name, added }) =>
-        `<div class="set-row"><span class="set-copy"><span class="set-title">${e(name)}</span><span class="set-hint">Added ${new Date(added).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span>${btn('approve-remove', 'Take away', { id, className: 'text-button' })}</div>`,
+      ({ id, name, added, cloud }) =>
+        `<div class="set-row"><span class="set-copy"><span class="set-title">${e(name)}</span><span class="set-hint">Added ${new Date(added).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span>${btn('approve-remove', 'Take away', { id, className: 'text-button' })}</div>` +
+        `<div class="set-row"><span class="set-copy"><span class="set-hint">Cloud computer on this phone: ${cloud ? 'it can see and use it' : 'off'}</span></span>${btn('approve-cloud', cloud ? 'Turn off' : 'Turn on', { id, className: 'text-button' })}</div>`,
     )
     .join('');
   return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from your phone</span><span class="set-hint">${

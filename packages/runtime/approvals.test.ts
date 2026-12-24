@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { approvalKey } from '../core/decisions.js';
+import { liveRequestLife, makeLiveRequest } from '../core/live.js';
 import { startServer } from '../integrations/server.js';
 import { createApprovals } from './approvals.js';
 
@@ -50,4 +51,38 @@ test('paired phones stay in the vault over a restart, and no route gives a secre
   });
   const stored = await readFile(join(dir, 'integrations.sqlite3'));
   assert.ok(!stored.includes(secret));
+});
+
+test('a live view is asked for once, for a short while, and only as allowed', async () => {
+  const rows = new Map<string, string>();
+  const approvals = createApprovals({
+    vault: {
+      get: (id) => rows.get(id),
+      set: (id, _, value) => void rows.set(id, value),
+      delete: (id) => void rows.delete(id),
+    },
+    durable: true,
+  });
+  const key = approvalKey(approvals.add({ computer: { id: 'mac', name: 'Mac' } }).text)!;
+  const { id } = approvals.view().phones[0]!;
+  const ask = (scope: 'window' | 'screen', nonce: string, at = new Date()) =>
+    makeLiveRequest(key, scope, nonce, at);
+  assert.equal(await approvals.watcher('mac', await ask('window', 'n0')), undefined);
+  approvals.allow({ id, watch: true });
+  const first = await ask('window', 'n1');
+  assert.equal((await approvals.watcher('mac', first))?.phone.name, 'My phone');
+  assert.equal(await approvals.watcher('mac', first), undefined);
+  assert.equal(await approvals.watcher('mac', await ask('screen', 'n2')), undefined);
+  approvals.allow({ id, watch: true, screen: true });
+  assert.equal((await approvals.watcher('mac', await ask('screen', 'n3')))?.scope, 'screen');
+
+  const old = new Date(Date.now() - liveRequestLife - 1000);
+  assert.equal(await approvals.watcher('mac', await ask('window', 'n4', old)), undefined);
+  const later = new Date(Date.now() + 10 * liveRequestLife);
+  assert.equal(await approvals.watcher('mac', await ask('window', 'n5', later)), undefined);
+  assert.equal(await approvals.watcher('pc', await ask('window', 'n6')), undefined);
+  const stretched = { ...(await ask('window', 'n7')), scope: 'screen' as const };
+  assert.equal(await approvals.watcher('mac', stretched), undefined);
+  approvals.remove({ id });
+  assert.equal(await approvals.watcher('mac', await ask('window', 'n8')), undefined);
 });

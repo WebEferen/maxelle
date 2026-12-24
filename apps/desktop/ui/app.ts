@@ -673,6 +673,18 @@ const approvals: Approvals = new Approvals({
       approved(await integrationRequest('POST', '/v1/approvals/add', { name, computer })),
     remove: async (id) =>
       approved(await integrationRequest('POST', '/v1/approvals/remove', { id })).phones,
+    // This computer itself cannot be watched until a phone can reach it.
+    allow: async (id, cloud) =>
+      approved(
+        await integrationRequest('POST', '/v1/approvals/allow', {
+          id,
+          cloud,
+          watch: false,
+          screen: false,
+        }),
+      ).phones,
+    marks: async (computer) =>
+      approved(await integrationRequest('POST', '/v1/approvals/marks', { computer })).marks,
     check: async (computer, decision) =>
       approved(await integrationRequest('POST', '/v1/approvals/check', { computer, decision }))
         .known,
@@ -688,7 +700,13 @@ async function tendPhones() {
   await pushes.waiting(store.current, looking);
 }
 const approved = (value: unknown) =>
-  value as { phones: ApprovedPhone[]; text: string; known: boolean; fresh: boolean };
+  value as {
+    phones: ApprovedPhone[];
+    text: string;
+    marks: string[];
+    known: boolean;
+    fresh: boolean;
+  };
 // Earlier builds kept the secrets in the files of the window. No phone had been added with them.
 for (const key of ['maxelle.approval-phones', 'maxelle.approvals-used'])
   localStorage.removeItem(key);
@@ -3374,6 +3392,10 @@ async function handleAction(
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
+  if (action === 'approve-cloud') {
+    await approvals.allowCloud(id, !approvals.phones().find((entry) => entry.id === id)?.cloud);
+    return render();
+  }
   if (action === 'approve-remove') {
     await approvals.remove(id);
     return render();

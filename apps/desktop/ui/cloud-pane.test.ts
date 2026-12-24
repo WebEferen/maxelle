@@ -42,6 +42,9 @@ test('the pane says who is in control and offers what fits', () => {
   assert.match(signIn, /Sign in yourself/);
   assert.deepEqual(buttons(signIn), ['decline', 'take']);
   assert.deepEqual(buttons(cloudStatusLine(view, live('approve'))), ['decline', 'allow']);
+  const taken = cloudStatusLine({ ...view, elsewhere: true }, live());
+  assert.match(taken, /Another device is in control/);
+  assert.deepEqual(buttons(taken), ['take']);
   const mine = cloudStatusLine({ ...view, held: true }, live('hand-over'));
   assert.match(mine, /You are in control/);
   assert.deepEqual(buttons(mine), ['give']);

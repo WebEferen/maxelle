@@ -104,6 +104,8 @@ async function setup() {
       list: async () => runtime.view().phones,
       add: async (name, device) => runtime.add({ name, computer: device }),
       remove: async (id) => runtime.remove({ id }).phones,
+      allow: async (id, cloud) => runtime.allow({ id, cloud }).phones,
+      marks: async (id) => (await runtime.marks({ computer: id })).marks,
       check: async (id, decision) => (await runtime.check({ computer: id, decision })).known,
       use: async (id, decision) => (await runtime.use({ computer: id, decision })).fresh,
     },
@@ -297,4 +299,20 @@ test('the runtime gives a secret once, and says yes to one answer once', async (
       }).add({ computer }),
     /cannot keep the secret/,
   );
+});
+
+test('a phone learns that it may watch only once the computer allows it, and loses it with it', async () => {
+  const s = await setup();
+  const [phone] = s.approvals.phones();
+  const may = async () => {
+    await s.mac.sync();
+    await s.phone.sync();
+    return core.mayWatch(s.phone.workspace, s.key);
+  };
+  assert.equal(await may(), false);
+  await s.approvals.allowCloud(phone!.id, true);
+  assert.equal(await may(), true);
+  assert.equal(await core.mayWatch(s.phone.workspace, { ...s.key, secret: 'b'.repeat(64) }), false);
+  await s.approvals.remove(phone!.id);
+  assert.equal(await may(), false);
 });
