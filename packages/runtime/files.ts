@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileKind, fileLimits, fileName, isExport, type MessageFile } from '../core/files.js';
 import { isObject, type JsonObject } from '../integrations/contracts.js';
@@ -39,6 +39,12 @@ export interface Files {
   show(id: string, how: 'open' | 'reveal'): Promise<void>;
   remove(id: string): Promise<void>;
   attach(input: JsonObject): Promise<JsonObject>;
+  /** Where a file is, for reading it in pieces. */
+  locate(id: string): Promise<{ name: string; path: string }>;
+  /** A place for a file that is still arriving. */
+  scratch(key: string): Promise<string>;
+  /** Makes a file that arrived one of the files. A picture keeps the id its document names. */
+  adopt(name: string, path: string, id?: string): Promise<MessageFile>;
 }
 
 /** Files people add to conversations and files agents make, one folder each. */
@@ -59,6 +65,22 @@ export function createFiles(root: string, start: Run = run, platform = process.p
     readFile(join(folder(id), notes, name)).catch(() => Buffer.alloc(0));
 
   return {
+    locate: find,
+    async scratch(key) {
+      if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,200}$/.test(key)) throw new ApiError(400, 'Bad name.');
+      await mkdir(join(root, '.arriving'), { recursive: true, mode: 0o700 });
+      return join(root, '.arriving', key);
+    },
+    async adopt(given, path, id = randomUUID()) {
+      const name = fileName(given);
+      if (!name || !fileKind(name)) throw new ApiError(400, 'This kind of file is not supported.');
+      const { size } = await stat(path);
+      const place = folder(id);
+      await mkdir(place, { recursive: true, mode: 0o700 });
+      await chmod(path, 0o600);
+      await rename(path, join(place, name));
+      return { id, name, size };
+    },
     async save({ name: given, data, text, thumb, pictures, export: exported }) {
       const name = fileName(typeof given === 'string' ? given : '');
       if (!name || !(fileKind(name) || (exported === true && isExport(name))))

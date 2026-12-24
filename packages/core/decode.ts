@@ -8,7 +8,7 @@ import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeFileAsks } from './file-asks.js';
-import { decodeDocuments } from './documents.js';
+import { decodeDeletedDocuments, decodeDocumentActs, decodeDocuments } from './documents.js';
 import { decodeSources } from './knowledge.js';
 import { decodeChatRef, decodeMentions, decodePost, decodeRead } from './chat-mentions.js';
 import {
@@ -500,6 +500,10 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(v.mindAsks === undefined ? {} : { mindAsks: decodeMindAsks(v.mindAsks) }),
     ...(v.fileAsks === undefined ? {} : { fileAsks: decodeFileAsks(v.fileAsks) }),
     ...(v.documents === undefined ? {} : { documents: decodeDocuments(v.documents) }),
+    ...(v.deletedDocuments === undefined
+      ? {}
+      : { deletedDocuments: decodeDeletedDocuments(v.deletedDocuments) }),
+    ...(v.documentSync === undefined ? {} : { documentSync: decodeDocumentActs(v.documentSync) }),
     ...(v.meetings === undefined ? {} : { meetings: decodeMeetings(v.meetings) }),
     ...(v.automations === undefined
       ? {}

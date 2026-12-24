@@ -14,6 +14,7 @@ import {
   restoreSwaps,
   setDocumentAccess,
   withModel,
+  setStays,
   type Candidate,
   type HiddenEntry,
   type MessageFile,
@@ -281,7 +282,7 @@ export class Anonymiser {
     try {
       await this.#host.commit((state) => {
         let next = addDocument(state, { id: copy, title, roomId: '', file });
-        next = markAnonymised(next, copy);
+        next = markAnonymised(next, copy, id);
         if (share && source.access)
           next = setDocumentAccess(setDocumentAccess(next, copy, source.access), id, undefined);
         return next;
@@ -318,7 +319,9 @@ export class Anonymiser {
       ' (real data)';
     const file = await this.#host.keep(fileNameOf(title, kind), made, await textOf(made, kind));
     const next = newId();
-    await this.#host.commit((state) => addDocument(state, { id: next, title, roomId: '', file }));
+    await this.#host.commit((state) =>
+      setStays(addDocument(state, { id: next, title, roomId: '', file }), next, 'real'),
+    );
     await this.#host.open(next);
     this.#host.notice('Saved as a new document with the real data.');
   }

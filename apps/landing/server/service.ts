@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { vercelBoxes } from './boxes.ts';
 import type { ComputerParts } from './computer.ts';
+import type { DocumentParts } from './documents.ts';
+import { supabaseStore } from './storage.ts';
 import { withDatabase } from './http.ts';
 import { limitsFrom, type ModelParts } from './models.ts';
 import { planFor } from './plan.ts';
@@ -44,5 +46,16 @@ export function modelParts(): ModelParts {
     plan: (user) => withDatabase((sql) => planFor(sql, user)).catch(() => undefined),
     limits: limitsFrom(),
     keep: waitUntil,
+  };
+}
+
+/** Synced documents as this deployment has them, or nothing without the secret key. */
+export function documentParts(): DocumentParts | undefined {
+  const secret = process.env.SUPABASE_SECRET_KEY;
+  if (!secret) return undefined;
+  return {
+    database: withDatabase,
+    plan: (user) => withDatabase((sql) => planFor(sql, user)),
+    store: supabaseStore(secret),
   };
 }

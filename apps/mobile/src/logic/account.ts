@@ -24,6 +24,12 @@ import {
   type Vault,
 } from '../../../../packages/sync/engine.js';
 import { takeParcel } from '../../../../packages/sync/parcel.js';
+import { readBundle } from '../../../../packages/sync/bundle.js';
+import {
+  documentContent,
+  remoteDocuments,
+  type RemoteDocument,
+} from '../../../../packages/sync/documents.js';
 import { planOf, type Plan } from '../../../../packages/sync/plan.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
@@ -77,6 +83,7 @@ const offline = 'Maxelle could not reach the sync service. It tries again later.
 const stateKey = 'sync';
 const pushKey = 'push';
 const deviceKey = 'device';
+const seenKey = 'documents.seen';
 
 const base64url = (value: Uint8Array) =>
   btoa(String.fromCharCode(...value))
@@ -111,7 +118,7 @@ export function createAccount(options: AccountOptions) {
     pending = undefined;
     planned = '';
     await drop('code');
-    await storage.write({ [stateKey]: null, [pushKey]: null });
+    await storage.write({ [stateKey]: null, [pushKey]: null, [seenKey]: null });
   };
 
   async function limited(url: string, init: RequestInit, time: number): Promise<Response> {
@@ -204,6 +211,12 @@ export function createAccount(options: AccountOptions) {
       response.status,
       (typeof said === 'string' ? said : offline).slice(0, 200),
     );
+  }
+  async function reading() {
+    const code = await read<string>('code');
+    if (!code) throw new AccountError(409, 'Syncing is off.');
+    const post = (body: object) => call('POST', '/api/documents', body);
+    return { keys: await openKeys(code), post };
   }
   const push = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
@@ -445,6 +458,31 @@ export function createAccount(options: AccountOptions) {
         }
         throw new AccountError(500, 'The synced data could not be combined. Nothing was changed.');
       }
+    },
+    /** The documents synced from the computers of this person. The phone only reads them. */
+    async documents(): Promise<{ documents: RemoteDocument[]; untrusted: number }> {
+      const { keys, post } = await reading();
+      const found = await remoteDocuments(keys, post);
+      // A version older than one seen here before is not believed.
+      const seen = JSON.parse((await storage.read(seenKey)) ?? '{}') as Record<string, number>;
+      const documents = found.documents.filter((entry) => entry.n >= (seen[entry.id] ?? 0));
+      for (const { id, n } of documents) seen[id] = n;
+      await storage.write({ [seenKey]: JSON.stringify(seen) });
+      const older = found.documents.length - documents.length;
+      return { documents, untrusted: found.untrusted + older };
+    },
+    /** The file of one document, without the pictures that travel with it. */
+    async documentFile(document: RemoteDocument): Promise<Uint8Array> {
+      const { keys, post } = await reading();
+      const get = async (url: string) => {
+        if (!url.startsWith(cloud.storage + '/'))
+          throw new AccountError(502, 'The address of the storage was not safe to open.');
+        const response = await limited(url, {}, 5 * 60_000).catch(() => undefined);
+        if (!response?.ok) throw new AccountError(503, offline);
+        return new Uint8Array(await response.arrayBuffer());
+      };
+      const content = await documentContent(keys, { post, get }, document);
+      return readBundle(content)?.main ?? content;
     },
     /** A file the computer left for this phone, as base64. Nothing means it is gone. */
     async takeFile(id: string, parts: number): Promise<string | undefined> {

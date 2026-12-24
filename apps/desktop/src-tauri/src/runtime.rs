@@ -17,6 +17,10 @@ const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
 const SYNC: &str = "/v1/account/sync";
+const DOCUMENTS: &str = "/v1/account/documents";
+const DOCUMENTS_KEEP: &str = "/v1/account/documents-keep";
+/// One pass moves whole documents, which takes longer than any other request.
+const DOCUMENTS_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// The apps and this host share one switch for signing in with a code from an email.
 const CLOUD: &str = include_str!("../../../../packages/sync/cloud.ts");
 const CODE: &str = "/v1/code/";
@@ -304,6 +308,57 @@ fn validate_sign_in_request(path: &str, body: Option<&Value>) -> Result<(), Stri
     }
 }
 
+/// The renderer names documents and what the person did to them. Nothing else passes.
+fn validate_documents_request(path: &str, body: &Value) -> Result<(), String> {
+    let only = |value: &Value, names: &[&str]| {
+        value
+            .as_object()
+            .is_some_and(|fields| fields.keys().all(|key| names.contains(&key.as_str())))
+    };
+    let valid = if path == DOCUMENTS_KEEP {
+        only(body, &["ticket", "applied"])
+            && body["ticket"].is_string()
+            && body.get("applied").is_none_or(Value::is_boolean)
+    } else {
+        only(
+            body,
+            &[
+                "documents",
+                "holds",
+                "deleted",
+                "edited",
+                "fetch",
+                "answers",
+            ],
+        ) && body["holds"].is_array()
+            && body
+                .get("answers")
+                .is_none_or(|answers| only(answers, &["remove", "keep"]))
+            && body["documents"].as_array().is_some_and(|documents| {
+                documents.iter().all(|document| {
+                    only(
+                        document,
+                        &[
+                            "id",
+                            "title",
+                            "file",
+                            "stays",
+                            "images",
+                            "access",
+                            "anonymised",
+                            "source",
+                        ],
+                    ) && only(&document["file"], &["id", "name"])
+                })
+            })
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err("The documents request contains unsupported fields.".into())
+    }
+}
+
 fn route(method: &str, path: &str) -> Option<Method> {
     if path.len() > 256 {
         return None;
@@ -345,7 +400,8 @@ fn route(method: &str, path: &str) -> Option<Method> {
         (
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
-            | "delete" | "keys-on" | "keys-off" | "checkout" | "credits" | "portal"],
+            | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "checkout"
+            | "credits" | "portal"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -623,6 +679,9 @@ pub async fn runtime_request(
     if path == SYNC {
         return sync(app, method, body.ok_or("Expected a workspace.")?).await;
     }
+    if path == DOCUMENTS || path == DOCUMENTS_KEEP {
+        validate_documents_request(&path, body.as_ref().ok_or("Expected documents.")?)?;
+    }
     if path.starts_with(CODE) {
         return code(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
     }
@@ -691,7 +750,9 @@ async fn send(
     model_keys: impl IntoIterator<Item = String>,
 ) -> Result<Value, String> {
     let model_keys: Vec<String> = model_keys.into_iter().collect();
-    let (max_request, max_response) = if path == SYNC || path == HEAR || path.starts_with(FILES) {
+    let documents = path == DOCUMENTS;
+    let large = path == SYNC || path == HEAR || documents || path.starts_with(FILES);
+    let (max_request, max_response) = if large {
         (MAX_WORKSPACE, MAX_WORKSPACE)
     } else {
         (MAX_REQUEST, MAX_RESPONSE)
@@ -719,6 +780,9 @@ async fn send(
         .http
         .request(method, format!("{ORIGIN}{path}"))
         .bearer_auth(&token);
+    if documents {
+        request = request.timeout(DOCUMENTS_TIMEOUT);
+    }
     if let Some(bytes) = bytes {
         request = request
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -804,6 +868,42 @@ mod tests {
         let mut nested = valid;
         nested["messages"][0]["apiKey"] = Value::String("extra".into());
         assert!(validate_model_request(&nested).is_err());
+    }
+
+    #[test]
+    fn documents_steps_take_only_their_fields() {
+        assert!(route("POST", DOCUMENTS).is_some());
+        assert!(route("POST", DOCUMENTS_KEEP).is_some());
+        assert!(route("GET", DOCUMENTS).is_none());
+        let valid = serde_json::json!({
+            "documents": [{"id":"a","title":"Plan","file":{"id":"f","name":"a.md"},"stays":true,"images":["i"],"access":"all","anonymised":true,"source":"b"}],
+            "holds": ["f"], "deleted": [], "edited": [], "fetch": [], "answers": {"remove": [], "keep": []}
+        });
+        assert!(validate_documents_request(DOCUMENTS, &valid).is_ok());
+        for request in [
+            serde_json::json!({"documents":[]}),
+            serde_json::json!({"documents":[],"holds":[],"code":"renderer-supplied"}),
+            serde_json::json!({"documents":[{"id":"a","path":"/etc/passwd","file":{"id":"f","name":"a.md"}}],"holds":[]}),
+            serde_json::json!({"documents":[{"id":"a","file":{"id":"f","name":"a.md","path":"x"}}],"holds":[]}),
+            serde_json::json!({"documents":[],"holds":[],"answers":{"all":true}}),
+        ] {
+            assert!(
+                validate_documents_request(DOCUMENTS, &request).is_err(),
+                "{request}"
+            );
+        }
+        let keep = serde_json::json!({"ticket":"t","applied":false});
+        assert!(validate_documents_request(DOCUMENTS_KEEP, &keep).is_ok());
+        for request in [
+            serde_json::json!({}),
+            serde_json::json!({"ticket":"t","state":{}}),
+            serde_json::json!({"ticket":"t","applied":"no"}),
+        ] {
+            assert!(
+                validate_documents_request(DOCUMENTS_KEEP, &request).is_err(),
+                "{request}"
+            );
+        }
     }
 
     #[test]

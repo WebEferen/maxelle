@@ -213,15 +213,25 @@ const filesOf = (state: Workspace): string[] => [
   ...state.rooms.flatMap((room) =>
     room.messages.flatMap((message) => (message.files ?? []).map(({ id }) => id)),
   ),
-  ...(state.documents ?? []).flatMap(({ versions, images = [], exports = [] }) => [
+  ...[
+    ...(state.documents ?? []),
+    ...(state.deletedDocuments ?? []).map((entry) => entry.document),
+  ].flatMap(({ versions, images = [], exports = [] }) => [
     ...versions.map(({ file }) => file.id),
     ...images,
     ...exports,
   ]),
 ];
+/** Every file the workspace points to. */
+export const keptFiles = (state: Workspace): string[] => [...new Set(filesOf(state))];
 /** Files no message points to any more. */
 export function droppedFiles(before: Workspace, after: Workspace): string[] {
-  if (before.rooms === after.rooms && before.documents === after.documents) return [];
+  if (
+    before.rooms === after.rooms &&
+    before.documents === after.documents &&
+    before.deletedDocuments === after.deletedDocuments
+  )
+    return [];
   const kept = new Set(filesOf(after));
   return [...new Set(filesOf(before))].filter((id) => !kept.has(id));
 }

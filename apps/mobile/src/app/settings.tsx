@@ -48,6 +48,7 @@ export default function Settings() {
           />
         ) : null}
       </Card>
+      <Button label="Documents" kind="secondary" onPress={() => router.push('/documents')} />
       {offer ? <PremiumSheet origin={offer.origin} onClose={() => setOffer(undefined)} /> : null}
       <UsageTiles workspace={workspace} now={now} />
       <T kind="label" accessibilityRole="header">

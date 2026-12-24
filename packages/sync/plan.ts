@@ -23,6 +23,12 @@ export const computerHours: Record<Plan, number> = {
   premium: offers.premium.hours,
   ultimate: offers.ultimate.hours,
 };
+/** Space for synced documents. Without a plan nothing new is uploaded and what is there can be read. */
+export const documentSpace: Record<Plan, number> = {
+  basic: 0,
+  premium: 5 * 1024 ** 3,
+  ultimate: 20 * 1024 ** 3,
+};
 export const topUp = { usd: 10, modelsUsd: 6, lookupKey: 'maxelle_credits_10' } as const;
 /** Credits are counted in millionths of a dollar. */
 export const dollar = 1_000_000;

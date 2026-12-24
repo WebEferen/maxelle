@@ -17,6 +17,19 @@ import {
   parseWorkspace,
   saveVersion,
   smallestChange,
+  markAnonymised,
+  decodeDeletedDocuments,
+  purgeDocuments,
+  restoreDocument,
+  setStays,
+  staysBecause,
+  trashDocument,
+  applyDocumentChanges,
+  canApplyChanges,
+  documentsToSync,
+  forgetActs,
+  renameDocument,
+  setDocumentAccess,
 } from './index.js';
 
 const file = (n: number) => ({
@@ -174,4 +187,105 @@ test('only a conversation made for a document stays out of the lists', () => {
   );
   // With the document gone the conversation comes back, so nothing is out of reach.
   assert.equal(listedRooms(deleteDocument(state, 'd2')).length, 3);
+});
+
+const day = 24 * 60 * 60_000;
+const fileIdOf = (id: string) => id.padEnd(36, '0').replace(/[^0-9a-f-]/g, '0');
+const withDocument = (id: string, title = 'Plan', state = createWorkspace()) =>
+  addDocument(state, { id, title, roomId: '', file: { id: fileIdOf(id), name: 'a.md', size: 1 } });
+
+test('a deleted document keeps its files for 30 days and can be restored', () => {
+  const start = withDocument('a');
+  const trashed = trashDocument(start, 'a');
+  assert.deepEqual(trashed.documents, []);
+  assert.deepEqual(droppedFiles(start, trashed), []);
+  assert.deepEqual(trashed.documentSync, { deleted: ['a'], edited: [] });
+  assert.equal(decodeDeletedDocuments(trashed.deletedDocuments).length, 1);
+
+  const restored = restoreDocument(trashed, 'a');
+  assert.equal(restored.documents![0]!.id, 'a');
+  assert.deepEqual(restored.documentSync, { deleted: [], edited: ['a'] });
+
+  assert.equal(purgeDocuments(trashed, { now: new Date(Date.now() + 29 * day) }).purged.length, 0);
+  const late = purgeDocuments(trashed, { now: new Date(Date.now() + 31 * day) });
+  assert.deepEqual(droppedFiles(trashed, late.state), [fileIdOf('a')]);
+});
+
+test('a deletion from elsewhere is not sent back', () => {
+  assert.equal(trashDocument(withDocument('a'), 'a', { mine: false }).documentSync, undefined);
+});
+
+test('originals of anonymised copies and documents with real data stay here', () => {
+  const because = (state: ReturnType<typeof createWorkspace>, id: string) =>
+    staysBecause(state, state.documents!.find((entry) => entry.id === id)!);
+  let linked = withDocument('copy', 'Plan (hidden)', withDocument('a'));
+  linked = markAnonymised(withDocument('real', 'Plan (real data)', linked), 'copy', 'a');
+  assert.equal(because(linked, 'a'), 'original');
+  assert.equal(because(linked, 'real'), 'real');
+  assert.equal(because(linked, 'copy'), undefined);
+  assert.equal(because(setStays(linked, 'a', 'shared'), 'a'), 'original');
+
+  // A copy from before the link: the title says which one, and without it any older one may be it.
+  const old = (title: string) =>
+    markAnonymised(
+      withDocument('copy', title, withDocument('b', 'Other', withDocument('a'))),
+      'copy',
+    );
+  assert.equal(because(old('Plan (hidden)'), 'a'), 'unsure');
+  assert.equal(because(old('Plan (hidden)'), 'b'), undefined);
+  assert.equal(because(old('Renamed'), 'b'), 'unsure');
+  assert.equal(because(setStays(old('Renamed'), 'b', 'shared'), 'b'), undefined);
+});
+
+test('the empty conversation of a document goes only when the document goes for good', () => {
+  const room = createRoom(createWorkspace(), {
+    id: 'r',
+    agentIds: [createWorkspace().agents[0]!.id],
+  });
+  const start = addDocument(room, {
+    id: 'a',
+    title: 'Plan',
+    roomId: 'r',
+    file: { id: fileIdOf('a'), name: 'a.md', size: 1 },
+  });
+  const trashed = trashDocument(start, 'a');
+  assert.equal(
+    listedRooms(trashed).some((entry) => entry.id === 'r'),
+    false,
+  );
+  const { state } = purgeDocuments(trashed, { id: 'a' });
+  assert.equal(
+    state.rooms.some((entry) => entry.id === 'r'),
+    false,
+  );
+});
+
+test('arrived changes are applied only where nothing was touched since they were read', () => {
+  const state = withDocument('b', 'Old', withDocument('a'));
+  const sent = documentsToSync(state);
+  const file = { id: fileIdOf('c'), name: 'a.md', size: 2 };
+  const changes = [
+    { kind: 'write', id: 'a', title: 'New', file, access: 'all' },
+    { kind: 'write', id: 'c', title: 'Came', file, anonymised: true },
+    { kind: 'remove', id: 'b', keepUntil: new Date().toISOString() },
+  ] as const;
+  assert.equal(canApplyChanges(state, changes, sent), true);
+  assert.equal(canApplyChanges(renameDocument(state, 'a', 'Mine'), changes, sent), false);
+  assert.equal(canApplyChanges(withDocument('c', 'Here', state), changes, sent), false);
+
+  const next = applyDocumentChanges(state, changes);
+  const [a, c] = next.documents!;
+  assert.deepEqual([a!.title, a!.versions.length, a!.access], ['New', 2, 'all']);
+  assert.deepEqual([c!.id, c!.source], ['c', '']);
+  assert.equal(next.deletedDocuments![0]!.document.id, 'b');
+  assert.equal(next.documentSync, undefined);
+});
+
+test('an act stays named when the document changed while the pass ran', () => {
+  const restored = restoreDocument(trashDocument(withDocument('a'), 'a'), 'a');
+  const sent = documentsToSync(restored);
+  const done = { deleted: [], edited: ['a'] };
+  assert.deepEqual(forgetActs(restored, done, sent).documentSync!.edited, []);
+  const changed = setDocumentAccess(restored, 'a', 'all');
+  assert.deepEqual(forgetActs(changed, done, sent).documentSync!.edited, ['a']);
 });
