@@ -6,6 +6,7 @@ import {
   findHits,
   findPersonalData,
   findByRules,
+  hiddenEntries,
   hideSwaps,
   markAnonymised,
   modelStaysHere,
@@ -266,9 +267,11 @@ export class Anonymiser {
     const source = this.#document(id);
     const swaps = hideSwaps(candidates);
     const title = replaced(source.title, swaps).replace(/ \(hidden\)$/, '') + suffix;
-    const added = candidates
-      .filter(({ hidden }) => hidden)
-      .map(({ replacement, value }) => ({ replacement, value }));
+    const { readUnits } = await import('./anonymise-files.js');
+    const added = hiddenEntries(
+      readUnits(data, kind).map(({ text }) => text),
+      candidates,
+    );
     const table = [
       ...earlier.filter((old) => !added.some((item) => item.replacement === old.replacement)),
       ...added,

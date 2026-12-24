@@ -44,6 +44,8 @@ export * from './mentions.js';
 export * from './one-line.js';
 export * from './chat-mentions.js';
 export * from './chat-reading.js';
+export * from './message-links.js';
+export { indexOf, searchMessages } from './message-search.js';
 export * from './recall.js';
 export * from './control.js';
 export * from './threads.js';

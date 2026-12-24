@@ -32,7 +32,15 @@ export function fromLine({ from }: Message, titles: ChatTitles): string {
   return `<p class="msg-from">From ${now === undefined ? e('#' + from.title) : chip('chat', from.roomId, '#' + now)}</p>`;
 }
 
-/** Which other chats the reply was given. */
+const moment = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** Which other chats the reply was given, and the messages it names as its sources. */
 export function readChips({ read }: Message, titles: ChatTitles): string {
   if (!read) return '';
   const chips = read.chats
@@ -50,7 +58,23 @@ export function readChips({ read }: Message, titles: ChatTitles): string {
       });
     })
     .join('');
-  return chips + (read.cut ? '<small class="msg-cut">Only parts were read</small>' : '');
+  const cited = (read.cited ?? [])
+    .map(({ roomId, messageId, title, at }) => {
+      const now = titles.get(roomId);
+      const day = moment.format(new Date(at));
+      return controlButton({
+        className: 'msg-source msg-cited',
+        label: `${now ?? title}, ${day}`,
+        disabled: now === undefined,
+        attrs: {
+          'data-action': 'hash-open',
+          'data-id': `chat:${roomId}:${messageId}`,
+          title: 'Open the message this rests on',
+        },
+      });
+    })
+    .join('');
+  return chips + (read.cut ? '<small class="msg-cut">Only parts were read</small>' : '') + cited;
 }
 
 /** Who can answer in the other chat: a member other than the one that wrote. */

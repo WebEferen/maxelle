@@ -4,6 +4,7 @@ import {
   findHits,
   hideSwaps,
   moveFormula,
+  restorer,
   restoreSwaps,
   type Candidate,
   type Hit,
@@ -802,14 +803,19 @@ function dropResults({ trees }: Loaded): void {
   for (const calc of descendants(book, 'calcPr')) set(calc, 'fullCalcOnLoad', '1');
 }
 
-function rewrite(loaded: Loaded, kind: 'docx' | 'xlsx', swaps: readonly Swap[]): void {
+function rewrite(
+  loaded: Loaded,
+  kind: 'docx' | 'xlsx',
+  swaps: readonly Swap[],
+  find: (text: string) => Hit[] = (text) => findHits(text, swaps),
+): void {
   if (kind === 'xlsx') {
     dropResults(loaded);
     renameSheets(loaded, swaps);
   }
   for (const unit of kind === 'docx' ? docxUnits(loaded) : sheetUnits(loaded)) {
     const text = joined(unit);
-    let hits = findHits(text, swaps);
+    let hits = find(text);
     if (!hits.length) continue;
     // Outside its quotes a formula takes words only as a text of their own.
     if (unit.formula)
@@ -868,9 +874,13 @@ function csvUnits(data: Uint8Array): FileUnit[] {
     }),
   );
 }
-function csvRewrite(data: Uint8Array, swaps: readonly Swap[]): Uint8Array {
+function csvRewrite(
+  data: Uint8Array,
+  swaps: readonly Swap[],
+  find: (text: string) => Hit[] = (text) => findHits(text, swaps),
+): Uint8Array {
   let text = csvText(data);
-  for (const hit of findHits(text, swaps).reverse())
+  for (const hit of find(text).reverse())
     text = text.slice(0, hit.start) + hit.to.replace(/"/g, '""') + text.slice(hit.end);
   return strToU8('\ufeff' + text);
 }
@@ -920,8 +930,8 @@ export function restoreInFile(
   table: readonly HiddenEntry[],
 ): Uint8Array {
   const swaps = restoreSwaps(table);
-  if (kind === 'csv') return csvRewrite(data, swaps);
+  if (kind === 'csv') return csvRewrite(data, swaps, restorer(table));
   const loaded = load(data);
-  rewrite(loaded, kind, swaps);
+  rewrite(loaded, kind, swaps, restorer(table));
   return pack(loaded);
 }

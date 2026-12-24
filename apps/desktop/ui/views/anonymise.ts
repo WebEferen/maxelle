@@ -1,4 +1,4 @@
-import { findHits, hideSwaps, restoreSwaps, type Candidate, type HiddenEntry } from '@maxelle/core';
+import { findHits, hideSwaps, restorer, type Candidate, type HiddenEntry } from '@maxelle/core';
 import type { FileUnit } from '../anonymise-files.js';
 import { action, button, escapeText as e, toggle } from '../view-helpers.js';
 
@@ -51,14 +51,12 @@ export function reviewText(units: readonly FileUnit[], candidates: readonly Cand
   );
 }
 
-export const realText = (units: readonly FileUnit[], table: readonly HiddenEntry[]): string =>
-  textOf(units, (text) =>
-    marked(
-      text,
-      findHits(text, restoreSwaps(table)),
-      (_, value) => `<mark class="pd-real">${e(value)}</mark>`,
-    ),
+export function realText(units: readonly FileUnit[], table: readonly HiddenEntry[]): string {
+  const find = restorer(table);
+  return textOf(units, (text) =>
+    marked(text, find(text), (_, value) => `<mark class="pd-real">${e(value)}</mark>`),
   );
+}
 
 /** What read the text: the rules alone, the rules and the model, or the model failed. */
 export type ReadBy = 'rules' | 'model' | 'failed';

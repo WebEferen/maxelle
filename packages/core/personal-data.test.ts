@@ -5,6 +5,8 @@ import {
   findByRules,
   findHits,
   findPersonalData,
+  hiddenEntries,
+  restorer,
   hideSwaps,
   restoreSwaps,
   validCard,
@@ -229,4 +231,44 @@ test('the model adds to the rules, and a number with a check digit stays with th
       ),
     'Umowę z Person 1 podpisał Company 1 w środę.',
   );
+});
+
+test('every place gets back the form it had, also in a copy that was edited', () => {
+  const texts = [
+    'Anna Kowalska podpisała umowę.',
+    'Spotkanie z Anną Kowalską w środę.',
+    'Fakturę dla Anny Kowalskiej wysłano.',
+    'Anny Kowalskiej',
+  ];
+  const candidates = [
+    { kind: 'person' as const, value: 'Anna Kowalska', replacement: 'Person 1', hidden: true },
+  ];
+  const table = hiddenEntries(texts, candidates);
+  assert.equal(table[0]!.places!.length, 4);
+  const back = (copy: readonly string[]) => {
+    const find = restorer(table);
+    return copy.map((text) =>
+      find(text)
+        .reverse()
+        .reduce((all, { start, end, to }) => all.slice(0, start) + to + all.slice(end), text),
+    );
+  };
+  const copy = [
+    'Person 1 podpisała umowę.',
+    'Spotkanie z Person 1 w środę.',
+    'Fakturę dla Person 1 wysłano.',
+    'Person 1',
+  ];
+  assert.deepEqual(back(copy), texts);
+  assert.deepEqual(back(['Nowy akapit.', copy[2]!, copy[1]!]).slice(1), [texts[2], texts[1]]);
+  assert.deepEqual(back(['Spotkanie z Person 1 w czwartek rano.']), [
+    'Spotkanie z Anną Kowalską w czwartek rano.',
+  ]);
+  // Nothing beside it is as it was, so the value as it was first found stands.
+  assert.deepEqual(back(['Jutro Person 1!']), ['Jutro Anna Kowalska!']);
+  // A table from before places were kept.
+  const old = restorer([{ replacement: 'Person 1', value: 'Anna Kowalska' }]);
+  assert.equal(old(copy[1]!)[0]!.to, 'Anna Kowalska');
+  const same = hiddenEntries(['Jan i Jan'], [{ ...candidates[0]!, value: 'Jan' }]);
+  assert.deepEqual(same, [{ replacement: 'Person 1', value: 'Jan' }]);
 });

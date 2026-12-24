@@ -39,7 +39,7 @@ const endings = new Set(
   ).split(' '),
 );
 
-function sameWord(asked: string, word: string): boolean {
+export function sameWord(asked: string, word: string): boolean {
   const short = Math.min(asked.length, word.length);
   let same = 0;
   while (same < short && asked[same] === word[same]) same++;
