@@ -3,10 +3,17 @@
  * and plays nothing. Run it yourself: GEMINI_API_KEY=... node .build/scripts/voice-check.js --run
  */
 import { liveToken } from '../apps/landing/server/voice.ts';
-import { geminiLive, inputRate, liveModel, type VoiceEvent } from '../packages/sync/voice.ts';
+import {
+  geminiLive,
+  inputRate,
+  liveModel,
+  liveUrl,
+  lockedSetup,
+  type VoiceEvent,
+} from '../packages/sync/voice.ts';
 
 console.log(
-  `Model ${liveModel}. At most two minutes of connection. At the published price of $0.005 a minute of\n` +
+  `Model ${liveModel}. At most three minutes of connection. At the published price of $0.005 a minute of\n` +
     'sound in and $0.018 a minute out this costs less than $0.10.',
 );
 const key = process.env.GEMINI_API_KEY;
@@ -16,9 +23,9 @@ if (!process.argv.includes('--run') || !key) {
 }
 
 const stop = setTimeout(() => {
-  console.error('Stopped after two minutes.');
+  console.error('Stopped after three minutes.');
   process.exit(1);
-}, 120_000);
+}, 180_000);
 let failed = 0;
 const check = (name: string, passed: boolean) => {
   if (!passed) failed++;
@@ -81,6 +88,59 @@ check(
   ),
 );
 again.end();
+
+/** One connection that asks one thing, to learn whether a session goes on with another token. */
+async function turn(token: string, text: string, handle?: string) {
+  const socket = new WebSocket(`${liveUrl}?access_token=${encodeURIComponent(token)}`);
+  let said = '';
+  let next: string | undefined;
+  let done = false;
+  let read = Promise.resolve();
+  socket.addEventListener('open', () =>
+    socket.send(
+      JSON.stringify({
+        setup: {
+          ...lockedSetup(),
+          outputAudioTranscription: {},
+          sessionResumption: handle ? { handle } : {},
+        },
+      }),
+    ),
+  );
+  socket.addEventListener('message', ({ data }) => {
+    read = read.then(async () => {
+      const message = JSON.parse(await new Response(data as Blob).text()) as {
+        setupComplete?: object;
+        sessionResumptionUpdate?: { newHandle?: string; resumable?: boolean };
+        serverContent?: { turnComplete?: boolean; outputTranscription?: { text?: string } };
+      };
+      if (message.setupComplete) socket.send(JSON.stringify({ realtimeInput: { text } }));
+      const update = message.sessionResumptionUpdate;
+      if (update?.resumable) next = update.newHandle;
+      said += message.serverContent?.outputTranscription?.text ?? '';
+      done ||= message.serverContent?.turnComplete === true;
+    });
+  });
+  let closed = '';
+  socket.addEventListener('close', ({ code, reason }) => (closed = `${code} ${reason}`));
+  await wait(() => (done && !!next) || !!closed, 15_000);
+  socket.close();
+  return { said, next, closed: done ? '' : closed };
+}
+
+const fresh = () => liveToken({ key }, Date.now() + 60_000, Date.now());
+const first = await turn(await fresh(), 'Remember the word pelican. Say only: ok.');
+const second = first.next
+  ? await turn(await fresh(), 'Which word did I ask you to remember?', first.next)
+  : undefined;
+// For information only: the app opens a new session and does not rely on resumption.
+console.log(
+  !first.next
+    ? 'No resumption handle was given.'
+    : /pelican/i.test(second!.said)
+      ? 'A new token resumed the session with its context. The app could use that.'
+      : `A new token did not resume the session. ${second!.closed || 'The context was lost.'}`,
+);
 
 events.length = 0;
 console.log('Waiting for the token to run out.');
