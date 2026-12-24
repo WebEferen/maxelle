@@ -7,6 +7,7 @@ import { world } from '../../../apps/landing/server/documents.testing.js';
 import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
+import { leaveHook, tendHooks } from '../../../packages/sync/hooks.js';
 import { fakeAuth } from '../../../packages/sync/testing.js';
 import { answer, serve } from './serve.js';
 
@@ -48,7 +49,7 @@ export async function fakeCloud() {
         return answer(response, 200, await synchronizeAccount(w.sql, user, input));
       if (path === '/api/documents' && ++state.passes)
         return answer(response, 200, await documents(w.parts, user, input));
-      if (path === '/api/hooks') return answer(response, 200, { mail: [] });
+      if (path === '/api/hooks') return answer(response, 200, await tendHooks(w.sql, user, input));
       if (path === '/api/billing') {
         state.checkouts.push(input);
         return answer(response, 200, { url: 'https://checkout.stripe.com/c/e2e' });
@@ -74,6 +75,9 @@ export async function fakeCloud() {
     state,
     files: w.store.files,
     close: server.close,
+    /** What another service sends to the public address of a webhook. */
+    deliver: (address: string, headers: Record<string, string>, body: string) =>
+      leaveHook(w.sql, address.split('/').pop()!, Object.entries(headers), Buffer.from(body)),
     /** For a second device that talks to the service without a window, such as a phone. */
     sync: (user: string, request: object) => synchronizeAccount(w.sql, user, request),
     routes: {
