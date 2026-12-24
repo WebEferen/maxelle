@@ -79,6 +79,8 @@ export function createCloudComputer({
   let secondsLeft = -1;
   let error = '';
   let busy = false;
+  /** Work of Code that is under way. */
+  let holds = 0;
   let used = 0;
   let checked = 0;
   let viewer: ViewerClient | undefined;
@@ -172,7 +174,7 @@ export function createCloudComputer({
     state = 'on';
     used = Date.now();
     beat = setInterval(() => {
-      const using = busy || held || Date.now() - used < usedMs;
+      const using = busy || holds > 0 || held || Date.now() - used < usedMs;
       ask({ step: 'status', using })
         .then((answer) => {
           if (answer.state === 'off') disconnect();
@@ -289,6 +291,20 @@ export function createCloudComputer({
         new WebSocket(socketAddress(access.url, 'desktop'), [subprotocol, access.token]),
         turns,
       );
+    },
+    /** The socket of Code. */
+    async code(): Promise<WebSocket> {
+      await start();
+      const access = await token('agent');
+      return new WebSocket(socketAddress(access.url, 'code'), [subprotocol, access.token]);
+    },
+    hold(): () => void {
+      holds++;
+      used = Date.now();
+      return () => {
+        holds--;
+        used = Date.now();
+      };
     },
     working(on: boolean): void {
       busy = on;

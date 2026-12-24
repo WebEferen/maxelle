@@ -163,6 +163,8 @@ function preview(chat: CodeChat, view: PaneView): string {
           )
           .join('')}</div>`
       : '';
+  if (chat.where === 'cloud')
+    return '<p class="code-none">A page that runs in your cloud computer cannot be previewed yet. The live view there does not open addresses of the computer itself. Its output is under Processes.</p>';
   const empty = view.address
     ? view.native
       ? ''
@@ -246,7 +248,7 @@ function processes(list: readonly CodeProcess[]): string {
         });
       return `<li><header><strong>${e(process.name)}</strong><span class="code-count">${
         running ? 'Running' : process.stopped ? 'Stopped' : `Ended with code ${process.code ?? 1}`
-      }</span></header><code>${e(process.command)}</code><pre tabindex="0" data-scroll="p:${e(process.id)}" data-end aria-label="Output of ${e(process.name)}">${e(process.output) || 'No output yet.'}</pre><div class="code-change-actions">${
+      }</span></header><code>${e(process.command)}</code>${process.elsewhere && running ? '<p class="code-none">It serves a page inside your cloud computer, which Maxelle cannot show yet.</p>' : ''}<pre tabindex="0" data-scroll="p:${e(process.id)}" data-end aria-label="Output of ${e(process.name)}">${e(process.output) || 'No output yet.'}</pre><div class="code-change-actions">${
         process.url && running ? act('code-preview', 'Preview', process.url) : ''
       }${running ? act('code-process-stop', 'Stop') : ''}${act('code-process-again', 'Start again')}</div></li>`;
     })

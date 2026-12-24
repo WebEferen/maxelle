@@ -34,6 +34,10 @@ export interface CodeProject {
   /** The path with the home folder as `~`. */
   shortPath: string;
   branch: string;
+  /** Where its last new chat ran. */
+  where: CodePlace;
+  /** The person agreed that its files go to their cloud computer. */
+  cloud: boolean;
   /** Model providers the person agreed to send parts of this project to. */
   providers: string[];
   /** Commands allowed for this project without asking. */
@@ -60,6 +64,8 @@ export interface CodeProcess {
   /** A local address it printed. */
   url?: string;
   output: string;
+  /** It serves a page inside the cloud computer, which cannot be shown here. */
+  elsewhere?: boolean;
 }
 /** What the overview of a project shows about its folder. */
 export interface CodeFolder {
@@ -68,9 +74,21 @@ export interface CodeFolder {
   uncommitted?: number;
   commit?: { subject: string; at: string };
 }
+/** What a first upload of a project takes to the cloud computer. */
+export interface CodeCloudOutline {
+  files: number;
+  bytes: number;
+  /** Left out because they may hold secrets, or are too large. */
+  secrets: string[];
+  large: string[];
+  links: number;
+}
+export type CodePlace = 'here' | 'cloud';
 export interface CodeState {
   /** Commands run inside a sandbox on this system. */
   sandboxed: boolean;
+  /** The cloud computer, where the app has one. */
+  cloud?: { state: 'off' | 'starting' | 'on'; secondsLeft: number };
   projects: CodeProject[];
   processes: CodeProcess[];
 }
@@ -128,8 +146,8 @@ export interface CodeGoal {
 }
 export interface CodeChat extends CodeChatSummary {
   project: string;
-  /** Where its copy and its commands are. */
-  where: 'here';
+  /** Where its commands run. */
+  where: CodePlace;
   /** Set for a chat that only runs a script of the project. */
   script?: string;
   /** Id of the agent it was last sent to. */

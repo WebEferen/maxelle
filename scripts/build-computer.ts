@@ -1,5 +1,6 @@
 /** Bundles the program of the cloud computer into one file the service sends into the sandbox. */
 import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 export const programFile = fileURLToPath(
@@ -21,6 +22,17 @@ export async function buildComputer(outfile = programFile): Promise<string> {
       // The dock's settings and the command that asks for the browser have no ending.
       '': 'text',
     },
+    // Sent into the computer as it is, and run there by itself.
+    plugins: [
+      {
+        name: 'code-agent',
+        setup: (plugin) =>
+          plugin.onLoad({ filter: /code-agent\.mjs$/ }, async (file) => ({
+            contents: await readFile(file.path, 'utf8'),
+            loader: 'text',
+          })),
+      },
+    ],
     // ws is written for require.
     banner: {
       js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
