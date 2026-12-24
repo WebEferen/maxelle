@@ -285,6 +285,11 @@ body[data-print-view] .paper {
 .doc-choices li {
   display: grid;
 }
+@media (max-width: 680px) {
+  .doc-choices {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
 .doc-choices button {
   display: grid;
   grid-template-columns: 20px 1fr;
