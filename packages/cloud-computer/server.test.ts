@@ -368,7 +368,8 @@ test('a phone sees nothing until a computer of the person says it may', async (t
   assert.equal(back.seen.why, 'stopped');
 
   // Kept for the next session, and readable by the program alone.
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  // Windows has no such modes, and this program runs only on Linux.
+  if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o777, 0o600);
   const next = await computerFor(t, file);
   const kept = phone(next.base, [await signed('n5')]);
   await kept.client.ready;
