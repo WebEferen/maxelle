@@ -26,7 +26,7 @@ The build number is counted by EAS (`appVersionSource: remote`), so `app.json` h
 
 ## Export compliance
 
-`ios.config.usesNonExemptEncryption` is `false`. The app does encrypt with its own code, not only Apple's: AES-GCM and hashes from `@noble` for sync, and SQLCipher for the database on the phone. These are industry standard algorithms, for which Apple asks only for a French declaration, and only when the app is sold in France ([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)). So the answer holds only while **France is left out of the countries of the app**. To sell there, set it to `true` and upload the declaration. Whether a yearly US self-classification report is due is your call, this is not legal advice.
+EAS and App Store Connect ask whether the app uses encryption that is not exempt. The owner of the account answers, so `app.json` says nothing. The app does encrypt with its own code, not only Apple's: AES-GCM and hashes from `@noble` for sync, and SQLCipher for the database on the phone. These are industry standard algorithms, for which Apple asks only for a French declaration, and only when the app is sold in France ([Apple's table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)). So "no" holds only while **France is left out of the countries of the app**. To sell there, answer "yes" and upload the declaration. Whether a yearly US self-classification report is due is your call, this is not legal advice.
 
 ## Permissions
 

@@ -10,10 +10,7 @@
     "backgroundColor": "#111111",
     "ios": {
       "bundleIdentifier": "ai.maxelle.app",
-      "supportsTablet": false,
-      "config": {
-        "usesNonExemptEncryption": false
-      }
+      "supportsTablet": false
     },
     "android": {
       "package": "ai.maxelle.app",
