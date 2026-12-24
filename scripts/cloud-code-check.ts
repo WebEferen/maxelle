@@ -31,6 +31,11 @@ export interface CheckParts {
   project?: string;
   /** Install a package from the registry. */
   install: boolean;
+  /**
+   * Try the walls, which opens real connections. Off where the computer is not a real one, such as
+   * a run against the program on this machine.
+   */
+  walls: boolean;
 }
 
 /** A reason without anything that points somewhere or lets someone in. */
@@ -290,7 +295,7 @@ export async function checkCode(parts: CheckParts): Promise<void> {
     });
     if (!link) return;
     const open = link;
-    await stage('the walls around commands', () => walls(parts, open));
+    if (parts.walls) await stage('the walls around commands', () => walls(parts, open));
     let chats: string[] = [];
     await stage('a chat in the cloud', async () => {
       chats = await service(parts, cloud, temp);
@@ -380,6 +385,7 @@ async function main(): Promise<void> {
       computer,
       report,
       install: true,
+      walls: true,
       ...(at >= 0 && args[at + 1] ? { project: args[at + 1] } : {}),
     });
     if (args.includes('--idle')) {
