@@ -189,7 +189,7 @@ export function meetingCard(message: Message): string {
       ? (offer.link
           ? '<p class="meet-explain">Sent in, “Maxelle, notes for you” joins the call, says in its chat that it takes notes and keeps no audio or video. It uses your minutes and leaves when you do.</p>'
           : '') +
-        `<div class="plan-foot"><span>${offer.link ? 'Take notes how?' : 'Take notes on this computer?'}</span>${btn('meeting-dismiss', 'Not now', { id: message.id, className: 'studio-text' })}${btn('meeting-offer', offer.link ? 'On this computer' : 'Take notes', { id: message.id, className: offer.link ? 'studio-text' : 'primary' })}${offer.link ? btn('meeting-bot', 'Send Maxelle in', { id: message.id, className: 'primary' }) : ''}</div>`
+        `<div class="plan-foot">${offer.link ? '' : '<span>Take notes on this computer?</span>'}${btn('meeting-dismiss', 'Not now', { id: message.id, className: 'studio-text' })}${btn('meeting-offer', offer.link ? 'On this computer' : 'Take notes', { id: message.id, className: offer.link ? 'studio-text' : 'primary' })}${offer.link ? btn('meeting-bot', 'Send Maxelle in', { id: message.id, className: 'primary' }) : ''}</div>`
       : '') +
     '</section>'
   );
