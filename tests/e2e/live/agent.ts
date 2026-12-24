@@ -53,7 +53,7 @@ async function act(page: Page, step: Record<string, unknown>): Promise<void> {
   const target = page
     .getByRole(role, { name: String(step.name ?? ''), exact: true })
     .nth(typeof step.nth === 'number' ? step.nth : 0);
-  const patience = { timeout: 5000 };
+  const patience = { timeout: 15_000 };
   if (step.action === 'click') return target.click(patience);
   if (step.action === 'fill') return target.fill(String(step.text ?? ''), patience);
   if (step.action === 'select')

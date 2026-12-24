@@ -31,7 +31,7 @@ walk('the agent runner drives the app by roles and names, and judges it', async 
       [{ met: true, evidence: 'The profile says Alex.' }],
     ),
   );
-  assert.equal(app.workspace().profile.name, 'Alex');
+  assert.equal(app.workspace().profile.name, 'Alex', outcome.done.join('\n'));
   assert.match(outcome.done[1]!, /failed/);
   // The judge answered for one of two expectations, so the other is not taken as met.
   assert.deepEqual(
