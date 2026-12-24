@@ -66,6 +66,10 @@ export function createFlowEditor(host: FlowHost) {
   let draft: FlowModel['draft'];
   let drafting = false;
   let servicesError = '';
+  // One step of Undo for everything typed into one field.
+  let editing = '';
+  let waiting: HTMLInputElement | undefined;
+  let saving = false;
 
   const idOf = (at: Target) => (at.kind === 'automation' ? at.id : at.messageId);
   function subject(): Subject | undefined {
@@ -152,17 +156,17 @@ export function createFlowEditor(host: FlowHost) {
     )
       host.notice('Turned off until every block is complete.', undefined, 'info');
   }
-  async function changeBlocks(blocks: Block[]) {
+  async function changeBlocks(blocks: Block[], keep = true) {
     runs.delete(target ? idOf(target) : '');
-    await save({ flow: blocks });
+    await save({ flow: blocks }, keep);
   }
 
-  async function changedField(key: string, element: HTMLInputElement) {
+  async function changedField(key: string, element: HTMLInputElement, keep = true) {
     const current = subject();
     if (!current) return;
     const { value } = element;
     if (selected === 'start') {
-      if (key === 'name') return save({ title: value });
+      if (key === 'name') return save({ title: value }, keep);
       if (key === 'time') return save({ time: value });
       if (key === 'schedule')
         return save({ days: value === 'hand' ? [] : [1, 2, 3, 4, 5] }).then(() =>
@@ -224,8 +228,49 @@ export function createFlowEditor(host: FlowHost) {
     else if (key === 'title' && block.type === 'task') next = { ...block, title: text };
     else if (key === 'text' && block.type === 'notify') next = { ...block, text };
     if (next === block) return;
-    await changeBlocks(replaceBlock(current.blocks, next));
+    await changeBlocks(replaceBlock(current.blocks, next), keep);
     if (key.startsWith('insert:')) element.value = '';
+  }
+
+  /** Draws around the field being typed in, which keeps its caret, scroll and own undo. */
+  function redrawAround(field: HTMLInputElement) {
+    const focused = document.activeElement === field;
+    const { selectionStart, selectionEnd, scrollTop } = field;
+    host.render(true);
+    const drawn = host.root.querySelector('#' + CSS.escape(field.id));
+    if (!drawn || drawn === field) return;
+    drawn.replaceWith(field);
+    field.scrollTop = scrollTop;
+    if (!focused) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(selectionStart, selectionEnd);
+  }
+
+  async function takeTyping(field: HTMLInputElement) {
+    waiting = field;
+    if (saving) return;
+    saving = true;
+    try {
+      while (waiting) {
+        const next: HTMLInputElement = waiting;
+        waiting = undefined;
+        const key = next.dataset.flow!;
+        const item =
+          target?.kind === 'automation'
+            ? host.state().automations?.find((entry) => entry.id === idOf(target!))
+            : undefined;
+        // Emptied on the way to other words: that is judged when the field is left.
+        if (!next.isConnected || (!next.value.trim() && (key === 'name' || item?.enabled)))
+          continue;
+        const now = `${selected} ${key}`;
+        const keep = editing !== now;
+        editing = now;
+        await changedField(key, next, keep);
+        redrawAround(next);
+      }
+    } finally {
+      saving = false;
+    }
   }
 
   async function add(type: BlockType, spot: string) {
@@ -275,6 +320,7 @@ export function createFlowEditor(host: FlowHost) {
   }
 
   async function back() {
+    editing = '';
     const last = undo.pop();
     if (!last) return;
     await save({ title: last.title, days: last.days, time: last.time, flow: last.blocks }, false);
@@ -286,6 +332,7 @@ export function createFlowEditor(host: FlowHost) {
     target = at;
     selected = '';
     undo = [];
+    editing = '';
     draft = undefined;
     canvas.reset();
     // A service may have been removed since the list was last read.
@@ -334,6 +381,7 @@ export function createFlowEditor(host: FlowHost) {
 
     async action(action: string, id: string, byKeyboard: boolean): Promise<void> {
       const current = subject();
+      editing = '';
       switch (action) {
         case 'flow-select':
           selected = id;
@@ -412,10 +460,21 @@ export function createFlowEditor(host: FlowHost) {
       if (!key) return false;
       // A redraw before the focus has moved on would remove the field it goes to.
       setTimeout(() => {
-        changedField(key, element as HTMLInputElement)
+        const keep = editing !== `${selected} ${key}`;
+        editing = '';
+        changedField(key, element as HTMLInputElement, keep)
           .then(() => host.render(true))
           .catch((error) => host.fail(error));
       });
+      return true;
+    },
+
+    typed(element: HTMLElement) {
+      const text =
+        element instanceof HTMLTextAreaElement ||
+        (element instanceof HTMLInputElement && element.type === 'text');
+      if (!text || !element.dataset.flow) return false;
+      takeTyping(element as HTMLInputElement).catch((error) => host.fail(error));
       return true;
     },
 

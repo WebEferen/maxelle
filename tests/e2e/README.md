@@ -2,7 +2,8 @@
 
 The window as it is built, in WebKit with the content security policy of the app, against the real
 local service on a free port with an empty folder. What is outside is fake: the model, a mail
-service over MCP, maxelle.ai with its sign-in, sync and documents. Anything else that tries to
+service over MCP, maxelle.ai with its sign-in, sync and documents. The phone walk drives the phone
+app as its web export. Anything else that tries to
 reach the internet fails the test. The desktop host is `harness/host.ts`.
 
 ```sh
@@ -12,7 +13,8 @@ npm run test:visual               # every screen at four widths
 ```
 
 A failed test leaves pictures in `.build/e2e-failures`. To run one walk after `npm run compile` and
-`npm run build:web`: `node --test --test-force-exit .build/tests/e2e/walks/chat.walk.js`.
+`npm run build:web`: `node --test --test-force-exit .build/tests/e2e/walks/chat.walk.js`. The phone
+walk also needs `npm run export:web -w @maxelle/mobile`.
 
 ## Add a walk
 

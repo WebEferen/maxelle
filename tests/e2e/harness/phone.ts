@@ -8,6 +8,7 @@ import {
   waitingCards,
   type Decision,
 } from '../../../packages/core/decisions.js';
+import { openQuestions } from '../../../packages/core/questions.js';
 import { freshState, synchronize, type Send } from '../../../packages/sync/engine.js';
 import { openKeys } from '../../../packages/sync/seal.js';
 import type { FakeCloud } from './cloud.js';
@@ -34,6 +35,17 @@ export async function phone(cloud: FakeCloud, person: string, code: string, appr
       await sync();
       return decision!;
     },
+    /** Answers what a task that is still running asks. */
+    async answerQuestion(answer: string): Promise<string> {
+      const [question] = openQuestions(await sync());
+      const decision = await makeDecision(workspace, question!.roomId, question!.id, answer, [
+        approvalKey(approval)!,
+      ]);
+      workspace = addDecision(workspace, decision!);
+      await sync();
+      return question!.text;
+    },
+    questions: async () => openQuestions(await sync()),
     /** The same signed answer once more, as a copy of an old message would bring it. */
     async repeat(decision: Decision) {
       await sync();

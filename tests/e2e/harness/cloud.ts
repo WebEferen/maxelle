@@ -13,13 +13,21 @@ import {
 import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
+import { leaveHook, tendHooks } from '../../../packages/sync/hooks.js';
 import { fakeAuth } from '../../../packages/sync/testing.js';
 import { answer, serve } from './serve.js';
 
 export async function fakeCloud() {
   const w = await world();
   const auth = fakeAuth();
-  const state = { plan: 'premium' as Plan, checkouts: [] as object[], meetings: false };
+  const state = {
+    plan: 'premium' as Plan,
+    checkouts: [] as object[],
+    meetings: false,
+    passes: 0,
+    /** Of Maxelle voice in calls. None until a test gives some. */
+    minutes: undefined as { used: number; included: number } | undefined,
+  };
   const provider = fakeProvider(() => Date.now());
   const meetings: MeetingParts = {
     recall: provider.recall,
@@ -61,9 +69,9 @@ export async function fakeCloud() {
     try {
       if (path === '/api/sync')
         return answer(response, 200, await synchronizeAccount(w.sql, user, input));
-      if (path === '/api/documents')
+      if (path === '/api/documents' && ++state.passes)
         return answer(response, 200, await documents(w.parts, user, input));
-      if (path === '/api/hooks') return answer(response, 200, { mail: [] });
+      if (path === '/api/hooks') return answer(response, 200, await tendHooks(w.sql, user, input));
       if (path === '/api/meeting') {
         await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
           user,
@@ -87,6 +95,7 @@ export async function fakeCloud() {
           subscribed: state.plan !== 'basic',
           credits: 0,
           ...(state.meetings ? { meetingBot: true } : {}),
+          minutes: state.minutes,
         },
       });
     } catch (error) {
@@ -106,6 +115,9 @@ export async function fakeCloud() {
     },
     files: w.store.files,
     close: server.close,
+    /** What another service sends to the public address of a webhook. */
+    deliver: (address: string, headers: Record<string, string>, body: string) =>
+      leaveHook(w.sql, address.split('/').pop()!, Object.entries(headers), Buffer.from(body)),
     /** For a second device that talks to the service without a window, such as a phone. */
     sync: (user: string, request: object) => synchronizeAccount(w.sql, user, request),
     routes: {

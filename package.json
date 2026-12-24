@@ -33,7 +33,7 @@
     "desktop": "node scripts/desktop.ts dev",
     "bundle": "node scripts/desktop.ts build",
     "test": "npm run compile && node scripts/test.ts && npm run test -w @maxelle/mobile",
-    "test:e2e": "npm run compile && npm run build:web && node --test --test-force-exit --test-timeout=240000 --test-concurrency=2 \".build/tests/e2e/walks/*.walk.js\"",
+    "test:e2e": "npm run compile && npm run build:web && npm run export:web -w @maxelle/mobile && node --test --test-force-exit --test-timeout=240000 --test-concurrency=2 \".build/tests/e2e/walks/*.walk.js\"",
     "test:visual": "npm run compile && npm run build:web && node --test --test-force-exit --test-timeout=240000 .build/tests/e2e/visual.walk.js",
     "test:live": "npm run compile && npm run build:web && node .build/tests/e2e/live/run.js",
     "runtime:prepare": "npm run compile && node scripts/prepare-runtime.ts",

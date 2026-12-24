@@ -63,6 +63,7 @@ import { onlyYourWords } from '../assistants.js';
 import { otherAssistant } from '@maxelle/providers/catalog';
 import { renderMarkdown, renderPlain } from '../markdown.js';
 import { replyProblem } from '../reply-error.js';
+import { queuedMessages } from '../message-queue.js';
 
 const empty = (text: string) => '<p class="empty">' + e(text) + '</p>';
 
@@ -600,7 +601,6 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
           e(room.id) +
           '"></span></div>' +
-          (ui.stoppable.has(room.id) ? button('outside-stop', 'Stop', '', 'studio-text') : '') +
           (working ? folderLive(ownName(s, activeAgent), working, !!folder?.sandboxed) : '')
         : folderChanges(
             folder,
@@ -622,6 +622,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       .flatMap((agent) => otherAssistant(agent.model?.provider ?? '') ?? [])
       .map(({ name }) => '<p class="hint outside-hint">' + e(onlyYourWords(name)) + '</p>')
       .join('') +
+    queuedMessages(ui.queued?.(room.id) ?? [], busy) +
     composer({
       id: 'chat-compose',
       inputId: 'chat-input',
@@ -635,6 +636,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       folders: ui.native && !ofDocument(s, room.id),
       mic: ui.native ? micButton('chat:' + room.id) : '',
       busy,
+      ...(ui.stoppable.has(room.id) ? { stop: 'reply-stop' } : {}),
     }) +
     '</section>'
   );

@@ -31,11 +31,14 @@ walk('what Basic does not include, and Premium once it is bought', async (open) 
     assert.deepEqual(cloud.state.checkouts, [{ step: 'checkout', plan: 'premium' }]);
     await page.keyboard.press('Escape');
 
+    // The documents do not wait for their own turn, five minutes away.
     cloud.state.plan = 'premium';
     await syncNow(page);
-    // Documents go on their own clock, and right away when the app is opened.
-    await page.reload();
     await waitFor(() => cloud.files.size > 0, 'Premium did not upload the document.');
+
+    const passes = cloud.state.passes;
+    await syncNow(page);
+    await waitFor(() => cloud.state.passes > passes, 'Sync now left the documents for later.');
   } finally {
     await cloud.close();
   }

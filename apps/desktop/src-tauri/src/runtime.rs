@@ -790,7 +790,7 @@ pub async fn runtime_request(
         // What to control, or the id under which the growing reply can be read.
         let extra = match path.as_str() {
             CONTROL => "target",
-            "/v1/assist" => "draft",
+            "/v1/assist" | "/v1/models/reply" => "draft",
             _ => "",
         };
         let extra_value = request
@@ -939,6 +939,33 @@ async fn send(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The list the window is checked against. A route added for it belongs in both places.
+    #[test]
+    fn every_route_the_window_calls_is_taken() {
+        let listed: Vec<_> = include_str!("../../routes.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect();
+        assert!(listed.len() > 80);
+        for line in listed {
+            let (method, path) = line.split_once(' ').expect(line);
+            // Sign-in by email is only taken once maxelle.ai offers it.
+            if !email_sign_in(CLOUD) && matches!(path, "/v1/account/email" | "/v1/account/otp") {
+                continue;
+            }
+            // On macOS a folder comes only from the system dialog.
+            if cfg!(target_os = "macos") && path == "/v1/project/folder" {
+                continue;
+            }
+            for assistant in ["hermes", "openclaw"] {
+                let path = path
+                    .replace("{id}", "a-1")
+                    .replace("{assistant}", assistant);
+                assert!(route(method, &path).is_some(), "{line}");
+            }
+        }
+    }
+
     #[test]
     fn renderer_cannot_supply_or_override_model_credentials() {
         let valid = serde_json::json!({"provider":"openai","model":"small","messages":[{"role":"user","content":"Hi."}]});

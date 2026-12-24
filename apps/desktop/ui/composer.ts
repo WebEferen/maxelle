@@ -13,7 +13,7 @@ export interface ComposerConfig {
   /** The model in use, shown under its menu entry. */
   model: string;
   busy?: boolean;
-  /** While busy, this action takes the place of Send. */
+  /** While busy, stops the reply. Send then adds to the line of waiting messages. */
   stop?: string;
   /** Files waiting to be sent. */
   tray?: string;
@@ -104,19 +104,19 @@ export function composer(config: ComposerConfig): string {
     (config.mic ?? '') +
     (config.stop
       ? button({
-          variant: 'primary',
           icon: icon('stop'),
           className: 'composer-stop',
           attrs: { 'data-action': config.stop, 'data-id': '', 'aria-label': 'Stop', title: 'Stop' },
         })
-      : button({
-          type: 'submit',
-          variant: 'primary',
-          icon: icon('send'),
-          className: 'composer-send',
-          disabled: busy || (!value.trim() && !tray),
-          attrs: { 'aria-label': 'Send', title: 'Send' },
-        })) +
+      : '') +
+    button({
+      type: 'submit',
+      variant: 'primary',
+      icon: icon('send'),
+      className: 'composer-send',
+      disabled: (busy && !config.stop) || (!value.trim() && !tray),
+      attrs: { 'aria-label': 'Send', title: 'Send' },
+    }) +
     '</div></div></form>'
   );
 }

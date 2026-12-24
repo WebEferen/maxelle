@@ -16,18 +16,24 @@ walk('an automation built from blocks runs and leaves a task', async (open) => {
     await page.getByRole('dialog').getByRole('button', { name: kind }).click();
   };
   await add('Ask an agent');
-  await page.getByRole('textbox', { name: 'What should they do?' }).fill('Sum up the morning');
+  const words = page.getByRole('textbox', { name: 'What should they do?' });
+  await words.pressSequentially('Sum up  morning');
+  // Typing in the middle keeps the field, the caret and the spaces as they are.
+  for (let back = 0; back < 'morning'.length + 1; back++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('the');
+  assert.equal(await words.inputValue(), 'Sum up the morning');
   await add('Add a task');
   await page
     .getByRole('textbox', { name: /task|title/i })
     .first()
-    .fill('Read the summary');
-  // A field is taken once it is left.
-  await page.keyboard.press('Tab');
+    .pressSequentially('Read the summary');
   await page.getByRole('button', { name: 'Run now' }).click();
   await waitFor(
     () => app.workspace().tasks.some((task) => task.title === 'Read the summary'),
     'The last block did not run.',
   );
   assert.ok(model.asked.some((asked) => asked.last.includes('Sum up the morning')));
+  // Everything typed into one field is one step of Undo.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: /Add the task “”/ }).waitFor();
 });

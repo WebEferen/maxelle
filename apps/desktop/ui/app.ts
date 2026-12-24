@@ -168,7 +168,8 @@ import { OtherAssistants, outsideNote, unsentWords } from './assistants.js';
 import { assistantDialog, assistantsSection } from './views/assistants.js';
 import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
-import { GrowingReply } from './growing-reply.js';
+import { GrowingReply, visibleDraft } from './growing-reply.js';
+import { MessageQueue, type Queued } from './message-queue.js';
 import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
 import {
@@ -265,7 +266,7 @@ const ui: UIState = {
   drafts: new Map<string, string>(),
   since: new Map<string, number>(),
   busy: new Map<string, string>(),
-  stoppable: new Map<string, string>(),
+  stoppable: new Map<string, AbortController>(),
   errors: new Map<string, string>(),
   hasKey: false,
   hasGeminiKey: false,
@@ -904,12 +905,12 @@ const papers = new DocumentSync({
 });
 /** The workspace goes first: its first sync makes the copy that documents belong to. */
 const documentsMay = () => cloud.view.state === 'on' && !!cloud.view.last;
-let documentsOn = false;
-/** The passes start and stop with the sign-in. */
+let documentsFor = '';
+/** The passes start and stop with the sign-in, and a plan that changed starts one at once. */
 function documentsFollow() {
-  const on = documentsMay();
-  if (on === documentsOn) return;
-  documentsOn = on;
+  const now = documentsMay() ? (cloud.view.plan ?? 'basic') : '';
+  if (now === documentsFor) return;
+  documentsFor = now;
   papers.start();
 }
 const waiting = new WaitingLine();
@@ -921,6 +922,10 @@ let noteAfter = '';
 let lastSent = '';
 /** Agents writing in a document right now, by conversation. */
 const edits = new Map<string, AgentSession>();
+const queue = new MessageQueue();
+/** Where the person pressed Stop, and where a waiting message was asked for at once. */
+const stoppedRooms = new Set<string>();
+const sendingNow = new Set<string>();
 const growing = new GrowingReply(replyDraft, follow, (roomId, text) =>
   edits.get(roomId)?.follow(text),
 );
@@ -1325,6 +1330,7 @@ const focusBox = 'focus';
 const boxOf = (formId: string | undefined) => (formId === 'home-compose' ? homeBox : ui.roomId);
 const trayOf = (box: string) => fileTray(shelf.tray(box), (id) => shelf.look(id));
 ui.tray = trayOf;
+ui.queued = (roomId) => queue.of(roomId);
 function attachTo(formId: string, files: readonly File[]) {
   if (!files.length) return;
   if (!native) return notice('Open the desktop app to attach files.', undefined, 'info');
@@ -2184,8 +2190,9 @@ function fitComposer(form: HTMLFormElement) {
   field.style.height = field.scrollHeight + 'px';
   badges.draw(field);
   if (thread) follow.settle(thread);
-  send.disabled =
-    form.hasAttribute('data-busy') || (!field.value.trim() && !form.querySelector('.tray-file'));
+  // While a reply can be stopped, a new message waits its turn.
+  const held = form.hasAttribute('data-busy') && !form.querySelector('.composer-stop');
+  send.disabled = held || (!field.value.trim() && !form.querySelector('.tray-file'));
 }
 const draftOf = (form: HTMLFormElement | null) =>
   form?.querySelector<HTMLTextAreaElement>('[name=text]')?.value.trim() ?? '';
@@ -2394,7 +2401,7 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
   if (asksToShare(roomId, agentIds)) return;
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
-    if (ui.errors.has(roomId)) return;
+    if (ui.errors.has(roomId) || stoppedRooms.has(roomId)) return;
   }
 }
 async function requestReply(
@@ -2424,6 +2431,9 @@ async function requestReply(
   lastRequests.set(roomId, { agentId, recallId });
   ui.busy.set(roomId, agentId);
   ui.errors.delete(roomId);
+  stoppedRooms.delete(roomId);
+  const stop = new AbortController();
+  if (!unattended) ui.stoppable.set(roomId, stop);
   refresh();
   let editing: AgentSession | undefined;
   try {
@@ -2431,7 +2441,7 @@ async function requestReply(
     const outside = otherAssistant(provider);
     if (outside) {
       if (unattended) throw new Error(`Automations cannot use ${outside.name}.`);
-      await askOutside(roomId, agentId, outside);
+      await askOutside(roomId, agentId, outside, stop.signal);
       return;
     }
     // What others said in a meeting is in this conversation, so nothing here may act by itself.
@@ -2561,20 +2571,28 @@ async function requestReply(
           : {}),
       }),
     });
-    const send = async (turn: ReturnType<typeof request> & { guarded?: string }) =>
-      allowed || meeting
-        ? {
-            text: await plainReply(turn),
-            steps: [],
-            thought: '',
-            thoughtSeconds: 0,
-            change: undefined,
-          }
-        : await growing.follow(roomId, core.newId(), (draft) => assist(turn, draft));
-    let reply = folder ? await inFolder(roomId, request()) : await send(request());
+    const nothing = {
+      text: '',
+      steps: [],
+      thought: '',
+      thoughtSeconds: 0,
+      change: undefined,
+    };
+    const send = async (turn: ReturnType<typeof request> & { guarded?: string }) => {
+      if (stop.signal.aborted) return { ...nothing, stopped: true };
+      const draft = core.newId();
+      return untilStopped(
+        stop.signal,
+        draft,
+        allowed || meeting
+          ? plainReply(turn, draft).then((text) => ({ ...nothing, text, stopped: !text }))
+          : growing.follow(roomId, draft, () => assist(turn, draft)),
+      );
+    };
+    let reply = folder ? await inFolder(roomId, request(), stop.signal) : await send(request());
     if (!reply) return;
     const before = [];
-    while (shared?.take(reply.text)) {
+    while (!reply.stopped && shared?.take(reply.text)) {
       before.push(reply);
       editing?.follow(reply.text);
       // With text of a document in it, a request reaches no web and only services the person names.
@@ -2582,6 +2600,22 @@ async function requestReply(
       const read = shared.sources().length > 0;
       if (read) delete next.search;
       reply = await send({ ...next, ...(read ? { guarded: question } : {}) });
+    }
+    // Stopped: what was written is kept as it is, and nothing in it is acted on.
+    if (reply.stopped) {
+      editing?.follow(reply.text);
+      const changed = await editing?.end();
+      const text = visibleDraft(editing ? editing.rest(reply.text) : reply.text).trim();
+      if (text || changed)
+        await commit((s) =>
+          core.addMessage(s, roomId, {
+            role: 'assistant',
+            agentId,
+            text: text || 'I changed the document.',
+            ...(changed ? { files: [changed] } : {}),
+          }),
+        );
+      return;
     }
     const sources = shared?.sources() ?? [];
     if (shared) reply = { ...reply, text: core.extractRead(reply.text).text };
@@ -2731,13 +2765,38 @@ async function requestReply(
   } finally {
     edits.delete(roomId);
     await editing?.end().catch(fail);
+    ui.stoppable.delete(roomId);
     ui.busy.delete(roomId);
     refresh();
     if (from === 'here' && !ui.errors.has(roomId)) ringIfAway(roomId);
+    // After a Stop the waiting messages stay, unless one of them was asked for now.
+    const goOn = !stoppedRooms.has(roomId) || sendingNow.delete(roomId);
+    if (goOn && !ui.errors.has(roomId)) setTimeout(() => sendQueued(roomId).catch(fail));
   }
 }
-/** One reply with the tools of the folder of this chat. Null when the person stopped it. */
-async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0]) {
+/** Ends the reply being written here. */
+function stopReply(roomId: string) {
+  const stop = ui.stoppable.get(roomId);
+  if (!stop) return;
+  stoppedRooms.add(roomId);
+  stop.abort();
+}
+/** Asks for the stop again until the reply ends, as it may not have reached the runtime yet. */
+async function untilStopped<T>(signal: AbortSignal, draft: string, reply: Promise<T>): Promise<T> {
+  const ask = () => {
+    if (signal.aborted) stopAssistantReply(draft).catch(() => {});
+  };
+  signal.addEventListener('abort', ask);
+  const again = setInterval(ask, 500);
+  try {
+    return await reply;
+  } finally {
+    clearInterval(again);
+    signal.removeEventListener('abort', ask);
+  }
+}
+/** One reply with the tools of the folder of this chat. */
+async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0], stop: AbortSignal) {
   const draft = core.newId();
   const grown = { text: '', thought: '' };
   let kept = '';
@@ -2752,7 +2811,7 @@ async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0]) 
   const done = await growing.follow(
     roomId,
     draft,
-    () => folders!.reply(roomId, turn, roomList(roomId), follow),
+    () => folders!.reply(roomId, turn, roomList(roomId), follow, stop),
     async () => grown,
   );
   return done && { ...done, change: undefined };
@@ -2808,7 +2867,6 @@ async function folderAction(action: string, id: string) {
     return void (await dropConfirmed?.());
   }
   if (action === 'folder-auto') return folders.auto(roomId, id === 'on');
-  if (action === 'folder-stop') return folders.stop(roomId);
   if (action === 'folder-answer') return folders.answer(roomId, id);
   if (action === 'folder-list') return folders.toggleList(roomId);
   if (action === 'folder-diff') return folders.toggleDiff(roomId, id);
@@ -2853,29 +2911,33 @@ async function folderAction(action: string, id: string) {
   }
 }
 /** Its reply is shown and kept, and nothing in it is read for plans, memory or offers. */
-async function askOutside(roomId: string, agentId: string, { id, name }: OtherAssistant) {
+async function askOutside(
+  roomId: string,
+  agentId: string,
+  { id, name }: OtherAssistant,
+  stop: AbortSignal,
+) {
   const room = store.current.rooms.find((entry) => entry.id === roomId)!;
   const said = unsentWords(room, agentId);
   if (!said.length) throw new Error(`Write something for ${name} first.`);
   const draft = core.newId();
-  ui.stoppable.set(roomId, draft);
-  try {
-    if (ui.roomId === roomId && ui.page === 'room') render();
-    const { text, stopped } = await growing.follow(roomId, draft, () =>
+  if (stop.aborted) return;
+  const { text, stopped } = await untilStopped(
+    stop,
+    draft,
+    growing.follow(roomId, draft, () =>
       assistantReply(id, `${roomId}-${agentId}`.slice(0, 112), said, draft),
-    );
-    if (stopped && !text.trim()) return;
-    await commit((s) =>
-      core.addMessage(s, roomId, {
-        role: 'assistant',
-        agentId,
-        text: outsideNote(name),
-        outside: { from: id, text },
-      }),
-    );
-  } finally {
-    ui.stoppable.delete(roomId);
-  }
+    ),
+  );
+  if (stopped && !text.trim()) return;
+  await commit((s) =>
+    core.addMessage(s, roomId, {
+      role: 'assistant',
+      agentId,
+      text: outsideNote(name),
+      outside: { from: id, text },
+    }),
+  );
 }
 /** Carries out a task the person started, and writes down how it went. */
 async function runControl(
@@ -3612,11 +3674,26 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return;
   }
   const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
-  if (ui.busy.has(roomId)) {
+  const waits = ui.busy.has(roomId);
+  if (waits && (asNote || !ui.stoppable.has(roomId))) {
     notice('Please wait for the current response.', undefined, 'info');
     return;
   }
   const files = await shelf.ready(roomId);
+  const message = { id: core.newId(), text, agentId, files, mentions: namedChats(roomId, text) };
+  ui.drafts.delete(roomId);
+  picks.delete(roomId);
+  consents.delete(roomId);
+  shelf.sent(roomId);
+  if (waits) {
+    queue.add(roomId, message);
+    render();
+    return;
+  }
+  await postTurn(roomId, message, asNote);
+}
+async function postTurn(roomId: string, turn: Queued, asNote = false) {
+  const { text, agentId, files } = turn;
   const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
   const mentions = asNote ? [] : core.mentionedAgents(store.current, text);
   await commit((s) => {
@@ -3624,7 +3701,7 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
       role: 'user',
       text,
       files,
-      mentions: namedChats(roomId, text),
+      mentions: turn.mentions,
     });
     if (mentions.length) next = core.inviteAgents(next, roomId, mentions);
     if (invite && !asNote)
@@ -3635,10 +3712,6 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
       );
     return next;
   });
-  ui.drafts.delete(roomId);
-  picks.delete(roomId);
-  consents.delete(roomId);
-  shelf.sent(roomId);
   ui.errors.delete(roomId);
   render();
   if (asNote) {
@@ -3647,9 +3720,16 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
   }
   if (invite) {
     notice('The whole team has joined this conversation.');
-    return;
+    return sendQueued(roomId);
   }
   await requestReplies(roomId, mentions.length ? mentions : [agentId]);
+}
+/** The next waiting message of a conversation, once nothing is being answered there. */
+async function sendQueued(roomId: string): Promise<void> {
+  if (ui.busy.has(roomId) || folders?.consents.has(roomId)) return;
+  if (!store.current.rooms.some((room) => room.id === roomId)) return;
+  const next = queue.take(roomId);
+  if (next) await postTurn(roomId, next);
 }
 function recordEditor(
   kind: 'task' | 'event',
@@ -3847,6 +3927,7 @@ async function handleAction(
       break;
     case 'cloud-now':
       await cloud.run(true);
+      void papers.run(true);
       break;
     case 'cloud-code':
       modal('Your sync code', codeDialog(await cloudCode()));
@@ -4067,9 +4148,33 @@ async function handleAction(
       await copyText(message.outside?.text ?? message.text);
       break;
     }
-    case 'outside-stop': {
-      const draft = ui.stoppable.get(ui.roomId);
-      if (draft) await stopAssistantReply(draft);
+    case 'reply-stop':
+      stopReply(ui.roomId);
+      return;
+    case 'queued-now': {
+      const roomId = ui.roomId;
+      queue.first(roomId, id);
+      if (!ui.busy.has(roomId)) await sendQueued(roomId);
+      // Into the present answer: what it wrote is kept, and it goes on knowing this too.
+      else if (ui.stoppable.has(roomId)) {
+        sendingNow.add(roomId);
+        stopReply(roomId);
+      } else notice('It goes first, as soon as the task ends.', undefined, 'info');
+      render();
+      return;
+    }
+    case 'queued-remove':
+      queue.remove(ui.roomId, id);
+      render();
+      return;
+    case 'queued-edit': {
+      const message = queue.find(ui.roomId, id);
+      if (!message) return;
+      queue.editing = id;
+      modal(
+        'Edit the waiting message',
+        `<form id="queued-form" class="stack" data-id="${e(id)}" data-room="${e(ui.roomId)}"><label class="field">Message<textarea name="text" rows="4" maxlength="12000">${e(message.text)}</textarea></label><div class="actions"><button type="submit" class="jx-button jx-button--primary">Save</button></div></form>`,
+      );
       return;
     }
     case 'outside-open': {
@@ -4328,6 +4433,17 @@ async function handleForm(form: HTMLFormElement) {
     case 'chat-compose':
       await sendTurn(form);
       break;
+    case 'queued-form': {
+      const message = queue.find(form.dataset.room ?? '', form.dataset.id ?? '');
+      const text = get('text').trim();
+      if (message && (text || message.files.length)) {
+        message.text = text;
+        message.mentions = message.mentions.filter((named) => text.includes(named.title));
+      }
+      close();
+      render();
+      break;
+    }
     case 'invite-form': {
       const ids = data.getAll('agent').filter((id): id is string => typeof id === 'string');
       if (!ids.length) throw new Error('Choose at least one agent to invite.');
@@ -4465,6 +4581,8 @@ async function signInSubmit(form: HTMLFormElement): Promise<void> {
 }
 document.addEventListener('input', (ev) => {
   const input = ev.target;
+  if (input instanceof HTMLElement && !(ev as InputEvent).isComposing && flowEditor.typed(input))
+    return;
   // A typed or pasted code goes by itself once it is whole.
   if (input instanceof HTMLInputElement && input.form?.id === 'cloud-otp-form') {
     const digits = input.value.replace(/\D/g, '').slice(0, codeLength);
@@ -4699,6 +4817,12 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 dialog.addEventListener('close', () => {
+  // A message that waited only for its editing is sent now.
+  if (queue.editing) {
+    queue.editing = '';
+    for (const roomId of queue.rooms())
+      if (!stoppedRooms.has(roomId)) sendQueued(roomId).catch(fail);
+  }
   shelf.closed();
   anonymiser.closed();
   if (!dialog.open) {
