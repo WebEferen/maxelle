@@ -18,6 +18,7 @@ import Clash from '../src/app/clash';
 import FilePage from '../src/app/file/[id]';
 import Mind from '../src/app/mind';
 import Settings from '../src/app/settings';
+import Waiting from '../src/app/waiting';
 import Welcome from '../src/app/welcome';
 
 const metrics = {
@@ -51,6 +52,7 @@ export async function open(services: Services, path = '/') {
       'file/[id]': FilePage,
       mind: Mind,
       settings: Settings,
+      waiting: Waiting,
       welcome: Welcome,
     },
     { initialUrl: path },

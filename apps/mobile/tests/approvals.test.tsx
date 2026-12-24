@@ -1,0 +1,94 @@
+import { act, fireEvent, screen } from 'expo-router/testing-library';
+import {
+  addMessage,
+  approvalText,
+  askControl,
+  createRoom,
+  judgeDecision,
+  refuseDecision,
+  setAct,
+  type MessageAct,
+} from '@maxelle/core';
+import { open, settle } from './app';
+import { fakePlatform, used } from './fake';
+
+const computer = { id: 'mac', name: 'Studio Mac' };
+const secret = 'a'.repeat(64);
+const mail: MessageAct = {
+  state: 'asked',
+  offer: {
+    kind: 'mail',
+    service: 'gmail-1',
+    serviceName: 'Gmail',
+    verbs: ['mail-draft', 'mail-send'],
+    to: ['ana@example.com'],
+    cc: [],
+    subject: 'Friday',
+    body: 'Three works.',
+    replyTo: '',
+  },
+};
+
+function waiting() {
+  let workspace = createRoom(used(), { id: 'r', title: 'Ana', agentIds: ['maxelle'] });
+  for (const id of ['m', 'n'])
+    workspace = addMessage(workspace, 'r', {
+      id,
+      role: 'assistant',
+      agentId: 'maxelle',
+      text: 'Ready.',
+    });
+  workspace = setAct(workspace, 'r', 'm', mail);
+  return askControl(workspace, 'r', 'n', { target: 'browser', task: 'Book a table' });
+}
+
+const press = async (name: string | RegExp) => {
+  await act(async () => void fireEvent.press(screen.getByRole('button', { name })));
+  await settle();
+};
+
+test('a phone the computer added answers, takes it back and hears why nothing was done', async () => {
+  const phone = fakePlatform({ workspace: waiting() });
+  await open(phone.services, '/');
+  await press('Waiting for you, 2');
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await act(() => phone.services.addApproval(approvalText({ computer, secret })));
+  await settle();
+
+  expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+  await press('Send');
+  expect(screen.getByText('Waits for your computer. Keep Maxelle open there.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  await act(() => phone.services.decide('r', 'm', 'mail-send'));
+  const { workspace } = phone.services.store.view;
+  expect(workspace.decisions).toHaveLength(1);
+  const verdict = await judgeDecision(workspace, workspace.decisions![0]!, {
+    computer,
+    secrets: [secret],
+    has: () => true,
+  });
+  expect(verdict.kind).toBe('carry');
+
+  await press('Take back');
+  expect(phone.services.store.view.workspace.decisions![0]!.state).toBe('withdrawn');
+  await press('Send');
+  const { id } = phone.services.store.view.workspace.decisions![0]!;
+  await act(() =>
+    phone.services.store.update((state) => refuseDecision(state, id, 'The card changed.')),
+  );
+  await settle();
+  expect(screen.getByText('The card changed.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+
+  await act(() => phone.services.removeApproval('mac'));
+  await settle();
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+});
+
+test('a code that is not for approving adds nothing', async () => {
+  const phone = fakePlatform({ workspace: waiting() });
+  await open(phone.services, '/settings');
+  await expect(phone.services.addApproval('MAXELLE-SYNC:abc')).rejects.toThrow(/approving/);
+  expect(phone.services.phone.snapshot().approvers).toEqual([]);
+});

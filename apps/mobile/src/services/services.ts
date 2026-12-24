@@ -1,9 +1,15 @@
 import {
+  addDecision,
+  approvalKey,
   askComputer,
   assistantOf,
   droppedFiles,
   endAsk,
+  makeDecision,
   setSettings,
+  withdrawDecision,
+  type ApprovalKey,
+  type Device,
   type MessageFile,
   type Workspace,
 } from '@maxelle/core';
@@ -57,10 +63,13 @@ export interface PhoneState {
   stepsDismissed: boolean;
   /** Where the person wants the agents to work, chosen in the introduction. */
   works: Works;
+  /** Computers that let this phone approve. */
+  approvers: Device[];
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
 const prefsKey = 'prefs';
+const approveKey = 'approve';
 /** The same rule as on the desktop, or a key saved here would be refused there. */
 const validKey = /^[\x21-\x7e]{12,400}$/;
 
@@ -106,6 +115,7 @@ export function createServices(platform: Platform) {
     hideTitles: false,
     stepsDismissed: false,
     works: 'computer',
+    approvers: [],
   };
   const savePrefs = (patch: Partial<PhoneState>) => {
     const { hideTitles, stepsDismissed, works } = { ...state, ...patch };
@@ -118,6 +128,16 @@ export function createServices(platform: Platform) {
     state = { ...state, ...patch };
     phone.emit();
   };
+
+  async function approvals(): Promise<ApprovalKey[]> {
+    const saved = await platform.secrets.get(approveKey);
+    return saved ? (JSON.parse(saved) as ApprovalKey[]) : [];
+  }
+  async function keepApprovals(keys: ApprovalKey[]): Promise<void> {
+    if (keys.length) await platform.secrets.set(approveKey, JSON.stringify(keys));
+    else await platform.secrets.delete(approveKey);
+    publish({ approvers: keys.map(({ computer }) => computer) });
+  }
 
   /** The keys go with the data. One that was changed here meanwhile stays as it is. */
   async function exchange(workspace: Workspace) {
@@ -168,6 +188,8 @@ export function createServices(platform: Platform) {
       view = sync.view;
       cloud.emit();
       if (view.state === cloudState) return;
+      // Signed out: what this phone may approve goes with the account.
+      if (view.state === 'off' && cloudState === 'on') void keepApprovals([]);
       cloudState = view.state;
       void register();
     },
@@ -178,6 +200,9 @@ export function createServices(platform: Platform) {
         ...asking().map(({ ask }) => ask!),
         ...(store.view.workspace.mindAsks ?? []),
         ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
+        ...(store.view.workspace.decisions ?? []).filter(
+          ({ state }) => state === 'waiting' || state === 'claimed',
+        ),
       ].some(({ at }) => Date.now() - Date.parse(at) < 10 * 60_000),
     synced: () => {},
   });
@@ -267,6 +292,7 @@ export function createServices(platform: Platform) {
       hideTitles: prefs.hideTitles === true,
       stepsDismissed: prefs.stepsDismissed === true,
       works: prefs.works === 'phone' ? 'phone' : 'computer',
+      approvers: (await approvals().catch(() => [])).map(({ computer }) => computer),
     });
     // Someone who already uses the app never gets the introduction, also after deleting everything.
     const { workspace } = store.view;
@@ -302,6 +328,33 @@ export function createServices(platform: Platform) {
     },
     account,
     phone,
+    /** What the computer showed after the person added this phone there. */
+    async addApproval(text: string): Promise<void> {
+      const key = approvalKey(text);
+      if (!key) throw new Error('This is not the code your computer shows for approving.');
+      const others = (await approvals()).filter(({ computer }) => computer.id !== key.computer.id);
+      await keepApprovals([...others, key]);
+    },
+    async removeApproval(computer: string): Promise<void> {
+      await keepApprovals((await approvals()).filter((key) => key.computer.id !== computer));
+    },
+    /** Only says what was decided. A computer checks it and carries it out. */
+    async decide(roomId: string, messageId: string, answer: string): Promise<void> {
+      const made = await makeDecision(
+        store.view.workspace,
+        roomId,
+        messageId,
+        answer,
+        await approvals(),
+      );
+      if (!made) return;
+      await store.update((next) => addDecision(next, made));
+      void sync.run(false);
+    },
+    async takeBack(id: string): Promise<void> {
+      await store.update((next) => withdrawDecision(next, id));
+      void sync.run(false);
+    },
     cloud: {
       ...cloud,
       act: sync.act.bind(sync),

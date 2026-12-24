@@ -1,3 +1,4 @@
+import { waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -30,6 +31,7 @@ export default function Home() {
   const [room, setRoom] = useState({ width: 0, height: 0 });
   const [first, second] = headline(workspace, now);
   const next = nextUp(workspace, now);
+  const waiting = waitingCards(workspace).length;
   const [soon] = next;
   const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : '';
   const steps = firstSteps(workspace, {
@@ -80,6 +82,18 @@ export default function Home() {
       }
     >
       <View style={styles.top}>
+        {waiting ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Waiting for you, ${waiting}`}
+            onPress={() => router.push('/waiting')}
+            style={styles.chip}
+          >
+            <T kind="small" style={{ color: colors.ink }}>
+              Waiting for you · {waiting}
+            </T>
+          </Pressable>
+        ) : null}
         {sync ? (
           <Pressable
             accessibilityRole="button"
@@ -91,9 +105,7 @@ export default function Home() {
               {sync}
             </T>
           </Pressable>
-        ) : (
-          <View />
-        )}
+        ) : null}
         <Round icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
       <T kind="hero" style={[{ textAlign: 'center' }, short && styles.small]}>
@@ -117,7 +129,7 @@ export default function Home() {
 }
 
 const styles = StyleSheet.create({
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  top: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

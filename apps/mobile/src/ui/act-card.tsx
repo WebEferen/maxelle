@@ -1,7 +1,24 @@
-import { changeLines, type EventOffer, type MessageAct } from '@maxelle/core';
+import {
+  changeLines,
+  type EventOffer,
+  type Message,
+  type MessageAct,
+  type MessageControl,
+} from '@maxelle/core';
 import { StyleSheet, View } from 'react-native';
+import {
+  actAnswers,
+  cardHint,
+  cardTitle,
+  controlAbout,
+  controlAnswers,
+  controlTitle,
+  xCounts,
+} from '../logic/cards';
+import { Answers } from './answers';
 import { Card, Line } from './controls';
 import { Icon } from './icon';
+import { Markdown } from './markdown';
 import { T } from './text';
 
 const time = (at: Date) => at.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' });
@@ -16,7 +33,6 @@ function when({ start, end }: EventOffer): string {
 }
 
 function outcome({ state, verb, error, offer }: MessageAct): string {
-  if (state === 'asked') return 'Waits for your answer on your computer.';
   if (state === 'working') return 'Started on your computer.';
   if (state === 'declined') return 'You decided not to use this.';
   if (state === 'failed')
@@ -39,17 +55,12 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** A mail or an event an agent prepared, to read. The answer is given on the computer. */
-export function ActCard({ act }: { act: MessageAct }) {
-  const { offer } = act;
-  const title =
-    offer.kind === 'mail'
-      ? offer.replyTo
-        ? 'Answer'
-        : 'Mail'
-      : offer.kind === 'x'
-        ? { post: 'Post on X', reply: 'Reply on X', delete: 'Delete a post on X' }[offer.action]
-        : offer.title;
+/** A mail, an event, a change or a post an agent prepared, whole, and its answer. */
+export function ActCard({ roomId, message }: { roomId: string; message: Message }) {
+  const act = message.act!;
+  const { offer, question, state } = act;
+  if (state === 'declined') return <T kind="note">You decided not to use this.</T>;
+  const hint = state === 'asked' && !question ? cardHint(offer) : '';
   return (
     <Card>
       <View style={styles.head}>
@@ -60,9 +71,9 @@ export function ActCard({ act }: { act: MessageAct }) {
           size={19}
         />
         <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
-          {title}
+          {cardTitle(offer)}
         </T>
-        <T kind="small">{offer.serviceName}</T>
+        <T kind="small">{offer.kind === 'x' ? '@' + offer.account : offer.serviceName}</T>
       </View>
       {offer.kind === 'mail' ? (
         <>
@@ -75,10 +86,18 @@ export function ActCard({ act }: { act: MessageAct }) {
         </>
       ) : offer.kind === 'x' ? (
         <>
-          <Detail label="From" value={'@' + offer.account} />
-          <T selectable style={styles.text}>
-            {offer.parts.join('\n\n')}
-          </T>
+          {xCounts(offer).map((count, index) => (
+            <View key={index}>
+              <T selectable style={styles.text}>
+                {offer.parts[index]}
+              </T>
+              {count ? <T kind="small">{count}</T> : null}
+            </View>
+          ))}
+          <Detail label="Pictures" value={offer.pictures.map(({ name }) => name).join(', ')} />
+          {offer.action === 'reply' ? (
+            <T kind="small">X accepts it only when that author mentioned or quoted you.</T>
+          ) : null}
         </>
       ) : offer.kind === 'change' ? (
         changeLines(offer).map(({ label, value }) => (
@@ -95,9 +114,56 @@ export function ActCard({ act }: { act: MessageAct }) {
       <View style={styles.foot}>
         <Line />
       </View>
-      <T kind="note" accessibilityLiveRegion="polite">
-        {outcome(act)}
+      {state !== 'asked' ? (
+        <T kind="note" accessibilityLiveRegion="polite">
+          {outcome(act)}
+        </T>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {question ? (
+            <>
+              <T kind="item">{question.title || offer.serviceName + ' asks you to confirm.'}</T>
+              <Markdown text={question.text} />
+            </>
+          ) : null}
+          {hint ? <T kind="small">{hint}</T> : null}
+          <Answers roomId={roomId} message={message} answers={actAnswers(act)} />
+        </View>
+      )}
+    </Card>
+  );
+}
+
+/** A task an agent wants to carry out on the computer. */
+export function ControlCard({
+  roomId,
+  message,
+  control,
+  agent,
+}: {
+  roomId: string;
+  message: Message;
+  control: MessageControl;
+  agent: string;
+}) {
+  if (control.state === 'declined') return <T kind="note">You decided not to start this.</T>;
+  if (control.state !== 'asked') return null;
+  return (
+    <Card>
+      <View style={styles.head}>
+        <Icon name={control.target} size={19} />
+        <T kind="item" accessibilityRole="header" style={{ flex: 1 }}>
+          {controlTitle(agent, control)}
+        </T>
+      </View>
+      <T selectable>{control.task}</T>
+      <T kind="small" style={styles.text}>
+        {controlAbout}
       </T>
+      <View style={styles.foot}>
+        <Line />
+      </View>
+      <Answers roomId={roomId} message={message} answers={controlAnswers} />
     </Card>
   );
 }

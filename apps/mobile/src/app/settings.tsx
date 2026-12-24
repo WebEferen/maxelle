@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { ApprovalPanel } from '../ui/approval-panel';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
@@ -30,6 +31,12 @@ export default function Settings() {
       </T>
       <Card>
         <SyncPanel />
+      </Card>
+      <T kind="label" accessibilityRole="header">
+        Approve from this phone
+      </T>
+      <Card>
+        <ApprovalPanel />
       </Card>
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
