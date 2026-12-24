@@ -478,6 +478,8 @@ fn approval_fields(step: &str) -> Option<&'static [&'static str]> {
     Some(match step {
         "add" => &["name", "computer"],
         "remove" => &["id"],
+        "allow" => &["id", "cloud", "watch", "screen"],
+        "marks" => &["computer"],
         "check" | "use" => &["computer", "decision"],
         _ => return None,
     })
@@ -498,6 +500,13 @@ fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
         && match step {
             "add" => only(&body["computer"], &["id", "name"]) && body["name"].is_string(),
             "remove" => body["id"].is_string(),
+            "allow" => {
+                body["id"].is_string()
+                    && ["cloud", "watch", "screen"]
+                        .iter()
+                        .all(|name| body[*name].is_boolean())
+            }
+            "marks" => body["computer"].is_string(),
             _ => {
                 body["computer"].is_string()
                     && only(
@@ -1154,6 +1163,15 @@ mod tests {
             serde_json::json!({"computer":"mac","decision":{"secret":"s"}})
         ));
         assert!(!ok("remove", serde_json::json!([])));
+        assert!(ok(
+            "allow",
+            serde_json::json!({"id":"a","cloud":true,"watch":false,"screen":false})
+        ));
+        assert!(!ok(
+            "allow",
+            serde_json::json!({"id":"a","cloud":"yes","watch":false,"screen":false})
+        ));
+        assert!(ok("marks", serde_json::json!({"computer":"mac"})));
         assert!(!ok("list", serde_json::json!({})));
     }
 
@@ -1210,6 +1228,8 @@ mod tests {
             ("GET", "/v1/approvals"),
             ("POST", "/v1/approvals/add"),
             ("POST", "/v1/approvals/remove"),
+            ("POST", "/v1/approvals/allow"),
+            ("POST", "/v1/approvals/marks"),
             ("POST", "/v1/approvals/check"),
             ("POST", "/v1/approvals/use"),
             ("GET", "/v1/social"),

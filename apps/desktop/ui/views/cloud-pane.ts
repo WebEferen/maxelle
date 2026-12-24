@@ -54,15 +54,15 @@ const tool = (action: string, label: string, pictogram: IconName) =>
 const answer = (action: string, label: string, primary = false) =>
   `<button type="button" class="jx-button${primary ? ' primary' : ' jx-button--ghost'}" data-cloud="${action}">${label}</button>`;
 
-export type Holder = 'you' | 'agent' | '';
+export type Holder = 'you' | 'other' | 'agent' | '';
 export const holderOf = (view: CloudComputerView, live: LiveControl | undefined): Holder =>
-  view.held ? 'you' : live ? 'agent' : '';
+  view.held ? 'you' : view.elsewhere ? 'other' : live ? 'agent' : '';
 
 /** Who is in control, what happens, and what the person can do about it. */
 export function cloudStatusLine(view: CloudComputerView, live: LiveControl | undefined): string {
   const holder = holderOf(view, live);
   const badge = holder
-    ? `<span class="cloud-holder" data-holder="${holder}" role="status"><i aria-hidden="true"></i>${holder === 'you' ? 'You are in control' : 'Maxelle is in control'}</span>`
+    ? `<span class="cloud-holder" data-holder="${holder}" role="status"><i aria-hidden="true"></i>${{ you: 'You are in control', other: 'Another device is in control', agent: 'Maxelle is in control' }[holder]}</span>`
     : '';
   const ask = live?.status.ask;
   const signIn = ask?.kind === 'hand-over';
@@ -74,14 +74,16 @@ export function cloudStatusLine(view: CloudComputerView, live: LiveControl | und
       (live ? (live.status.steps.at(-1) ?? 'Thinking') : view.state === 'on' ? '' : view.error));
   const buttons = view.held
     ? answer('give', 'Give back', true)
-    : view.state !== 'on'
-      ? (view.state === 'off' ? answer('start', 'Start', true) : '') +
-        (live ? answer('stop', 'Stop') : '')
-      : ask
-        ? signIn
-          ? answer('decline', 'I can’t') + answer('take', 'Sign in yourself', true)
-          : answer('decline', 'Don’t') + answer('allow', 'Allow', true)
-        : answer('take', 'Take over') + (live ? answer('stop', 'Stop') : '');
+    : view.elsewhere
+      ? answer('take', 'Take over', true)
+      : view.state !== 'on'
+        ? (view.state === 'off' ? answer('start', 'Start', true) : '') +
+          (live ? answer('stop', 'Stop') : '')
+        : ask
+          ? signIn
+            ? answer('decline', 'I can’t') + answer('take', 'Sign in yourself', true)
+            : answer('decline', 'Don’t') + answer('allow', 'Allow', true)
+          : answer('take', 'Take over') + (live ? answer('stop', 'Stop') : '');
   return (
     badge +
     `<span class="web-now"${ask ? ' role="alert"' : ''}>${e(said)}</span>` +

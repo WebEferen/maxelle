@@ -107,7 +107,7 @@ export interface ServerOptions {
   social?: { net?: Net; now?: () => number; openPage?: (url: URL) => void; everyMs?: number };
 }
 type ApprovalEndpoints = { view(): object } & Record<
-  'add' | 'remove' | 'check' | 'use',
+  'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use',
   (body: JsonObject) => object
 >;
 /** Other assistants on this computer. Their replies are data and never reach a tool here. */
@@ -482,10 +482,10 @@ export async function startServer({
         }
         if (path === '/v1/approvals' && req.method === 'GET' && approvals)
           return send(res, 200, approvals.view());
-        const approving = /^\/v1\/approvals\/(add|remove|check|use)$/.exec(path)?.[1];
+        const approving = /^\/v1\/approvals\/(add|remove|allow|marks|check|use)$/.exec(path)?.[1];
         if (approving && req.method === 'POST' && approvals) {
           const body = asObject(await readBody(req, 65536));
-          const step = approving as 'add' | 'remove' | 'check' | 'use';
+          const step = approving as 'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use';
           return send(res, 200, await approvals[step](body));
         }
         if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());

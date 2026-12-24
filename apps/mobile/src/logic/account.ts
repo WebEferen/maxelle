@@ -417,6 +417,13 @@ export function createAccount(options: AccountOptions) {
   return {
     status,
     usage,
+    /** Starts, asks about, lets into or turns off the cloud computer of this account. */
+    computer: (step: 'start' | 'status' | 'token' | 'stop', using?: boolean) =>
+      call('POST', '/api/computer', {
+        step,
+        ...(step === 'token' ? { role: 'viewer' } : {}),
+        ...(using ? { using } : {}),
+      }),
     email,
     otp,
     async step(

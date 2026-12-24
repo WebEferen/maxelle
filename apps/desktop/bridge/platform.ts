@@ -724,6 +724,8 @@ export interface CloudComputerView {
   state: 'off' | 'starting' | 'on';
   /** This person has taken over. */
   held: boolean;
+  /** Another device has taken over. */
+  elsewhere?: boolean;
   /** Of this month, or -1 before the service said. */
   secondsLeft: number;
   error: string;
@@ -754,6 +756,7 @@ export async function cloudComputer(
   return {
     state: value.state === 'on' || value.state === 'starting' ? value.state : 'off',
     held: value.held === true,
+    ...(value.elsewhere === true ? { elsewhere: true } : {}),
     secondsLeft: number(value.secondsLeft, -1),
     error: typeof value.error === 'string' ? value.error : '',
     seq: number(value.seq, 0),

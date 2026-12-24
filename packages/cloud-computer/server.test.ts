@@ -193,6 +193,25 @@ test('sockets need a token of their own role, and the agent waits during take-ov
   assert.deepEqual(got, []);
   viewer.give();
   await until(() => !held && got.length > 0);
+
+  // A phone holds it, and the computer of the person goes first.
+  let phoneHolds = false;
+  const phone = new ViewerClient(base, viewerToken, {
+    frame() {},
+    control: (_somebody, mine) => (phoneHolds = mine),
+    closed() {},
+  });
+  await phone.ready;
+  phone.take();
+  await until(() => phoneHolds);
+  viewer.take();
+  await pause(50);
+  assert.ok(!held && phoneHolds);
+  viewer.take(true);
+  await until(() => held && !phoneHolds);
+  viewer.give();
+  await until(() => !held);
+  phone.close();
   assert.deepEqual(got.slice(-1), [
     { targetInfo: { url: 'https://x.test/?q=[typed by the person]' } },
   ]);

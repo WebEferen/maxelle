@@ -34,7 +34,8 @@ export type ViewerMessage =
   | { t: 'watch'; width: number }
   | { t: 'unwatch' }
   | { t: 'ack'; n: number }
-  | { t: 'take' }
+  /** `first`: sent from the computer of the person, which goes before any other viewer. */
+  | { t: 'take'; first?: boolean }
   | { t: 'give' }
   | { t: 'input'; input: Input };
 
@@ -108,7 +109,7 @@ export class ViewerClient {
   }
   watch = (width: number) => this.#send({ t: 'watch', width });
   unwatch = () => this.#send({ t: 'unwatch' });
-  take = () => this.#send({ t: 'take' });
+  take = (first?: boolean) => this.#send({ t: 'take', ...(first ? { first } : {}) });
   give = () => this.#send({ t: 'give' });
   input = (input: Input) => this.#send({ t: 'input', input });
   close = () => this.#socket.close();

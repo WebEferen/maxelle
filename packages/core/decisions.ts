@@ -85,7 +85,7 @@ const asked = ({ title, text, choices, agentId, by }: TaskQuestion) => ({
   computer: by.id,
 });
 
-async function sign(secret: string, computer: string, decision: Decision): Promise<string> {
+export async function macOf(secret: string, value: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     'raw',
     text.encode(secret),
@@ -93,9 +93,12 @@ async function sign(secret: string, computer: string, decision: Decision): Promi
     false,
     ['sign'],
   );
-  const { id, roomId, messageId, card, hash, answer, at } = decision;
-  const value = stable({ id, roomId, messageId, card, hash, answer, at, computer });
   return hex(await crypto.subtle.sign('HMAC', key, text.encode(value)));
+}
+
+function sign(secret: string, computer: string, decision: Decision): Promise<string> {
+  const { id, roomId, messageId, card, hash, answer, at } = decision;
+  return macOf(secret, stable({ id, roomId, messageId, card, hash, answer, at, computer }));
 }
 
 /** Whether the holder of this secret signed the decision for this computer. */

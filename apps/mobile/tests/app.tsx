@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Services } from '../src/services/services';
 import { Frame } from '../src/ui/frame';
+import Computer from '../src/app/computer';
 import TabsLayout from '../src/app/(tabs)/_layout';
 import Activity from '../src/app/(tabs)/activity';
 import Chats from '../src/app/(tabs)/chats';
@@ -39,6 +40,7 @@ export async function open(services: Services, path = '/') {
   await renderRouter(
     {
       _layout: Layout,
+      computer: Computer,
       '(tabs)/_layout': TabsLayout,
       '(tabs)/index': Home,
       '(tabs)/activity': Activity,

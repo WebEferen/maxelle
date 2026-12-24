@@ -10,6 +10,7 @@ import { questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
 import { Questions } from './questions.js';
 import { Pushes } from './pushes.js';
+import { Presence } from './presence.js';
 import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
 import { decodeCatalog } from './integration-responses.js';
 import { Social } from './social.js';
@@ -289,6 +290,29 @@ const questions = new Questions({
   },
 });
 const pushes = new Pushes((push) => integrationRequest('POST', '/v1/account/notify', { ...push }));
+const presence = new Presence(() => document.hasFocus());
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'])
+  addEventListener(type, () => presence.touched(), { capture: true, passive: true });
+/** A call or focus mode keeps the person here without a touch of this window. */
+const atComputer = () => focusMode.on || !!calls.roomId || !presence.away();
+const looking = (roomId: string) => atComputer() && ui.page === 'room' && ui.roomId === roomId;
+/** Rings the phones for the latest reply of a conversation, after it has been synced. */
+async function ring(roomId: string) {
+  const reply = store.current.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+  if (reply?.role !== 'assistant') return;
+  // A sync that was already under way may have left before the reply was there.
+  await cloud.run(false);
+  await cloud.run(false);
+  if (!looking(roomId)) await pushes.tell({ id: reply.id, roomId, kind: 'answer' });
+}
+/** Work of this computer rings only when nobody is here to see it end. */
+const ringIfAway = (roomId: string) => {
+  if (!atComputer()) void ring(roomId).catch(() => {});
+};
+const automating = (roomId: string) =>
+  store.current.automations?.some(
+    (item) => item.roomId === roomId && runningAutomations.has(item.id),
+  );
 const asking = new Map<string, string>();
 /** What a running task asks goes to the phones too, and leaves with the question. */
 function controlAsked(roomId: string, ask?: { id: string; kind: string; text: string }) {
@@ -655,6 +679,18 @@ const approvals: Approvals = new Approvals({
       approved(await integrationRequest('POST', '/v1/approvals/add', { name, computer })),
     remove: async (id) =>
       approved(await integrationRequest('POST', '/v1/approvals/remove', { id })).phones,
+    // This computer itself cannot be watched until a phone can reach it.
+    allow: async (id, cloud) =>
+      approved(
+        await integrationRequest('POST', '/v1/approvals/allow', {
+          id,
+          cloud,
+          watch: false,
+          screen: false,
+        }),
+      ).phones,
+    marks: async (computer) =>
+      approved(await integrationRequest('POST', '/v1/approvals/marks', { computer })).marks,
     check: async (computer, decision) =>
       approved(await integrationRequest('POST', '/v1/approvals/check', { computer, decision }))
         .known,
@@ -667,10 +703,16 @@ async function tendPhones() {
   if (!approvals.loaded && core.waitingCards(store.current).length) await approvals.load();
   await approvals.tend();
   // After the sync, so the phone finds what it was rung for.
-  await pushes.waiting(store.current);
+  await pushes.waiting(store.current, looking);
 }
 const approved = (value: unknown) =>
-  value as { phones: ApprovedPhone[]; text: string; known: boolean; fresh: boolean };
+  value as {
+    phones: ApprovedPhone[];
+    text: string;
+    marks: string[];
+    known: boolean;
+    fresh: boolean;
+  };
 // Earlier builds kept the secrets in the files of the window. No phone had been added with them.
 for (const key of ['maxelle.approval-phones', 'maxelle.approvals-used'])
   localStorage.removeItem(key);
@@ -2514,6 +2556,7 @@ async function requestReply(
     await editing?.end().catch(fail);
     ui.busy.delete(roomId);
     refresh();
+    if (from === 'here' && !ui.errors.has(roomId)) ringIfAway(roomId);
   }
 }
 /** Its reply is shown and kept, and nothing in it is read for plans, memory or offers. */
@@ -2606,6 +2649,8 @@ async function runControl(
         ...(work ? { work } : {}),
       }),
     );
+    // An automation rings once, when all of it is done.
+    if (state === 'done' && !automating(roomId)) ringIfAway(roomId);
     if (state === 'done' && (document.hidden || ui.roomId !== roomId || ui.page !== 'room'))
       notice('The task is finished.', roomId);
   } catch (err) {
@@ -2782,6 +2827,7 @@ async function runAutomation(id: string, scheduled: boolean, stay = false) {
         roomId,
         failed ? 'error' : waits ? 'info' : 'done',
       );
+    if (!failed && !waits) ringIfAway(roomId);
   } finally {
     runningAutomations.delete(id);
     redraw();
@@ -2950,8 +2996,7 @@ async function answerAsks() {
     answering.delete(messageId);
     answeredAt = Date.now();
     await cloud.run(false);
-    const reply = store.current.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
-    if (reply?.role === 'assistant') void pushes.tell({ id: reply.id, roomId, kind: 'answer' });
+    if (!looking(roomId)) void ring(roomId).catch(() => {});
   }
 }
 let mindSharedAt = 0;
@@ -3428,6 +3473,10 @@ async function handleAction(
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
+  if (action === 'approve-cloud') {
+    await approvals.allowCloud(id, !approvals.phones().find((entry) => entry.id === id)?.cloud);
+    return render();
+  }
   if (action === 'approve-remove') {
     await approvals.remove(id);
     return render();

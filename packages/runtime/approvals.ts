@@ -6,6 +6,13 @@ import {
   signedBy,
   type Decision,
 } from '../core/decisions.js';
+import {
+  decodeLiveRequest,
+  liveMark,
+  liveRequestLife,
+  liveSigned,
+  type LiveScope,
+} from '../core/live.js';
 import { ApiError } from '../integrations/errors.js';
 import type { Vault } from '../integrations/vault.js';
 
@@ -13,12 +20,20 @@ export interface ApprovedPhone {
   id: string;
   name: string;
   added: string;
+  /**
+   * Live views, each off until turned on: the cloud computer, the browser window of this computer
+   * and, on top of that, its whole screen.
+   */
+  cloud?: boolean;
+  watch?: boolean;
+  screen?: boolean;
 }
 type Kept = ApprovedPhone & { secret: string };
 
 // The colon keeps these rows apart from the ids of connections.
 const phonesRow = 'approvals:phones';
 const usedRow = 'approvals:used';
+const watchedRow = 'approvals:live';
 const scope = 'maxelle:approvals';
 
 const id = (value: unknown): string => {
@@ -80,6 +95,51 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
     async check(body: Record<string, unknown>) {
       const { computer, decision } = asked(body);
       return { known: await known(computer, decision) };
+    },
+    allow(body: Record<string, unknown>) {
+      const chosen = id(body.id);
+      const cloud = body.cloud === true;
+      const watch = body.watch === true;
+      keep(
+        phonesRow,
+        read<Kept>(phonesRow).map((phone) =>
+          phone.id === chosen
+            ? { ...phone, cloud, watch, screen: watch && body.screen === true }
+            : phone,
+        ),
+      );
+      return view();
+    },
+    /** Tells the phones that may watch, in a way only they can check. */
+    async marks(body: Record<string, unknown>) {
+      const computer = id(body.computer);
+      return {
+        marks: await Promise.all(
+          read<Kept>(phonesRow)
+            .filter((phone) => phone.cloud)
+            .map((phone) => liveMark(phone.secret, computer)),
+        ),
+      };
+    },
+    /** Who asks to watch. A request is good once, and only for what this computer allowed. */
+    async watcher(
+      computer: string,
+      asking: unknown,
+    ): Promise<{ phone: ApprovedPhone; scope: LiveScope } | undefined> {
+      const request = decodeLiveRequest(asking);
+      if (!request) return undefined;
+      let found: Kept | undefined;
+      for (const phone of read<Kept>(phonesRow))
+        if (await liveSigned(phone.secret, computer, request)) found = phone;
+      if (!found?.watch || (request.scope === 'screen' && !found.screen)) return undefined;
+      // Nothing is awaited between reading the list and writing it.
+      const seen = read<{ nonce: string; at: number }>(watchedRow).filter(
+        (entry) => Date.now() - entry.at < 3 * liveRequestLife,
+      );
+      if (seen.some((entry) => entry.nonce === request.nonce)) return undefined;
+      keep(watchedRow, [...seen, { nonce: request.nonce, at: Date.now() }]);
+      const { id: chosen, name, added } = found;
+      return { phone: { id: chosen, name, added }, scope: request.scope };
     },
     /** Written down before the answer is yes, so nothing is carried out a second time. */
     async use(body: Record<string, unknown>) {

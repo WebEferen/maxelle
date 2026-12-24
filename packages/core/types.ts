@@ -9,6 +9,7 @@ import type { MindAsk } from './mind-share.js';
 import type { MessageAct } from './act-offer.js';
 import type { Decision } from './decisions.js';
 import type { TaskQuestion } from './questions.js';
+import type { LiveGrant } from './live.js';
 import type { MessageConnect } from './connect-offer.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { Block } from './flow.js';
@@ -168,6 +169,7 @@ export interface Workspace {
   decisions?: Decision[];
   /** Asked by tasks that run right now. */
   questions?: TaskQuestion[];
+  live?: LiveGrant[];
   /** Files other devices want from the computer that holds them. */
   fileAsks?: FileAsk[];
   /** Documents on this computer. They have their own sync and do not travel with the rest. */

@@ -31,3 +31,25 @@ test('a new card is told once, an old one never, and a failed send stays quiet',
   await pushes.waiting(state);
   assert.deepEqual(sent, [{ id: 'new', roomId: 'r', kind: 'waiting' }]);
 });
+
+test('a card the person looks at rings only after they leave it', async () => {
+  let state = core.createRoom(core.createWorkspace(), {
+    id: 'r',
+    title: 'Table',
+    agentIds: ['maxelle'],
+  });
+  state = core.addMessage(state, 'r', {
+    id: 'm',
+    role: 'assistant',
+    agentId: 'maxelle',
+    text: 'May I?',
+    createdAt: new Date(Date.now() + 1000).toISOString(),
+  });
+  state = core.askControl(state, 'r', 'm', { target: 'browser', task: 'Book' });
+  const sent: Push[] = [];
+  const pushes = new Pushes(async (push) => void sent.push(push));
+  await pushes.waiting(state, (roomId) => roomId === 'r');
+  assert.equal(sent.length, 0);
+  await pushes.waiting(state);
+  assert.equal(sent.length, 1);
+});

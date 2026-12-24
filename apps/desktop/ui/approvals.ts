@@ -5,6 +5,7 @@ export interface ApprovedPhone {
   id: string;
   name: string;
   added: string;
+  cloud?: boolean;
 }
 
 /** The runtime keeps the secrets and the list of used answers. None of them are read back. */
@@ -13,6 +14,8 @@ export interface ApprovalVault {
   /** The text the phone has to scan. It is returned this once. */
   add(name: string, computer: Device): Promise<{ text: string; phones: ApprovedPhone[] }>;
   remove(id: string): Promise<ApprovedPhone[]>;
+  allow(id: string, cloud: boolean): Promise<ApprovedPhone[]>;
+  marks(computer: string): Promise<string[]>;
   check(computer: string, decision: Decision): Promise<boolean>;
   /** False when unknown or already used. Recorded before it says true. */
   use(computer: string, decision: Decision): Promise<boolean>;
@@ -63,6 +66,20 @@ export class Approvals {
 
   async remove(id: string): Promise<void> {
     this.#phones = await this.#host.vault.remove(id);
+    await this.#publish();
+  }
+
+  async allowCloud(id: string, on: boolean): Promise<void> {
+    this.#phones = await this.#host.vault.allow(id, on);
+    await this.#publish();
+  }
+
+  /** So a phone knows what it may ask for. The computer decides again when it asks. */
+  async #publish(): Promise<void> {
+    const device = this.#host.device();
+    if (!device) return;
+    const marks = await this.#host.vault.marks(device.id);
+    await this.#host.update((state) => core.setLiveGrant(state, device.id, marks));
   }
 
   tend(): Promise<void> {

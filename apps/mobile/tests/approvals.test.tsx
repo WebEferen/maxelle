@@ -3,6 +3,8 @@ import {
   addMessage,
   approvalText,
   askQuestion,
+  liveMark,
+  setLiveGrant,
   runQuestion,
   askControl,
   createRoom,
@@ -135,4 +137,15 @@ test('a question of a running task is answered from the phone, for the computer 
     messageId: 'ask-1',
     answer: 'allow',
   });
+});
+
+test('the cloud computer is offered only to a phone a computer allowed', async () => {
+  const phone = fakePlatform({ workspace: waiting() });
+  await open(phone.services, '/computer');
+  await act(() => phone.services.addApproval(approvalText({ computer, secret })));
+  await settle();
+  expect(screen.getByText('Not turned on')).toBeTruthy();
+  const marks = [await liveMark(secret, computer.id)];
+  await act(() => phone.services.store.update((state) => setLiveGrant(state, computer.id, marks)));
+  await screen.findByText('Watch');
 });

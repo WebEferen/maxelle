@@ -345,7 +345,7 @@ export function createComputer({ secret, screen, browser, downloads }: ComputerO
         cast();
       } else if (message.t === 'take') {
         void next(async () => {
-          holder ??= viewer;
+          holder = message.first === true ? viewer : (holder ?? viewer);
           await rules();
           cast();
           tell();

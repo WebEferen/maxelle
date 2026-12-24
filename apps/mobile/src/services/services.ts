@@ -363,6 +363,7 @@ export function createServices(platform: Platform) {
     account,
     phone,
     /** What the computer showed after the person added this phone there. */
+    approvalKeys: approvals,
     async addApproval(text: string): Promise<void> {
       const key = approvalKey(text);
       if (!key) throw new Error('This is not the code your computer shows for approving.');
