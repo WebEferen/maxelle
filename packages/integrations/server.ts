@@ -182,6 +182,22 @@ function asObject(raw: Buffer): JsonObject {
   if (!isObject(value)) throw new ApiError(400, 'Expected a JSON object.');
   return value;
 }
+/** The form that stood at each place, and the words beside it. */
+function placed(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= 500 &&
+    value.every(
+      (place) =>
+        isObject(place) &&
+        Object.keys(place).length === 3 &&
+        typeof place.form === 'string' &&
+        place.form.length > 0 &&
+        place.form.length <= 500 &&
+        [place.before, place.after].every((side) => typeof side === 'string' && side.length <= 24),
+    )
+  );
+}
 /** Which real value each replacement of one document stands for. */
 function hiddenTable(value: unknown): string {
   const text = (entry: unknown, most: number) =>
@@ -192,9 +208,10 @@ function hiddenTable(value: unknown): string {
     !value.every(
       (entry) =>
         isObject(entry) &&
-        Object.keys(entry).length === 2 &&
+        Object.keys(entry).every((key) => ['replacement', 'value', 'places'].includes(key)) &&
         text(entry.replacement, 40) &&
-        text(entry.value, 500),
+        text(entry.value, 500) &&
+        (entry.places === undefined || placed(entry.places)),
     )
   )
     throw new ApiError(400, 'Invalid table of hidden values.');

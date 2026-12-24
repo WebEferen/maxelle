@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { addSelection, findPersonalData, type Candidate } from '@maxelle/core';
+import { addSelection, findPersonalData, hiddenEntries, type Candidate } from '@maxelle/core';
 import { hideInFile, readUnits, restoreInFile, type OfficeKind } from './anonymise-files.js';
 import { keyOf } from './sheet-book.js';
 import { loadCalculator } from './sheet-engine.js';
@@ -255,4 +255,18 @@ test('a file that cannot be read is refused', () => {
     () => readUnits(zip({ 'word/document.xml': '<a><b></a>' }), 'docx'),
     /could not be read/,
   );
+});
+
+test('a CSV file gets every form of a name back where it stood', () => {
+  const data = new TextEncoder().encode('Kto,Komu\n"Anna Nowak, biuro",dla Anny Nowak\n');
+  const candidates = [
+    { kind: 'person' as const, value: 'Anna Nowak', replacement: 'Person 1', hidden: true },
+  ];
+  const made = hideInFile(data, 'csv', candidates);
+  const table = hiddenEntries(
+    readUnits(data, 'csv').map(({ text }) => text),
+    candidates,
+  );
+  const back = new TextDecoder().decode(restoreInFile(made, 'csv', table));
+  assert.equal(back.replace(/^\ufeff/, ''), 'Kto,Komu\n"Anna Nowak, biuro",dla Anny Nowak\n');
 });

@@ -514,10 +514,13 @@ fn validate_hidden_request(body: &Value) -> Result<(), String> {
     let fields = body.as_object().ok_or("Expected a table.")?;
     let entry = |value: &Value| {
         value.as_object().is_some_and(|entry| {
-            entry.len() == 2
-                && ["replacement", "value"]
-                    .iter()
-                    .all(|key| entry.get(*key).is_some_and(Value::is_string))
+            ["replacement", "value"]
+                .iter()
+                .all(|key| entry.get(*key).is_some_and(Value::is_string))
+                && entry.iter().all(|(key, value)| {
+                    matches!(key.as_str(), "replacement" | "value")
+                        || (key == "places" && value.is_array())
+                })
         })
     };
     match fields.get("table").and_then(Value::as_array) {
@@ -930,6 +933,9 @@ mod tests {
         let valid = serde_json::json!({"table":[{"replacement":"PESEL 1","value":"44051401359"}]});
         assert!(validate_hidden_request(&valid).is_ok());
         assert!(validate_hidden_request(&serde_json::json!({"table":[]})).is_ok());
+        let placed = serde_json::json!({"table":[{"replacement":"Person 1","value":"Anna",
+            "places":[{"form":"Anny","before":"dla ","after":""}]}]});
+        assert!(validate_hidden_request(&placed).is_ok());
         for request in [
             serde_json::json!({}),
             serde_json::json!({"table":{}}),

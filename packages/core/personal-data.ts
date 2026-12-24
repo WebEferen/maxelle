@@ -39,9 +39,17 @@ export interface Candidate {
   replacement: string;
   hidden: boolean;
 }
+/** One place a replacement was put: the words that stood there and what is beside it. */
+export interface HiddenPlace {
+  form: string;
+  before: string;
+  after: string;
+}
 export interface HiddenEntry {
   replacement: string;
   value: string;
+  /** Only when the value stood in more than one form, such as a name in another case. */
+  places?: HiddenPlace[];
 }
 export interface Swap {
   pattern: RegExp;
@@ -480,6 +488,82 @@ export const restoreSwaps = (table: readonly HiddenEntry[]): Swap[] =>
     ),
     to: value,
   }));
+
+/** A cell, a column or a line ends the context, so a CSV file reads the same as its cells. */
+const contextEnd = /[\n\r\t,;"]/;
+const sides = (text: string, start: number, end: number) => ({
+  before: text
+    .slice(Math.max(0, start - 24), start)
+    .split(contextEnd)
+    .at(-1)!,
+  after: text.slice(end, end + 24).split(contextEnd)[0]!,
+});
+
+/** The entries of the table, each with the form that stood at every place of the document. */
+export function hiddenEntries(
+  texts: readonly string[],
+  candidates: readonly Candidate[],
+): HiddenEntry[] {
+  const hidden = candidates.filter((item) => item.hidden);
+  const places = new Map<string, HiddenPlace[]>();
+  const swaps = hideSwaps(hidden);
+  for (const text of texts) {
+    let made = '';
+    let done = 0;
+    const found: { to: string; form: string; start: number }[] = [];
+    for (const { start, end, to } of findHits(text, swaps)) {
+      made += text.slice(done, start);
+      found.push({ to, form: text.slice(start, end), start: made.length });
+      made += to;
+      done = end;
+    }
+    made += text.slice(done);
+    for (const { to, form, start } of found) {
+      let list = places.get(to);
+      if (!list) places.set(to, (list = []));
+      list.push({ form, ...sides(made, start, start + to.length) });
+    }
+  }
+  // The table is sent in one request, so the places of a huge document are not all kept.
+  let room = 200_000;
+  return hidden.map(({ replacement, value }) => {
+    const list = places.get(replacement) ?? [];
+    if (list.length > 500 || !list.some(({ form }) => form !== value))
+      return { replacement, value };
+    room -= JSON.stringify(list).length;
+    return room < 0 ? { replacement, value } : { replacement, value, places: list };
+  });
+}
+
+/**
+ * Where the replacements stand in a copy and what each turns back into. It remembers what it
+ * gave, so one reading of a document takes a new restorer.
+ */
+export function restorer(table: readonly HiddenEntry[]): (text: string) => Hit[] {
+  const swaps = restoreSwaps(table);
+  const byName = new Map(table.map((entry) => [entry.replacement, entry]));
+  const used = new Set<HiddenPlace>();
+  return (text) =>
+    findHits(text, swaps).map((hit) => {
+      const entry = byName.get(text.slice(hit.start, hit.end).replace(/\u00a0/g, ' '));
+      if (!entry?.places) return hit;
+      const here = sides(text, hit.start, hit.end);
+      // A copy that was edited since is still matched by the side that did not change.
+      const like = [
+        (place: HiddenPlace) => place.before === here.before && place.after === here.after,
+        (place: HiddenPlace) => here.before.length > 3 && place.before === here.before,
+        (place: HiddenPlace) => here.after.length > 3 && place.after === here.after,
+      ];
+      for (const same of like) {
+        const matching = entry.places.filter(same);
+        const place = matching.find((item) => !used.has(item)) ?? matching[0];
+        if (!place) continue;
+        used.add(place);
+        return { ...hit, to: place.form };
+      }
+      return hit;
+    });
+}
 
 /** The next free replacement of a kind. One that already stands in the text is passed over. */
 function nextReplacement(
