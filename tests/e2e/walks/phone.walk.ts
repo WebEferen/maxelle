@@ -6,7 +6,7 @@ import { planning } from '../harness/model.js';
 import { openPhoneWeb } from '../harness/phone-web.js';
 import { ready } from '../harness/seed.js';
 import { waitFor, walk } from '../harness/walk.js';
-import { addPhone, go, say, signIn, synced, syncNow } from './steps.js';
+import { addPhone, go, say, signIn, syncCode, synced, syncNow } from './steps.js';
 
 const mailed = { to: 'bob@example.com', subject: 'Keys', body: 'They are at the desk.' };
 // The web export is a phone screen in a browser and has no landmarks. The naming rule of axe also
@@ -105,6 +105,65 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       assert.deepEqual(app.mail.sent[0], mailed);
       assert.deepEqual(
         // react-native-web says this about its own back handling.
+        mobile.errors.filter((error) => !error.startsWith('BackHandler')),
+        [],
+      );
+    } catch (error) {
+      await mobile.page.screenshot({ path: '.build/scratch/phone-failed.png' });
+      throw error;
+    } finally {
+      await mobile.close();
+    }
+  } finally {
+    await cloud.close();
+  }
+});
+
+walk('a document made on a narrow phone reaches the computer', async (open) => {
+  const cloud = await fakeCloud();
+  try {
+    const app = await open({ workspace: ready(), cloud });
+    await signIn(app, 'ann');
+    await synced(app.page);
+    const code = await syncCode(app.page);
+    const mobile = await openPhoneWeb(cloud, 'ann', code, { width: 360, height: 740 });
+    try {
+      const { page } = mobile;
+      await page.getByRole('button', { name: 'Close' }).click();
+      await page.getByRole('tab', { name: 'Documents' }).click();
+      await page.getByText('No documents yet').waitFor();
+      const name = page.getByRole('tab', { name: 'Documents' }).getByText('Documents');
+      assert.ok(
+        await name.evaluate((node) => node.scrollWidth <= node.clientWidth),
+        'The name of the tab is cut short: ' +
+          (await name.evaluate((node) => node.scrollWidth + ' in ' + node.clientWidth)),
+      );
+      assert.deepEqual(await faults(page, phoneOnly), []);
+      await page.screenshot({ path: '.build/scratch/phone-documents.png' });
+      await page.getByRole('button', { name: 'New document' }).click();
+      await page.getByRole('button', { name: /^Open a file/ }).waitFor();
+      await page.screenshot({ path: '.build/scratch/phone-new-document.png' });
+      await page.getByRole('button', { name: /^Text,/ }).click();
+      const editor = page.frameLocator('iframe');
+      await editor.getByRole('button', { name: 'Start writing' }).click();
+      await page.keyboard.type('Fly on Friday.');
+      await page.screenshot({ path: '.build/scratch/phone-editor.png' });
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: /^Untitled text/ }).waitFor();
+      assert.deepEqual(await faults(page, phoneOnly), []);
+      await waitFor(() => cloud.files.size > 0, 'The phone did not upload the document.');
+      // The computer would take its own turn five minutes from now.
+      await syncNow(app.page);
+      await waitFor(
+        () => app.workspace().documents?.some(({ title }) => title === 'Untitled text') ?? false,
+        'The document did not reach the computer.',
+      );
+      const { data } = await app.api(
+        'GET',
+        `/v1/files/${app.workspace().documents![0]!.versions.at(-1)!.file.id}`,
+      );
+      assert.equal(Buffer.from(String(data), 'base64').toString(), 'Fly on Friday.');
+      assert.deepEqual(
         mobile.errors.filter((error) => !error.startsWith('BackHandler')),
         [],
       );

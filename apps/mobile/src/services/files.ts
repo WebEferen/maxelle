@@ -19,6 +19,10 @@ export const files: FileStore = {
   base64: async (file) => (await found(file)?.base64()) ?? null,
   text: async (file) => (await found(file)?.text()) ?? null,
   uri: (file) => found(file)?.uri ?? null,
+  find(id) {
+    const held = folder(id).exists ? folder(id).list()[0] : undefined;
+    return held instanceof File ? { id, name: held.name, size: held.size } : null;
+  },
   async write(file, data) {
     folder(file.id).create({ intermediates: true, idempotent: true });
     const kept = new File(folder(file.id), file.name);

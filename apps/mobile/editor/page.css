@@ -1,0 +1,9 @@
+@import '../../desktop/ui/style.css';
+@import '../../desktop/ui/documents.css';
+@import '../../desktop/ui/web-pane.css';
+@import '../../desktop/ui/sheet.css';
+@import '../../desktop/ui/text.css';
+@import '../../desktop/ui/scene.css';
+@import '../../../packages/design-system/controls.css';
+@import '../../../node_modules/@docx-editor.dev/core/dist/editor.css';
+@import './phone.css';

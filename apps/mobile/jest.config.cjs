@@ -15,6 +15,7 @@ module.exports = {
   ],
   moduleNameMapper: {
     '^@maxelle/core$': path.join(__dirname, '../../packages/core/index.ts'),
+    '\\.html$': '<rootDir>/tests/page.js',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
 };

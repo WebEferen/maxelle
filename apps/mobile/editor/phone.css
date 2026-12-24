@@ -1,0 +1,68 @@
+/* What the panes of the desktop need to fill the screen of a phone and be tapped. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: #111;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#document-pane {
+  position: fixed;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: #111;
+  box-shadow: none;
+  animation: none;
+}
+.doc-tools,
+.tx-bar,
+.sheet-tools,
+.scn-tools {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+.doc-tools > *,
+.tx-bar > *,
+.sheet-tools > *,
+.scn-tools > * {
+  flex-shrink: 0;
+}
+.doc-tools .web-tool,
+.tx-bar .web-tool,
+.sheet-tools .web-tool,
+.scn-tool,
+.tx-choice,
+.scn-page-tools .scn-tool {
+  min-width: 44px;
+  min-height: 44px;
+}
+.doc-tools .jx-button,
+.tx-bar .jx-select__control,
+.doc-tools .jx-select__control,
+.sheet-tools .jx-select__control {
+  min-height: 44px;
+}
+.sheet .sheet-bar input {
+  height: 44px;
+  font-size: 16px;
+}
+.doc-pages {
+  padding: 8px;
+}
+/* A smaller field makes the phone zoom the whole page. */
+.tx-area,
+.tx-marks,
+.tx-field {
+  font-size: 16px;
+}

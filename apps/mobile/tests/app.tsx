@@ -8,6 +8,7 @@ import Meeting from '../src/app/meeting';
 import TabsLayout from '../src/app/(tabs)/_layout';
 import Activity from '../src/app/(tabs)/activity';
 import Chats from '../src/app/(tabs)/chats';
+import Documents from '../src/app/(tabs)/documents';
 import Home from '../src/app/(tabs)/index';
 import Plan from '../src/app/(tabs)/plan';
 import Team from '../src/app/(tabs)/team';
@@ -18,7 +19,6 @@ import Automations from '../src/app/automations';
 import Chat from '../src/app/chat/[id]';
 import Clash from '../src/app/clash';
 import DocumentPage from '../src/app/documents/[id]';
-import Documents from '../src/app/documents/index';
 import FilePage from '../src/app/file/[id]';
 import Mind from '../src/app/mind';
 import Settings from '../src/app/settings';
@@ -47,6 +47,7 @@ export async function open(services: Services, path = '/') {
       '(tabs)/index': Home,
       '(tabs)/activity': Activity,
       '(tabs)/chats': Chats,
+      '(tabs)/documents': Documents,
       '(tabs)/plan': Plan,
       '(tabs)/team': Team,
       'chat/[id]': Chat,
@@ -55,7 +56,6 @@ export async function open(services: Services, path = '/') {
       automation: AutomationForm,
       automations: Automations,
       clash: Clash,
-      'documents/index': Documents,
       'documents/[id]': DocumentPage,
       'file/[id]': FilePage,
       mind: Mind,

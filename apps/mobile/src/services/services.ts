@@ -17,6 +17,7 @@ import {
   type MessageFile,
   type Workspace,
   addMessage,
+  linkDocument,
   createRoom,
   inviteAgents,
   newId,
@@ -24,6 +25,8 @@ import {
 import { arrived, type Note } from '../logic/notes';
 import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
+import { documentPasses } from '../logic/document-pass';
+import { createDocuments } from '../logic/documents';
 import type { FileStore, Picked } from '../logic/attachments';
 import type { Speech } from '../logic/dictation';
 import { Fetcher } from '../logic/fetcher';
@@ -229,6 +232,10 @@ export function createServices(platform: Platform) {
     changed: () => {
       view = sync.view;
       cloud.emit();
+      if (syncsDocuments() !== documentsOn) {
+        documentsOn = !documentsOn;
+        papers.start();
+      }
       if (view.state === cloudState) return;
       // Signed out: what this phone may approve goes with the account.
       if (view.state === 'off' && cloudState === 'on') void keepApprovals([]);
@@ -250,6 +257,25 @@ export function createServices(platform: Platform) {
     synced: () => {},
   });
   view = sync.view;
+
+  const documents = createDocuments(store, platform.files);
+  const syncsDocuments = () => sync.view.state === 'on' && sync.view.plan !== 'basic';
+  let documentsOn = false;
+  /** Documents with writing that is not saved yet, which nothing that arrives may replace. */
+  const writing = new Set<string>();
+  let watched: () => void = () => {};
+  const documentViews = listeners(() => papers.view);
+  const papers = documentPasses({
+    store,
+    storage: platform.storage,
+    files: platform.files,
+    account,
+    on: syncsDocuments,
+    visible: platform.visible,
+    writing,
+    changed: () => watched(),
+  });
+  watched = documentViews.emit;
 
   const asking = () =>
     store.view.workspace.rooms
@@ -370,8 +396,12 @@ export function createServices(platform: Platform) {
           viewing,
         }))
           void platform.notifier.show(note).catch(() => {});
+      const written =
+        last.documents !== store.view.workspace.documents ||
+        last.documentSync !== store.view.workspace.documentSync;
       last = store.view.workspace;
       if (gone.length) platform.files.remove(gone);
+      if (written) papers.soon();
       fetcher.check();
       sync.soon();
       void remind();
@@ -383,9 +413,21 @@ export function createServices(platform: Platform) {
     void remind();
     void fetcher.load();
     void sync.start();
+    void documents.purge().catch(() => {});
   }
 
   const services = {
+    documents: {
+      ...documents,
+      ...documentViews,
+      sync: (asked = false) => papers.run(asked),
+      answer: (remove: readonly string[], keep: readonly string[]) => papers.answer(remove, keep),
+      download: (ids: readonly string[]) => papers.download(ids),
+      writing(id: string, on: boolean): void {
+        if (on) writing.add(id);
+        else if (writing.delete(id)) papers.soon();
+      },
+    },
     store,
     replier,
     fetcher,
@@ -419,6 +461,8 @@ export function createServices(platform: Platform) {
       agentId: string,
       text: string,
     ): Promise<string> {
+      // The computer takes the request once it has the document, so that goes first.
+      await papers.run(false);
       const known = store.view.workspace.rooms.find(({ id }) => id === document.roomId);
       const roomId = known?.id ?? newId();
       await store.update((next) => {
@@ -436,7 +480,13 @@ export function createServices(platform: Platform) {
           text,
           createdAt: new Date().toISOString(),
         });
-        return askComputer(said, roomId, [agentId], new Date(), document.id);
+        return askComputer(
+          known ? said : linkDocument(said, document.id, roomId),
+          roomId,
+          [agentId],
+          new Date(),
+          document.id,
+        );
       });
       await sync.run(false);
       return roomId;
@@ -474,7 +524,10 @@ export function createServices(platform: Platform) {
       email: sync.email.bind(sync),
       otp: sync.otp.bind(sync),
       now: () => sync.run(true),
-      returned: () => sync.returned(),
+      returned: () => {
+        sync.returned();
+        void papers.run(false);
+      },
     },
     start,
     remind,

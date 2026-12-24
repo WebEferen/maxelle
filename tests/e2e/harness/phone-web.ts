@@ -42,7 +42,12 @@ async function session(cloud: FakeCloud, person: string) {
   };
 }
 
-export async function openPhoneWeb(cloud: FakeCloud, person: string, code: string) {
+export async function openPhoneWeb(
+  cloud: FakeCloud,
+  person: string,
+  code: string,
+  viewport = { width: 390, height: 844 },
+) {
   const files = await serve(async (request, _body, response) => {
     const path = normalize(decodeURIComponent(new URL(request.url!, 'http://x').pathname));
     // Every address of the app is the one page; its router reads the rest.
@@ -55,7 +60,7 @@ export async function openPhoneWeb(cloud: FakeCloud, person: string, code: strin
   const context = await (
     await engine()
   ).newContext({
-    viewport: { width: 390, height: 844 },
+    viewport,
     reducedMotion: 'reduce',
     locale: 'en-US',
     timezoneId: 'UTC',
@@ -91,7 +96,8 @@ export async function openPhoneWeb(cloud: FakeCloud, person: string, code: strin
   const saved = await session(cloud, person);
   await context.addInitScript(
     ({ saved, code }) => {
-      if (sessionStorage.getItem('maxelle.account.session')) return;
+      // A sandboxed frame of the app has no storage to sign in.
+      if (window !== top || sessionStorage.getItem('maxelle.account.session')) return;
       sessionStorage.setItem('maxelle.account.session', JSON.stringify(saved));
       sessionStorage.setItem('maxelle.account.code', JSON.stringify(code));
     },

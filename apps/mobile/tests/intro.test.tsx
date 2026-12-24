@@ -321,7 +321,7 @@ describe('Premium on the phone', () => {
 });
 
 describe('the tab bar', () => {
-  const names = ['Home', 'Activity', 'Chats', 'Plan', 'Team'];
+  const names = ['Home', 'Activity', 'Chats', 'Documents', 'Plan', 'Team'];
   const inner = Dimensions.get('window').width - 38;
   const styleOf = (id: string) => StyleSheet.flatten(screen.getByTestId(id).props.style);
   const settled = (active: number) => {
@@ -336,7 +336,7 @@ describe('the tab bar', () => {
     });
   };
 
-  test.each([[[1, 2, 3, 4, 0]], [[4, 0, 4, 0]], [[3, 1, 4, 2, 0, 2]], [[0, 0, 1, 1, 0]]])(
+  test.each([[[1, 2, 3, 4, 5, 0]], [[5, 0, 5, 0]], [[3, 1, 5, 2, 0, 2]], [[0, 0, 1, 1, 0]]])(
     'stays whole through quick taps %j',
     async (order) => {
       await open(fakePlatform({ workspace: sample() }).services);
@@ -376,8 +376,8 @@ describe('the tab bar', () => {
 
   test('fits every tab on narrow phones, with one or two names open', () => {
     for (const width of [282, 337, 352, 392])
-      for (const opened of [[0], [4], [0, 1], [2, 4]]) {
-        const widths = tabWidths(width, 5, opened);
+      for (const opened of [[0], [5], [0, 1], [3, 5]]) {
+        const widths = tabWidths(width, 6, opened);
         for (const one of widths) expect(one).toBeGreaterThanOrEqual(44);
         expect(widths.reduce((sum, one) => sum + one)).toBeCloseTo(width);
       }

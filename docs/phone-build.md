@@ -17,12 +17,14 @@ Nothing here has been run. Version 0.2.0, app id `ai.maxelle.app`, Expo project 
 4. `npx expo-doctor` (needs the network).
 5. `eas credentials`: let EAS keep the signing certificate and create a push key (APNs). Push from the server does not arrive without it.
 6. On your own iPhone first: `eas device:create`, then `eas build --profile preview --platform ios` and install from the link.
-7. On it, try: sign in, scan the sync code, take and pick a photo, allow notifications and get one with the app closed, open and share a document.
+7. On it, try: sign in, scan the sync code, take and pick a photo, allow notifications and get one with the app closed, open and share a document, and make, type in and reopen one document of each kind.
 8. `eas build --profile production --platform ios`, then `eas submit --profile production --platform ios` for TestFlight.
 
 Android also needs a Firebase project: put its `google-services.json` in the app (`android.googleServicesFile`) and its key in `eas credentials`, or push does not work.
 
 The build number is counted by EAS (`appVersionSource: remote`), so `app.json` has none. Raise `version` by hand for each release.
+
+The page with the document editors is built by `metro.config.cjs` before every bundle, so EAS needs no extra step.
 
 ## Export compliance
 

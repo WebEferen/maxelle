@@ -24,6 +24,7 @@ const tabs: Record<string, { label: string; icon?: IconName }> = {
   index: { label: 'Home' },
   activity: { label: 'Activity', icon: 'activity' },
   chats: { label: 'Chats', icon: 'chats' },
+  documents: { label: 'Documents', icon: 'documents' },
   plan: { label: 'Plan', icon: 'calendar' },
   team: { label: 'Team', icon: 'team' },
 };
@@ -188,8 +189,8 @@ function Tab({
   }));
   const name = useAnimatedStyle(() => {
     const share = tabShare(spot.value, index);
-    // The icon, the gap and the air at both ends take 40 points of the active tab.
-    return { maxWidth: share * (open - 40), marginLeft: 6 * share, opacity: share * share };
+    // The icon, the gap and the air at both ends take 36 points of the active tab.
+    return { maxWidth: share * (open - 36), marginLeft: 6 * share, opacity: share * share };
   });
   // The one under the finger grows the most and its neighbours less, as on the desktop dock.
   const glass = useAnimatedStyle(() => {

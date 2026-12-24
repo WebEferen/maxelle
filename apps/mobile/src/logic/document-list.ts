@@ -30,12 +30,12 @@ export function aboutText(
 }
 
 /** Newest first, narrowed to what every searched word is found in. */
-export function listed(
-  documents: readonly RemoteDocument[],
+export function listed<T extends Pick<RemoteDocument, 'title' | 'name' | 'at' | 'by'>>(
+  documents: readonly T[],
   agents: readonly Agent[],
   search: string,
   now = new Date(),
-): RemoteDocument[] {
+): T[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return documents
     .filter((document) => {

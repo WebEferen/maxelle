@@ -11,6 +11,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" />
       <Tabs.Screen name="activity" />
       <Tabs.Screen name="chats" />
+      <Tabs.Screen name="documents" />
       <Tabs.Screen name="plan" />
       <Tabs.Screen name="team" />
     </Tabs>

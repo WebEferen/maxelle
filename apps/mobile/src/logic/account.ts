@@ -24,12 +24,14 @@ import {
   type Vault,
 } from '../../../../packages/sync/engine.js';
 import { takeParcel } from '../../../../packages/sync/parcel.js';
-import { readBundle } from '../../../../packages/sync/bundle.js';
 import {
-  documentContent,
-  remoteDocuments,
-  type RemoteDocument,
+  freshDocuments,
+  syncDocuments,
+  type DocumentState,
+  type DocumentStore,
+  type DocumentTransport,
 } from '../../../../packages/sync/documents.js';
+import type { DocumentSyncRequest } from '../../../desktop/ui/document-sync.js';
 import type { ChatRequest } from '../../../../packages/sync/models.js';
 import {
   planOf,
@@ -90,12 +92,13 @@ export class AccountError extends Error {
 }
 
 const early = 60_000;
+const moveMs = 10 * 60_000;
 const alertLimit = 200;
 const offline = 'Maxelle could not reach the sync service. It tries again later.';
 const stateKey = 'sync';
 const pushKey = 'push';
 const deviceKey = 'device';
-const seenKey = 'documents.seen';
+const documentsKey = 'documents.sync';
 /** The words of documents as the person last read them, to show what changed since. */
 const readKey = 'documents.read';
 const mostRead = 20;
@@ -120,6 +123,7 @@ export function createAccount(options: AccountOptions) {
   let mail: { email: string; resendAt: number } | undefined;
   let pending: { ticket: string; state: SyncState; workspace: Workspace } | undefined;
   let planned = '';
+  let arrived: { ticket: string; state: DocumentState } | undefined;
 
   const read = async <T>(name: string): Promise<T | undefined> => {
     const value = await secrets.get('account.' + name);
@@ -132,9 +136,15 @@ export function createAccount(options: AccountOptions) {
   };
   const forgetCopy = async () => {
     pending = undefined;
+    arrived = undefined;
     planned = '';
     await drop('code');
-    await storage.write({ [stateKey]: null, [pushKey]: null, [seenKey]: null, [readKey]: null });
+    await storage.write({
+      [stateKey]: null,
+      [pushKey]: null,
+      [documentsKey]: null,
+      [readKey]: null,
+    });
   };
 
   async function limited(url: string, init: RequestInit, time: number): Promise<Response> {
@@ -234,6 +244,53 @@ export function createAccount(options: AccountOptions) {
     const post = (body: object) => call('POST', '/api/documents', body);
     return { keys: await openKeys(code), post };
   }
+  function storageAddress(url: string): string {
+    if (!url.startsWith(cloud.storage + '/'))
+      throw new AccountError(502, 'The address of the storage was not safe to open.');
+    return url;
+  }
+  const refused = (status: number) =>
+    // A refused address is asked for again, so it must not read like a refusal of the account.
+    Object.assign(new Error('The storage did not take the document.'), {
+      status: status >= 500 ? status : 502,
+    });
+  const documentTransport: DocumentTransport = {
+    post: (body) => call('POST', '/api/documents', body),
+    async put(url, body) {
+      // The phone cannot send a body while it is made, so it is put together first.
+      const chunks: Uint8Array[] = [];
+      const reader = body.getReader();
+      for (let part = await reader.read(); !part.done; part = await reader.read())
+        chunks.push(part.value);
+      const whole = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+      let at = 0;
+      for (const chunk of chunks) {
+        whole.set(chunk, at);
+        at += chunk.length;
+      }
+      const response = await limited(
+        storageAddress(url),
+        { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: whole },
+        moveMs,
+      );
+      if (!response.ok) throw refused(response.status);
+    },
+    async get(url, from) {
+      const response = await limited(
+        storageAddress(url),
+        from ? { headers: { Range: `bytes=${from}-` } } : {},
+        moveMs,
+      );
+      if (!response.ok) throw refused(response.status);
+      const data = new Uint8Array(await response.arrayBuffer());
+      return {
+        from: response.status === 206 ? from : 0,
+        body: (async function* () {
+          yield data;
+        })(),
+      };
+    },
+  };
   const push = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
   async function status(): Promise<AccountStatus> {
@@ -553,41 +610,65 @@ export function createAccount(options: AccountOptions) {
         throw new AccountError(500, 'The synced data could not be combined. Nothing was changed.');
       }
     },
-    /** The documents synced from the computers of this person. The phone only reads them. */
-    async documents(): Promise<{ documents: RemoteDocument[]; untrusted: number }> {
-      const { keys, post } = await reading();
-      const found = await remoteDocuments(keys, post);
-      // A version older than one seen here before is not believed.
-      const seen = JSON.parse((await storage.read(seenKey)) ?? '{}') as Record<string, number>;
-      const documents = found.documents.filter((entry) => entry.n >= (seen[entry.id] ?? 0));
-      for (const { id, n } of documents) seen[id] = n;
-      await storage.write({ [seenKey]: JSON.stringify(seen) });
-      const older = found.documents.length - documents.length;
-      return { documents, untrusted: found.untrusted + older };
+    /**
+     * Brings the documents of this phone and the others together, like the step `documents` of
+     * the desktop. Nothing counts as agreed until `keepDocuments` says the phone took it.
+     */
+    async documentPass(
+      request: Pick<DocumentSyncRequest, 'deleted' | 'edited' | 'fetch' | 'answers'>,
+      store: DocumentStore,
+    ) {
+      const code = await read<string>('code');
+      if (!code) throw new AccountError(409, 'Syncing is off.');
+      arrived = undefined;
+      const saved = await storage.read(documentsKey);
+      const before = saved ? (JSON.parse(saved) as DocumentState) : freshDocuments();
+      try {
+        const { state, sent, ...result } = await syncDocuments(
+          before,
+          await openKeys(code),
+          store,
+          documentTransport,
+          { device: 'Phone', ...request },
+        );
+        if ((await read<string>('code')) !== code) throw new AccountError(409, 'Syncing is off.');
+        // What went up is true already. The rest waits until the app has applied it.
+        await storage.write({
+          [documentsKey]: JSON.stringify({
+            ...before,
+            known: { ...before.known, ...sent },
+            pending: state.pending,
+          }),
+        });
+        const ticket = base64url(options.random(16));
+        arrived = { ticket, state };
+        return { ...result, ticket };
+      } catch (reason) {
+        if (reason instanceof AccountError && reason.status === 409 && (await read('code'))) {
+          await forgetCopy();
+          error = 'This account now uses a different sync code.';
+        }
+        throw reason;
+      }
     },
-    /** The file of one document, with the pictures that travel with it. */
-    async documentFile(document: RemoteDocument) {
-      const { keys, post } = await reading();
-      const get = async (url: string) => {
-        if (!url.startsWith(cloud.storage + '/'))
-          throw new AccountError(502, 'The address of the storage was not safe to open.');
-        const response = await limited(url, {}, 5 * 60_000).catch(() => undefined);
-        if (!response?.ok) throw new AccountError(503, offline);
-        return new Uint8Array(await response.arrayBuffer());
-      };
-      const content = await documentContent(keys, { post, get }, document);
-      const bundle = readBundle(content);
-      return {
-        main: bundle?.main ?? content,
-        images: bundle?.images ?? [],
-        anonymised: bundle?.anonymised === true,
-      };
+    /** With `applied` false the phone did not take the changes, and they come again. */
+    async keepDocuments(ticket: string, applied: boolean): Promise<void> {
+      if (arrived?.ticket !== ticket) return;
+      const { state } = arrived;
+      arrived = undefined;
+      if (applied) await storage.write({ [documentsKey]: JSON.stringify(state) });
     },
     /**
      * Keeps what was just read, and gives the words of the version read before this one, when
      * that was an older one.
      */
-    async documentRead(id: string, n: number, words: string): Promise<string | undefined> {
+    async documentRead(
+      id: string,
+      n: number,
+      words: string,
+      /** The person wrote this version, so there is nothing to show them. */
+      own = false,
+    ): Promise<string | undefined> {
       const all = JSON.parse((await storage.read(readKey)) ?? '[]') as {
         id: string;
         n: number;
@@ -596,7 +677,7 @@ export function createAccount(options: AccountOptions) {
       }[];
       const known = all.find((entry) => entry.id === id);
       // Opened again, the same version still says what it changed.
-      const before = known && known.n < n ? known.words : known?.before;
+      const before = own ? undefined : known && known.n < n ? known.words : known?.before;
       const entry = {
         id,
         n,

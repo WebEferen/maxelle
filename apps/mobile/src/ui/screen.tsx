@@ -16,6 +16,7 @@ export function Screen({
   footer,
   tabbed = false,
   dense = false,
+  fill = false,
   onScroll,
   children,
 }: {
@@ -27,6 +28,8 @@ export function Screen({
   tabbed?: boolean;
   /** Less air, for a screen that should fit without scrolling. */
   dense?: boolean;
+  /** The body takes the whole screen and scrolls itself, as an editor does. */
+  fill?: boolean;
   /** How far the body is scrolled, in points. */
   onScroll?: (y: number) => void;
   children: ReactNode;
@@ -80,21 +83,25 @@ export function Screen({
       ) : null}
       {/* Absolute children ignore the padding that makes room for the keyboard, so they need a box. */}
       <View style={{ flex: 1 }}>
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={[
-            styles.body,
-            dense && styles.dense,
-            { paddingBottom: (dense ? 0 : 20) + under + (footer ? footerHeight : 0) },
-          ]}
-          scrollIndicatorInsets={{ bottom: under + (footer ? footerHeight : 0) }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          scrollEventThrottle={100}
-          onScroll={onScroll && (({ nativeEvent }) => onScroll(nativeEvent.contentOffset.y))}
-        >
-          {children}
-        </ScrollView>
+        {fill ? (
+          <View style={{ flex: 1, paddingBottom: under }}>{children}</View>
+        ) : (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={[
+              styles.body,
+              dense && styles.dense,
+              { paddingBottom: (dense ? 0 : 20) + under + (footer ? footerHeight : 0) },
+            ]}
+            scrollIndicatorInsets={{ bottom: under + (footer ? footerHeight : 0) }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            scrollEventThrottle={100}
+            onScroll={onScroll && (({ nativeEvent }) => onScroll(nativeEvent.contentOffset.y))}
+          >
+            {children}
+          </ScrollView>
+        )}
         {footer ? (
           <View
             pointerEvents="box-none"

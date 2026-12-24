@@ -38,6 +38,7 @@ export function fakePlatform({
     };
   });
   const bytes = new Map<string, string>();
+  const names = new Map<string, { id: string; name: string; size: number }>();
   let ids = 0;
   /** What a test says into the phone, and what the app asked of it. */
   const mic = {
@@ -51,10 +52,15 @@ export function fakePlatform({
     files: {
       id: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
       keep: async (file, uri) => void bytes.set(file.id, uri),
-      base64: async (file) => (bytes.has(file.id) ? 'QUJD' : null),
+      base64: async (file) =>
+        bytes.get(file.id)?.split('#')[1] ?? (bytes.has(file.id) ? 'QUJD' : null),
       text: async (file) => (bytes.has(file.id) ? 'the text' : null),
       uri: (file) => bytes.get(file.id) ?? null,
-      write: async (file, data) => void bytes.set(file.id, `file:///kept/${file.name}#${data}`),
+      find: (id) => names.get(id) ?? null,
+      write: async (file, data) => {
+        names.set(file.id, file);
+        bytes.set(file.id, `file:///kept/${file.name}#${data}`);
+      },
       share: jest.fn(async () => {}),
       remove: (gone) => gone.forEach((id) => bytes.delete(id)),
     },

@@ -1,8 +1,11 @@
-import { fireEvent, screen } from 'expo-router/testing-library';
+import { newestVersion, type Workspace } from '@maxelle/core';
+import { act, fireEvent, screen } from 'expo-router/testing-library';
+import { Dimensions } from 'react-native';
+import { tabOpen, tabWidths } from '../src/ui/tab-layout';
 import { open, settle } from './app';
 import { fakePlatform, used } from './fake';
 
-const on = {
+const premium = {
   state: 'on',
   label: 'ann@example.com',
   error: '',
@@ -12,60 +15,189 @@ const on = {
   last: '',
 } as const;
 
-test('the documents screen asks for syncing before there is anything to read', async () => {
-  const phone = fakePlatform({ workspace: used() });
-  await open(phone.services, '/documents');
-  expect(screen.getByText('Turn on syncing')).toBeTruthy();
+const words = (text: string) => btoa(text);
+
+/** The editor page, stood in for: what the app sends it is kept, and it answers when told to. */
+function editor() {
+  const view = screen.getByTestId('editor');
+  return {
+    say: async (message: object) => {
+      await act(async () => {
+        view.props.onMessage({ nativeEvent: { data: JSON.stringify(message) } });
+      });
+      await settle();
+    },
+    view,
+  };
+}
+const sent: { type: string; [key: string]: unknown }[] = [];
+jest.mock('react-native-webview', () => {
+  const { useImperativeHandle } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    WebView: ({ ref, ...props }: { ref: unknown }) => {
+      useImperativeHandle(ref, () => ({
+        postMessage: (text: string) => sent.push(JSON.parse(text)),
+        reload: () => {},
+      }));
+      return <View {...props} />;
+    },
+  };
+});
+jest.mock('expo-asset', () => ({
+  Asset: {
+    fromModule: () => ({ downloadAsync: async () => ({ localUri: 'file:///editor.html' }) }),
+  },
+}));
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: async () => ({
+    canceled: false,
+    assets: [{ uri: 'file:///picked#' + btoa('Old notes'), name: 'Notes.md', size: 9 }],
+  }),
+}));
+
+beforeEach(() => sent.splice(0));
+
+const documents = (workspace: Workspace) => workspace.documents ?? [];
+const press = async (name: string | RegExp) => {
+  await fireEvent.press(screen.getByRole('button', { name }));
+  await settle();
+};
+const saved = (text: string, ending = 'md') => ({
+  type: 'saved',
+  data: words(text),
+  ending,
+  images: [],
 });
 
-test('a document page without syncing shows no document', async () => {
+test('documents are in the bar, and six tabs fit a narrow phone', async () => {
   const phone = fakePlatform({ workspace: used() });
-  await open(phone.services, '/documents/a');
-  expect(screen.getByText('Turn on syncing')).toBeTruthy();
+  await open(phone.services);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Documents' }));
+  await settle();
+  expect(screen.getByText('No documents yet')).toBeTruthy();
+  const inner = 360 - 38;
+  const widths = tabWidths(inner, 6, [3]);
+  expect(Math.min(...widths)).toBeGreaterThanOrEqual(44);
+  expect(widths[3]).toBeGreaterThan(100);
+  expect(widths[3]).toBeLessThanOrEqual(tabOpen);
+  expect(widths.reduce((sum, width) => sum + width)).toBeCloseTo(inner);
+  expect(Dimensions.get('window').width).toBeGreaterThan(0);
 });
 
-const plan = { id: 'a', n: 1, title: 'Plan', name: 'Plan.md', size: 3, content: 'c', version: 'v' };
-
-test('Basic says where documents are and sells nothing', async () => {
+test('every kind can be made, without syncing or a plan', async () => {
   const phone = fakePlatform({ workspace: used() });
-  const basic = { ...on, plan: 'basic' } as const;
-  phone.services.cloud.snapshot = () => basic;
   await open(phone.services, '/documents');
-  expect(screen.getByText('Your documents are on your computers')).toBeTruthy();
+  await press('New document');
+  for (const name of ['Document', 'Spreadsheet', 'Presentation', 'Canvas', 'Web page', 'Text'])
+    expect(screen.getByRole('button', { name: new RegExp(`^${name},`) })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Open a file/ })).toBeTruthy();
   expect(screen.queryByText(/Premium/)).toBeNull();
 });
 
-test('a change is asked of a computer, about this document', async () => {
+test('a new document is written, renamed, shared and deleted on the phone', async () => {
   const phone = fakePlatform({ workspace: used() });
-  phone.services.account.documents = async () => ({ documents: [plan], untrusted: 0 });
-  phone.services.account.documentFile = async () => ({
-    main: new TextEncoder().encode('Fly on Friday.'),
-    images: [],
-    anonymised: true,
+  await open(phone.services, '/documents');
+  await press('New document');
+  await press(/^Text,/);
+  await editor().say({ type: 'ready' });
+  expect(sent.at(-1)).toMatchObject({ type: 'open', kind: 'text', data: null, importing: false });
+  await editor().say(saved(''));
+  await editor().say({ type: 'opened' });
+  await editor().say({ type: 'dirty' });
+  await editor().say(saved('Fly on Friday.'));
+  const stored = () => documents(phone.services.store.view.workspace);
+  expect(stored()).toHaveLength(1);
+  expect(stored()[0]!.title).toBe('Untitled text');
+  expect(await phone.platform.files.base64(newestVersion(stored()[0]!).file)).toBe(
+    words('Fly on Friday.'),
+  );
+
+  await press('Document options');
+  await press('Rename');
+  await fireEvent.changeText(screen.getByLabelText('Title'), 'Trip');
+  await press('Save the title');
+  expect(stored()[0]!.title).toBe('Trip');
+
+  await press('Document options');
+  await press('Share or save');
+  await editor().say({ type: 'flushed' });
+  expect(phone.platform.files.share).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'Trip.md' }),
+  );
+
+  await press('Document options');
+  await press('Delete');
+  expect(stored()).toHaveLength(1);
+  await press('Delete this document');
+  expect(stored()).toHaveLength(0);
+  expect(phone.services.store.view.workspace.deletedDocuments).toHaveLength(1);
+  expect(screen.getByText('Recently deleted')).toBeTruthy();
+  await press('Restore');
+  expect(stored()).toHaveLength(1);
+});
+
+test('a file of the phone is opened in the editor of its kind', async () => {
+  const phone = fakePlatform({ workspace: used() });
+  await open(phone.services, '/documents');
+  await press('New document');
+  await press(/^Open a file/);
+  await editor().say({ type: 'ready' });
+  expect(sent.at(-1)).toMatchObject({
+    type: 'open',
+    kind: 'text',
+    name: 'Notes.md',
+    data: words('Old notes'),
+    importing: true,
   });
-  phone.services.cloud.snapshot = () => on;
-  await open(phone.services, '/documents/a');
-  await settle();
-  expect(screen.getByText('Fly on Friday.')).toBeTruthy();
-  expect(screen.getByText(/real values are on your computer/)).toBeTruthy();
+  await editor().say(saved('Old notes'));
+  expect(documents(phone.services.store.view.workspace)[0]!.title).toBe('Notes');
+});
+
+test('a saved document opens with what it holds, and a change is asked of a computer', async () => {
+  const phone = fakePlatform({ workspace: used() });
+  const { id } = await (async () => {
+    await phone.services.start();
+    return phone.services.documents.save('a', {
+      data: words('Fly on Friday.'),
+      ending: 'md',
+      images: [],
+      base: undefined,
+      title: 'Plan',
+    });
+  })();
+  phone.services.cloud.snapshot = () => premium;
+  await open(phone.services, `/documents/${id}`);
+  await editor().say({ type: 'ready' });
+  expect(sent.at(-1)).toMatchObject({
+    type: 'open',
+    data: words('Fly on Friday.'),
+    name: 'Plan.md',
+  });
+  await press('Document options');
+  await press('Ask an agent');
   await fireEvent.changeText(screen.getByLabelText(/change\?$/), 'Fly on Saturday.');
   await fireEvent.press(screen.getByText('Send to my computer'));
   await settle();
-  const room = phone.services.store.view.workspace.rooms.find(({ title }) => title === 'Plan')!;
+  const { workspace } = phone.services.store.view;
+  const room = workspace.rooms.find(({ title }) => title === 'Plan')!;
   expect(room.messages.at(-1)).toMatchObject({
     text: 'Fly on Saturday.',
     ask: { state: 'waiting', document: 'a' },
   });
+  expect(documents(workspace)[0]!.roomId).toBe(room.id);
   expect(screen.getByText(/Waiting for your computer/)).toBeTruthy();
 });
 
-test('the list is asked for once, not at every drawing', async () => {
+test('the editor page is loaded from the app and is sent nowhere', async () => {
   const phone = fakePlatform({ workspace: used() });
-  const documents = jest.fn(async () => ({ documents: [plan], untrusted: 0 }));
-  phone.services.account.documents = documents;
-  phone.services.cloud.snapshot = () => on;
   await open(phone.services, '/documents');
-  await settle();
-  expect(screen.getByText('Plan')).toBeTruthy();
-  expect(documents).toHaveBeenCalledTimes(1);
+  await press('New document');
+  await press(/^Canvas,/);
+  const { view } = editor();
+  expect(view.props.source).toEqual({ uri: 'file:///editor.html' });
+  expect(view.props.onShouldStartLoadWithRequest({ url: 'https://example.com' })).toBe(false);
+  expect(view.props.onShouldStartLoadWithRequest({ url: 'file:///etc/hosts' })).toBe(false);
+  expect(view.props.onShouldStartLoadWithRequest({ url: 'file:///editor.html' })).toBe(true);
+  expect(view.props.allowUniversalAccessFromFileURLs).toBe(false);
 });

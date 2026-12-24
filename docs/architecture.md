@@ -219,7 +219,7 @@ Content the service already left behind, as after a restored backup, is never ta
 
 A document with pictures, readers or a link to its original travels as one content (`packages/sync/bundle.ts`). Older versions, conversations and exports stay on the computer that made them. The original of an anonymised copy and a document with the real data are marked `stays` by the app. For a copy made before the app remembered its original, every document that could be it stays until the person says otherwise.
 
-The phone lists the documents and fetches one when it is opened, to read Word, sheets, Markdown and text. It writes nothing back.
+The phone keeps documents the way the computer does, and makes and edits them offline on any plan. With Premium it runs the same passes, with the scheduler of the desktop app, and holds a copy of every synced document. Its editors are the desktop's, built by `scripts/build-phone-editor.ts` into one page for a WebView, with every font and wasm file inside and a content security policy that lets it reach nothing. Versions, access, hiding personal data and exporting stay on the computer.
 
 ## Accounts and the server database
 
