@@ -38,6 +38,7 @@ import {
   documentSpace,
 } from '../../../../packages/sync/plan.js';
 import type { AccountUsage } from './usage.js';
+import type { BotMeeting } from '../../../../packages/sync/meeting.js';
 import { createCode, openKeys } from '../../../../packages/sync/seal.js';
 import type { Storage } from './store.js';
 
@@ -417,6 +418,22 @@ export function createAccount(options: AccountOptions) {
   return {
     status,
     usage,
+    /** Whether a bot can be sent into a meeting. Closed or without a plan there is none. */
+    async meetingBot(): Promise<boolean> {
+      if (!(await read('session'))) return false;
+      const answer = (await call('GET', '/api/account')) as { billing?: unknown };
+      return billingOf(answer.billing)?.meetingBot === true;
+    },
+    /** The computer takes the notes. This phone only sends the bot, sees it and takes it out. */
+    async meeting(
+      request:
+        | { do: 'state' }
+        | { do: 'leave'; id: string }
+        | { do: 'start'; link: string; name: string; language: string; title: string },
+    ): Promise<BotMeeting[]> {
+      const answer = (await call('POST', '/api/meeting', request)) as { meetings?: unknown };
+      return Array.isArray(answer.meetings) ? (answer.meetings as BotMeeting[]) : [];
+    },
     /** Starts, asks about, lets into or turns off the cloud computer of this account. */
     computer: (step: 'start' | 'status' | 'token' | 'stop', using?: boolean) =>
       call('POST', '/api/computer', {

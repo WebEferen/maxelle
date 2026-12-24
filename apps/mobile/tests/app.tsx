@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Services } from '../src/services/services';
 import { Frame } from '../src/ui/frame';
 import Computer from '../src/app/computer';
+import Meeting from '../src/app/meeting';
 import TabsLayout from '../src/app/(tabs)/_layout';
 import Activity from '../src/app/(tabs)/activity';
 import Chats from '../src/app/(tabs)/chats';
@@ -41,6 +42,7 @@ export async function open(services: Services, path = '/') {
     {
       _layout: Layout,
       computer: Computer,
+      meeting: Meeting,
       '(tabs)/_layout': TabsLayout,
       '(tabs)/index': Home,
       '(tabs)/activity': Activity,
