@@ -2001,9 +2001,7 @@ function render(background = false) {
       ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
       expanded,
       body,
-      watchedItem() +
-        runningButton(folders?.processes.length ?? 0) +
-        updateButton(updates.state),
+      watchedItem() + runningButton(folders?.processes.length ?? 0) + updateButton(updates.state),
       cloud.view.plan,
       (menuPlaces = placesNow()),
       moreOpen,
