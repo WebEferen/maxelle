@@ -28,7 +28,7 @@ npm run desktop
 
 `npm run bundle` builds an installer for the machine you are on. [GitHub Actions](.github/workflows/desktop.yml) builds a DMG for Apple silicon, an EXE installer for Windows x64 and a DEB for Linux x64. Builds without a publisher certificate are for testing: macOS will ask you to confirm opening one.
 
-[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. They need the signing keys in the repository secrets.
+[Releases](.github/workflows/release.yml) are set to go out every Monday from `main` when something changed, with a changelog made from the commits. End a commit message with `Changelog: <words for people who use the app>` to say it better there, or with `Changelog: skip` to leave it out. They need the signing keys in the repository secrets.
 
 ## Run the phone app
 

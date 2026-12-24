@@ -40,6 +40,16 @@ const groups: readonly [title: string, belongs: RegExp][] = [
   ['Improved', /./],
 ];
 
+/**
+ * One commit as people should read it: its first line, or the words after `Changelog:` at the end of
+ * its message. `Changelog: skip` leaves it out.
+ */
+export function noted(commit: string): string {
+  const [subject = '', said = ''] = commit.split('\0');
+  const own = said.trim();
+  return own.toLowerCase() === 'skip' ? '' : own || subject;
+}
+
 /** What changed, from the first lines of the commits, for people who use the app. */
 export function releaseNotes(subjects: readonly string[]): string {
   const lines = new Map<string, string[]>();
@@ -102,8 +112,9 @@ async function plan(bump: Bump): Promise<void> {
     await readFile(join(project, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
   );
   const last = latestTag(git('tag', '--list', 'v*').split('\n'));
-  const subjects = git('log', '--no-merges', '--format=%s', last ? last + '..HEAD' : 'HEAD');
-  const changes = releaseNotes(subjects.split('\n'));
+  const format = '--format=%s%x00%(trailers:key=Changelog,valueonly,separator=%x20)';
+  const commits = git('log', '--no-merges', format, last ? last + '..HEAD' : 'HEAD');
+  const changes = releaseNotes(commits.split('\n').map(noted));
   const version = nextVersion(config.version, last, bump);
   const notes = last ? changes : 'The first public version of Maxelle.';
   await writeFile('release-notes.md', notes + '\n');
