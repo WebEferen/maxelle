@@ -155,7 +155,11 @@ export class BotMeetings {
     }
     this.#live.set(id, report);
     if (lines?.length) {
-      await this.#host.keep(id, lines);
+      // One that did not open is still told to the service as taken.
+      await this.#host.keep(
+        id,
+        lines.filter((line) => line.text),
+      );
       this.#got.set(id, { id, seq: lines.at(-1)!.seq, done: false });
       await this.#host.lines(id);
       return;

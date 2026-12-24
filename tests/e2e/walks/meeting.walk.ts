@@ -32,6 +32,7 @@ walk('Maxelle is sent into a meeting from the chat and writes its notes', async 
     await say(page, 'Join https://meet.google.com/abc-defg-hij for me');
     const send = page.getByRole('button', { name: 'Send Maxelle in' });
     await send.waitFor();
+    assert.ok(model.asked.some(({ system }) => system.includes('Google Meet or Zoom call')));
     assert.deepEqual(await faults(page), []);
     await send.click();
     await waitFor(() => cloud.provider.bots.size === 1, 'No bot was ordered.');
