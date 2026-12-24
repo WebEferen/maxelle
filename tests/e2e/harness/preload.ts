@@ -75,9 +75,14 @@ net.Server.prototype.listen = function (this: Net.Server, ...args: unknown[]) {
   return listen.apply(this, args as Parameters<typeof listen>);
 } as typeof listen;
 
-/** No program starts. A page that would open in the browser of the person is only noted. */
+/**
+ * No program starts, but for the commands of a test that works in a folder. A page that would open
+ * in the browser of the person is only noted.
+ */
 const realSpawn = processes.spawn;
-processes.spawn = ((command: string, args: string[] = []) => {
+processes.spawn = ((command: string, args: string[] = [], options?: object) => {
+  if (process.env.E2E_PROGRAMS && /[/\\]code[/\\]supervisor\.js$/.test(args[0] ?? ''))
+    return realSpawn(command, args, options ?? {});
   const opener = /(^|\/|\\)(open|xdg-open|rundll32\.exe)$/.test(command);
   report(opener ? { opened: args.at(-1) } : { spawned: command });
   return realSpawn(opener ? process.execPath : '/e2e-no-such-program', opener ? ['-e', ''] : []);

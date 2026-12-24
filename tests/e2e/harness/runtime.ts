@@ -17,7 +17,11 @@ export interface Runtime {
   stop(): Promise<void>;
 }
 
-export async function startRuntime(routes: Record<string, string>): Promise<Runtime> {
+export async function startRuntime(
+  routes: Record<string, string>,
+  /** Commands of a chat that works in a folder may really run. */
+  programs = false,
+): Promise<Runtime> {
   const home = await mkdtemp(join(tmpdir(), 'maxelle-e2e-'));
   const data = join(home, 'integrations');
   const child = spawn(
@@ -37,6 +41,7 @@ export async function startRuntime(routes: Record<string, string>): Promise<Runt
         MAXELLE_NATIVE_CHILD: '1',
         MAXELLE_BROWSER_HEADLESS: '1',
         E2E_ROUTES: JSON.stringify(routes),
+        ...(programs ? { E2E_PROGRAMS: '1' } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     },

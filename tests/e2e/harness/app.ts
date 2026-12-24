@@ -12,6 +12,8 @@ import { key } from './seed.js';
 import { serveWindow } from './web.js';
 
 export interface Options {
+  /** The commands of a chat that works in a folder really run. */
+  programs?: boolean;
   /** Nothing is a first start. */
   workspace?: Workspace;
   cloud?: FakeCloud;
@@ -51,11 +53,14 @@ export async function openApp(options: Options = {}): Promise<App> {
   const model = await fakeModel();
   const mail = await fakeMail();
   const window_ = await serveWindow();
-  const runtime = await startRuntime({
-    'https://api.openai.com': model.url,
-    [mailOrigin]: mail.url,
-    ...options.cloud?.routes,
-  });
+  const runtime = await startRuntime(
+    {
+      'https://api.openai.com': model.url,
+      [mailOrigin]: mail.url,
+      ...options.cloud?.routes,
+    },
+    options.programs,
+  );
   const host = fakeHost(
     runtime,
     options.workspace ? { workspace: wireWorkspace(options.workspace), key } : { workspace: null },

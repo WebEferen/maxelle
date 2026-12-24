@@ -11,6 +11,8 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
   const store = { revision: saved.workspace ? 1 : 0, workspace: saved.workspace };
   const keys = new Map<string, string>(saved.key ? [['openai', saved.key]] : []);
   const links: string[] = [];
+  /** What the person picks in the folder dialog. Empty when they close it. */
+  const dialog = { folder: '' };
   const calls: string[] = [];
   const nothing = () => null;
 
@@ -23,7 +25,13 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     if (method === 'POST') {
       sent = { ...sent };
       if (
-        ['/v1/assist', '/v1/models/reply', '/v1/models/list', '/v1/control'].includes(String(path))
+        [
+          '/v1/assist',
+          '/v1/models/reply',
+          '/v1/models/list',
+          '/v1/control',
+          '/v1/project/reply',
+        ].includes(String(path))
       ) {
         const key = keys.get(String(sent.provider));
         if (key) sent.apiKey = key;
@@ -83,8 +91,14 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     permission_open: nothing,
     app_reopen: nothing,
     open_link: ({ url }) => (links.push(String(url)), null),
-    // As if the folder dialog was closed.
-    project_add_folder: () => null,
+    project_add_folder: ({ room }) =>
+      dialog.folder
+        ? request({
+            method: 'POST',
+            path: '/v1/project/folder',
+            body: { room, path: dialog.folder },
+          })
+        : null,
     app_version: () => '0.0.0',
     update_check: () => ({ current: '0.0.0', version: '', notes: '', installs: false }),
     update_download: nothing,
@@ -118,6 +132,7 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     commands,
     keys,
     links,
+    dialog,
     /** Every request the window made to the runtime, as `METHOD /path`. */
     calls,
     get workspace() {
