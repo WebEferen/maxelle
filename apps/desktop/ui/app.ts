@@ -766,12 +766,12 @@ const papers = new DocumentSync({
 });
 /** The workspace goes first: its first sync makes the copy that documents belong to. */
 const documentsMay = () => cloud.view.state === 'on' && !!cloud.view.last;
-let documentsOn = false;
-/** The passes start and stop with the sign-in. */
+let documentsFor = '';
+/** The passes start and stop with the sign-in, and a plan that changed starts one at once. */
 function documentsFollow() {
-  const on = documentsMay();
-  if (on === documentsOn) return;
-  documentsOn = on;
+  const now = documentsMay() ? (cloud.view.plan ?? 'basic') : '';
+  if (now === documentsFor) return;
+  documentsFor = now;
   papers.start();
 }
 const waiting = new WaitingLine();
@@ -3540,6 +3540,7 @@ async function handleAction(
       break;
     case 'cloud-now':
       await cloud.run(true);
+      void papers.run(true);
       break;
     case 'cloud-code':
       modal('Your sync code', codeDialog(await cloudCode()));

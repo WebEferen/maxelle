@@ -13,7 +13,7 @@ import { answer, serve } from './serve.js';
 export async function fakeCloud() {
   const w = await world();
   const auth = fakeAuth();
-  const state = { plan: 'premium' as Plan, checkouts: [] as object[] };
+  const state = { plan: 'premium' as Plan, checkouts: [] as object[], passes: 0 };
   const origins = { site: cloud.origin, auth: new URL(cloud.auth).origin };
   const storage = new URL(cloud.storage);
   w.parts.plan = async () => state.plan;
@@ -46,7 +46,7 @@ export async function fakeCloud() {
     try {
       if (path === '/api/sync')
         return answer(response, 200, await synchronizeAccount(w.sql, user, input));
-      if (path === '/api/documents')
+      if (path === '/api/documents' && ++state.passes)
         return answer(response, 200, await documents(w.parts, user, input));
       if (path === '/api/hooks') return answer(response, 200, { mail: [] });
       if (path === '/api/billing') {
