@@ -52,7 +52,10 @@ export class FolderChats {
     try {
       let shown = '';
       for (;;) {
-        const { processes } = await projectStep<{ processes: FolderProcess[] }>('processes', {});
+        const { processes = [] } = await projectStep<{ processes?: FolderProcess[] }>(
+          'processes',
+          {},
+        );
         this.processes = processes;
         const now = processes.map(({ id, url }) => id + url).join();
         this.#host.ran(now !== shown);
