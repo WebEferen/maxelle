@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Asked, Reply } from '../harness/model.js';
 import { ready } from '../harness/seed.js';
-import { walk } from '../harness/walk.js';
+import { waitFor, walk } from '../harness/walk.js';
 import { say } from './steps.js';
 
 const use = (name: string, args: object): Reply => ({ tool: { name, args } });
@@ -61,12 +61,12 @@ walk('a folder is worked in from a chat, and only what is applied changes it', a
     /** Says yes to every command until the words of the reply are there. */
     const through = async (words: string) => {
       const done = page.getByText(words);
-      for (;;) {
-        await run.or(done).first().waitFor();
-        if (await done.count()) return;
-        await run.click();
-        await run.waitFor({ state: 'detached' });
-      }
+      const open = run.and(page.locator(':not([data-pending])'));
+      await waitFor(async () => {
+        // Without a sandbox the next question may take the place of this one at once.
+        await open.click({ timeout: 1000 }).catch(() => {});
+        return (await done.count()) > 0;
+      }, `"${words}" was never said.`);
     };
 
     await say(page, 'Hello');
