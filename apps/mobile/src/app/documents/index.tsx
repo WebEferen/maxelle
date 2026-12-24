@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import type { RemoteDocument } from '../../../../../packages/sync/documents';
 import { documentKind, sizeText } from '../../logic/office';
@@ -18,13 +18,11 @@ export default function Documents() {
   const { error, run } = useRun();
   const [list, setList] = useState<{ documents: RemoteDocument[]; untrusted: number }>();
   const [offer, setOffer] = useState<{ origin?: Origin | undefined }>();
-  const load = useCallback(
-    () => run(async () => setList(await account.documents())),
-    [account, run],
-  );
+  const load = () => run(async () => setList(await account.documents()));
   useEffect(() => {
     if (state === 'on') void load();
-  }, [state, load]);
+    // `run` is new at every drawing, so the list is asked for when the sign-in changes only.
+  }, [state]);
 
   const documents = [...(list?.documents ?? [])].sort((a, b) => a.title.localeCompare(b.title));
   return (

@@ -26,7 +26,8 @@ export default function DocumentPage() {
       if (document && opensHere(document.name))
         setText(documentText(document.name, await account.documentFile(document)));
     });
-  }, [account, id, state, run]);
+    // `run` is new at every drawing, so a document is fetched once for its id.
+  }, [id, state]);
 
   const here = found && opensHere(found.name);
   return (
