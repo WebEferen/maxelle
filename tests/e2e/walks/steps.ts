@@ -52,3 +52,15 @@ export async function syncNow(page: Page): Promise<void> {
 }
 
 export const synced = (page: Page) => page.getByText(/^Synced (just )?now\./).waitFor();
+
+/** Gives a phone the sync code and the right to approve, on a computer that is signed in. */
+export async function addPhone(page: Page): Promise<{ code: string; approval: string }> {
+  const code = await syncCode(page);
+  await page.getByRole('button', { name: 'Add a phone' }).click();
+  await page.getByRole('button', { name: 'Show the code' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Enter it manually').click();
+  const approval = await dialog.locator('.cloud-code').innerText();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  return { code, approval };
+}
