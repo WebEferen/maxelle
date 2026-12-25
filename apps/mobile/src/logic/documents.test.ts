@@ -341,3 +341,22 @@ test('the phone offers the kinds of the desktop under the same names', async () 
   assert.equal(kindOfName('Budget.CSV'), 'sheet');
   assert.equal(kindOfName('photo.png'), undefined);
 });
+
+test('a document whose file is still on the way waits for it, but not forever', async () => {
+  const files = memoryFiles();
+  const store = new PhoneStore({ read: async () => null, write: async () => {} });
+  await store.load();
+  const file = { id: randomUUID(), name: 'Plan.md', size: 4 };
+  await store.update((next) => addDocument(next, { id: 'd', title: 'Plan', roomId: '', file }));
+  const documents = createDocuments(store, files);
+  let asked = 0;
+  assert.equal(await documents.arrive('d', async () => void asked++), false);
+  assert.equal(asked, 3);
+  const bring = async () => {
+    if (++asked === 5) await files.write(file, words('Plan'));
+  };
+  assert.equal(await documents.arrive('d', bring), true);
+  assert.equal(await documents.arrive('d', bring), true);
+  assert.equal(asked, 5);
+  assert.equal(read((await documents.content('d')).data), 'Plan');
+});

@@ -62,6 +62,8 @@ export default function DocumentPage() {
   const [copied, setCopied] = useState(false);
   const [before, setBefore] = useState<{ before: string; after: string; file: string }>();
   const [opened, setOpened] = useState(false);
+  /** The document is known here and its file is still on the way. */
+  const [arriving, setArriving] = useState(false);
   const [choices, setChoices] = useState<{ id: string; label: string }[]>([]);
   /** The label of the export being made. */
   const [exporting, setExporting] = useState('');
@@ -91,6 +93,12 @@ export default function DocumentPage() {
     let images: { id: string; name: string; data: string }[] = [];
     let importing = false;
     if (document) {
+      const late = setTimeout(() => setArriving(true), 400);
+      await (state === 'on' && plan !== 'basic'
+        ? documents.arrive(id, () => documents.download([id]))
+        : undefined);
+      clearTimeout(late);
+      setArriving(false);
       const held = await documents.content(id);
       ({ data, images } = held);
       name = held.file.name;
@@ -307,6 +315,11 @@ export default function DocumentPage() {
         <>
           <View style={{ paddingHorizontal: 20, gap: 4 }}>
             <Notice text={failed || error || exportFailed} />
+            {arriving ? (
+              <T kind="note" accessibilityRole="alert">
+                Getting this document…
+              </T>
+            ) : null}
             {exporting ? (
               <T kind="note" accessibilityRole="alert">{`Making the ${exporting}…`}</T>
             ) : null}

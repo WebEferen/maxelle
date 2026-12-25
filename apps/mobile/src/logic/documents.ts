@@ -48,6 +48,15 @@ export function createDocuments(store: PhoneStore, files: FileStore) {
       brought.set(id, { name, data });
     },
     brought: (id: string) => brought.get(id),
+    /** The list can arrive before the file. `fetch` brings it, and is asked at most three times. */
+    async arrive(id: string, fetch: () => Promise<void>): Promise<boolean> {
+      const here = async () => {
+        const document = found(store.view.workspace, id);
+        return !document || (await files.base64(newestVersion(document).file)) !== null;
+      };
+      for (let tries = 0; tries < 3 && !(await here()); tries++) await fetch();
+      return here();
+    },
     /** The newest version and its pictures, as the editor takes them. */
     async content(id: string) {
       const document = found(store.view.workspace, id);
