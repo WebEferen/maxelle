@@ -36,6 +36,7 @@ export * from './social.js';
 export * from './decisions.js';
 export * from './questions.js';
 export * from './live.js';
+export * from './agent-shape.js';
 export * from './agent-templates.js';
 export * from './files.js';
 export * from './diff.js';

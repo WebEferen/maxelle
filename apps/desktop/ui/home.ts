@@ -5,27 +5,10 @@ import { composer } from './composer.js';
 import { modelLine } from './model-line.js';
 import { micButton } from './views/mic.js';
 
-function artId(agent: Agent): string | undefined {
-  return [agent.id, agent.name.toLowerCase()].find((id) =>
-    ['maxelle', 'mira', 'niko'].includes(id),
-  );
-}
+const piece = ({ id }: Agent) =>
+  `<span class="art-piece"><img src="${agentArt(id)}" alt="" draggable="false"></span>`;
 
-function letter(agent: Agent): string {
-  const initial = Array.from(agent.name.trim())[0] || 'A';
-  return `<span aria-hidden="true" class="letter-portrait">${e(initial.toLocaleUpperCase('en-US'))}</span>`;
-}
-
-function piece(agent: Agent): string {
-  const art = artId(agent);
-  if (!art) return `<span class="art-piece">${letter(agent)}</span>`;
-  return `<span class="art-piece"><img src="${agentArt(art)}" alt="" draggable="false"></span>`;
-}
-
-function face(agent: Agent): string {
-  const art = artId(agent);
-  return art ? `<img src="${agentFace(art)}" alt="">` : letter(agent);
-}
+const face = ({ id }: Agent) => `<img src="${agentFace(id)}" alt="">`;
 
 function recipient(agents: Agent[], selected: Agent): string {
   return menu({

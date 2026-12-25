@@ -155,6 +155,15 @@ export function createModelPanel(ctx: ModelPanelContext) {
     return known ? `${nameOf(provider)} · ${shortName(known)}` : modelLine(ctx.getState(), '');
   }
 
+  /** What the closed list of a form shows. */
+  function choiceLine(): string {
+    const own = target.own();
+    if (!own) return 'Same as Settings, ' + defaultLine();
+    const list = lists.get(own.provider);
+    const known = list?.state === 'ready' && list.models.find(({ id }) => id === own.model);
+    return `${nameOf(own.provider)} · ${known ? shortName(known) : own.model || 'Default'}`;
+  }
+
   function modelPart(): string {
     if (!native) return `<p class="hint">${reason('')}</p>`;
     if (!asked) return '<p class="hint" role="status">Loading models…</p>';
@@ -226,6 +235,8 @@ export function createModelPanel(ctx: ModelPanelContext) {
     const scrolled = part.querySelector('.model-options')?.scrollTop ?? 0;
     const chosen = !!part.querySelector('.model-option[aria-pressed="true"]');
     part.innerHTML = inner();
+    const now = root()?.querySelector('.model-now');
+    if (now) now.textContent = choiceLine();
     const search = part.querySelector<HTMLInputElement>('#model-search');
     if (search) search.value = query;
     const typed = part.querySelector<HTMLInputElement>('#model-other-name');
@@ -346,7 +357,7 @@ export function createModelPanel(ctx: ModelPanelContext) {
         save: async (choice) => void (draft = choice),
         form: true,
       };
-      return `<fieldset id="model-panel"><legend>Model</legend>${chooser()}</fieldset>`;
+      return `<details id="model-panel"><summary id="model-toggle"><span>Model</span><span class="model-now">${e(choiceLine())}</span></summary>${chooser()}</details>`;
     },
     fill,
     chosen: () => draft,

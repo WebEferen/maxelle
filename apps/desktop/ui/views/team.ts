@@ -18,9 +18,7 @@ interface Live {
 }
 
 function portrait(agent: Agent): string {
-  return ['maxelle', 'mira', 'niko'].includes(agent.id)
-    ? `<span class="crew-art"><img alt="" src="${agentArt(agent.id)}"></span>`
-    : `<span class="crew-art crew-letter" aria-hidden="true"><b>${e(Array.from(agent.name)[0] ?? '')}</b></span>`;
+  return `<span class="crew-art"><img alt="" src="${agentArt(agent.id)}"></span>`;
 }
 
 function workOf(s: Workspace, agent: Agent, { busy, writing, running, now = new Date() }: Live) {

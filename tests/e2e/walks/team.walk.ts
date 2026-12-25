@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { addMessage, askComputer, askTeamStop, createRoom } from '../../../packages/core/index.js';
+import {
+  addMessage,
+  agentShape,
+  askComputer,
+  askTeamStop,
+  createRoom,
+} from '../../../packages/core/index.js';
 import { faults } from '../harness/app.js';
 import { fakeCloud } from '../harness/cloud.js';
 import { phone } from '../harness/phone.js';
@@ -210,4 +216,26 @@ walk('a phone starts a team on the computer, pauses it and tells it more', async
   } finally {
     await cloud.close();
   }
+});
+
+walk('a new agent keeps the look it was shown with', async (open) => {
+  const app = await open({ workspace: ready() });
+  await app.page.locator('[data-action="go"][data-id="team"]').first().click();
+  await app.page.getByRole('button', { name: 'New agent' }).click();
+  const form = app.page.locator('#agent-form');
+  await form.getByRole('textbox', { name: 'Name' }).fill('Nora');
+  await form.getByRole('textbox', { name: 'Role' }).fill('Spending');
+  await form.getByRole('textbox', { name: 'What should this agent do?' }).fill('Watch the budget.');
+  const look = () => form.locator('img').getAttribute('src');
+  const first = await look();
+  await form.getByRole('button', { name: 'Another look' }).click();
+  const second = await look();
+  assert.notEqual(second, first);
+  assert.equal(await form.getByRole('textbox', { name: 'Name' }).inputValue(), 'Nora');
+  assert.deepEqual(await faults(app.page), []);
+  await form.getByRole('button', { name: 'Add to team' }).click();
+  await form.waitFor({ state: 'hidden' });
+  const added = app.workspace().agents.at(-1)!;
+  assert.equal(added.name, 'Nora');
+  assert.equal(second, `./assets/${agentShape(added.id)}.svg`);
 });

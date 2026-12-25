@@ -23,11 +23,7 @@ function agentChoice(agent: Agent, members: readonly string[]): Choice {
   return {
     title: agent.name,
     detail: agent.role,
-    art: ['maxelle', 'mira', 'niko'].includes(agent.id)
-      ? '<img src="' + agentFace(agent.id) + '" alt="">'
-      : '<span class="letter-portrait" aria-hidden="true">' +
-        e(Array.from(agent.name)[0]) +
-        '</span>',
+    art: '<img src="' + agentFace(agent.id) + '" alt="">',
     hint: members.includes(agent.id) ? '' : 'will join',
     insert: `@${agent.name} `,
   };

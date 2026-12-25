@@ -698,11 +698,150 @@
 #model-panel {
   gap: 26px;
 }
-#agent-form #model-panel {
-  gap: 14px;
-  margin: 0;
-  padding: 0;
+dialog:has(#agent-form) {
+  width: min(720px, calc(100vw - 32px));
+}
+#agent-form {
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 22px 34px;
+}
+.agent-look {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 6px;
+}
+.agent-look img {
+  width: 100%;
+  height: auto;
+}
+.agent-words {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+#agent-form .agent-words :is(input, textarea) {
+  width: 100%;
+  min-height: 0;
+  padding: 6px 0;
   border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  resize: none;
+}
+#agent-form .agent-words :is(input, textarea):focus {
+  outline: none;
+  border-bottom-color: var(--jx-focus);
+}
+#agent-form .agent-words input[name='name'] {
+  font: 620 34px/1.15 var(--jx-font-display);
+  letter-spacing: -0.04em;
+}
+#agent-form .agent-words input[name='role'] {
+  color: #cfcfcf;
+  font-size: 15.5px;
+}
+#agent-form .agent-words textarea {
+  field-sizing: content;
+  min-height: 104px;
+  max-height: 24vh;
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+#agent-form .agent-words ::placeholder {
+  color: #9b9b9b;
+  opacity: 1;
+}
+.agent-start {
+  color: var(--jx-ink-muted);
+  font-size: 13.5px;
+}
+.agent-start button {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+#agent-form #model-panel {
+  display: block;
+  grid-column: 1 / -1;
+  padding-top: 4px;
+  border-top: 1px solid #ffffff14;
+}
+#model-toggle {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  list-style: none;
+}
+#model-toggle::-webkit-details-marker {
+  display: none;
+}
+#model-toggle::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: -4px 4px 0 0;
+  border: solid #b4b4b4;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+[open] > #model-toggle::after {
+  margin-top: 4px;
+  rotate: 225deg;
+}
+.model-now {
+  flex: 1;
+  overflow: hidden;
+  color: var(--jx-ink-muted);
+  font-weight: 400;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-done {
+  position: sticky;
+  z-index: 1;
+  bottom: -26px;
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: -14px;
+  padding-block: 12px 14px;
+  background: #181818;
+}
+@media (max-width: 620px) {
+  #agent-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-look img {
+    width: 150px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-look img {
+    animation: agent-float 7s ease-in-out infinite alternate;
+  }
+  @keyframes agent-float {
+    from {
+      transform: translateY(4px) rotate(-1.5deg);
+    }
+    to {
+      transform: translateY(-5px) rotate(2deg);
+    }
+  }
 }
 .panel-model {
   display: grid;

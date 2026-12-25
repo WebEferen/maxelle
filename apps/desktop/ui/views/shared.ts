@@ -16,15 +16,9 @@ export const findAgent = (s: Workspace, id: string) => s.agents.find((a) => a.id
 
 export function face(agent: Agent | undefined, small = false) {
   const classes = 'studio-face' + (small ? ' studio-face-small' : '');
-  if (agent && ['maxelle', 'mira', 'niko'].includes(agent.id))
+  if (agent)
     return '<span class="' + classes + '"><img alt="" src="' + agentFace(agent.id) + '"></span>';
-  return (
-    '<span class="' +
-    classes +
-    ' studio-monogram" aria-hidden="true">' +
-    e(Array.from(agent?.name || 'J')[0]) +
-    '</span>'
-  );
+  return '<span class="' + classes + ' studio-monogram" aria-hidden="true">' + '?' + '</span>';
 }
 
 /** The avatar beside a message. It opens the page about its agent. */

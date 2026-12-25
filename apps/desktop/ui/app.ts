@@ -193,7 +193,7 @@ import { localModelsView } from './views/local-models.js';
 import { settingChange } from './settings-actions.js';
 import { createNotices, type NoticeKind } from './notices.js';
 import { createPainter } from './stable-render.js';
-import { escapeText as e, action as btn, dateKey, prettyDate } from './view-helpers.js';
+import { agentArt, escapeText as e, action as btn, dateKey, prettyDate } from './view-helpers.js';
 import * as views from './views.js';
 import {
   collapsedGroups,
@@ -4221,20 +4221,35 @@ async function handleAction(
       await startRoom('', false, id);
       break;
     case 'new-agent':
-      modal('Create an agent', views.agentForm(modelPanel.field('')));
+      modal('Create an agent', views.agentForm(modelPanel.field(''), core.newId()));
       await modelPanel.fill();
       break;
-    case 'agent-template':
-      modal(
-        'Create an agent',
-        views.agentForm(modelPanel.field(''), undefined, core.agentTemplate(id)),
-      );
-      await modelPanel.fill();
+    case 'agent-template': {
+      const template = core.agentTemplate(id);
+      const form = dialogBody.querySelector<HTMLFormElement>('#agent-form');
+      if (!template || !form) break;
+      for (const key of ['name', 'role', 'instructions'] as const) {
+        const box = form.elements.namedItem(key) as HTMLInputElement | HTMLTextAreaElement;
+        box.value = template[key];
+      }
+      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
       break;
+    }
+    case 'agent-look': {
+      const form = dialogBody.querySelector<HTMLFormElement>('#agent-form');
+      const picture = form?.querySelector('img');
+      if (!form || !picture) break;
+      const shape = core.agentShape(form.dataset.new ?? '');
+      let next = core.newId();
+      while (core.agentShape(next) === shape) next = core.newId();
+      form.dataset.new = next;
+      picture.src = agentArt(next);
+      break;
+    }
     case 'edit-agent': {
       const agent = agentById(id);
       if (!agent) break;
-      modal('Edit ' + agent.name, views.agentForm(modelPanel.field(id), agent));
+      modal('Edit ' + agent.name, views.agentForm(modelPanel.field(id), id, agent));
       await modelPanel.fill();
       break;
     }
@@ -4642,7 +4657,11 @@ async function handleForm(form: HTMLFormElement) {
       await commit((s) =>
         id
           ? core.setAgentModel(core.updateAgent(s, id, agentInput), id, model)
-          : core.addAgent(s, { ...agentInput, ...(model ? { model } : {}) }),
+          : core.addAgent(s, {
+              id: form.dataset.new || undefined,
+              ...agentInput,
+              ...(model ? { model } : {}),
+            }),
       );
       if (!form.dataset.id) ui.crew = store.current.agents.at(-1)?.id ?? ui.crew;
       close();

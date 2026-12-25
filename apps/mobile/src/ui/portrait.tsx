@@ -1,4 +1,4 @@
-import type { Agent } from '@maxelle/core';
+import { agentShape, type Agent } from '@maxelle/core';
 import { Image, View, type ImageSourcePropType } from 'react-native';
 import { T } from './text';
 
@@ -6,6 +6,12 @@ const art: Record<string, ImageSourcePropType> = {
   maxelle: require('../../assets/maxelle.png'),
   mira: require('../../assets/mira.png'),
   niko: require('../../assets/niko.png'),
+  'shape-a': require('../../assets/shape-a.png'),
+  'shape-b': require('../../assets/shape-b.png'),
+  'shape-c': require('../../assets/shape-c.png'),
+  'shape-d': require('../../assets/shape-d.png'),
+  'shape-e': require('../../assets/shape-e.png'),
+  'shape-f': require('../../assets/shape-f.png'),
 };
 
 /** Below this the dots of the logo run together, so the plain logo stands there. */
@@ -14,7 +20,8 @@ const head: ImageSourcePropType = require('../../assets/head.png');
 
 /** The pixel portrait of an agent. It decorates: the name next to it says who it is. */
 export function Portrait({ agent, size }: { agent?: Pick<Agent, 'id' | 'name'>; size: number }) {
-  const source = agent?.id === 'maxelle' && size <= small ? head : agent && art[agent.id];
+  const source =
+    agent?.id === 'maxelle' && size <= small ? head : agent && art[agentShape(agent.id)];
   return source ? (
     <Image
       source={source}

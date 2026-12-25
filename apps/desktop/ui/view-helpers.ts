@@ -1,5 +1,5 @@
 import { escapeText } from '@maxelle/design-system';
-import type { Agent } from '@maxelle/core';
+import { agentShape, type Agent } from '@maxelle/core';
 
 export {
   action,
@@ -51,7 +51,7 @@ export function instantInput(iso: string): string {
 }
 
 export function agentArt(id?: string): string {
-  return './assets/' + (id === 'mira' || id === 'niko' ? id : 'maxelle') + '.svg';
+  return './assets/' + agentShape(id ?? 'maxelle') + '.svg';
 }
 
 /** The same for a small place, where the dots of the logo would run together. */
