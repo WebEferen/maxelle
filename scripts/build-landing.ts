@@ -26,6 +26,7 @@ const copies = {
   'assets/fonts': join(desktopAssets, 'fonts'),
   'assets/maxelle.svg': join(desktopAssets, 'maxelle.svg'),
   'assets/mira.svg': join(desktopAssets, 'mira.svg'),
+  'assets/niko.svg': join(desktopAssets, 'niko.svg'),
   'assets/maxelle-icon.png': join(desktopAssets, 'maxelle-avatar.png'),
   'og.png': join(landing, 'og.png'),
   'favicon.ico': join(project, 'apps/desktop/src-tauri/icons/icon.ico'),

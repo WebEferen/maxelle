@@ -58,6 +58,7 @@
         <img src="./assets/maxelle-icon.png" alt="" width="30" height="30" />Maxelle
       </a>
       <nav aria-label="Page">
+        <a href="#team">Teamwork</a>
         <a href="#decides">How it decides</a>
         <a href="#learns">How it learns</a>
         <a href="#integrations">Integrations</a>
@@ -101,6 +102,67 @@
         </div>
       </section>
       <!-- slot:trailer-dialog -->
+
+      <section class="team wrap" id="team" aria-labelledby="team-title">
+        <header class="section-head">
+          <h2 id="team-title">One message. A whole team.</h2>
+          <p>
+            Maxelle hands out the work. Her agents do it side by side, ask each other when something
+            is missing, and you get one answer.
+          </p>
+        </header>
+        <div class="crew" aria-hidden="true">
+          <canvas></canvas>
+          <p class="crew-ask">Plan the opening of my cafe in March.</p>
+          <div class="crew-agent crew-maxelle">
+            <img src="./assets/maxelle.svg" alt="" width="640" height="640" /><b>Maxelle</b>
+          </div>
+          <div class="crew-agent crew-mira">
+            <img src="./assets/mira.svg" alt="" width="640" height="640" /><b>Mira</b>
+            <p data-type="2">
+              Rent 1,800. Coffee and milk 900. Wages depend on the shifts, so I will ask Niko.
+            </p>
+          </div>
+          <div class="crew-agent crew-niko">
+            <img src="./assets/niko.svg" alt="" width="640" height="640" /><b>Niko</b>
+            <p data-type="2">
+              Open 8 to 4, six days a week. Soft opening for the neighbours on Saturday, 13 March.
+            </p>
+          </div>
+          <div class="crew-talk">
+            <p class="crew-question">How many people on a shift?</p>
+            <p class="crew-reply">Two. Three on Saturdays.</p>
+          </div>
+          <p class="crew-answer">
+            <span>Your plan is ready.</span> Budget, shifts and the first week, in one document.
+          </p>
+        </div>
+        <ol class="crew-steps">
+          <li>
+            <button type="button">You ask once</button>
+            <p>Say what you want to end up with.</p>
+          </li>
+          <li>
+            <button type="button">Maxelle splits it</button>
+            <p>Everyone gets the part they are good at.</p>
+          </li>
+          <li>
+            <button type="button">They work together</button>
+            <p>Parts that do not wait for each other run at the same time.</p>
+          </li>
+          <li>
+            <button type="button">They ask each other</button>
+            <p>A missing number is one question away.</p>
+          </li>
+          <li>
+            <button type="button">You get one answer</button>
+            <p>Maxelle puts it together and says when it is done.</p>
+          </li>
+        </ol>
+        <button class="jx-button jx-button--secondary pill crew-toggle" type="button" hidden>
+          Pause
+        </button>
+      </section>
 
       <section class="decides wrap" id="decides" aria-labelledby="decides-title">
         <header class="section-head">

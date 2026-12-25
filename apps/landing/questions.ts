@@ -26,6 +26,11 @@ export const questions: readonly Question[] = [
       'It never starts a task in your browser or apps on its own, unless you set up an automation for it. You watch each step and can stop it. It asks before it buys, sends or deletes something, and it does not type passwords.',
   },
   {
+    ask: 'Can several agents work on one thing?',
+    answer:
+      'Yes. Ask for a team, and one agent splits the work, the others do their parts, at the same time where they can, and ask each other when something is missing. You see who is doing what, and one Stop ends it all.',
+  },
+  {
     ask: 'What does it connect to?',
     answer:
       'About 50 services, among them GitHub, Notion, Jira, Linear and the calendar, mail and notes on your Mac. More come from the public MCP directory. Agents read there, and a mail or an event goes out only after your click. Keys are kept encrypted on your computer and are never shown to a model.',

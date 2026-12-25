@@ -1,4 +1,5 @@
 import { createHomeArt } from '../desktop/ui/home-art.js';
+import { playTeam } from './team.js';
 import { threadBox, threadEnds, threadPath, threadPoints } from './thread.js';
 
 createHomeArt()(document.querySelector<HTMLElement>('.hero-art'));
@@ -76,6 +77,9 @@ if (dialog && trailer && open) {
     sync();
   });
 }
+
+const team = document.querySelector<HTMLElement>('#team');
+if (team) playTeam(team, still);
 
 const cards = [...document.querySelectorAll<HTMLElement>('.card')];
 const seen = new IntersectionObserver(
