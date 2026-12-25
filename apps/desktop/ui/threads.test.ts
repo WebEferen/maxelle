@@ -39,6 +39,7 @@ function setup(page: Page, { muted = false, notifications = true } = {}) {
       showDone: false,
       drafts: new Map(),
       busy: new Map(),
+      writing: new Map(),
       stoppable: new Map(),
       errors: new Map(),
       hasKey: false,

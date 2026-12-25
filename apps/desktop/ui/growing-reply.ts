@@ -52,12 +52,12 @@ export class GrowingReply {
   readonly #follow: ThreadFollow;
   readonly #read: (draft: string) => Promise<Draft>;
 
-  readonly #drafted: (roomId: string, text: string) => void;
+  readonly #drafted: (key: string, text: string) => void;
 
   constructor(
     read: (draft: string) => Promise<Draft>,
     follow: ThreadFollow,
-    drafted: (roomId: string, text: string) => void = () => {},
+    drafted: (key: string, text: string) => void = () => {},
   ) {
     this.#read = read;
     this.#drafted = drafted;
@@ -65,18 +65,18 @@ export class GrowingReply {
   }
 
   /** What can be shown now, for places outside the conversation. */
-  textOf(roomId: string): string {
-    return this.#replies.get(roomId)?.ready ?? '';
+  textOf(key: string): string {
+    return this.#replies.get(key)?.ready ?? '';
   }
 
   async follow<T>(
-    roomId: string,
+    key: string,
     draft: string,
     write: (draft: string) => Promise<T>,
     read = this.#read,
   ): Promise<T> {
     const reply: Growing = { ready: '', shown: 0, thought: '', files: '', told: '' };
-    this.#replies.set(roomId, reply);
+    this.#replies.set(key, reply);
     let reading = false;
     const poll = setInterval(() => {
       if (reading) return;
@@ -87,7 +87,7 @@ export class GrowingReply {
           if (text) {
             reply.ready = visibleDraft(text);
             reply.files = ghostCards(filesInProgress(text));
-            this.#drafted(roomId, text);
+            this.#drafted(key, text);
           }
           if (thought) reply.thought = thought;
         })
@@ -97,21 +97,21 @@ export class GrowingReply {
     const paint = setInterval(() => {
       if (reply.shown >= reply.ready.length && reply.told === reply.thought + reply.files) return;
       reply.shown = nextLength(reply.shown, reply.ready.length);
-      this.#paint(roomId);
+      this.#paint(key);
     }, frameMs);
     try {
       return await write(draft);
     } finally {
       clearInterval(poll);
       clearInterval(paint);
-      this.#replies.delete(roomId);
+      this.#replies.delete(key);
     }
   }
 
   rendered(root: ParentNode, agents: readonly Agent[]): void {
     this.#root = root;
     this.#names = agents.map((agent) => agent.name);
-    for (const roomId of this.#replies.keys()) this.#paint(roomId);
+    for (const key of this.#replies.keys()) this.#paint(key);
   }
 
   /** Changes only the words of a card that is there, so its shimmer never restarts. */
@@ -133,12 +133,12 @@ export class GrowingReply {
     });
   }
 
-  #paint(roomId: string): void {
-    const place = this.#root?.querySelector<HTMLElement>('[data-live]');
-    const reply = this.#replies.get(roomId);
+  #paint(key: string): void {
+    const place = this.#root?.querySelector<HTMLElement>(`[data-live="${CSS.escape(key)}"]`);
+    const reply = this.#replies.get(key);
     const body = place?.querySelector('.msg-body');
     const mind = place?.querySelector('.live-thought');
-    if (!place || !body || !mind || !reply || place.dataset.live !== roomId) return;
+    if (!place || !body || !mind || !reply) return;
     if (!reply.shown && !reply.thought && !reply.files) return;
     const thread = place.closest('.chat-thread');
     if (thread) this.#follow.read(thread);

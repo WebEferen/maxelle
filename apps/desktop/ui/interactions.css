@@ -167,7 +167,7 @@
   color: #ccc;
 }
 .turn-live[hidden],
-.turn-live:not([hidden]) + .turn-wait > :not(.sr-only) {
+.chat-thread:not(:has(.turn-live[hidden])) > .turn-wait > :not(.sr-only) {
   display: none;
 }
 .turn-line {

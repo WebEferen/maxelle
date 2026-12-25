@@ -15,6 +15,7 @@ import {
   teamOf,
   teamReplies,
   teamStopAsked,
+  teamTurnMessage,
   type CallOptions,
 } from './team.js';
 import type { Workspace } from './types.js';
@@ -40,7 +41,9 @@ const started = () =>
 const room = (state: Workspace) => state.rooms[0]!;
 const next = (state: Workspace) => {
   const turn = nextTeamTurn(room(state));
-  return typeof turn === 'object' ? `${turn.agentId}:${turn.part?.text ?? ''}` : turn;
+  if (typeof turn !== 'object') return turn;
+  if ('lead' in turn) return turn.lead + ':';
+  return turn.parts.map((part) => `${part.agentId}:${part.text}`).join(', ');
 };
 
 test('the block is read and taken out of the reply', () => {
@@ -135,7 +138,7 @@ test('a new company waits for a yes and nobody joins before it', () => {
   assert.equal(next(state), 'mira:Prices');
 });
 
-test('it stops at the limit, and going on gives as much again', () => {
+test('only work that never ends is stopped, and going on gives as much again', () => {
   let state = started();
   state = {
     ...state,
@@ -158,4 +161,68 @@ test('a pause, a restart and a stop from elsewhere keep what is left', () => {
   const again = goOnTeam(pauseTeam(askTeamStop(doing, 'room'), 'room'), 'room');
   assert.equal(teamStopAsked(room(again)), false);
   assert.deepEqual(teamOf(endTeam(closed, 'room'), 'room')!.parts, []);
+});
+
+const parts = (state: Workspace, going: number[] = [], most = 3) => {
+  const turn = nextTeamTurn(room(state), new Set(going), most);
+  return typeof turn === 'object' && 'parts' in turn ? turn.parts.map(({ id }) => id) : turn;
+};
+
+test('parts that wait for nothing go together, the others after what they need', () => {
+  let state = callTeam(
+    asked(),
+    'room',
+    block('ask: Mira | Prices', 'ask: Niko | Terms', 'then: Mira | Compare', 'ask: Niko | Dates'),
+    lead(),
+  );
+  assert.deepEqual(parts(state), [1, 2]);
+  assert.deepEqual(parts(state, [1, 2]), []);
+  assert.deepEqual(parts(state, [], 1), [1]);
+  state = finishPart(state, 'room', 2);
+  assert.deepEqual(parts(state, [1]), [4]);
+  state = finishPart(state, 'room', 1);
+  assert.deepEqual(parts(state), [3, 4]);
+  // The lead and the words of the person wait for what is being written.
+  assert.deepEqual(parts(said(state, 'two'), [4]), []);
+  assert.deepEqual(parts(said(state, 'two')), { lead: 'maxelle' });
+});
+
+test('an agent asks another one in the middle of its part and finishes with the answer', () => {
+  const ask = block('ask: Niko | What is the rent?');
+  let state = callTeam(asked(), 'room', block('ask: Mira | Prices', 'then: Niko | Sum up'), lead());
+  state = finishPart(state, 'room', 1, ask, ['niko']);
+  assert.deepEqual(parts(state), [3]);
+  const question = teamOf(state, 'room')!.parts.find(({ id }) => id === 3)!;
+  assert.match(teamTurnMessage(state, question), /^Mira asks you.*What is the rent\?$/);
+  assert.deepEqual(
+    parseWorkspace(JSON.parse(JSON.stringify(state))).rooms[0]!.team,
+    teamOf(state, 'room'),
+  );
+  state = finishPart(state, 'room', 3);
+  assert.deepEqual(parts(state), [4]);
+  const end = teamOf(state, 'room')!.parts.find(({ id }) => id === 4)!;
+  assert.equal(end.agentId, 'mira');
+  assert.match(teamTurnMessage(state, end), /answered above\. Finish your part now: Prices$/);
+  state = finishPart(state, 'room', 4);
+  assert.deepEqual(parts(state), [2]);
+});
+
+test('questions do not go on forever, and nobody outside is asked', () => {
+  const state = callTeam(asked(), 'room', block('ask: Mira | Prices'), lead());
+  assert.equal(
+    teamOf(finishPart(state, 'room', 1, block('ask: Niko | Why?'), []), 'room')!.parts.length,
+    1,
+  );
+  let next = state;
+  const names = ['Niko', 'Mira'];
+  for (let count = 0; ; count++) {
+    const ready = parts(next);
+    if (!Array.isArray(ready)) break;
+    const [id] = ready;
+    assert.ok(count < 40, 'It never ends.');
+    const by = teamOf(next, 'room')!.parts.find((part) => part.id === id)!.agentId;
+    const other = by === 'mira' ? names[0] : names[1];
+    next = finishPart(next, 'room', id, block(`ask: ${other} | And?`));
+  }
+  assert.deepEqual(parts(next), { lead: 'maxelle' });
 });

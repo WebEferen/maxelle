@@ -203,6 +203,7 @@ export function Composer({
             setProblem(next.problem);
           }}
           onName={() => setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}#`)}
+          onTeam={() => setText((now) => 'Work on this as a team: ' + now)}
           onMention={(name) =>
             setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}@${name} `)
           }

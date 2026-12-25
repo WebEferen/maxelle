@@ -26,7 +26,7 @@ walk(
         return {
           chunks: [
             'Mira takes the numbers, Niko the week.' +
-              block('ask: Mira | Work out the costs', 'ask: Niko | Plan the first week'),
+              block('ask: Mira | Work out the costs', 'then: Niko | Plan the first week'),
           ],
         };
       }
@@ -84,6 +84,71 @@ walk(
     assert.deepEqual(await faults(page), []);
   },
 );
+
+walk('agents work at the same time and ask each other, and one Stop ends it all', async (open) => {
+  const app = await open({ workspace: ready() });
+  const { page, model } = app;
+  let go = () => {};
+  const both = new Promise<void>((done) => (go = done));
+  let rent = 0;
+  model.on(({ system, last, stream }) => {
+    if (!stream) return undefined;
+    if (last.startsWith('Work on this as a team'))
+      return {
+        chunks: ['Both start.' + block('ask: Mira | Count the costs', 'ask: Niko | Find a place')],
+      };
+    if (last.startsWith('Your part now: Count the costs')) {
+      assert.match(system, /You can ask these agents/);
+      return {
+        chunks: [
+          'Beans are 300. ',
+          'Niko, what is the rent?' + block('ask: Niko | What is the rent?'),
+        ],
+        open: both,
+      };
+    }
+    if (last.startsWith('Your part now: Find a place'))
+      return { chunks: ['A corner ', 'by the park.'], open: both };
+    if (last.startsWith('Mira asks you')) return { chunks: [`The rent is ${900 + rent++}.`] };
+    if (last.startsWith('Your questions are answered')) return { chunks: ['So 1200 in total.'] };
+    if (last.includes('your turn as the lead')) return { chunks: ['Result: the park, for 1200.'] };
+    return undefined;
+  });
+  const card = page.getByRole('region', { name: 'Team work' });
+  const field = page.locator('#chat-input');
+
+  await say(page, 'Work on this as a team: a cafe');
+  await card.getByText('Mira and Niko are working').waitFor();
+  // Both are read while they are written.
+  await page.getByText('Beans are 300.').waitFor();
+  await page.getByText('A corner').waitFor();
+  assert.equal(await card.getByRole('listitem').count(), 0);
+  await card.getByRole('button', { name: 'Mira and Niko are working' }).click();
+  assert.equal(await card.getByRole('listitem').count(), 2);
+  assert.deepEqual(await faults(page), []);
+
+  await card.getByRole('button', { name: 'Pause the team' }).click();
+  await card.getByText('The team is paused').waitFor();
+  assert.deepEqual(
+    app.workspace().rooms[0]!.team!.parts.map(({ state }) => state),
+    ['todo', 'todo'],
+  );
+  go();
+  await card.getByRole('button', { name: 'Let the team go on' }).click();
+  await page.getByText('Result: the park, for 1200.').waitFor();
+  const said = app
+    .workspace()
+    .rooms[0]!.messages.map(({ agentId, text }) => `${agentId ?? 'me'}: ${text}`);
+  const at = (text: string) => said.findLastIndex((line) => line.includes(text));
+  assert.ok(at('what is the rent?') < at('niko: The rent is 900.'), said.join('\n'));
+  assert.ok(at('niko: The rent is 900.') < at('mira: So 1200 in total.'), said.join('\n'));
+  assert.equal(rent, 1);
+  assert.equal(app.workspace().rooms[0]!.team!.state, 'done');
+
+  await field.fill('/coord');
+  await page.getByText('Work as a team').click();
+  assert.equal(await field.inputValue(), 'Work on this as a team: ');
+});
 
 walk('a phone starts a team on the computer, pauses it and tells it more', async (open) => {
   const cloud = await fakeCloud();

@@ -272,6 +272,7 @@ const ui: UIState = {
   drafts: new Map<string, string>(),
   since: new Map<string, number>(),
   busy: new Map<string, string>(),
+  writing: new Map(),
   stoppable: new Map<string, AbortController>(),
   errors: new Map<string, string>(),
   hasKey: false,
@@ -940,6 +941,8 @@ const sendingNow = new Set<string>();
 const growing = new GrowingReply(replyDraft, follow, (roomId, text) =>
   edits.get(roomId)?.follow(text),
 );
+/** What is being written in a conversation, also when a team writes several replies. */
+const writtenIn = (roomId: string) => growing.textOf(ui.writing.get(roomId)?.[0]?.key ?? roomId);
 const connects = new Connects({
   request: integrationRequest,
   commit,
@@ -1454,7 +1457,7 @@ const focusMode = new FocusMode({
   busy: (id) => ui.busy.has(id),
   error: (id) => ui.errors.get(id) ?? '',
   live: (id) => control.of(id),
-  draft: (id) => growing.textOf(id),
+  draft: writtenIn,
   computer: () => controlTargets().includes('computer'),
   hasKey: () => ui.hasKey,
   recording: () => !!meetings?.recording,
@@ -1495,7 +1498,7 @@ const calls = createCalls({
       const last = store.current.rooms.find((r) => r.id === roomId)?.messages.at(-1);
       return count() > before && last?.role === 'assistant' ? last.text : '';
     },
-    draft: (roomId) => growing.textOf(roomId),
+    draft: writtenIn,
   },
   openSettings: () => void go('settings'),
   closed: () => app.querySelector<HTMLElement>('[data-action="call-start"]')?.focus(),
@@ -2076,7 +2079,11 @@ function render(background = false) {
       }),
     );
   } else if (ui.page === 'team')
-    body = teamView(store.current, ui.crew, { busy: ui.busy, running: runningAutomations });
+    body = teamView(store.current, ui.crew, {
+      busy: ui.busy,
+      writing: ui.writing,
+      running: runningAutomations,
+    });
   else {
     shownNote = homeNote(store.current, assistant, noteAfter);
     body = homeView(store.current, ui.selected, shownNote, native, trayOf(homeBox));
@@ -2452,6 +2459,7 @@ const teammates = (agentId: string) =>
   store.current.agents.filter(
     ({ id }) => id !== agentId && !otherAssistant(core.modelFor(store.current, id).provider),
   );
+const mostWriters = 3;
 const teams = new core.TeamWork({
   state: () => store.current,
   commit,
@@ -2468,6 +2476,16 @@ const teams = new core.TeamWork({
     return stoppedRooms.has(roomId) ? '' : 'The reply did not come.';
   },
   sooner: (roomId) => sendingNow.delete(roomId),
+  async together(roomId) {
+    // Files of one folder, one document and a model on this computer take one writer at a time.
+    const room = store.current.rooms.find((entry) => entry.id === roomId);
+    const local = room?.agentIds.some(
+      (id) => core.modelFor(store.current, id).provider === 'ollama',
+    );
+    if (local || core.documentOfRoom(store.current, roomId)) return 1;
+    const view = await folders?.load(roomId).catch(() => undefined);
+    return view?.folder ? 1 : mostWriters;
+  },
   rests(roomId) {
     ringIfAway(roomId);
     if (!stoppedRooms.has(roomId)) sendQueued(roomId).catch(fail);
@@ -2507,7 +2525,9 @@ async function requestReply(
   part?: core.TeamPart,
 ) {
   const unattended = from === 'schedule';
-  if (ui.busy.has(roomId)) return;
+  const beside = (part && ui.writing.get(roomId)) || [];
+  if (ui.busy.has(roomId) && !beside.length) return;
+  const key = part ? `${roomId}:${part.id}` : roomId;
   const room = store.current.rooms.find((r) => r.id === roomId);
   const agent = agentById(agentId);
   if (!agent || !room || !room.agentIds.includes(agentId))
@@ -2522,9 +2542,13 @@ async function requestReply(
   }
   lastRequests.set(roomId, { agentId, recallId });
   ui.busy.set(roomId, agentId);
-  ui.errors.delete(roomId);
-  stoppedRooms.delete(roomId);
-  const stop = new AbortController();
+  ui.writing.set(roomId, [...beside, { key, agentId }]);
+  if (!beside.length) {
+    ui.errors.delete(roomId);
+    stoppedRooms.delete(roomId);
+  }
+  // One Stop ends everything being written here.
+  const stop = (beside.length && ui.stoppable.get(roomId)) || new AbortController();
   if (!unattended) ui.stoppable.set(roomId, stop);
   refresh();
   let editing: AgentSession | undefined;
@@ -2606,7 +2630,7 @@ async function requestReply(
         core.documentOfRoom(store.current, roomId));
     const editable = paper && kindOf(core.newestVersion(paper).file.name)?.instruction;
     editing = editable ? await desk.edit(paper.id, agentId).catch(() => undefined) : undefined;
-    if (editing) edits.set(roomId, editing);
+    if (editing) edits.set(key, editing);
     const question =
       prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
     const past =
@@ -2632,7 +2656,8 @@ async function requestReply(
     if (unattended) await social.load();
     const ownPosting = unattended && !!social.onItsOwn(roomId);
     const heardWords = room.messages.findLast(({ role }) => role === 'user')?.id ?? '';
-    const others = teammates(agentId);
+    const all = teammates(agentId);
+    const others = part ? core.canBeAsked(store.current, roomId, all) : all;
     const run = core.teamOf(store.current, roomId);
     const teaming = !prompt && !allowed && !meeting && !unattended && !arrived;
     const team = !teaming
@@ -2640,7 +2665,7 @@ async function requestReply(
       : from === 'team' && run
         ? {
             instruction: core.teamTurnInstruction(store.current, run, others, part),
-            next: core.teamTurnMessage(part),
+            next: core.teamTurnMessage(store.current, part),
           }
         : { instruction: core.teamInstruction(agent, others) };
     const request = () => ({
@@ -2696,7 +2721,7 @@ async function requestReply(
         draft,
         allowed || meeting
           ? plainReply(turn, draft).then((text) => ({ ...nothing, text, stopped: !text }))
-          : growing.follow(roomId, draft, () => assist(turn, draft)),
+          : growing.follow(key, draft, () => assist(turn, draft)),
       );
     };
     let reply = folder ? await inFolder(roomId, request(), stop.signal) : await send(request());
@@ -2793,6 +2818,7 @@ async function requestReply(
           (noted.meeting ? 'I can take notes of it.' : '') ||
           (wanted.why ? 'I need your folder for this.' : '') ||
           (listed.changes.length ? 'I updated the list.' : '') ||
+          (teamed.call && part ? 'I need to ask something first.' : '') ||
           (teamed.call ? 'Here is the next step for the team.' : '') ||
           (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
@@ -2862,7 +2888,14 @@ async function requestReply(
       if (linked.connect && from === 'here' && !meeting)
         next = core.setConnect(next, roomId, id, linked.connect);
       if (offer) next = core.setAct(next, roomId, id, { state: 'asked', offer });
-      if (part) next = core.finishPart(next, roomId, part.id);
+      if (part)
+        next = core.finishPart(
+          next,
+          roomId,
+          part.id,
+          teamed.call,
+          others.map((entry) => entry.id),
+        );
       else if (teaming)
         next = core.callTeam(next, roomId, teamed.call, {
           agentId,
@@ -2897,10 +2930,17 @@ async function requestReply(
   } catch (err) {
     ui.errors.set(roomId, messageText(err));
   } finally {
-    edits.delete(roomId);
+    edits.delete(key);
     await editing?.end().catch(fail);
-    ui.stoppable.delete(roomId);
-    ui.busy.delete(roomId);
+    const left = (ui.writing.get(roomId) ?? []).filter((writer) => writer.key !== key);
+    if (left.length) {
+      ui.writing.set(roomId, left);
+      ui.busy.set(roomId, left[0].agentId);
+    } else {
+      ui.writing.delete(roomId);
+      ui.stoppable.delete(roomId);
+      ui.busy.delete(roomId);
+    }
     refresh();
     // Between two messages of a team nothing else starts here.
     if (teams.going(roomId)) return;

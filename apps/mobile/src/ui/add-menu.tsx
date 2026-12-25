@@ -22,6 +22,7 @@ export function AddMenu({
   onFiles,
   onMention,
   onName,
+  onTeam,
   onClose,
   origin,
 }: {
@@ -32,6 +33,8 @@ export function AddMenu({
   onMention: (name: string) => void;
   /** Starts "#", which lists chats and groups. */
   onName: () => void;
+  /** Starts a message that asks for the work of several agents. */
+  onTeam: () => void;
   onClose: () => void;
 }) {
   const services = useServices();
@@ -101,6 +104,15 @@ export function AddMenu({
             title="Name a chat or group"
             onPress={() => {
               onName();
+              close();
+            }}
+          />
+          <MenuRow
+            icon="team"
+            title="Work as a team"
+            note="They split the work and ask each other"
+            onPress={() => {
+              onTeam();
               close();
             }}
           />

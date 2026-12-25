@@ -1,6 +1,7 @@
 import {
   bringsCompany,
   callTeam,
+  canBeAsked,
   extractTeam,
   finishPart,
   modelFor,
@@ -29,6 +30,8 @@ import type { ChatRequest } from '../../../../packages/sync/models.js';
 import type { PhoneStore } from './store.js';
 
 export interface Replying {
+  /** Tells apart the parts of a team that are written at the same time. */
+  key: string;
   agentId: string;
   draft: string;
 }
@@ -39,7 +42,7 @@ export interface Trouble {
   needsKey: boolean;
 }
 export interface RoomReply {
-  replying?: Replying;
+  replying?: Replying[];
   trouble?: Trouble;
 }
 
@@ -60,6 +63,7 @@ export interface ReplierOptions {
   handOver?: ((roomId: string, agentIds: readonly string[]) => Promise<void>) | undefined;
 }
 
+const mostWriters = 3;
 const noKey =
   'No API key on this phone, so nothing answers here. Your message is saved. Add a key in Settings, or continue on your computer.';
 
@@ -86,6 +90,8 @@ export class Replier {
   readonly teams: TeamWork;
   private readonly asked = new Map<string, number>();
   private readonly stopped = new Set<string>();
+  /** How many parts of a team are being written, by conversation. */
+  private readonly writers = new Map<string, number>();
 
   constructor(options: ReplierOptions) {
     this.options = options;
@@ -101,6 +107,7 @@ export class Replier {
         this.set(roomId, {});
         return this.stopped.delete(roomId) ? '' : text || 'The reply did not come.';
       },
+      together: () => mostWriters,
       sooner: async (roomId) =>
         !this.stopped.has(roomId) &&
         !!(await options.cameBack?.(this.asked.get(roomId) ?? Date.now())),
@@ -111,20 +118,48 @@ export class Replier {
   }
 
   private async forTeam(roomId: string, agentId: string, part?: TeamPart): Promise<void> {
-    if (this.stops.has(roomId)) return;
-    const stop = new AbortController();
+    const beside = this.writers.get(roomId) ?? 0;
+    if (this.stops.has(roomId) && !(part && beside)) return;
+    // One Stop ends everything being written here.
+    const stop = this.stops.get(roomId) ?? new AbortController();
     this.stops.set(roomId, stop);
-    this.stopped.delete(roomId);
+    this.writers.set(roomId, beside + 1);
+    if (!beside) this.stopped.delete(roomId);
     this.asked.set(roomId, Date.now());
+    const key = part ? String(part.id) : '';
     try {
       await this.one(roomId, agentId, stop.signal, false, true, part);
-      this.set(roomId, {});
+      this.wrote(roomId, key);
     } catch (error) {
       const text = error instanceof Error ? error.message : '';
-      this.set(roomId, { trouble: { agentIds: [], text, needsKey: false } });
+      this.wrote(roomId, key, { agentIds: [], text, needsKey: false });
     } finally {
-      this.stops.delete(roomId);
+      const left = this.writers.get(roomId)! - 1;
+      if (left) this.writers.set(roomId, left);
+      else {
+        this.writers.delete(roomId);
+        this.stops.delete(roomId);
+      }
     }
+  }
+
+  private writing(roomId: string, reply: Replying): void {
+    const { replying = [], trouble } = this.rooms[roomId] ?? {};
+    const known = replying.some(({ key }) => key === reply.key);
+    this.set(roomId, {
+      replying: known
+        ? replying.map((entry) => (entry.key === reply.key ? reply : entry))
+        : [...replying, reply],
+      ...(trouble && replying.length ? { trouble } : {}),
+    });
+  }
+
+  private wrote(roomId: string, key: string, trouble = this.rooms[roomId]?.trouble): void {
+    const left = this.rooms[roomId]?.replying?.filter((entry) => entry.key !== key) ?? [];
+    this.set(roomId, {
+      ...(left.length ? { replying: left } : {}),
+      ...(trouble ? { trouble } : {}),
+    });
   }
 
   /** Lets a team go on here, also one that another device left. */
@@ -227,17 +262,19 @@ export class Replier {
     const plan = provider === planQuota.id ? this.options.plan : undefined;
     const key = isProvider(provider) ? await this.options.key(provider) : null;
     if (!plan && !key) throw new Error(noKey);
-    this.set(roomId, { replying: { agentId, draft: '' } });
+    const writer = part ? String(part.id) : '';
+    this.writing(roomId, { key: writer, agentId, draft: '' });
     const { files } = this.options;
     const loaded = files ? await loadParts(room.messages.slice(-32), files) : undefined;
-    const others = await this.teammates(agentId);
+    const all = await this.teammates(agentId);
+    const others = part ? canBeAsked(workspace, roomId, all) : all;
     const run = teamOf(workspace, roomId);
     const heard = room.messages.findLast(({ role }) => role === 'user')?.id ?? '';
     const team =
       inTeam && run
         ? {
             instruction: teamTurnInstruction(workspace, run, others, part),
-            next: teamTurnMessage(part),
+            next: teamTurnMessage(workspace, part),
           }
         : { instruction: teamInstruction(agent, others) };
     const { read, ...context } = replyContext(
@@ -250,7 +287,7 @@ export class Replier {
       team,
     );
     const onText = (text: string) =>
-      this.set(roomId, { replying: { agentId, draft: visibleDraft(text) } });
+      this.writing(roomId, { key: writer, agentId, draft: visibleDraft(text) });
     const reply = plan
       ? await planReply({ model, ...context }, plan, { signal, onText })
       : await streamReply(
@@ -262,10 +299,23 @@ export class Replier {
     await store.update((current) => {
       const { text, call } = extractTeam(reply);
       const said = text.startsWith(agent.name + ':') ? text.slice(agent.name.length + 1) : text;
-      const words = said.trim() || (call ? 'Here is the next step for the team.' : '');
+      const words =
+        said.trim() ||
+        (call
+          ? part
+            ? 'I need to ask something first.'
+            : 'Here is the next step for the team.'
+          : '');
       const kept = keepReply(current, roomId, agentId, words, now(), read, inTeam);
       missed = kept.missed && !inTeam;
-      if (part) return finishPart(kept.workspace, roomId, part.id);
+      if (part)
+        return finishPart(
+          kept.workspace,
+          roomId,
+          part.id,
+          call,
+          others.map(({ id }) => id),
+        );
       return callTeam(kept.workspace, roomId, call, {
         agentId,
         id: newId(),

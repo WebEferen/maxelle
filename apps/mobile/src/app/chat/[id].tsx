@@ -172,7 +172,7 @@ export default function Chat() {
             />
           ))}
           {room?.list ? <TaskList list={room.list} /> : null}
-          {room?.team ? (
+          {room?.team?.state === 'done' ? (
             <TeamRunCard
               room={room}
               agents={workspace.agents}
@@ -190,18 +190,18 @@ export default function Chat() {
                 agent={members.find((member) => member?.id === question.agentId)?.name ?? ''}
               />
             ))}
-          {replying ? (
-            <View style={{ gap: 8 }}>
-              <Speaker agentId={replying.agentId} />
-              {replying.draft ? (
-                <Markdown text={replying.draft} />
+          {replying?.map((reply) => (
+            <View key={reply.key} style={{ gap: 8 }}>
+              <Speaker agentId={reply.agentId} />
+              {reply.draft ? (
+                <Markdown text={reply.draft} />
               ) : (
                 <T kind="note" accessibilityLiveRegion="polite">
                   Thinking…
                 </T>
               )}
             </View>
-          ) : null}
+          ))}
           {room ? <Waiting room={room} /> : null}
           {trouble && room ? (
             <View style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -228,6 +228,15 @@ export default function Chat() {
           onLayout={({ nativeEvent }) => setComposer(nativeEvent.layout.height)}
           style={[styles.composer, { paddingBottom: keyboard ? 8 : insets.bottom + 10 }]}
         >
+          {room?.team && room.team.state !== 'done' ? (
+            <TeamRunCard
+              room={room}
+              agents={workspace.agents}
+              onStop={() => void stopTeam(room.id).catch(() => {})}
+              onGoOn={() => void goOnTeam(room.id).catch(() => {})}
+              onEnd={() => void endTeam(room.id).catch(() => {})}
+            />
+          ) : null}
           <Composer
             placeholder="Message"
             onSend={send}

@@ -9,7 +9,7 @@ test('a slash opens the list only at the start of a word', () => {
     assert.equal(slashQuery(text, text.length), null, text);
 });
 
-test('browser and computer come first, then integrations, their tools and the built-in actions', () => {
+test('teamwork comes first, then browser and computer, integrations, their tools and the built-in actions', () => {
   const docs = {
     name: 'Docs',
     problem: '',
@@ -17,10 +17,18 @@ test('browser and computer come first, then integrations, their tools and the bu
   };
   const all = slashChoices([docs], '');
   assert.deepEqual(
-    all.slice(0, 5).map((choice) => choice.title),
-    ['Use the browser', 'Use this computer', 'Docs', 'search_pages', 'Model and context'],
+    all.slice(0, 6).map((choice) => choice.title),
+    [
+      'Work as a team',
+      'Use the browser',
+      'Use this computer',
+      'Docs',
+      'search_pages',
+      'Model and context',
+    ],
   );
-  assert.equal(slashChoices([docs], '', true)[2].insert, 'Use the cloud computer: ');
+  assert.equal(slashChoices([docs], '', true)[3].insert, 'Use the cloud computer: ');
+  assert.equal(slashChoices([], 'coord')[0].insert, 'Work on this as a team: ');
   assert.equal(slashChoices([docs], 'search pages').length, 1);
   assert.equal(slashChoices([docs], 'search_pages')[0].insert, 'Use Docs search_pages: ');
   assert.ok(slashChoices([], '').some((choice) => choice.command === 'open-integrations'));

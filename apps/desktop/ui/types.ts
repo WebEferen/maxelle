@@ -21,6 +21,12 @@ export const routes = [
 export type NavigationPage = (typeof routes)[number];
 export type Page = NavigationPage | 'room' | 'memory' | 'log' | 'mind';
 export type CalendarViewMode = 'day' | 'week';
+export interface Writer {
+  /** The draft of this reply. */
+  key: string;
+  agentId: string;
+}
+
 export interface UIState {
   native: boolean;
   page: Page;
@@ -38,6 +44,8 @@ export interface UIState {
   /** The first message shown of a conversation. Earlier ones come when scrolling up. */
   since?: Map<string, number>;
   busy: Map<string, string>;
+  /** Everyone writing in a conversation now, when a team works on several parts. */
+  writing: Map<string, readonly Writer[]>;
   /** Draft ids of replies of other assistants that are still coming. */
   stoppable: Map<string, AbortController>;
   queued?: (roomId: string) => readonly Queued[];

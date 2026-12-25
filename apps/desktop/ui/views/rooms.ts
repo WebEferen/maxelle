@@ -41,6 +41,7 @@ import {
   type Workspace,
   listedRooms,
   ofDocument,
+  namesOf,
 } from '@maxelle/core';
 import type { UIState } from '../types.js';
 import {
@@ -55,7 +56,7 @@ import {
   selectField,
   type IconName,
 } from '@maxelle/design-system';
-import { agentArt, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
+import { agentFace, avatar, dateKey, prettyDate, shiftDay } from '../view-helpers.js';
 import { button, submit, findAgent, aboutFace, face, studioHead } from './shared.js';
 import { composer } from '../composer.js';
 import { modelLine } from '../model-line.js';
@@ -557,10 +558,12 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const error = ui.errors.get(room.id);
   const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
+  const writers = ui.writing.get(room.id) ?? [{ key: room.id, agentId: activeAgent }];
   const toShare = busy ? undefined : ui.toShare?.(room.id);
   const folder = ui.folders?.of(room.id);
   const working = ui.folders?.live(room.id);
   const consent = busy ? undefined : ui.folders?.consents.get(room.id);
+  const teamOpened = !!ui.openLists?.has('team:' + room.id);
   const intro =
     '<div class="room-silence">' +
     faceStack(agents) +
@@ -589,17 +592,28 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     (live
       ? liveControl(ownName(s, activeAgent), live)
       : busy
-        ? '<div class="msg is-agent is-start turn-live" aria-hidden="true" data-live="' +
-          e(room.id) +
-          '" hidden>' +
-          face(findAgent(s, activeAgent), true) +
-          '<div class="msg-head"><strong>' +
-          e(ownName(s, activeAgent)) +
-          '</strong></div><p class="live-thought"></p><div class="msg-body"></div><div class="live-files"></div></div><div class="turn-wait" role="status"><img class="speaking-art" src="' +
-          agentArt(activeAgent) +
-          '" alt=""><span class="sr-only">' +
-          e(ownName(s, activeAgent)) +
-          ' is responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
+        ? writers
+            .map(
+              ({ key, agentId }) =>
+                '<div class="msg is-agent is-start turn-live" aria-hidden="true" data-live="' +
+                e(key) +
+                '" hidden>' +
+                face(findAgent(s, agentId), true) +
+                '<div class="msg-head"><strong>' +
+                e(ownName(s, agentId)) +
+                '</strong></div><p class="live-thought"></p><div class="msg-body"></div><div class="live-files"></div></div>',
+            )
+            .join('') +
+          '<div class="turn-wait" role="status">' +
+          writers
+            .map(
+              ({ agentId }) => '<img class="speaking-art" src="' + agentFace(agentId) + '" alt="">',
+            )
+            .join('') +
+          '<span class="sr-only">' +
+          e(namesOf(writers.map(({ agentId }) => ownName(s, agentId)))) +
+          (writers.length > 1 ? ' are' : ' is') +
+          ' responding…</span><span class="turn-line" aria-hidden="true" data-waiting="' +
           e(room.id) +
           '"></span></div>' +
           (working ? folderLive(ownName(s, activeAgent), working, !!folder?.sandboxed) : '')
@@ -608,7 +622,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
             ui.folders?.diffsOf(room.id) ?? new Map(),
             !!ui.folders?.opened.has(room.id),
           )) +
-    teamCard(s, room, !!ui.openLists?.has('team:' + room.id)) +
+    (room.team?.state === 'done' ? teamCard(s, room, teamOpened) : '') +
     (error && !busy ? replyError(error) : '') +
     (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
     (consent && folder?.folder
@@ -624,6 +638,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       .flatMap((agent) => otherAssistant(agent.model?.provider ?? '') ?? [])
       .map(({ name }) => '<p class="hint outside-hint">' + e(onlyYourWords(name)) + '</p>')
       .join('') +
+    (room.team?.state === 'done' ? '' : teamCard(s, room, teamOpened)) +
     queuedMessages(ui.queued?.(room.id) ?? [], busy) +
     composer({
       id: 'chat-compose',

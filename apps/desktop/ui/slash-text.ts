@@ -31,7 +31,13 @@ const actions: (Omit<Choice, 'art'> & { words: string })[] = [
   },
 ].map((item) => ({ ...item, words: item.title }));
 
-/** Control first, then integrations, then their tools, then what the "+" menu offers. */
+const teamwork = {
+  title: 'Work as a team',
+  detail: 'One agent splits the work, they ask each other, you get one result',
+  insert: 'Work on this as a team: ',
+};
+
+/** Work of a team first, then control, then integrations, then their tools, then what the "+" menu offers. */
 export function slashChoices(
   connectors: readonly ChatConnector[],
   query: string,
@@ -41,6 +47,7 @@ export function slashChoices(
   const fits = (...texts: string[]) =>
     texts.some((text) => text.toLocaleLowerCase().includes(wanted));
   const found: Choice[] = [];
+  if (fits(teamwork.title, 'coordinate agents')) found.push({ ...teamwork, art: icon('team') });
   for (const [art, title, detail] of surfaces)
     if (fits(title) && (art !== 'cloud' || hasCloud))
       found.push({ title, detail, insert: title + ': ', art: icon(art) });

@@ -35,7 +35,9 @@ const show = async (workspace: Workspace) => {
 
 test('shows who works and asks the computer to pause', async () => {
   const room = await show(working());
-  expect(screen.getByText('Niko is working')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Niko is working' })).toBeTruthy();
+  expect(screen.queryByLabelText('Done: Mira, Work out the costs')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Niko is working' }));
   expect(screen.getByLabelText('Done: Mira, Work out the costs')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
   await settle();

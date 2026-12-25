@@ -1,6 +1,7 @@
 import { nextRun, agentWork, type Agent, type Workspace, ofDocument } from '@maxelle/core';
 import { action as btn, escapeText as e, icon, type IconName } from '@maxelle/design-system';
 import { modelLine } from '../model-line.js';
+import type { Writer } from '../types.js';
 import { capitalize, relativeTime } from '../relative-time.js';
 import { agentArt, dateKey, prettyDate } from '../view-helpers.js';
 import { plural } from './activity.js';
@@ -11,6 +12,7 @@ const most = 5;
 
 interface Live {
   busy?: ReadonlyMap<string, string>;
+  writing?: ReadonlyMap<string, readonly Writer[]>;
   running?: ReadonlySet<string>;
   now?: Date;
 }
@@ -21,13 +23,17 @@ function portrait(agent: Agent): string {
     : `<span class="crew-art crew-letter" aria-hidden="true"><b>${e(Array.from(agent.name)[0] ?? '')}</b></span>`;
 }
 
-function workOf(s: Workspace, agent: Agent, { busy, running, now = new Date() }: Live) {
+function workOf(s: Workspace, agent: Agent, { busy, writing, running, now = new Date() }: Live) {
   const work = agentWork(s, agent.id);
   const today = dateKey(now);
   return {
     ...work,
     late: work.tasks.filter((task) => task.date && task.date < today).length,
-    room: work.rooms.find((room) => busy?.get(room.id) === agent.id),
+    room: work.rooms.find(
+      (room) =>
+        busy?.get(room.id) === agent.id ||
+        writing?.get(room.id)?.some(({ agentId }) => agentId === agent.id),
+    ),
     job: work.automations.find((item) => running?.has(item.id)),
   };
 }
