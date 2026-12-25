@@ -95,6 +95,8 @@ test('structured data parses and the sitemap lists only pages that exist', () =>
   assert.equal(data['@graph'].length, 5);
   assert.doesNotMatch(siteFiles(false, '2027-01-04')['sitemap.xml']!, /changelog/);
   assert.match(siteFiles(true, '2027-01-04')['sitemap.xml']!, /maxelle\.ai\/changelog/);
+  assert.doesNotMatch(siteFiles(false, '2027-01-04')['llms.txt']!, /changelog/);
+  assert.match(siteFiles(true, '2027-01-04')['llms.txt']!, /\(https:\/\/maxelle\.ai\/privacy\)/);
 });
 
 test('the policy and the terms wait until it is known who runs Maxelle', () => {
