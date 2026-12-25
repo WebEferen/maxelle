@@ -24,6 +24,11 @@ export async function phone(cloud: FakeCloud, person: string, code: string, appr
   }
   return {
     sync,
+    async change(edit: (workspace: Workspace) => Workspace) {
+      await sync();
+      workspace = edit(workspace);
+      return sync();
+    },
     waiting: async () => waitingCards(await sync()),
     /** Answers the first waiting card. */
     async answer(answer: string): Promise<Decision> {

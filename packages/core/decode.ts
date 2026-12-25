@@ -2,6 +2,7 @@ import { decodeDecisions } from './decisions.js';
 import { decodeQuestions } from './questions.js';
 import { decodeLiveGrants } from './live.js';
 import { decodeChecklist } from './checklist.js';
+import { decodeTeam } from './team.js';
 import type { FolderAsk } from './folder-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageRecall } from './recall.js';
@@ -334,6 +335,7 @@ function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
   if (groupId !== undefined && !groups.has(groupId)) return invalid('room.groupId');
   // Automatic room titles can include all invited agents and exceed the manual title limit.
   const steps = decodeChecklist(v.list);
+  const team = decodeTeam(v.team, agents);
   return {
     id: id(v.id),
     title: required(v.title, 'room.title', 32000),
@@ -345,6 +347,8 @@ function room(value: unknown, agents: Set<string>, groups: Set<string>): Room {
     ...(v.muted === undefined ? {} : { muted: bool(v.muted, 'room.muted') }),
     ...(v.pinned === undefined ? {} : { pinned: bool(v.pinned, 'room.pinned') }),
     ...(steps.length ? { list: steps } : {}),
+    ...(team ? { team } : {}),
+    ...(typeof v.teamStopped === 'string' ? { teamStopped: v.teamStopped.slice(0, 128) } : {}),
   };
 }
 function task(

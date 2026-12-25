@@ -38,6 +38,7 @@ import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
 import { FolderWork, Sources } from '../../ui/reply-extras';
 import { TaskList } from '../../ui/task-list';
+import { TeamRunCard } from '../../ui/team-run';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
 import { useNow } from '../../ui/use-now';
@@ -46,7 +47,7 @@ import { useSay } from '../../ui/use-say';
 export default function Chat() {
   const { id, agent: asked } = useLocalSearchParams<{ id: string; agent?: string }>();
   const workspace = useWorkspace();
-  const { store, replier, answer } = useServices();
+  const { store, replier, answer, stopTeam } = useServices();
   const replies = useReplies();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -170,6 +171,13 @@ export default function Chat() {
             />
           ))}
           {room?.list ? <TaskList list={room.list} /> : null}
+          {room?.team ? (
+            <TeamRunCard
+              room={room}
+              agents={workspace.agents}
+              onStop={() => void stopTeam(room.id).catch(() => {})}
+            />
+          ) : null}
           {openQuestions(workspace)
             .filter((question) => question.roomId === room?.id)
             .map((question) => (

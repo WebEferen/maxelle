@@ -5,6 +5,8 @@ import {
   cloudViewKey,
   makeLiveRequest,
   askComputer,
+  askTeamStop,
+  teamOpen,
   assistantOf,
   droppedFiles,
   endAsk,
@@ -289,6 +291,10 @@ export function createServices(platform: Platform) {
     for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
     const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
     if (view.billing?.models) await startWithPlan();
+    // The team works on the computer, so its lead reads this there.
+    const team = store.view.workspace.rooms.find(({ id }) => id === roomId);
+    if (!here && sync.view.state === 'on' && team?.team && teamOpen(team))
+      return toComputer(roomId, [team.team.lead]);
     if (here || state.works === 'phone' || last?.files?.length)
       return replier.answer(roomId, agentIds);
     // Nobody waits for a computer to wake up for something this phone can answer.
@@ -303,6 +309,10 @@ export function createServices(platform: Platform) {
       );
     }
     await toComputer(roomId, agentIds);
+  }
+  async function stopTeam(roomId: string): Promise<void> {
+    await store.update((next) => askTeamStop(next, roomId));
+    await sync.run(false);
   }
   async function toComputer(roomId: string, agentIds: readonly string[]): Promise<void> {
     replier.clear(roomId);
@@ -432,6 +442,7 @@ export function createServices(platform: Platform) {
     replier,
     fetcher,
     answer,
+    stopTeam,
     /** The person does not want to wait for the computer any longer. */
     async withdraw(messageId: string): Promise<void> {
       await store.update((next) => endAsk(next, messageId));

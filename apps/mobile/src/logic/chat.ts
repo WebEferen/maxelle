@@ -58,7 +58,7 @@ export function replyContext(
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
     'You are answering on the phone of the user. Here you cannot browse, open apps, send anything or run automations; their computer can.',
     handsOver
-      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, or a document there), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks and the calendar.`
+      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks and the calendar.`
       : '',
     planInstruction(now),
     'User-provided profile: ' + JSON.stringify(workspace.profile),

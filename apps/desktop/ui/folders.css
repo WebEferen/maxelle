@@ -204,6 +204,66 @@ button.chat-list-title[aria-expanded='true'] > svg:last-child {
 .chat-list li button:is(:hover, :focus-visible) {
   opacity: 1;
 }
+.team-run {
+  justify-self: start;
+  width: min(560px, 100%);
+}
+.team-run-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.team-run-count,
+.team-run-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.team-run-note {
+  margin: 4px 0;
+}
+.team-run ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.team-run li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.team-run li img {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.team-run li > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.team-run li > svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 4px;
+}
+.team-run li:not([data-state='doing']) {
+  color: var(--muted);
+}
+.team-run li[data-state='doing'] img {
+  outline: 1px solid #fff;
+  outline-offset: 2px;
+}
+.team-run-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
 .dock-running .dock-glyph b {
   display: grid;
   place-items: center;

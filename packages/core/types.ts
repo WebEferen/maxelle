@@ -15,6 +15,7 @@ import type { MessageAutomation } from './automation-offer.js';
 import type { Block } from './flow.js';
 import type { MessagePlan } from './plan.js';
 import type { ChecklistItem } from './checklist.js';
+import type { TeamRun } from './team.js';
 import type { FolderAsk } from './folder-offer.js';
 import type { MessageControl } from './control.js';
 import type { MessageFile } from './files.js';
@@ -120,6 +121,9 @@ export interface Room {
   muted?: boolean;
   pinned?: boolean;
   list?: ChecklistItem[];
+  team?: TeamRun;
+  /** The team run another device asked to stop. */
+  teamStopped?: string;
 }
 export interface RoomGroup {
   id: string;

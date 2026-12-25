@@ -176,6 +176,7 @@ import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
 import { GrowingReply, visibleDraft } from './growing-reply.js';
 import { MessageQueue, type Queued } from './message-queue.js';
+import { TeamWork } from './team-work.js';
 import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
 import {
@@ -2429,6 +2430,12 @@ function asksToShare(roomId: string, agentIds: readonly string[]): boolean {
   if (ui.roomId === roomId && ui.page === 'room') render();
   return true;
 }
+/** An agent whose model belongs to a company that has not had this conversation. */
+function bringsCompany(roomId: string, agentId: string): boolean {
+  const provider = (id: string) => core.modelFor(store.current, id).provider;
+  const members = store.current.rooms.find(({ id }) => id === roomId)?.agentIds ?? [];
+  return leavesHere(agentId) && !members.some((id) => provider(id) === provider(agentId));
+}
 /** Mentioned agents answer one after another, so each sees what the previous one said. */
 async function requestReplies(roomId: string, agentIds: readonly string[]) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
@@ -2438,17 +2445,69 @@ async function requestReplies(roomId: string, agentIds: readonly string[]) {
   for (const agentId of agentIds) {
     await requestReply(roomId, agentId);
     if (ui.errors.has(roomId) || stoppedRooms.has(roomId)) return;
+    // One of them started a team, which goes on by itself.
+    if (core.teamOf(store.current, roomId)?.state === 'working')
+      return void teams.run(roomId).catch(fail);
   }
+}
+/** Agents a team can have. Other assistants keep their own conversation, so they cannot join. */
+const teammates = (agentId: string) =>
+  store.current.agents.filter(
+    ({ id }) => id !== agentId && !otherAssistant(core.modelFor(store.current, id).provider),
+  );
+const teams = new TeamWork({
+  state: () => store.current,
+  commit,
+  reply: (roomId, agentId, part) => requestReply(roomId, agentId, '', 'team', '', '', part),
+  async words(roomId) {
+    for (let next = queue.take(roomId); next; next = queue.take(roomId))
+      await addTurn(roomId, next);
+  },
+  trouble(roomId) {
+    const error = ui.errors.get(roomId);
+    ui.errors.delete(roomId);
+    if (error) return replyProblem(error).text;
+    if (folders?.consents.has(roomId)) return 'It needs your answer first.';
+    return stoppedRooms.has(roomId) ? '' : 'The reply did not come.';
+  },
+  sooner: (roomId) => sendingNow.delete(roomId),
+  rests(roomId) {
+    ringIfAway(roomId);
+    if (!stoppedRooms.has(roomId)) sendQueued(roomId).catch(fail);
+  },
+  render: () => render(),
+  device: () => cloud.view.device?.id ?? '',
+});
+async function teamRunAction(action: string) {
+  const { roomId } = ui;
+  if (action === 'teamrun-open') {
+    const open = (ui.openLists ??= new Set());
+    const key = 'team:' + roomId;
+    if (!open.delete(key)) open.add(key);
+    return render();
+  }
+  if (action === 'teamrun-go') return teams.goOn(roomId);
+  if (action === 'teamrun-end') {
+    await commit((s) => core.endTeam(s, roomId));
+    announce('The team is done.');
+    return render();
+  }
+  if (teams.going(roomId)) return stopReply(roomId);
+  // It runs on another computer, which reads this after a sync.
+  await commit((s) => core.askTeamStop(s, roomId));
+  notice('The team stops after a sync.', undefined, 'info');
 }
 async function requestReply(
   roomId: string,
   agentId: string,
   recallId = '',
-  from: 'here' | 'schedule' | 'phone' = 'here',
+  from: 'here' | 'schedule' | 'phone' | 'team' = 'here',
   /** Goes to the model in place of the history of the conversation. */
   prompt = '',
   /** The document to change, when it is not the one of this conversation. */
   about = '',
+  /** What this agent does for the team. Missing for its lead. */
+  part?: core.TeamPart,
 ) {
   const unattended = from === 'schedule';
   if (ui.busy.has(roomId)) return;
@@ -2477,6 +2536,7 @@ async function requestReply(
     const outside = otherAssistant(provider);
     if (outside) {
       if (unattended) throw new Error(`Automations cannot use ${outside.name}.`);
+      if (from === 'team') throw new Error(`${outside.name} cannot work in a team.`);
       await askOutside(roomId, agentId, outside, stop.signal);
       return;
     }
@@ -2520,7 +2580,10 @@ async function requestReply(
     // A failure here must not block the reply.
     // A chat with a folder works with its tools only, so nothing else meets its files.
     const view =
-      folders && from === 'here' && !meeting && !core.documentOfRoom(store.current, roomId)
+      folders &&
+      (from === 'here' || from === 'team') &&
+      !meeting &&
+      !core.documentOfRoom(store.current, roomId)
         ? await folders.load(roomId).catch(() => undefined)
         : undefined;
     const folder = view?.folder;
@@ -2571,6 +2634,18 @@ async function requestReply(
     const shown = editing?.read(core.newId().slice(0, 8));
     if (unattended) await social.load();
     const ownPosting = unattended && !!social.onItsOwn(roomId);
+    const heardWords = room.messages.findLast(({ role }) => role === 'user')?.id ?? '';
+    const others = teammates(agentId);
+    const run = core.teamOf(store.current, roomId);
+    const teaming = !prompt && !allowed && !meeting && !unattended && !arrived;
+    const team = !teaming
+      ? undefined
+      : from === 'team' && run
+        ? {
+            instruction: core.teamTurnInstruction(store.current, run, others, part),
+            next: core.teamTurnMessage(part),
+          }
+        : { instruction: core.teamInstruction(agent, others) };
     const request = () => ({
       provider,
       model,
@@ -2587,6 +2662,7 @@ async function requestReply(
         folder: !!folder,
         lists: !core.documentOfRoom(store.current, roomId),
         chats: { data: reading?.data, targets },
+        team,
         excerpts,
         unattended,
         services: flowServices.list,
@@ -2696,7 +2772,11 @@ async function requestReply(
     const wanted = core.extractFolder(noted.text);
     const listed = core.extractChecklist(wanted.text);
     const { items, invalid } = planned;
-    const { text } = listed;
+    const teamed = core.extractTeam(listed.text);
+    // The history names who wrote what, and some models copy that.
+    const text = teamed.text.startsWith(agent.name + ':')
+      ? teamed.text.slice(agent.name.length + 1).trim()
+      : teamed.text;
     if (listed.changes.length && !folder && !allowed && !meeting)
       await keepList(roomId, core.applyChecklist(roomList(roomId), listed.changes));
     const id = core.newId();
@@ -2715,6 +2795,7 @@ async function requestReply(
           (noted.meeting ? 'I can take notes of it.' : '') ||
           (wanted.why ? 'I need your folder for this.' : '') ||
           (listed.changes.length ? 'I updated the list.' : '') ||
+          (teamed.call ? 'Here is the next step for the team.' : '') ||
           (offer || posted.post ? 'This is ready for you to check.' : '') ||
           (offered.control
             ? 'I can do this for you.'
@@ -2735,7 +2816,15 @@ async function requestReply(
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);
         // The same caution as for plans: outside data must not teach an agent by itself.
-        if (!steps.length && !sources.length && !allowed && !unattended && !editing && !carried)
+        if (
+          !steps.length &&
+          !sources.length &&
+          !allowed &&
+          !unattended &&
+          from !== 'team' &&
+          !editing &&
+          !carried
+        )
           next = core.acceptMemory(next, roomId, id);
       }
       if (recall.query && !allowed && !meeting)
@@ -2755,6 +2844,7 @@ async function requestReply(
         sources.length > 0 ||
         allowed !== undefined ||
         unattended ||
+        from === 'team' ||
         !!editing ||
         !!meeting ||
         carried;
@@ -2774,6 +2864,16 @@ async function requestReply(
       if (linked.connect && from === 'here' && !meeting)
         next = core.setConnect(next, roomId, id, linked.connect);
       if (offer) next = core.setAct(next, roomId, id, { state: 'asked', offer });
+      if (part) next = core.finishPart(next, roomId, part.id);
+      else if (teaming)
+        next = core.callTeam(next, roomId, teamed.call, {
+          agentId,
+          id: core.newId(),
+          heard: heardWords,
+          by: cloud.view.device?.id ?? '',
+          among: others.map((entry) => entry.id),
+          needYes: (ids) => ids.some((entry) => bringsCompany(roomId, entry)),
+        });
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);
       return waits ? proposed : core.acceptPlan(proposed, roomId, id, new Date());
@@ -2804,6 +2904,8 @@ async function requestReply(
     ui.stoppable.delete(roomId);
     ui.busy.delete(roomId);
     refresh();
+    // Between two messages of a team nothing else starts here.
+    if (teams.going(roomId)) return;
     if (from === 'here' && !ui.errors.has(roomId)) ringIfAway(roomId);
     // After a Stop the waiting messages stay, unless one of them was asked for now.
     const goOn = !stoppedRooms.has(roomId) || sendingNow.delete(roomId);
@@ -3358,6 +3460,8 @@ let answeredAt = 0;
 async function answerAsks() {
   const device = cloud.view.device;
   if (!native || !device || store.conflicted) return;
+  for (const room of store.current.rooms)
+    if (core.teamStopAsked(room) && teams.going(room.id)) stopReply(room.id);
   const holds = (id: string) => !!store.current.documents?.some((entry) => entry.id === id);
   if (core.asksWait(store.current, new Date(), holds)) {
     await store.update(
@@ -3371,6 +3475,15 @@ async function answerAsks() {
     store.current,
     device.id,
   )) {
+    const working = store.current.rooms.find((room) => room.id === roomId);
+    if (core.teamOpen(working)) {
+      await store.update(
+        (now) => core.endAsk(now, messageId),
+        () => {},
+      );
+      void teams.goOn(roomId).catch(fail);
+      continue;
+    }
     if (answering.has(messageId) || ui.busy.has(roomId)) continue;
     answering.add(messageId);
     answeredAt = Date.now();
@@ -3383,7 +3496,7 @@ async function answerAsks() {
       for (const agentId of agentIds) {
         await requestReply(roomId, agentId, '', 'phone', '', document);
         error = ui.errors.get(roomId);
-        if (error) break;
+        if (error || core.teamOf(store.current, roomId)?.state === 'working') break;
       }
     } catch (err) {
       error = messageText(err);
@@ -3395,6 +3508,7 @@ async function answerAsks() {
     answering.delete(messageId);
     answeredAt = Date.now();
     await cloud.run(false);
+    void teams.run(roomId).catch(fail);
     if (!looking(roomId)) void ring(roomId).catch(() => {});
   }
 }
@@ -3710,8 +3824,8 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return;
   }
   const agentId = String(new FormData(form).get('speaker') ?? ui.speaker);
-  const waits = ui.busy.has(roomId);
-  if (waits && (asNote || !ui.stoppable.has(roomId))) {
+  const waits = ui.busy.has(roomId) || teams.going(roomId);
+  if (ui.busy.has(roomId) && (asNote || !ui.stoppable.has(roomId))) {
     notice('Please wait for the current response.', undefined, 'info');
     return;
   }
@@ -3727,6 +3841,11 @@ async function sendTurn(form: HTMLFormElement, asNote = false) {
     return;
   }
   await postTurn(roomId, message, asNote);
+}
+/** What a person wrote while a team works. It goes to the lead. */
+async function addTurn(roomId: string, { text, files, mentions }: Queued) {
+  await commit((s) => core.addMessage(s, roomId, { role: 'user', text, files, mentions }));
+  render();
 }
 async function postTurn(roomId: string, turn: Queued, asNote = false) {
   const { text, agentId, files } = turn;
@@ -3758,11 +3877,13 @@ async function postTurn(roomId: string, turn: Queued, asNote = false) {
     notice('The whole team has joined this conversation.');
     return sendQueued(roomId);
   }
+  const run = store.current.rooms.find((room) => room.id === roomId);
+  if (core.teamOpen(run) && !mentions.length) return teams.goOn(roomId);
   await requestReplies(roomId, mentions.length ? mentions : [agentId]);
 }
 /** The next waiting message of a conversation, once nothing is being answered there. */
 async function sendQueued(roomId: string): Promise<void> {
-  if (ui.busy.has(roomId) || folders?.consents.has(roomId)) return;
+  if (ui.busy.has(roomId) || teams.going(roomId) || folders?.consents.has(roomId)) return;
   if (!store.current.rooms.some((room) => room.id === roomId)) return;
   const next = queue.take(roomId);
   if (next) await postTurn(roomId, next);
@@ -3890,6 +4011,7 @@ async function handleAction(
   if (action.startsWith('control-')) return controlAction(action, id);
   if (action.startsWith('folder-')) return folderAction(action, id);
   if (action.startsWith('list-')) return listAction(action, id);
+  if (action.startsWith('teamrun-')) return teamRunAction(action);
   if (action.startsWith('running-')) return runningAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
@@ -4933,11 +5055,15 @@ async function init() {
     updates.start();
     void cloud.start().then(() => {
       const { device } = cloud.view;
-      if (device)
-        return store.update(
-          (now) => core.interruptAsks(now, device.id),
-          () => {},
-        );
+      return store.update(
+        (now) =>
+          core.interruptTeams(
+            device ? core.interruptAsks(now, device.id) : now,
+            device?.id ?? '',
+            teams.going,
+          ),
+        () => {},
+      );
     });
     window.addEventListener('focus', () => {
       cloud.returned();

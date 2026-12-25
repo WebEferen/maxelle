@@ -64,6 +64,7 @@ import { otherAssistant } from '@maxelle/providers/catalog';
 import { renderMarkdown, renderPlain } from '../markdown.js';
 import { replyProblem } from '../reply-error.js';
 import { queuedMessages } from '../message-queue.js';
+import { teamCard } from './team-card.js';
 
 const empty = (text: string) => '<p class="empty">' + e(text) + '</p>';
 
@@ -607,6 +608,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
             ui.folders?.diffsOf(room.id) ?? new Map(),
             !!ui.folders?.opened.has(room.id),
           )) +
+    teamCard(s, room, !!ui.openLists?.has('team:' + room.id)) +
     (error && !busy ? replyError(error) : '') +
     (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
     (consent && folder?.folder

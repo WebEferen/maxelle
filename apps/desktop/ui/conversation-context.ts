@@ -42,16 +42,19 @@ export type ContextMessage = ModelMessage & { files?: { id: string; name: string
 
 /** Characters of conversation that go with one message. */
 const historyLimit = 18000;
+/** A team writes more, and its lead has to see all of it. */
+const teamHistory = { characters: 60_000, messages: 60 };
 
 /** The newest messages that fit, oldest first. */
 function recentMessages(
   workspace: Workspace,
   room: Room,
   left: ReadonlySet<string>,
+  { characters, messages } = { characters: historyLimit, messages: 32 },
 ): ContextMessage[] {
   const history: ContextMessage[] = [];
-  let budget = historyLimit;
-  for (const message of room.messages.slice(-32).reverse()) {
+  let budget = characters;
+  for (const message of room.messages.slice(-messages).reverse()) {
     const author =
       message.role === 'assistant'
         ? workspace.agents.find((person) => person.id === message.agentId)?.name
@@ -157,6 +160,7 @@ export function conversationContext(
     lists = false,
     knowledge,
     chats,
+    team,
   }: {
     now?: Date;
     excerpts?: string;
@@ -184,6 +188,8 @@ export function conversationContext(
     knowledge?: KnowledgeContext | undefined;
     /** Other chats the person named: their text, and where a reply may offer to write. */
     chats?: { data?: string | undefined; targets: readonly ChatRef[] };
+    /** Other agents to work with. `next` is what this one does now, while a team works. */
+    team?: { instruction: string; next?: string } | undefined;
   } = {},
 ): ContextMessage[] {
   const participants = room.agentIds
@@ -198,7 +204,7 @@ export function conversationContext(
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
-    ...(excerpts || task || meeting ? [] : [recallInstruction]),
+    ...(excerpts || task || meeting || team?.next ? [] : [recallInstruction]),
     ...(excerpts || task || unattended || meeting || folder
       ? []
       : [automationInstructionFor(services), connectInstruction]),
@@ -207,7 +213,8 @@ export function conversationContext(
       : []),
     ...(excerpts || spoken || folder ? [] : [fileInstruction]),
     ...(folder ? [folderChatInstruction] : []),
-    ...(lists && !folder && !excerpts && !task && !unattended && !spoken && !meeting
+    ...(team && !excerpts && !task && !unattended && !spoken && !meeting ? [team.instruction] : []),
+    ...(lists && !team?.next && !folder && !excerpts && !task && !unattended && !spoken && !meeting
       ? [checklistInstruction, openChecklist(room.list ?? [])].filter(Boolean)
       : []),
     ...(offers && !folder && !excerpts && !task && !unattended && !spoken && !meeting
@@ -218,7 +225,7 @@ export function conversationContext(
     ...(knowledge && !meeting && !task ? [knowledge.instruction] : []),
     ...(searches && !task && !excerpts && !meeting && !folder ? [searchInstruction] : []),
     ...(excerpts || task || meeting || !acts.length ? [] : [actInstruction(acts)]),
-    ...(excerpts || task || meeting || folder || !targets.length
+    ...(excerpts || task || meeting || folder || team?.next || !targets.length
       ? []
       : [controlInstruction(targets, searches)]),
     ...(learningOn(workspace) && !task ? [memoryInstruction(room, notes)] : []),
@@ -235,7 +242,12 @@ export function conversationContext(
         ]
       : []),
   ].join('\n');
-  const history = recentMessages(workspace, room, new Set(document?.files));
+  const history = recentMessages(
+    workspace,
+    room,
+    new Set(document?.files),
+    team?.next && !modelStaysHere(workspace, agent.id) ? teamHistory : undefined,
+  );
   const asked = history.findLast(({ role }) => role === 'user');
   if (document && asked) asked.content += '\n\n' + document.text;
   if (knowledge?.data && !meeting && !task && asked) asked.content += '\n\n' + knowledge.data;
@@ -260,6 +272,7 @@ export function conversationContext(
       content: 'The message above was sent here from another chat. Reply to it.',
     });
   if (excerpts) history.push({ role: 'user', content: excerpts });
+  if (team?.next) history.push({ role: 'user', content: team.next });
   if (task) history.push({ role: 'user', content: 'Carry this out now: ' + task });
   return [{ role: 'system', content: instruction }, ...history];
 }
