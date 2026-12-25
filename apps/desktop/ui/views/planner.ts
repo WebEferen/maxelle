@@ -1,4 +1,11 @@
-import { agendaForDay, type CalendarEvent, type Task, type Workspace } from '@maxelle/core';
+import {
+  agendaForDay,
+  outsideEvents,
+  type CalendarEvent,
+  type OutsideEvent,
+  type Task,
+  type Workspace,
+} from '@maxelle/core';
 import type { CalendarViewMode } from '../types.js';
 import { clockText, groupTasks, hourRange, layoutDay, weekDays } from '../planner-layout.js';
 import { evidencePanel } from '../issue-automation.js';
@@ -116,7 +123,9 @@ function monthSheet(s: Workspace, day: string, today: string) {
   const first = new Date(year, month, 1, 12);
   const length = new Date(year, month + 1, 0, 12).getDate();
   const offset = (first.getDay() + 6) % 7;
-  const dates = new Set([...s.events, ...s.tasks].map((item) => item.date).filter(Boolean));
+  const dates = new Set(
+    [...s.events, ...s.tasks, ...outsideEvents(s)].map((item) => item.date).filter(Boolean),
+  );
   const count = Math.ceil((offset + length) / 7) * 7;
   const cells = Array.from({ length: count }, (_, index) => {
     const date = new Date(year, month, 1 - offset + index, 12),
@@ -150,22 +159,31 @@ function dayView(s: Workspace, day: string) {
   const today = dateKey();
   const items = agendaForDay(s, day);
   const date = localDate(day);
-  const entries = items
-    .map(({ kind, id, title, record, time }) => {
-      const event = kind === 'event';
-      const meta = event
-        ? 'Event'
-        : 'done' in record && record.done
-          ? 'Completed task'
-          : 'Task deadline';
-      const duration =
-        event && 'end' in record ? `<span class="plan-end">${e(record.end)}</span>` : '';
-      const take =
-        event && 'start' in record && eventLink(record)
-          ? btn('meeting-event', 'Take notes', { id, className: 'studio-text meet-take' })
-          : '';
-      return `<li data-motion="${kind}:${e(id)}:${day}"><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button>${take}</li>`;
-    })
+  const own = items.map(({ kind, id, title, record, time }) => {
+    const event = kind === 'event';
+    const meta = event
+      ? 'Event'
+      : 'done' in record && record.done
+        ? 'Completed task'
+        : 'Task deadline';
+    const duration =
+      event && 'end' in record ? `<span class="plan-end">${e(record.end)}</span>` : '';
+    const take =
+      event && 'start' in record && eventLink(record)
+        ? btn('meeting-event', 'Take notes', { id, className: 'studio-text meet-take' })
+        : '';
+    const html = `<li data-motion="${kind}:${e(id)}:${day}"><button type="button" class="plan-entry ${event ? 'is-event' : 'is-task'}${'done' in record && record.done ? ' is-done' : ''}" data-action="edit-${kind}" data-id="${e(id)}"><span class="plan-time">${e(time || 'All day')}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${meta}</small><strong>${e(title)}</strong></span>${icon('right')}</button>${take}</li>`;
+    return { time, html };
+  });
+  const theirs = outsideEvents(s, day).map((event) => {
+    const { id, title, calendar, allDay, start, end } = event;
+    const duration = allDay ? '' : `<span class="plan-end">${e(end)}</span>`;
+    const html = `<li data-motion="outside:${e(id)}:${day}"><button type="button" class="plan-entry is-event is-outside" data-action="cal-event" data-id="${e(id)}"><span class="plan-time">${allDay ? 'All day' : e(start)}${duration}</span><span class="plan-tick" aria-hidden="true"></span><span class="plan-description"><small>${e(calendar)}</small><strong>${e(title)}</strong></span>${icon('right')}</button></li>`;
+    return { time: allDay ? '' : start, html };
+  });
+  const entries = [...own, ...theirs]
+    .sort((a, b) => a.time.localeCompare(b.time))
+    .map(({ html }) => html)
     .join('');
   const nav = (delta: number, label: string, art: 'left' | 'right') =>
     btn('date', '', {
@@ -187,8 +205,13 @@ function weekView(s: Workspace, day: string, now: Date) {
   const today = dateKey(now);
   const days = weekDays(day);
   const events = s.events.filter((event) => days.includes(event.date));
+  const theirs = outsideEvents(s).filter((event) => days.includes(event.date));
+  const timed = theirs.filter((event) => !event.allDay);
   const clockNow = now.getHours() * 60 + now.getMinutes();
-  const { start, end } = hourRange(events, days.includes(today) ? clockNow : undefined);
+  const { start, end } = hourRange(
+    [...events, ...timed],
+    days.includes(today) ? clockNow : undefined,
+  );
   const slots = Array.from({ length: (end - start) / 30 }, (_, index) => start + index * 30);
   // One slot is in the tab order; arrow keys move between the others.
   const entry = Math.max(start, 9 * 60);
@@ -208,7 +231,14 @@ function weekView(s: Workspace, day: string, now: Date) {
             `<li data-motion="chip:${e(task.id)}:${key}"><button type="button" class="week-chip${task.done ? ' is-done' : ''}" data-action="edit-task" data-id="${e(task.id)}" aria-label="${e(`${task.time ? task.time + ' ' : ''}${task.title}, task due ${longDay(key)}${task.done ? ', done' : ''}`)}" title="${e(task.title)}"><span>${e((task.time ? task.time + ' ' : '') + task.title)}</span></button></li>`,
         )
         .join('');
-      return `<ul>${chips}</ul>`;
+      const whole = theirs
+        .filter((event) => event.allDay && event.date === key)
+        .map(
+          (event) =>
+            `<li data-motion="chip:${e(event.id)}:${key}"><button type="button" class="week-chip is-outside" data-action="cal-event" data-id="${e(event.id)}" aria-label="${e(`${event.title}, all day ${longDay(key)}, ${event.calendar}`)}" title="${e(event.title)}"><span>${e(event.title)}</span></button></li>`,
+        )
+        .join('');
+      return `<ul>${whole}${chips}</ul>`;
     })
     .join('');
   const columns = days
@@ -219,11 +249,17 @@ function weekView(s: Workspace, day: string, now: Date) {
           return `<button type="button" class="week-slot" data-action="slot" data-id="${key}|${time}" data-time="${time}" style="--from:${from}" tabindex="${key === day && from === entry ? 0 : -1}" aria-label="Add event ${e(longDay(key))} at ${time}"></button>`;
         })
         .join('');
-      const blocks = layoutDay(events.filter((event) => event.date === key))
-        .map(
-          ({ event, from, to, column, columns }) =>
-            `<button type="button" class="week-event${to - from < 45 ? ' is-short' : ''}" data-motion="block:${e(event.id)}:${key}" data-action="edit-event" data-id="${e(event.id)}" style="--from:${from};--to:${to};--column:${column};--columns:${columns}" aria-label="${e(`${event.title} ${event.start} to ${event.end}, ${longDay(key)}`)}" title="${e(event.title)}"><strong>${e(event.title)}</strong> <small>${e(event.start)}</small></button>`,
-        )
+      const blocks = layoutDay<CalendarEvent | OutsideEvent>(
+        [...events, ...timed].filter((event) => event.date === key),
+      )
+        .map(({ event, from, to, column, columns }) => {
+          const calendar = 'calendar' in event ? event.calendar : '';
+          // The spoken name starts with what the block shows.
+          const label = calendar
+            ? `${event.title} ${event.start} ${calendar}, to ${event.end}, ${longDay(key)}`
+            : `${event.title} ${event.start} to ${event.end}, ${longDay(key)}`;
+          return `<button type="button" class="week-event${to - from < 45 ? ' is-short' : ''}${calendar ? ' is-outside' : ''}" data-motion="block:${e(event.id)}:${key}" data-action="${calendar ? 'cal-event' : 'edit-event'}" data-id="${e(event.id)}" style="--from:${from};--to:${to};--column:${column};--columns:${columns}" aria-label="${e(label)}" title="${e(event.title)}"><strong>${e(event.title)}</strong> <small>${e(calendar ? `${event.start} ${calendar}` : event.start)}</small></button>`;
+        })
         .join('');
       const line =
         key === today
@@ -256,6 +292,7 @@ export function calendarView(
   day: string,
   view: CalendarViewMode = 'day',
   now = new Date(),
+  problem = '',
 ) {
   const choice = (id: CalendarViewMode, label: string) =>
     controlButton({
@@ -263,7 +300,7 @@ export function calendarView(
       variant: 'ghost',
       attrs: { 'data-action': 'calendar-view', 'data-id': id, 'aria-pressed': view === id },
     });
-  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions"><div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
+  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions"><div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header><div class="plan-calendars">${btn('cal-calendars', 'Calendars', { className: 'studio-text' })}<p class="plan-problem" role="status">${e(problem)}</p></div>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
 }
 
 type EditorRecord = Partial<Task & CalendarEvent>;
@@ -272,6 +309,8 @@ export function editorDialog(
   kind: 'task' | 'event',
   record: EditorRecord | null | undefined,
   defaults: EditorRecord = {},
+  /** Google Calendar is connected, so an event can be offered to it. */
+  google = false,
 ) {
   const task = kind === 'task';
   const r = { ...defaults, ...record };
@@ -360,6 +399,9 @@ export function editorDialog(
       ? '<p class="small muted">Enable notifications in Settings to receive reminders while Maxelle is open.</p>'
       : '') +
     (task && record?.id ? evidencePanel(s, record.id) : '') +
+    (!task && record?.id && google
+      ? button('cal-google', 'Add to Google Calendar', record.id, 'text-button')
+      : '') +
     (r.source ? button('source', 'Open source conversation', r.source.roomId, 'text-button') : '') +
     '<div class="actions form-actions">' +
     (record ? button('delete-' + kind, 'Delete', record.id, 'text-button') : '') +
