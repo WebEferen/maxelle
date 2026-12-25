@@ -31,6 +31,11 @@ export const questions: readonly Question[] = [
       'Yes. Ask for a team, and one agent splits the work, the others do their parts, at the same time where they can, and ask each other when something is missing. You see who is doing what, and one Stop ends it all.',
   },
   {
+    ask: 'Does my computer have to stay on?',
+    answer:
+      'For work on your own files and apps, yes. Premium and Ultimate add a computer in the cloud with its own browser. You can also let your agents answer your phone from the cloud while your computer is off. That is off until you turn it on, and while it works our server can read what it needs for it.',
+  },
+  {
     ask: 'What does it connect to?',
     answer:
       'About 50 services, among them GitHub, Notion, Jira, Linear and the calendar, mail and notes on your Mac. More come from the public MCP directory. Agents read there, and a mail or an event goes out only after your click. Keys are kept encrypted on your computer and are never shown to a model.',
