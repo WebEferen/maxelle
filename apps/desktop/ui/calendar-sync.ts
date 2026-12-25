@@ -19,7 +19,7 @@ export interface CalendarHost {
   /** One line about something that happened to a copy. */
   say(line: string): void;
   /** Google asks about an event the person just saved. */
-  asked(question: ServiceQuestion): void;
+  asked(asked: AskedEvent): void;
 }
 /** An event as the person left it in an outside calendar. */
 export interface Theirs {
@@ -28,12 +28,17 @@ export interface Theirs {
   start: string;
   end: string;
 }
+/** A question of Google and the event of Maxelle it is about. */
+export interface AskedEvent {
+  id: string;
+  question: ServiceQuestion;
+}
 interface Answer {
   device?: { id: string; name: string };
   copies?: { id: string; was: string; ref?: string }[];
   changed?: (Theirs & { id: string })[];
   asks?: string[];
-  asked?: { id: string; question: ServiceQuestion }[];
+  asked?: AskedEvent[];
   declined?: { id: string; made: boolean }[];
   removed?: string[];
   more?: boolean;
@@ -153,17 +158,17 @@ export class CalendarSync {
   }
 
   /** Runs the act that waits for this event again, so that Google's question can be shown. */
-  async review(id: string): Promise<ServiceQuestion | undefined> {
+  async review(id: string): Promise<AskedEvent | undefined> {
     const answer = await this.google({ review: id });
     this.host.changed();
-    return answer.asked?.find((entry) => entry.id === id)?.question;
+    return answer.asked?.find((entry) => entry.id === id);
   }
 
   /** The person's click on one of Google's own choices. */
-  async answer(question: string, choice: string): Promise<ServiceQuestion | undefined> {
+  async answer(question: string, choice: string): Promise<AskedEvent | undefined> {
     const answer = await this.google({ answer: { question, choice } });
     this.host.changed();
-    return answer.asked?.[0]?.question;
+    return answer.asked?.[0];
   }
 
   async set(key: CalendarSwitch, value: boolean): Promise<void> {
@@ -217,7 +222,7 @@ export class CalendarSync {
     )
       await this.google({}).then((answer) => {
         const asked = answer.asked?.find(({ id }) => this.made.has(id));
-        if (asked) this.host.asked(asked.question);
+        if (asked) this.host.asked(asked);
       }, failed);
     for (const [key, service] of rows) {
       if (!this.switches[key]) await this.offer(service);

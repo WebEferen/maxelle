@@ -637,3 +637,11 @@ dialog .form-actions {
   justify-content: space-between;
   gap: 12px;
 }
+.calendar-about {
+  margin: 0;
+  padding: 0 14px;
+  overflow-wrap: anywhere;
+}
+.calendar-about strong {
+  display: block;
+}

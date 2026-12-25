@@ -18,7 +18,7 @@ export const operator = {
   numbers: 'KRS 0001270835, NIP 6443603574, REGON 545865206',
 };
 
-const updated = 'Last updated December 23, 2026.';
+const updated = 'Last updated December 25, 2026.';
 
 export function pages({ name, email, address, numbers }: typeof operator): Page[] {
   const contact: Page = {
@@ -83,7 +83,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Connected services',
-          'The app talks directly to the services you connect. Agents only read there. A mail, a draft or an event is made only when you see it whole and click to approve it. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
+          'The app talks directly to the services you connect. Agents only read there. A mail or a draft is made only when you see it whole and click to approve it. An event goes to your Apple or Google calendar only when you choose that, for one event or with a switch for new ones. While an outside calendar is shown, Maxelle keeps the title, time, calendar name, place and meeting link of its events from a week back to 60 days ahead, and they sync to your other devices like your own events when syncing is on. Turning the switch off removes them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
         ],
         [
           'An account and syncing',

@@ -224,7 +224,7 @@ import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
-import { CalendarSync, type CalendarSwitch } from './calendar-sync.js';
+import { CalendarSync, type AskedEvent, type CalendarSwitch } from './calendar-sync.js';
 import { calendarsDialog, outsideDialog } from './views/calendars.js';
 import { previewReply, replyProblem } from './reply-error.js';
 import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
@@ -290,9 +290,9 @@ const calendars = new CalendarSync({
   request: integrationRequest,
   mac: onMac,
   say: (line) => notice(line, undefined, 'info'),
-  asked(question) {
+  asked(asked) {
     // Whatever the person is doing keeps the screen; the calendar page still says it waits.
-    if (!dialog.open) showGoogleQuestion(question);
+    if (!dialog.open) showGoogleQuestion(asked);
   },
   changed() {
     const line = document.querySelector('dialog #calendar-problem');
@@ -3419,11 +3419,15 @@ function goesFromForm(form: HTMLFormElement, id: string) {
 }
 let googleQuestion: core.ServiceQuestion | undefined;
 /** Google's own words and choices. Only a click here answers. */
-function showGoogleQuestion(question: core.ServiceQuestion) {
+function showGoogleQuestion({ id, question }: AskedEvent) {
   googleQuestion = question;
+  const event = store.current.events.find((entry) => entry.id === id);
+  const about = event
+    ? `<p class="calendar-about"><strong>${e(event.title)}</strong> ${e(`${prettyDate(event.date)}, ${event.start} to ${event.end}`)}</p>`
+    : '<p class="calendar-about">An event you removed from Maxelle.</p>';
   modal(
     'Google asks',
-    `<div class="calendar-question">${serviceQuestion('', 'Google', question, 'cal-answer-')}</div>`,
+    `<div class="calendar-question">${about}${serviceQuestion('', 'Google', question, 'cal-answer-')}</div>`,
   );
 }
 async function reviewGoogle() {

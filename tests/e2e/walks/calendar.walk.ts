@@ -213,6 +213,7 @@ walk(
       await editor.getByRole('button', { name: 'Save' }).click();
       await editor.getByText('Calendar will run create_event').waitFor();
       assert.equal(google.acted.length, 0);
+      await editor.locator('.calendar-about').getByText('Offsite notes').waitFor();
       await shoot('google-asks');
       await allow();
       await waitFor(() => mine().includes('Offsite notes'), 'Google did not get the event.');
