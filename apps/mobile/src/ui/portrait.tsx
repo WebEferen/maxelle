@@ -8,9 +8,13 @@ const art: Record<string, ImageSourcePropType> = {
   niko: require('../../assets/niko.png'),
 };
 
+/** Below this the dots of the logo run together, so the plain logo stands there. */
+const small = 64;
+const head: ImageSourcePropType = require('../../assets/head.png');
+
 /** The pixel portrait of an agent. It decorates: the name next to it says who it is. */
 export function Portrait({ agent, size }: { agent?: Pick<Agent, 'id' | 'name'>; size: number }) {
-  const source = agent && art[agent.id];
+  const source = agent?.id === 'maxelle' && size <= small ? head : agent && art[agent.id];
   return source ? (
     <Image
       source={source}

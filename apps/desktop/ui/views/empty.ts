@@ -1,9 +1,9 @@
-import { agentArt, escapeText as e } from '../view-helpers.js';
+import { agentFace, escapeText as e } from '../view-helpers.js';
 
 export const line = (x: number, y: number, width: number, shade = '#5c5c5c') =>
   `<rect x="${x}" y="${y}" width="${width}" height="6" rx="3" fill="${shade}"/>`;
 const head = (agent: string, x: number, y: number, size: number) =>
-  `<image href="${e(agentArt(agent))}" x="${x}" y="${y}" width="${size}" height="${size}"/>`;
+  `<image href="${e(agentFace(agent))}" x="${x}" y="${y}" width="${size}" height="${size}"/>`;
 const dots = (path: string) =>
   `<path d="${path}" fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"/>`;
 const tick = (x: number, y: number, ink: string) =>

@@ -1,6 +1,6 @@
 import type { Agent, Workspace } from '@maxelle/core';
 import { escapeText as e, action as btn, button as controlButton } from '@maxelle/design-system';
-import { agentArt } from '../view-helpers.js';
+import { agentFace } from '../view-helpers.js';
 
 export const button = (cmd: string, text: string, id = '', css = 'soft') =>
   btn(cmd, text, { id, className: css });
@@ -17,7 +17,7 @@ export const findAgent = (s: Workspace, id: string) => s.agents.find((a) => a.id
 export function face(agent: Agent | undefined, small = false) {
   const classes = 'studio-face' + (small ? ' studio-face-small' : '');
   if (agent && ['maxelle', 'mira', 'niko'].includes(agent.id))
-    return '<span class="' + classes + '"><img alt="" src="' + agentArt(agent.id) + '"></span>';
+    return '<span class="' + classes + '"><img alt="" src="' + agentFace(agent.id) + '"></span>';
   return (
     '<span class="' +
     classes +

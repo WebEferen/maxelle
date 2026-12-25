@@ -2,7 +2,7 @@ import type { Agent } from '@maxelle/core';
 import { escapeText as e } from '@maxelle/design-system';
 import { chatQuery, matchingAgents, mentionQuery } from './mention-text.js';
 import { slashQuery } from './slash-text.js';
-import { agentArt } from './view-helpers.js';
+import { agentFace } from './view-helpers.js';
 
 export interface Choice {
   title: string;
@@ -24,7 +24,7 @@ function agentChoice(agent: Agent, members: readonly string[]): Choice {
     title: agent.name,
     detail: agent.role,
     art: ['maxelle', 'mira', 'niko'].includes(agent.id)
-      ? '<img src="' + agentArt(agent.id) + '" alt="">'
+      ? '<img src="' + agentFace(agent.id) + '" alt="">'
       : '<span class="letter-portrait" aria-hidden="true">' +
         e(Array.from(agent.name)[0]) +
         '</span>',

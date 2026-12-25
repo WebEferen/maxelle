@@ -54,10 +54,16 @@ export function agentArt(id?: string): string {
   return './assets/' + (id === 'mira' || id === 'niko' ? id : 'maxelle') + '.svg';
 }
 
+/** The same for a small place, where the dots of the logo would run together. */
+export function agentFace(id?: string): string {
+  const art = agentArt(id);
+  return art.endsWith('maxelle.svg') ? './assets/maxelle-avatar.png' : art;
+}
+
 export function avatar(agent?: Pick<Agent, 'id'>): string {
   return (
     '<img class="avatar" alt="" width="42" height="42" src="' +
-    escapeText(agentArt(agent?.id)) +
+    escapeText(agentFace(agent?.id)) +
     '">'
   );
 }

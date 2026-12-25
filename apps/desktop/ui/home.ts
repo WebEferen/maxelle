@@ -1,6 +1,6 @@
 import type { Agent, Workspace } from '@maxelle/core';
 import { escapeText as e, menu } from '@maxelle/design-system';
-import { agentArt, dateKey } from './view-helpers.js';
+import { agentArt, agentFace, dateKey } from './view-helpers.js';
 import { composer } from './composer.js';
 import { modelLine } from './model-line.js';
 import { micButton } from './views/mic.js';
@@ -24,7 +24,7 @@ function piece(agent: Agent): string {
 
 function face(agent: Agent): string {
   const art = artId(agent);
-  return art ? `<img src="${agentArt(art)}" alt="">` : letter(agent);
+  return art ? `<img src="${agentFace(art)}" alt="">` : letter(agent);
 }
 
 function recipient(agents: Agent[], selected: Agent): string {
