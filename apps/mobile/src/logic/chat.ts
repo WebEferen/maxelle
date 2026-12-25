@@ -14,6 +14,7 @@ import {
   messageTitle,
   newId,
   planInstruction,
+  calendarMessage,
   proposePlan,
   type Agent,
   type ChatMention,
@@ -105,6 +106,13 @@ export function replyContext(
           ? asked.content + '\n\n' + reading.data
           : [...asked.content, { type: 'text', text: reading.data }];
   }
+  const calendar = calendarMessage(workspace, now, newId().slice(0, 8));
+  const last = messages.findLast((message) => message.role === 'user');
+  if (calendar && last)
+    last.content =
+      typeof last.content === 'string'
+        ? last.content + '\n\n' + calendar
+        : [...last.content, { type: 'text', text: calendar }];
   if (team?.next) messages.push({ role: 'user', content: team.next });
   return { system, messages, ...(reading?.read.chats.length ? { read: reading.read } : {}) };
 }

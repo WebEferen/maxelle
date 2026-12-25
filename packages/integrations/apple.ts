@@ -7,11 +7,16 @@ import type { McpConnection } from './mcp.js';
 export type ScriptRunner = (script: string, args: string[], signal: AbortSignal) => Promise<string>;
 
 const run = promisify(execFile);
-const runScript: ScriptRunner = async (script, args, signal) => {
+export const runScript = async (
+  script: string,
+  args: string[],
+  signal: AbortSignal,
+  maxBuffer = 256 * 1024,
+): Promise<string> => {
   const { stdout } = await run(
     '/usr/bin/osascript',
     ['-l', 'JavaScript', '-e', script, '--', ...args],
-    { signal, timeout: 60000, maxBuffer: 256 * 1024 },
+    { signal, timeout: 60000, maxBuffer },
   );
   return stdout;
 };
@@ -126,6 +131,106 @@ function main(input) {
   return { data: { calendar: str(event.calendar.title) } };
 }
 `;
+
+// Only the person's own click may bring up the question of macOS, never a timer.
+const UNASKED = String.raw`
+  if (!input.ask && Number($.EKEventStore.authorizationStatusForEntityType(0)) === 0)
+    return { unasked: true };
+  const store = access(0);
+  if (!store) return { refused: true };
+`;
+
+const SYNC_READ =
+  String.raw`
+function main(input) {` +
+  UNASKED +
+  String.raw`
+  const predicate = store.predicateForEventsWithStartDateEndDateCalendars(
+    date(input.from), date(input.to), $());
+  const call = /https:\/\/[^\s<>"]*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com)\/[^\s<>"]*/;
+  const events = list(store.eventsMatchingPredicate(predicate))
+    .filter((e) => Number(e.status) !== 3)
+    .map((e) => {
+      const allDay = Boolean(e.allDay);
+      const start = time(e.startDate);
+      const end = time(e.endDate);
+      const url = e.URL && !e.URL.isNil() ? str(e.URL.absoluteString) : '';
+      const found = call.exec([url, str(e.location), str(e.notes)].join(' '));
+      return {
+        uid: str(e.calendarItemExternalIdentifier),
+        eid: str(e.eventIdentifier),
+        title: str(e.title).slice(0, 200),
+        start: start.getTime(),
+        end: end.getTime(),
+        allDay: allDay,
+        firstDay: day(start),
+        lastDay: day(new Date(end.getTime() - 1000)),
+        calendar: str(e.calendar.title).slice(0, 60),
+        place: str(e.location).slice(0, 150),
+        link: found ? found[0].slice(0, 500) : '',
+      };
+    })
+    .sort((a, b) => a.start - b.start);
+  return { data: { events: events.slice(0, 1000) } };
+}
+`;
+
+// Changes and removes only the events whose ids this computer noted when it made them.
+const SYNC_WRITE =
+  String.raw`
+function main(input) {` +
+  UNASKED +
+  String.raw`
+  const alive = (item) => item && !item.isNil();
+  function find(op) {
+    const own = op.eid ? store.eventWithIdentifier($(op.eid)) : null;
+    if (alive(own)) return own;
+    if (!op.uid) return null;
+    const same = store.calendarItemsWithExternalIdentifier($(op.uid));
+    return alive(same) && same.count === 1 ? same.objectAtIndex(0) : null;
+  }
+  const made = (op, event) => ({
+    key: op.key,
+    uid: str(event.calendarItemExternalIdentifier),
+    eid: str(event.eventIdentifier),
+  });
+  function there(op) {
+    const near = store.predicateForEventsWithStartDateEndDateCalendars(
+      date(op.start), date(op.end), $());
+    return list(store.eventsMatchingPredicate(near)).some(
+      (e) =>
+        !e.allDay &&
+        str(e.title) === op.title &&
+        time(e.startDate).getTime() === Date.parse(op.start) &&
+        time(e.endDate).getTime() === Date.parse(op.end));
+  }
+  const results = input.ops.map((op) => {
+    const event = op.op === 'add' ? $.EKEvent.eventWithEventStore(store) : find(op);
+    if (op.op === 'add') {
+      // One that is there already is somebody else's and stays untouched.
+      if (there(op)) return { key: op.key, foreign: true };
+      event.calendar = store.defaultCalendarForNewEvents;
+    } else if (!event) return { key: op.key, gone: true };
+    else if (event.hasRecurrenceRules) return { key: op.key, foreign: true };
+    if (op.op === 'remove')
+      return store.removeEventSpanCommitError(event, 0, true, $())
+        ? { key: op.key, gone: true }
+        : { key: op.key, failed: true };
+    event.title = $(op.title);
+    event.startDate = date(op.start);
+    event.endDate = date(op.end);
+    return store.saveEventSpanCommitError(event, 0, true, $())
+      ? made(op, event)
+      : { key: op.key, failed: true };
+  });
+  return { data: { results: results } };
+}
+`;
+
+export const calendarScripts = {
+  read: MAIN + EVENTKIT + SYNC_READ,
+  write: MAIN + EVENTKIT + SYNC_WRITE,
+};
 
 const LIST_LISTS = String.raw`
 function main() {

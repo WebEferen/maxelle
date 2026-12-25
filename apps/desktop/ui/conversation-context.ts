@@ -2,6 +2,8 @@ import {
   actInstruction,
   actNote,
   automationInstructionFor,
+  calendarMessage,
+  newId,
   connectInstruction,
   controlInstruction,
   controlTargets,
@@ -268,6 +270,9 @@ export function conversationContext(
     if (asked) asked.content += '\n\n' + data;
     else history.push({ role: 'user', content: data });
   }
+  const calendar =
+    meeting || task || unattended ? '' : calendarMessage(workspace, now, newId().slice(0, 8));
+  if (calendar && asked) asked.content += '\n\n' + calendar;
   if (chats?.data && !task && !meeting) {
     if (asked) asked.content += '\n\n' + chats.data;
     else history.push({ role: 'user', content: chats.data });

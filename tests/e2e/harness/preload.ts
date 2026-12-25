@@ -88,8 +88,23 @@ processes.spawn = ((command: string, args: string[] = [], options?: object) => {
   return realSpawn(opener ? process.execPath : '/e2e-no-such-program', opener ? ['-e', ''] : []);
 }) as typeof processes.spawn;
 processes.execFile = ((command: string, ...rest: unknown[]) => {
+  const done = rest.findLast((value) => typeof value === 'function') as (
+    error: Error | null,
+    result?: object,
+  ) => void;
+  // The calendar scripts are answered by a fake and never run.
+  const calendar = process.env.E2E_CALENDAR;
+  if (calendar && command === '/usr/bin/osascript') {
+    const args = rest[0] as string[];
+    void realFetch(calendar, {
+      method: 'POST',
+      body: JSON.stringify({ script: args[3], input: args[5] }),
+    })
+      .then((response) => response.text())
+      .then((stdout) => done(null, { stdout, stderr: '' }), done);
+    return undefined;
+  }
   report({ spawned: command });
-  const done = rest.findLast((value) => typeof value === 'function') as (error: Error) => void;
   queueMicrotask(() => done?.(new Error('e2e: no programs')));
   return realSpawn('/e2e-no-such-program').on('error', () => {});
 }) as typeof processes.execFile;

@@ -21,6 +21,8 @@ export async function startRuntime(
   routes: Record<string, string>,
   /** Commands of a chat that works in a folder may really run. */
   programs = false,
+  /** Answers the calendar scripts of macOS. */
+  calendar = '',
 ): Promise<Runtime> {
   const home = await mkdtemp(join(tmpdir(), 'maxelle-e2e-'));
   const data = join(home, 'integrations');
@@ -42,6 +44,8 @@ export async function startRuntime(
         MAXELLE_BROWSER_HEADLESS: '1',
         E2E_ROUTES: JSON.stringify(routes),
         ...(programs ? { E2E_PROGRAMS: '1' } : {}),
+        // The window runs in UTC, and both have to agree on what day an event is.
+        ...(calendar ? { E2E_CALENDAR: calendar, TZ: 'UTC' } : {}),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     },

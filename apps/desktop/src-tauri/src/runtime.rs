@@ -30,6 +30,7 @@ const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
 const NOTIFY: &str = "/v1/account/notify";
+const CALENDAR: &str = "/v1/calendar/";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
 const RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -378,6 +379,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
     match (method, parts.as_slice()) {
         ("GET", ["", "v1", "accounts", "limits"]) => Some(Method::GET),
         ("GET", ["", "v1", "social"]) => Some(Method::GET),
+        ("POST", ["", "v1", "calendar", step]) if calendar_fields(step).is_some() => {
+            Some(Method::POST)
+        }
         ("GET", ["", "v1", "approvals"]) => Some(Method::GET),
         ("POST", ["", "v1", "approvals", step]) if approval_fields(step).is_some() => {
             Some(Method::POST)
@@ -435,6 +439,27 @@ fn route(method: &str, path: &str) -> Option<Method> {
             Some(Method::POST)
         }
         _ => None,
+    }
+}
+
+/// Reading and writing of connected calendars with the fields each takes.
+fn calendar_fields(step: &str) -> Option<&'static [&'static str]> {
+    Some(match step {
+        "read" => &["service", "ask", "own"],
+        "write" => &["events", "ask"],
+        _ => return None,
+    })
+}
+
+fn validate_calendar_request(path: &str, body: &Value) -> Result<(), String> {
+    let allowed = path
+        .strip_prefix(CALENDAR)
+        .and_then(calendar_fields)
+        .ok_or("Unsupported integration route.")?;
+    if only(body, allowed) {
+        Ok(())
+    } else {
+        Err("The request contains unsupported fields.".into())
     }
 }
 
@@ -775,6 +800,9 @@ pub async fn runtime_request(
     }
     if path.starts_with(APPROVALS) {
         validate_approval_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
+    }
+    if path.starts_with(CALENDAR) {
+        validate_calendar_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
     }
     if path.starts_with(SOCIAL) {
         validate_social_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
@@ -1239,6 +1267,21 @@ mod tests {
         ));
         assert!(ok("marks", serde_json::json!({"computer":"mac"})));
         assert!(!ok("list", serde_json::json!({})));
+    }
+
+    #[test]
+    fn a_calendar_request_takes_only_its_own_fields() {
+        let ok = |path: &str, body: Value| validate_calendar_request(path, &body).is_ok();
+        assert!(route("POST", "/v1/calendar/read").is_some());
+        assert!(route("POST", "/v1/calendar/write").is_some());
+        assert!(route("POST", "/v1/calendar/delete").is_none());
+        assert!(ok(
+            "/v1/calendar/read",
+            serde_json::json!({"service":"apple-calendar","ask":true,"own":[]})
+        ));
+        assert!(!ok("/v1/calendar/read", serde_json::json!({"token":"s"})));
+        assert!(!ok("/v1/calendar/write", serde_json::json!({"ops":[]})));
+        assert!(!ok("/v1/calendar/write", serde_json::json!([])));
     }
 
     #[test]

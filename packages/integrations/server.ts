@@ -23,7 +23,9 @@ import type { Vault } from './vault.js';
 import { ApiError, createConnectorRegistry } from './catalog.js';
 export { ApiError };
 import { openStore } from './store.js';
-import { mcpOperation, type McpFactory, type TransportFactory } from './mcp.js';
+import { mcpOperation, openMcpClient, type McpFactory, type TransportFactory } from './mcp.js';
+import type { ScriptRunner } from './apple.js';
+import { createCalendarSync } from './calendar.js';
 import { asksItself, createGoogleActs } from './google-act.js';
 import { actCall, changeCall, ownSite, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
@@ -110,6 +112,8 @@ export interface ServerOptions {
   voice?: LocalVoice;
   programs?: ProgramsOptions;
   directory?: typeof searchDirectory;
+  /** Stands in for osascript where the calendar is synced. */
+  calendarRunner?: ScriptRunner;
   /** Stands in for X and Product Hunt in tests. */
   social?: { net?: Net; now?: () => number; openPage?: (url: URL) => void; everyMs?: number };
 }
@@ -325,6 +329,7 @@ export async function startServer({
   programs: programOptions,
   directory = searchDirectory,
   social: socialOptions,
+  calendarRunner,
 }: ServerOptions = {}): Promise<RunningServer> {
   if (!['127.0.0.1', '::1'].includes(host))
     throw new Error('The local control service only binds to loopback.');
@@ -446,6 +451,27 @@ export async function startServer({
     programClient,
     (id) => (builtIn(store.get(id).provider) ? builtInClient(id) : undefined),
   );
+  const installed = (provider: string) => store.list().find((item) => item.provider === provider);
+  const calendar = createCalendarSync({
+    dir: dataDir,
+    runner: calendarRunner,
+    connected: (provider) => !!installed(provider),
+    async google(signal) {
+      const found = installed('google-calendar');
+      if (!found) return undefined;
+      const source = store.get(found.id);
+      if (source.kind !== 'mcp') return undefined;
+      const token = await credentialOf(source);
+      if (!token) throw new ApiError(400, 'Sign in to Google Calendar in Integrations again.');
+      const client = await (createMcpClient ?? openMcpClient)(
+        source,
+        token,
+        signal,
+        mcpManifest(registry, source.provider),
+      );
+      return { source, client };
+    },
+  });
   // Replies still being written, under the id the app chose for each.
   const drafts = new Map<string, { text: string; thought: string }>();
   /** Answers with what was written so far when the reply is stopped under its draft id. */
@@ -518,6 +544,11 @@ export async function startServer({
           const made = store.install(asObject(await readBody(req, 65536)));
           if (made.integration.kind !== 'mcp') await personal?.tendHooks();
           return send(res, 200, { ...made, integration: present(made.integration) });
+        }
+        const synced = /^\/v1\/calendar\/(read|write)$/.exec(path)?.[1];
+        if (synced && req.method === 'POST') {
+          const body = asObject(await readBody(req, 1024 * 1024));
+          return send(res, 200, await calendar[synced as 'read' | 'write'](body));
         }
         if (path === '/v1/approvals' && req.method === 'GET' && approvals)
           return send(res, 200, approvals.view());

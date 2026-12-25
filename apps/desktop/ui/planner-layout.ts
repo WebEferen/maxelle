@@ -13,8 +13,9 @@ export function weekDays(day: string): string[] {
   return Array.from({ length: 7 }, (_, index) => shiftDay(monday, index));
 }
 
-export interface Block {
-  event: CalendarEvent;
+type Timed = Pick<CalendarEvent, 'start' | 'end'>;
+export interface Block<T extends Timed = CalendarEvent> {
+  event: T;
   from: number;
   to: number;
   column: number;
@@ -22,15 +23,15 @@ export interface Block {
 }
 
 /** Places one day's events so that overlapping ones share the width. */
-export function layoutDay(events: readonly CalendarEvent[]): Block[] {
+export function layoutDay<T extends Timed>(events: readonly T[]): Block<T>[] {
   const blocks = events
-    .map((event): Block => {
+    .map((event): Block<T> => {
       const from = minutes(event.start);
       const to = Math.max(minutes(event.end), from + minimumBlock);
       return { event, from, to, column: 0, columns: 1 };
     })
     .sort((a, b) => a.from - b.from || b.to - a.to);
-  let cluster: Block[] = [];
+  let cluster: Block<T>[] = [];
   let ends: number[] = [];
   const close = () => {
     for (const block of cluster) block.columns = ends.length;
@@ -49,10 +50,7 @@ export function layoutDay(events: readonly CalendarEvent[]): Block[] {
 }
 
 /** Visible hours, widened to fit every event and, when given, the current time. */
-export function hourRange(
-  events: readonly CalendarEvent[],
-  now?: number,
-): { start: number; end: number } {
+export function hourRange(events: readonly Timed[], now?: number): { start: number; end: number } {
   let start = Math.min(7 * 60, Math.floor((now ?? 7 * 60) / 60) * 60),
     end = Math.max(22 * 60, Math.ceil(((now ?? 0) + 1) / 60) * 60);
   for (const event of events) {

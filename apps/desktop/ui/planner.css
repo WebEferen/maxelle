@@ -44,6 +44,59 @@
   color: #fff;
 }
 
+.plan-problem {
+  margin: -6px 0 6px;
+  color: #a9a9a9;
+  font-size: 12.5px;
+}
+.plan-problem:empty {
+  display: none;
+}
+.calendar-switches .set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+/* An event of another calendar: an outline where an own one is filled. */
+.plan-entry.is-outside .plan-tick {
+  border: 1.5px dotted #a9a9a9;
+  background: transparent;
+}
+.week-event.is-outside,
+.week-chip.is-outside {
+  border: 1px dashed #ffffff5c;
+  background: #121212;
+  color: #dcdcdc;
+}
+.week-event.is-outside:hover,
+.week-chip.is-outside:hover {
+  background: #1f1f1f;
+}
+.week-event.is-outside strong {
+  font-weight: 550;
+}
+/* A long calendar name must not push the title out of a short block. */
+.week-event.is-outside small {
+  overflow: hidden;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.outside-detail dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.outside-detail dt {
+  color: #a9a9a9;
+  font-size: 12px;
+}
+.outside-detail dd {
+  margin: 0;
+}
+
 .quick-add {
   display: flex;
   align-items: center;

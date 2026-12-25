@@ -103,6 +103,7 @@ import {
   integrationView,
   connectedProviders,
   loadIntegrations,
+  openService,
   showPosting,
 } from './integrations.js';
 import { voiceAction, voiceDialogClosed, voiceEscape, voiceRendered } from './voice.js';
@@ -223,6 +224,8 @@ import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
+import { CalendarSync } from './calendar-sync.js';
+import { calendarsDialog, outsideDialog } from './views/calendars.js';
 import { previewReply, replyProblem } from './reply-error.js';
 import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
 import { changeView, fileTray, fileWindow } from './views/file-card.js';
@@ -280,6 +283,22 @@ const ui: UIState = {
   source: null,
 };
 const store = new WorkspaceStore();
+const onMac = navigator.platform.startsWith('Mac');
+const calendars = new CalendarSync({
+  current: () => store.current,
+  commit: (change) => commit(change),
+  request: integrationRequest,
+  mac: onMac,
+  changed() {
+    const line = document.querySelector('dialog #calendar-problem');
+    if (line) line.textContent = calendars.problem;
+    if (ui.page === 'calendar' || ui.page === 'home') render(true);
+  },
+});
+const followCalendars = () => {
+  if (native && store.current && !store.conflicted)
+    void calendars.tick().catch((error) => console.warn('Calendars:', messageText(error)));
+};
 const accounts = new Accounts(
   native
     ? {
@@ -1627,6 +1646,8 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     },
   );
   threadsCommitted(threadContext(), before, store.current);
+  if (before.events !== store.current.events && native)
+    void calendars.ownChanged().catch((error) => console.warn('Calendars:', messageText(error)));
   if (before.rooms.length > store.current.rooms.length) void meetings?.forgetOrphans().catch(fail);
   if (before !== store.current) {
     scheduleAssistant();
@@ -2008,7 +2029,13 @@ function render(background = false) {
       },
     });
   else if (ui.page === 'calendar')
-    body = views.calendarView(store.current, ui.day, ui.calendarView);
+    body = views.calendarView(
+      store.current,
+      ui.day,
+      ui.calendarView,
+      new Date(),
+      calendars.problem,
+    );
   else if (ui.page === 'tasks')
     body = views.tasksView(store.current, ui.showDone, ui.drafts.get('quick-task'));
   else if (ui.page === 'automations' && flowEditor.isOpen) body = flowEditor.view();
@@ -2317,6 +2344,11 @@ function go(page: Page, from?: DOMRect) {
   };
   if (from && changed) bubbleTo(from, draw);
   else draw();
+  if (page === 'calendar' && native)
+    void calendars
+      .connections()
+      .then(() => calendars.run())
+      .catch((error) => console.warn('Calendars:', messageText(error)));
   if (page === 'automations') loadFlowServices();
   if (page === 'integrations' || page === 'automations')
     return loadIntegrations(integrationContext()).catch(fail);
@@ -2633,6 +2665,8 @@ async function requestReply(
     if (editing) edits.set(key, editing);
     const question =
       prompt || (room.messages.findLast((message) => message.role === 'user')?.text ?? '');
+    // Titles of invitations come from strangers, so nothing lasting follows from them by itself.
+    const dated = !meeting && !unattended && !!core.calendarMessage(store.current, new Date(), '');
     const past =
       reading && core.chatSource({ state: () => store.current, rooms: givenNow, reading });
     // Never in a meeting: what others said there must not reach for documents.
@@ -2847,7 +2881,8 @@ async function requestReply(
           !unattended &&
           from !== 'team' &&
           !editing &&
-          !carried
+          !carried &&
+          !dated
         )
           next = core.acceptMemory(next, roomId, id);
       }
@@ -2882,7 +2917,7 @@ async function requestReply(
         next = core.setFolderAsk(next, roomId, id, { state: 'asked', why: wanted.why });
       if (repeated.offer && !meeting) {
         next = core.proposeAutomation(next, roomId, id, repeated.offer);
-        if (!waits && core.offerReady(next, repeated.offer))
+        if (!waits && !dated && core.offerReady(next, repeated.offer))
           next = core.acceptAutomation(next, roomId, id);
       }
       if (linked.connect && from === 'here' && !meeting)
@@ -3290,6 +3325,62 @@ async function actAction(action: string, id: string, roomId = ui.roomId) {
   }
   await commit((s) => core.setAct(s, roomId, id, { state: 'failed', offer, verb, ...outcome }));
   render(true);
+}
+async function calendarAction(action: string, id: string) {
+  if (action === 'cal-calendars') {
+    if (native) await calendars.connections();
+    return modal('Calendars', calendarsDialog(store.current, calendars, onMac));
+  }
+  if (action === 'cal-connect') {
+    await go('integrations');
+    return openService(id, integrationContext());
+  }
+  if (action === 'cal-show') {
+    await go('calendar');
+    return calendars.set(id === 'apple-calendar' ? 'apple' : 'google', true);
+  }
+  if (action === 'cal-google') return offerToGoogle(id);
+  const event = core.outsideEvents(store.current).find((entry) => entry.id === id);
+  if (!event) throw new Error('This event is no longer in that calendar.');
+  if (action === 'cal-join' && event.link) return openLink(event.link);
+  modal(event.title, outsideDialog(event));
+}
+const googleRoom = 'calendar-to-google';
+/** A card in a conversation of its own, so nothing is added without the click on it. */
+async function offerToGoogle(id: string) {
+  const event = store.current.events.find((entry) => entry.id === id);
+  const service = calendars.connected.get('google-calendar');
+  if (!event || !service) throw new Error('Connect Google Calendar in Integrations first.');
+  const messageId = core.newId();
+  await commit((s) => {
+    const agent = s.agents.find((entry) => entry.id === 'maxelle') ?? s.agents[0];
+    const open = s.rooms.some((room) => room.id === googleRoom)
+      ? s
+      : core.createRoom(s, { id: googleRoom, title: 'Google Calendar', agentIds: [agent.id] });
+    const next = core.addMessage(open, googleRoom, {
+      id: messageId,
+      role: 'assistant',
+      agentId: agent.id,
+      text: `Here is “${event.title}” for Google Calendar.`,
+    });
+    return core.setAct(next, googleRoom, messageId, {
+      state: 'asked',
+      offer: {
+        kind: 'event',
+        service: service.id,
+        serviceName: service.name,
+        verbs: ['event'],
+        title: event.title.slice(0, 200),
+        start: `${event.date}T${event.start}`,
+        end: `${event.date}T${event.end}`,
+        place: '',
+        guests: [],
+        about: '',
+      },
+    });
+  });
+  close();
+  openRoom(googleRoom, messageId);
 }
 const runningAutomations = new Set<string>();
 /** A plain instruction for one agent, with the web the way the automation asks for it. */
@@ -3957,7 +4048,13 @@ function recordEditor(
   ui.source = (r && 'source' in r ? r.source : defaults.source) ?? null;
   modal(
     task ? (id ? 'Edit task' : 'New task') : id ? 'Edit event' : 'New event',
-    views.editorDialog(store.current, kind, r, defaults),
+    views.editorDialog(
+      store.current,
+      kind,
+      r,
+      defaults,
+      calendars.connected.has('google-calendar'),
+    ),
   );
 }
 async function checkReminders() {
@@ -4070,6 +4167,7 @@ async function handleAction(
   if (action.startsWith('teamrun-')) return teamRunAction(action);
   if (action.startsWith('running-')) return runningAction(action, id);
   if (action.startsWith('act-')) return actAction(action, id);
+  if (action.startsWith('cal-')) return calendarAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
   if (action === 'approve-cloud') {
     await approvals.allowCloud(id, !approvals.phones().find((entry) => entry.id === id)?.cloud);
@@ -4888,8 +4986,9 @@ function modelChosen(value: string) {
 }
 function switchChanged(input: HTMLInputElement) {
   const key = input.dataset.assist ?? '';
-  const done =
-    key === 'updates'
+  const done = key.startsWith('calendar:')
+    ? calendars.set(key.slice('calendar:'.length) as 'apple' | 'write' | 'google', input.checked)
+    : key === 'updates'
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
       : key === 'reminders'
         ? handleAction('notifications', '', document.createElement('button'), false)
@@ -5092,6 +5191,9 @@ window.addEventListener('focus', () => {
   scheduleAssistant(0);
 });
 document.addEventListener('visibilitychange', showModels);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) followCalendars();
+});
 window.addEventListener('pagehide', () => {
   voiceEscape();
   void desk.saveAll();
@@ -5166,6 +5268,10 @@ async function init() {
   checkIssueRule();
   await checkReminders();
   void checkAutomations();
+  if (native) {
+    void calendars.connections().catch(() => {});
+    void calendars.run().catch((error) => console.warn('Calendars:', messageText(error)));
+  }
   if (
     store.current.rooms.some((room) =>
       room.messages.some((message) => message.act?.offer.kind === 'x'),
@@ -5185,6 +5291,7 @@ async function init() {
     void checkAutomations();
     social.poll();
     scheduleAssistant(0);
+    followCalendars();
   }, 30000);
 }
 init().catch((err) => {

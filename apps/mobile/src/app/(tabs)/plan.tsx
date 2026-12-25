@@ -1,4 +1,4 @@
-import { agendaForDay, updateTask, type Task } from '@maxelle/core';
+import { agendaForDay, outsideEvents, updateTask, type Task } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -6,6 +6,7 @@ import { useServices, useWorkspace } from '../../services/context';
 import { dayKey, dayName, shiftDay } from '../../logic/views';
 import { Empty, Line, Round } from '../../ui/controls';
 import { Icon } from '../../ui/icon';
+import { OutsideSheet } from '../../ui/outside-sheet';
 import { Screen } from '../../ui/screen';
 import { T } from '../../ui/text';
 import { colors, fonts, target } from '../../ui/theme';
@@ -21,7 +22,19 @@ export default function Plan() {
   const monday = shiftDay(day, -((new Date(day + 'T12:00:00').getDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, index) => shiftDay(monday, index));
   const agenda = agendaForDay(workspace, day);
-  const timed = agenda.filter((item) => item.kind === 'event' || item.time);
+  const theirs = outsideEvents(workspace, day);
+  const timed = [
+    ...agenda.filter((item) => item.kind === 'event' || item.time),
+    ...theirs.map((event) => ({
+      kind: 'outside' as const,
+      id: event.id,
+      title: event.title,
+      time: event.allDay ? '' : event.start,
+      event,
+    })),
+  ].sort((a, b) => a.time.localeCompare(b.time));
+  const [shown, setShown] = useState('');
+  const outside = shown ? theirs.find(({ id }) => id === shown) : undefined;
   const open = workspace.tasks.filter(
     (task) => (task.date === day && !task.time) || (!task.date && !task.done),
   );
@@ -113,23 +126,36 @@ export default function Plan() {
           {timed.map((item) => (
             <View key={item.kind + item.id} style={styles.slot}>
               <T kind="label" style={styles.time}>
-                {item.time}
+                {item.time || 'All day'}
               </T>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${item.time}, ${item.title}${item.kind === 'task' && item.record.done ? ', done' : ''}`}
-                accessibilityHint="Opens it for changes"
-                onPress={() => edit(item.kind, item.id)}
-                style={styles.entry}
-              >
-                <T
-                  kind="item"
-                  style={item.kind === 'task' && item.record.done ? styles.done : undefined}
+              {item.kind === 'outside' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.time || 'All day'}, ${item.title}, ${item.event.calendar}`}
+                  accessibilityHint="Shows the details"
+                  onPress={() => setShown(item.id)}
+                  style={[styles.entry, styles.outside]}
                 >
-                  {item.title}
-                </T>
-                <T kind="small">{item.kind === 'event' ? `Until ${item.record.end}` : 'Task'}</T>
-              </Pressable>
+                  <T kind="item">{item.title}</T>
+                  <T kind="small">{item.event.calendar}</T>
+                </Pressable>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.time}, ${item.title}${item.kind === 'task' && item.record.done ? ', done' : ''}`}
+                  accessibilityHint="Opens it for changes"
+                  onPress={() => edit(item.kind, item.id)}
+                  style={styles.entry}
+                >
+                  <T
+                    kind="item"
+                    style={item.kind === 'task' && item.record.done ? styles.done : undefined}
+                  >
+                    {item.title}
+                  </T>
+                  <T kind="small">{item.kind === 'event' ? `Until ${item.record.end}` : 'Task'}</T>
+                </Pressable>
+              )}
             </View>
           ))}
         </View>
@@ -147,6 +173,7 @@ export default function Plan() {
           ))}
         </View>
       ) : null}
+      {outside ? <OutsideSheet event={outside} onClose={() => setShown('')} /> : null}
     </Screen>
   );
 }
@@ -222,6 +249,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.field,
   },
+  outside: { borderStyle: 'dashed', backgroundColor: 'transparent' },
   check: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48 },
   tick: { width: target, height: target, alignItems: 'flex-start', justifyContent: 'center' },
   box: {

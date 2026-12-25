@@ -551,13 +551,31 @@ function connectorIdeas(service: Service): string {
     : '';
 }
 
+/** The service that was connected just now, so its calendar switch is offered once. */
+let offered = '';
+const calendarSwitches: Record<string, 'apple' | 'google'> = {
+  'apple-calendar': 'apple',
+  'google-calendar': 'google',
+};
+function calendarOffer(ctx: IntegrationContext, service: Service): string {
+  const key = calendarSwitches[offered];
+  if (!key || ctx.getState().calendars?.[key]) return '';
+  if (!service.parts.some((part) => part.record?.provider === offered)) return '';
+  return `<section class="connector-part"><p class="small muted">Maxelle can show these events in its own calendar. Agents can read them too.</p><div class="integration-detail-actions">${controlButton({ label: 'Show in Calendar', variant: 'ghost', className: 'soft', attrs: { 'data-action': 'cal-show', 'data-id': offered } })}</div></section>`;
+}
+/** The window of one service, opened from another page. */
+export async function openService(provider: string, ctx: IntegrationContext): Promise<void> {
+  await loadIntegrations(ctx);
+  openConnector(ctx, keyOfProvider(provider));
+}
+
 /** Everything about one service in one window: install, settings and test. */
 function openConnector(ctx: IntegrationContext, key: string) {
   const service = services(catalog, installed).find((item) => item.key === key);
   if (!service) throw new Error('This integration is no longer available.');
   ctx.modal(
     service.name,
-    `<div class="connector-window"><div class="connector-intro">${mark(service)}<p>${e(service.description)}</p></div>${ctx.native ? '' : '<p class="notice">Open the desktop app to install this.</p>'}${service.parts.map((part) => connectorPart(service, part)).join('')}${connectorIdeas(service)}</div>`,
+    `<div class="connector-window"><div class="connector-intro">${mark(service)}<p>${e(service.description)}</p></div>${ctx.native ? '' : '<p class="notice">Open the desktop app to install this.</p>'}${service.parts.map((part) => connectorPart(service, part)).join('')}${calendarOffer(ctx, service)}${connectorIdeas(service)}</div>`,
   );
 }
 
@@ -608,6 +626,7 @@ async function createIntegration(
   if (!custom && !config) throw new Error('This integration is no longer available.');
   const existing = !custom && installFor(provider);
   if (existing) return openAndTest(ctx, existing.id);
+  offered = provider;
   const id = custom ? 'custom-' + crypto.randomUUID().slice(0, 12) : provider;
   const body: SourcePayload = {
     id,
@@ -651,6 +670,7 @@ async function signInTo(
       { waiting() {}, cancelled: () => !open() },
     );
     forgetCheck(record.id);
+    offered = provider;
     const stay = open();
     await loadIntegrations(ctx);
     if (stay) await openAndTest(ctx, record.id);
@@ -813,6 +833,7 @@ export async function integrationAction(
   }
   if (actionName === 'integration-hook') return openWebhook(ctx, id);
   if (actionName === 'integration-open') {
+    offered = '';
     if (keyOfProvider('x') === id) await posting?.load();
     return openConnector(ctx, id);
   }

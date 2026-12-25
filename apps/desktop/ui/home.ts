@@ -1,4 +1,4 @@
-import type { Agent, Workspace } from '@maxelle/core';
+import { outsideEvents, type Agent, type Workspace } from '@maxelle/core';
 import { escapeText as e, menu } from '@maxelle/design-system';
 import { agentArt, agentFace, dateKey } from './view-helpers.js';
 import { composer } from './composer.js';
@@ -34,6 +34,7 @@ export function nextToday(state: Workspace, now = new Date()): string {
   const clock = now.toTimeString().slice(0, 5);
   const ahead = [
     ...state.events.filter((ev) => ev.date === today && (ev.end || ev.start) >= clock),
+    ...outsideEvents(state, today).filter((ev) => !ev.allDay && ev.end >= clock),
     ...state.tasks
       .filter((t) => !t.done && t.date === today && t.time && t.time >= clock)
       .map((t) => ({ title: t.title, start: t.time })),

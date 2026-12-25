@@ -358,7 +358,21 @@ export function siteFiles(released: boolean, today: string): Record<string, stri
       '</urlset>\n',
     'llms.txt':
       '# Maxelle\n\n> A private AI assistant for Mac, Windows and Linux that learns your routines on your computer and prepares what you need before you ask.\n\n' +
-      questions.map(({ ask, answer }) => `## ${ask}\n\n${answer}\n`).join('\n'),
+      questions.map(({ ask, answer }) => `## ${ask}\n\n${answer}\n`).join('\n') +
+      '\n## Links\n\n' +
+      [
+        ['Agents working as a team', `${site}#team`],
+        ['Your computer and the cloud computer', `${site}#computers`],
+        ['Download', `${site}#download`],
+        ...(released ? [['What is new', `${site}changelog`]] : []),
+        ...pages(operator).map(({ path, title }) => [
+          title.replace(': Maxelle', ''),
+          `${site}${path}`,
+        ]),
+        ['Source code', 'https://github.com/WebEferen/maxelle'],
+      ]
+        .map(([name, url]) => `- [${name}](${url})\n`)
+        .join(''),
     'site.webmanifest': JSON.stringify({
       name: 'Maxelle',
       short_name: 'Maxelle',
