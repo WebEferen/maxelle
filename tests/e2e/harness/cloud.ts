@@ -23,6 +23,7 @@ import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
 import { leaveHook, tendHooks } from '../../../packages/sync/hooks.js';
+import { fakeRealtime, socketServer } from '../../../packages/sync/realtime-testing.js';
 import { fakeAuth } from '../../../packages/sync/testing.js';
 import { answer, serve } from './serve.js';
 
@@ -77,98 +78,110 @@ export async function fakeCloud() {
   w.parts.store.uploadUrl = async (name) => `${cloud.storage}/${encodeURIComponent(name)}`;
   w.parts.store.downloadUrl = w.parts.store.uploadUrl;
 
-  const server = await serve(async (request, body, response) => {
-    // The first part of the path names the service, as `routes` below sets it up.
-    const [, service = '', rest = ''] = /^\/(\w+)(\/[^?]*(?:\?.*)?)$/.exec(request.url!) ?? [];
-    if (service === 'storage') {
-      const name = decodeURIComponent(rest.slice(storage.pathname.length + 1));
-      if (request.method !== 'PUT') return response.end(w.store.files.get(name));
-      w.store.files.set(name, body);
-      return response.end();
-    }
-    if (service === 'auth') {
-      const made = auth.handle(origins.auth + rest, {
-        headers: request.headers as Record<string, string>,
-        body: body.toString(),
-      });
-      if (!made) return answer(response, 404);
-      return response
-        .writeHead(made.status, { 'Content-Type': 'application/json' })
-        .end(await made.text());
-    }
-    const sent = String(request.headers.authorization);
-    const path = new URL(rest, origins.site).pathname;
-    const byWorker = isWorkerToken(sent);
-    if (byWorker) state.byWorker.push(path);
-    const user = byWorker
-      ? await alone((sql) => workerOwner(sql, secret, sent)).catch(() => undefined)
-      : auth.userOf(sent.slice(7));
-    if (!user) return answer(response, 401, { error: 'Sign in again.' });
-    const input = body.length ? (JSON.parse(body.toString()) as object) : {};
-    try {
-      if (path === '/api/sync')
-        return answer(response, 200, await alone((sql) => synchronizeAccount(sql, user, input)));
-      if (path === '/api/documents' && ++state.passes)
-        return answer(response, 200, await documents(w.parts, user, input));
-      if (path === '/api/models') {
-        const left = new AbortController();
-        response.on('close', () => left.abort());
-        const plan = async () => state.plan;
-        const parts = {
-          ...state.gateway,
-          database: w.parts.database,
-          plan,
-          limits: limitsFrom({}),
-        };
-        const reply = await modelChat(parts, user, input, left.signal);
-        response.writeHead(reply.status, Object.fromEntries(reply.headers));
-        for await (const chunk of reply.body as unknown as AsyncIterable<Uint8Array>)
-          response.write(chunk);
+  const realtime = fakeRealtime((token) => {
+    const person = auth.userOf(token);
+    return person && 'uuid-' + person;
+  });
+  const sockets = socketServer({ noServer: true });
+
+  const server = await serve(
+    async (request, body, response) => {
+      // The first part of the path names the service, as `routes` below sets it up.
+      const [, service = '', rest = ''] = /^\/(\w+)(\/[^?]*(?:\?.*)?)$/.exec(request.url!) ?? [];
+      if (service === 'storage') {
+        const name = decodeURIComponent(rest.slice(storage.pathname.length + 1));
+        if (request.method !== 'PUT') return response.end(w.store.files.get(name));
+        w.store.files.set(name, body);
         return response.end();
       }
-      if (path === '/api/worker') return answer(response, 200, await worker(works, user, input));
-      if (path === '/api/hooks')
-        return answer(response, 200, await alone((sql) => tendHooks(sql, user, input)));
-      if (path === '/api/meeting') {
-        await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
-          user,
-        ]);
-        return answer(response, 200, await meeting(meetings, user, input));
+      if (service === 'auth') {
+        const made = auth.handle(origins.auth + rest, {
+          headers: request.headers as Record<string, string>,
+          body: body.toString(),
+        });
+        if (!made) return answer(response, 404);
+        return response
+          .writeHead(made.status, { 'Content-Type': 'application/json' })
+          .end(await made.text());
       }
-      if (path === '/api/billing') {
-        state.checkouts.push(input);
-        return answer(response, 200, { url: 'https://checkout.stripe.com/c/e2e' });
-      }
-      if (path !== '/api/account') return answer(response, 200, {});
-      if (request.method === 'DELETE')
-        return answer(response, 200, await alone((sql) => removeAccount(sql, user)));
-      const { rows } = await alone((sql) => sql.query('select 1 from maxelle.accounts'));
-      answer(response, 200, {
-        exists: rows.length > 0,
-        id: user,
-        plan: state.plan,
-        ...(state.works ? { work: await alone((sql) => workerView(sql, secret, user)) } : {}),
-        billing: await alone((sql) =>
-          withMetering(
-            sql,
+      const sent = String(request.headers.authorization);
+      const path = new URL(rest, origins.site).pathname;
+      const byWorker = isWorkerToken(sent);
+      if (byWorker) state.byWorker.push(path);
+      const user = byWorker
+        ? await alone((sql) => workerOwner(sql, secret, sent)).catch(() => undefined)
+        : auth.userOf(sent.slice(7));
+      if (!user) return answer(response, 401, { error: 'Sign in again.' });
+      const input = body.length ? (JSON.parse(body.toString()) as object) : {};
+      try {
+        if (path === '/api/sync')
+          return answer(response, 200, await alone((sql) => synchronizeAccount(sql, user, input)));
+        if (path === '/api/documents' && ++state.passes)
+          return answer(response, 200, await documents(w.parts, user, input));
+        if (path === '/api/models') {
+          const left = new AbortController();
+          response.on('close', () => left.abort());
+          const plan = async () => state.plan;
+          const parts = {
+            ...state.gateway,
+            database: w.parts.database,
+            plan,
+            limits: limitsFrom({}),
+          };
+          const reply = await modelChat(parts, user, input, left.signal);
+          response.writeHead(reply.status, Object.fromEntries(reply.headers));
+          for await (const chunk of reply.body as unknown as AsyncIterable<Uint8Array>)
+            response.write(chunk);
+          return response.end();
+        }
+        if (path === '/api/worker') return answer(response, 200, await worker(works, user, input));
+        if (path === '/api/hooks')
+          return answer(response, 200, await alone((sql) => tendHooks(sql, user, input)));
+        if (path === '/api/meeting') {
+          await w.sql.query('insert into maxelle.people (id) values ($1) on conflict do nothing', [
             user,
-            state.plan,
-            {
-              open: true,
-              subscribed: state.plan !== 'basic',
-              credits: 0,
-              ...(state.meetings ? { meetingBot: true } : {}),
-              minutes: state.minutes,
-            },
-            { modelsKey: !!state.gateway },
+          ]);
+          return answer(response, 200, await meeting(meetings, user, input));
+        }
+        if (path === '/api/billing') {
+          state.checkouts.push(input);
+          return answer(response, 200, { url: 'https://checkout.stripe.com/c/e2e' });
+        }
+        if (path !== '/api/account') return answer(response, 200, {});
+        if (request.method === 'DELETE')
+          return answer(response, 200, await alone((sql) => removeAccount(sql, user)));
+        const { rows } = await alone((sql) => sql.query('select 1 from maxelle.accounts'));
+        answer(response, 200, {
+          exists: rows.length > 0,
+          id: user,
+          plan: state.plan,
+          ...(state.works ? { work: await alone((sql) => workerView(sql, secret, user)) } : {}),
+          billing: await alone((sql) =>
+            withMetering(
+              sql,
+              user,
+              state.plan,
+              {
+                open: true,
+                subscribed: state.plan !== 'basic',
+                credits: 0,
+                ...(state.meetings ? { meetingBot: true } : {}),
+                minutes: state.minutes,
+              },
+              { modelsKey: !!state.gateway },
+            ),
           ),
-        ),
-      });
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error;
-      answer(response, error.status, { error: error.message });
-    }
-  });
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error;
+        answer(response, error.status, { error: error.message });
+      }
+    },
+    (request, stream, head) => {
+      if (!request.url!.startsWith('/auth/realtime/v1/websocket')) return void stream.destroy();
+      sockets.handleUpgrade(request, stream, head, (socket) => realtime.connect(socket));
+    },
+  );
 
   return {
     auth,
@@ -181,7 +194,11 @@ export async function fakeCloud() {
     },
     files: w.store.files,
     worker: (user: string, input: object) => worker(works, user, input),
-    close: server.close,
+    realtime,
+    close: () => {
+      realtime.drop();
+      return server.close();
+    },
     /** What another service sends to the public address of a webhook. */
     deliver: (address: string, headers: Record<string, string>, body: string) =>
       alone((sql) =>

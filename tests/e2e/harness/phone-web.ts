@@ -93,6 +93,19 @@ export async function openPhoneWeb(
       body: Buffer.from(await response.arrayBuffer()),
     });
   });
+  await context.routeWebSocket(/\/realtime\/v1\//, (socket) => {
+    const url = new URL(socket.url());
+    const stand = cloud.routes[url.origin.replace(/^ws/, 'http')];
+    if (!stand) return void outside.push(url.href);
+    const server = new WebSocket(stand.replace(/^http/, 'ws') + url.pathname + url.search);
+    const waiting: (string | Buffer)[] = [];
+    server.onopen = () => waiting.splice(0).forEach((data) => server.send(data));
+    server.onmessage = ({ data }) => socket.send(String(data));
+    socket.onMessage((data) =>
+      server.readyState === WebSocket.OPEN ? server.send(data) : void waiting.push(data),
+    );
+    socket.onClose(() => server.close());
+  });
   const saved = await session(cloud, person);
   await context.addInitScript(
     ({ saved, code }) => {

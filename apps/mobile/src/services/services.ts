@@ -28,6 +28,7 @@ import {
   newId,
 } from '@maxelle/core';
 import { arrived, type Note } from '../logic/notes';
+import { openChannel, type Channel } from '../../../../packages/sync/channel';
 import { emailSignIn } from '../../../../packages/sync/cloud';
 import { CloudSync, type CloudView } from '../../../desktop/ui/cloud-sync';
 import { documentPasses } from '../logic/document-pass';
@@ -35,6 +36,7 @@ import { createDocuments } from '../logic/documents';
 import type { FileStore, Picked } from '../logic/attachments';
 import type { Speech } from '../logic/dictation';
 import { Fetcher } from '../logic/fetcher';
+import { noComputers, watchComputers, type Computers } from '../logic/presence';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, planQuota, providers, type Options, type ProviderId } from '../logic/provider';
@@ -58,6 +60,8 @@ export interface Notifier {
 }
 
 export interface Platform {
+  /** Connects the channel that tells whether a computer is on. Nothing means it is never known. */
+  socket?: (url: string) => WebSocket;
   storage: Storage;
   /** Whether what is stored is encrypted by the app itself. */
   encrypted(): boolean;
@@ -94,6 +98,9 @@ export interface PhoneState {
 const keyName = (provider: ProviderId) => 'key.' + provider;
 const prefsKey = 'prefs';
 const approveKey = 'approve';
+const seenKey = 'computers.seen';
+/** How long a computer that is on has to take a question before the cloud is woken. */
+const cloudLater = 20_000;
 /** The same rule as on the desktop, or a key saved here would be refused there. */
 const validKey = /^[\x21-\x7e]{12,400}$/;
 
@@ -116,6 +123,9 @@ export function createServices(platform: Platform) {
   platform.onVisible?.((visible) => {
     if (!visible) putAway = Date.now();
     else for (const go of back.splice(0)) go();
+    follow();
+    // A timer does not run in an app that is put away, so what waits is not left to it.
+    if (!visible && waking) void wakeUntaken();
   });
   /** The system cuts connections of an app that is put away. */
   async function cameBack(since: number): Promise<boolean> {
@@ -205,7 +215,8 @@ export function createServices(platform: Platform) {
       const value = await key(name);
       if (value) values[name] = value;
     }
-    const { apiKeys, ...answer } = await account.sync(workspace, { names, values });
+    const { apiKeys, sent, ...answer } = await account.sync(workspace, { names, values });
+    if (sent) channel?.look();
     let kept = state.keys;
     for (const name of names) {
       const next = apiKeys[name];
@@ -254,13 +265,18 @@ export function createServices(platform: Platform) {
     changed: () => {
       view = sync.view;
       cloud.emit();
+      follow();
       if (syncsDocuments() !== documentsOn) {
         documentsOn = !documentsOn;
         papers.start();
       }
       if (view.state === cloudState) return;
       // Signed out: what this phone may approve goes with the account.
-      if (view.state === 'off' && cloudState === 'on') void keepApprovals([]);
+      if (view.state === 'off' && cloudState === 'on') {
+        void keepApprovals([]);
+        computers.forget();
+        void platform.storage.write({ [seenKey]: null });
+      }
       cloudState = view.state;
       void register();
     },
@@ -347,10 +363,62 @@ export function createServices(platform: Platform) {
     await sync.run(false);
     wake(agentIds);
   }
+  let waking: ReturnType<typeof setTimeout> | undefined;
   /** The computer goes first. The cloud takes it when nobody else does. */
   function wake(agentIds: readonly string[]): void {
-    if (sync.view.work?.on && cloudCan(store.view.workspace, agentIds))
-      void account.wake().catch(() => {});
+    if (!sync.view.work?.on || !cloudCan(store.view.workspace, agentIds)) return;
+    if (seats.snapshot().all !== 'on') return void account.wake().catch(() => {});
+    // Waking the cloud costs hours, and the computer that is on will likely take it.
+    clearTimeout(waking);
+    waking = setTimeout(() => void sync.run(false).then(wakeUntaken), cloudLater);
+  }
+  async function wakeUntaken(): Promise<void> {
+    if (!waking) return;
+    clearTimeout(waking);
+    waking = undefined;
+    if (asking().some(({ ask }) => ask!.state === 'waiting')) await account.wake().catch(() => {});
+  }
+
+  const computers = watchComputers();
+  let shown: Computers = noComputers;
+  const seats = listeners(() => shown);
+  let recount: ReturnType<typeof setTimeout> | undefined;
+  function count(): void {
+    clearTimeout(recount);
+    const next = computers.read(store.view.workspace);
+    if (JSON.stringify(next) !== JSON.stringify(shown)) {
+      shown = next;
+      seats.emit();
+    }
+    const wait = computers.next(store.view.workspace);
+    if (wait) recount = setTimeout(count, wait);
+  }
+  let channel: Channel | undefined;
+  /** Connected only while the app is open in front. */
+  function follow(): void {
+    const wanted = !!platform.socket && platform.visible() && sync.view.state === 'on';
+    if (wanted === !!channel) return;
+    if (!wanted) {
+      channel!.close();
+      channel = undefined;
+      computers.peers(undefined);
+      return count();
+    }
+    const here = { device: '', kind: 'phone' as const };
+    channel = openChannel({
+      here,
+      async session() {
+        here.device ||= await account.deviceId();
+        return account.channelSession();
+      },
+      socket: platform.socket!,
+      peers: (peers) => {
+        computers.peers(peers);
+        void platform.storage.write({ [seenKey]: JSON.stringify(computers.kept()) });
+        count();
+      },
+      look: () => sync.nudge(),
+    });
   }
 
   let planned = '';
@@ -409,6 +477,8 @@ export function createServices(platform: Platform) {
   async function start(): Promise<void> {
     await store.load();
     if (store.view.status !== 'ready') return;
+    const seen = await platform.storage.read(seenKey).catch(() => null);
+    computers.remember(seen ? JSON.parse(seen) : {});
     const saved = await platform.storage.read(prefsKey).catch(() => null);
     const keys: ProviderId[] = [];
     for (const provider of Object.keys(providers) as ProviderId[])
@@ -445,6 +515,7 @@ export function createServices(platform: Platform) {
         last.documents !== store.view.workspace.documents ||
         last.documentSync !== store.view.workspace.documentSync;
       last = store.view.workspace;
+      count();
       if (gone.length) platform.files.remove(gone);
       if (written) papers.soon();
       fetcher.check();
@@ -455,6 +526,7 @@ export function createServices(platform: Platform) {
       pushTo = token;
       void register();
     });
+    count();
     void remind();
     void fetcher.load();
     void sync.start();
@@ -485,6 +557,7 @@ export function createServices(platform: Platform) {
       await store.update((next) => endAsk(next, messageId));
     },
     account,
+    computers: seats,
     phone,
     /** What the computer showed after the person added this phone there. */
     approvalKeys: approvals,

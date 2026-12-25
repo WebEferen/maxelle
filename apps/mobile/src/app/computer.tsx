@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Image, Pressable, View } from 'react-native';
 import { ViewerClient } from '../../../../packages/cloud-computer/protocol';
 import { createLiveView, type Connect } from '../logic/live';
-import { useServices } from '../services/context';
+import { useComputers, useServices } from '../services/context';
 import { Button, Card, Empty, Field, Notice } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
@@ -17,6 +17,7 @@ const width = 960;
 export default function Computer() {
   const { account, cloudRequests } = useServices();
   const may = useMayWatch();
+  const here = useComputers().all === 'on';
   const [live] = useState(() =>
     createLiveView({ computer: account.computer, connect: viewer, requests: cloudRequests }),
   );
@@ -49,6 +50,11 @@ export default function Computer() {
         />
       ) : phase !== 'on' ? (
         <>
+          {here ? (
+            <T kind="note">
+              Your computer is on, so an agent can do this there without using hours.
+            </T>
+          ) : null}
           <T kind="note">
             Watching starts the computer, which counts toward your hours this month.
           </T>
