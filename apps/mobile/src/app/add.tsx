@@ -66,6 +66,7 @@ export default function Add() {
             ...(also.google ? { google: true } : {}),
           };
       const id = event?.id ?? newId();
+      if (isEvent && Object.keys(marks).length) services.calendar?.made(id);
       await services.store.update((current) => {
         const input = inputOf(draft, isEvent, editing, new Date());
         if (isEvent) {
@@ -116,6 +117,7 @@ export default function Add() {
       {isEvent ? (
         <AlsoIn
           workspace={workspace}
+          event={event?.id ?? ''}
           values={also}
           onChange={(service, value) => setTurned((now) => ({ ...now, [service]: value }))}
         />
