@@ -212,6 +212,13 @@ function main(input) {` +
       event.calendar = store.defaultCalendarForNewEvents;
     } else if (!event) return { key: op.key, gone: true };
     else if (event.hasRecurrenceRules) return { key: op.key, foreign: true };
+    // Changed by the person since it was written: theirs stays until they say otherwise.
+    if (op.op === 'update' && op.was) {
+      const found = [str(event.title), time(event.startDate).getTime(), time(event.endDate).getTime()];
+      if (found[0] !== op.was.title || found[1] !== Date.parse(op.was.start) ||
+          found[2] !== Date.parse(op.was.end))
+        return { key: op.key, changed: { title: found[0], start: found[1], end: found[2] } };
+    }
     if (op.op === 'remove')
       return store.removeEventSpanCommitError(event, 0, true, $())
         ? { key: op.key, gone: true }

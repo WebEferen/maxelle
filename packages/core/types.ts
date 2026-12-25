@@ -175,12 +175,37 @@ export interface OutsideAgenda {
   service: CalendarService;
   at: string;
   events: OutsideEvent[];
+  /** This computer adds new events to this calendar by itself. */
+  adds?: true;
+}
+export type GoesService = 'apple' | 'google';
+/** A copy of an event in an outside calendar. Only the device that made it changes or removes it. */
+export interface GoesCopy {
+  by: string;
+  /** What was written, to see whether the event changed since. */
+  was: string;
+  /** Google's id of the event, where the computer made it. */
+  ref?: string;
+}
+/**
+ * Where an event of Maxelle goes. It is its own record, so that an app that does not know it leaves
+ * it alone. Without a mark for Apple the switch of the device decides.
+ */
+export interface EventGoes {
+  id: string;
+  at: string;
+  apple?: boolean;
+  google?: boolean;
+  appleCopy?: GoesCopy;
+  googleCopy?: GoesCopy;
 }
 /** The calendar switches of this device. They do not travel to other ones. */
 export interface CalendarSwitches {
   apple?: true;
   write?: true;
   google?: true;
+  /** New events made on this device also go to Google Calendar. */
+  toGoogle?: true;
   /** Under which this device puts what it reads. */
   device?: string;
 }
@@ -193,6 +218,7 @@ export interface Workspace {
   tasks: Task[];
   events: CalendarEvent[];
   outside?: OutsideAgenda[];
+  goes?: EventGoes[];
   calendars?: CalendarSwitches;
   deliveredReminders: string[];
   issueAutomation?: IssueAutomation;

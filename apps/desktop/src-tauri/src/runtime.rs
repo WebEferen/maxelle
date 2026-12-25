@@ -445,8 +445,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
 /// Reading and writing of connected calendars with the fields each takes.
 fn calendar_fields(step: &str) -> Option<&'static [&'static str]> {
     Some(match step {
-        "read" => &["service", "ask", "own"],
-        "write" => &["events", "ask"],
+        "read" => &["service", "ask", "own", "hide"],
+        "write" => &["events", "ask", "switched", "keep"],
+        "google" => &["events", "keep", "review", "answer"],
         _ => return None,
     })
 }
@@ -1282,6 +1283,12 @@ mod tests {
         assert!(!ok("/v1/calendar/read", serde_json::json!({"token":"s"})));
         assert!(!ok("/v1/calendar/write", serde_json::json!({"ops":[]})));
         assert!(!ok("/v1/calendar/write", serde_json::json!([])));
+        assert!(route("POST", "/v1/calendar/google").is_some());
+        assert!(ok(
+            "/v1/calendar/google",
+            serde_json::json!({"events":[],"answer":{}})
+        ));
+        assert!(!ok("/v1/calendar/google", serde_json::json!({"tool":"x"})));
     }
 
     #[test]

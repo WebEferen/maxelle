@@ -7,6 +7,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { calendarScripts, type ScriptRunner } from './apple.js';
 import { byDay, createCalendarSync, type ReadEvent } from './calendar.js';
+import { createGoogleActs } from './google-act.js';
 import type { McpConnection } from './mcp.js';
 
 const now = () => new Date(2026, 0, 5, 8, 0);
@@ -139,10 +140,11 @@ test('own events are written, changed and removed, and a foreign one is never to
   const read = async (ids: string[]) =>
     (await sync.read({ service: 'apple-calendar', own: ids })) as { events: ReadEvent[] };
 
+  const write = (events: object[]) =>
+    sync.write({ switched: true, events: events.map((event) => ({ want: true, ...event })) });
+
   // The same as a foreign one, and one from the past: neither is made.
-  await sync.write({
-    events: [own('a', 'Plan'), own('b', 'Dentist'), own('old', 'Old', '2026-01-01')],
-  });
+  await write([own('a', 'Plan'), own('b', 'Dentist'), own('old', 'Old', '2026-01-01')]);
   assert.deepEqual(titles(), ['Dentist', 'Plan']);
   assert.deepEqual(
     (await read(['a', 'b'])).events.map(({ title }) => title),
@@ -150,14 +152,244 @@ test('own events are written, changed and removed, and a foreign one is never to
   );
 
   apple.fail(true);
-  await assert.rejects(sync.write({ events: [own('a', 'Plan B'), own('b', 'Dentist')] }), /save/);
+  await assert.rejects(write([own('a', 'Plan B'), own('b', 'Dentist')]), /save/);
   apple.fail(false);
-  await sync.write({ events: [own('a', 'Plan B'), own('b', 'Dentist')] });
+  await write([own('a', 'Plan B'), own('b', 'Dentist')]);
   assert.deepEqual(titles(), ['Dentist', 'Plan B']);
 
-  await sync.write({ events: [] });
+  await write([]);
   assert.deepEqual(apple.events.get('theirs'), foreign);
   assert.deepEqual(titles(), ['Dentist']);
+});
+
+test('without the switch only marked events go, and an unmarked copy is removed', async (t) => {
+  const apple = fakeApple();
+  const sync = createCalendarSync({
+    dir: await folder(t),
+    runner: apple.runner,
+    now,
+    connected: () => true,
+  });
+  const write = async (events: object[]) =>
+    (await sync.write({ events })) as { copies: { id: string; was: string }[] };
+  const marked = { ...own('a', 'Plan'), want: true, marked: true };
+  const made = await write([marked, own('b', 'Plain')]);
+  assert.deepEqual(made.copies, [{ id: 'a', was: '2026-01-06 10:00-11:00 Plan' }]);
+  // Another device has the copy, or has the first go.
+  await write([marked, { ...own('c', 'Theirs'), want: true, other: true }]);
+  assert.equal(apple.events.size, 1);
+  // No word leaves it, a no removes it, and so does removing the event.
+  await write([own('a', 'Plan')]);
+  assert.equal(apple.events.size, 1);
+  await write([{ ...own('a', 'Plan'), want: false }]);
+  assert.equal(apple.events.size, 0);
+  await write([marked]);
+  await write([]);
+  assert.equal(apple.events.size, 0);
+});
+
+/** Google Calendar in memory. It asks before each act, as Google's server does. */
+function fakeAccount() {
+  const events = new Map<string, { summary: string; start: string; end: string }>();
+  const acted: string[] = [];
+  let made = 0;
+  let failing = 0;
+  const event = (id: string) => {
+    const { summary, start, end } = events.get(id)!;
+    return { id, summary, start: { dateTime: start }, end: { dateTime: end } };
+  };
+  const text = (value: object) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  const client: McpConnection = {
+    listTools: async () => ({ tools: [] }),
+    async callTool({ name, arguments: args }) {
+      if (failing) throw Object.assign(new Error('no'), { code: failing });
+      if (name === 'list_events') return text({ events: [...events.keys()].map(event) });
+      assert.equal(name, 'get_event');
+      const id = String(args.eventId);
+      return events.has(id)
+        ? text(event(id))
+        : { isError: true, content: [{ type: 'text', text: 'Event not found.' }] };
+    },
+    close: async () => {},
+  };
+  const source = { provider: 'google-calendar', url: 'https://calendarmcp.googleapis.com/mcp/v1' };
+  const asking = createGoogleActs(() => async (_url, init) => {
+    const { params } = JSON.parse(String(init!.body)) as {
+      params: {
+        name: string;
+        arguments: Record<string, string>;
+        inputResponses?: { q: { content: { ok: string } } };
+      };
+    };
+    const reply = (result: object) =>
+      new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    if (failing) return new Response('no', { status: failing });
+    const choice = params.inputResponses?.q.content.ok;
+    if (!choice)
+      return reply({
+        resultType: 'input_required',
+        requestState: 's',
+        inputRequests: {
+          q: {
+            params: {
+              message: `Google will **${params.name}**.`,
+              requestedSchema: {
+                properties: { ok: { type: 'string', enum: ['ALLOW', 'DENY_ONCE'] } },
+              },
+            },
+          },
+        },
+      });
+    if (choice === 'DENY_ONCE')
+      return reply({ isError: true, content: [{ type: 'text', text: 'UserDeniedAction' }] });
+    const { name, arguments: args } = params;
+    assert.equal(args.notificationLevel, 'NONE');
+    assert.ok(!('attendees' in args) && !('description' in args));
+    acted.push(name);
+    if (name === 'delete_event') events.delete(args.eventId!);
+    const id = name === 'create_event' ? 'g' + ++made : args.eventId!;
+    if (name !== 'delete_event')
+      events.set(id, { summary: args.summary!, start: args.startTime!, end: args.endTime! });
+    return reply(text({ id }));
+  });
+  async function computer(t: Parameters<typeof folder>[0]) {
+    const sync = createCalendarSync({
+      dir: await folder(t),
+      now,
+      connected: () => true,
+      google: async () => ({ source, client }),
+      acts: async () => ({
+        start: (call) => asking.start(source, 'g', 'token', call),
+        answer: (id, choice) => asking.answer(source, 'g', 'token', id, choice),
+      }),
+    });
+    const write = async (body: object) =>
+      (await sync.writeGoogle(body as Record<string, unknown>)) as {
+        copies: { id: string; ref: string }[];
+        asks: string[];
+        asked: { id: string; question: { id: string; text: string } }[];
+        declined: { id: string; made: boolean }[];
+        removed: string[];
+        changed: { id: string; title: string }[];
+      };
+    return { sync, write };
+  }
+  return { events, acted, computer, fail: (code: number) => (failing = code) };
+}
+
+const marked = (title: string) => ({ ...own('a', title), want: true, marked: true });
+
+test('a question of Google waits for the person, and only their choice answers it', async (t) => {
+  const google = fakeAccount();
+  const mac = await google.computer(t);
+  const first = await mac.write({ events: [marked('Plan')] });
+  assert.equal(first.asked[0]!.question.text, 'Google will **create_event**.');
+  assert.deepEqual(google.acted, []);
+  // Not tried again by itself.
+  const later = await mac.write({ events: [marked('Plan')] });
+  assert.deepEqual([later.asked, later.asks], [[], ['a']]);
+  const seen = await mac.write({ events: [marked('Plan')], review: 'a' });
+  const done = await mac.write({
+    events: [marked('Plan')],
+    answer: { question: seen.asked[0]!.question.id, choice: 'ALLOW' },
+  });
+  assert.deepEqual(google.acted, ['create_event']);
+  assert.deepEqual([done.asks, done.copies.map(({ ref }) => ref)], [[], ['g1']]);
+  await assert.rejects(
+    mac.write({ events: [], answer: { question: seen.asked[0]!.question.id, choice: 'ALLOW' } }),
+    /no longer open/,
+  );
+
+  // A change and a removal ask too. A no leaves Google as it is.
+  const changed = await mac.write({ events: [marked('Plan B')] });
+  const refused = await mac.write({
+    events: [marked('Plan B')],
+    answer: { question: changed.asked[0]!.question.id, choice: 'DENY_ONCE' },
+  });
+  assert.deepEqual(refused.declined, [{ id: 'a', made: true }]);
+  assert.deepEqual(
+    [...google.events.values()].map(({ summary }) => summary),
+    ['Plan'],
+  );
+});
+
+test('a copy the person changed in Google stays until they choose', async (t) => {
+  const google = fakeAccount();
+  const mac = await google.computer(t);
+  const allow = async (title: string, more: object = {}) => {
+    const asked = await mac.write({ events: [marked(title)], ...more });
+    for (const { question } of asked.asked)
+      await mac.write({
+        events: [marked(title)],
+        answer: { question: question.id, choice: 'ALLOW' },
+      });
+    return asked;
+  };
+  await allow('Plan');
+  google.events.get('g1')!.summary = 'Moved by me';
+  const found = await allow('Plan B');
+  assert.deepEqual([found.asked, found.changed.map(({ title }) => title)], [[], ['Moved by me']]);
+  // Use that: the event takes their words, and nothing is written.
+  const used = await mac.write({ events: [marked('Moved by me')] });
+  assert.deepEqual([used.asked, used.changed], [[], []]);
+  google.events.get('g1')!.summary = 'Again';
+  await allow('Mine');
+  await allow('Mine', { keep: ['a'] });
+  assert.equal(google.events.get('g1')!.summary, 'Mine');
+  // Removed there: the mark comes off and nothing is made again.
+  google.events.clear();
+  assert.deepEqual((await mac.write({ events: [marked('Mine 2')] })).removed, ['a']);
+});
+
+test('unmarking and removing take away only what Maxelle made', async (t) => {
+  const google = fakeAccount();
+  const mac = await google.computer(t);
+  google.events.set('theirs', {
+    summary: 'Dentist',
+    start: '2026-01-06T10:00:00',
+    end: '2026-01-06T11:00:00',
+  });
+  const first = await mac.write({
+    events: [marked('Dentist'), { ...own('b', 'Plan'), want: true }],
+  });
+  assert.deepEqual(
+    first.asked.map(({ id }) => id),
+    ['b'],
+  );
+  await mac.write({
+    events: [marked('Dentist'), { ...own('b', 'Plan'), want: true }],
+    answer: { question: first.asked[0]!.question.id, choice: 'ALLOW' },
+  });
+  const gone = await mac.write({ events: [] });
+  await mac.write({
+    events: [],
+    answer: { question: gone.asked[0]!.question.id, choice: 'ALLOW' },
+  });
+  assert.deepEqual([...google.events.keys()], ['theirs']);
+});
+
+test('two computers end with one copy, and errors of Google are kept for later', async (t) => {
+  const google = fakeAccount();
+  const mac = await google.computer(t);
+  const pc = await google.computer(t);
+  google.fail(401);
+  await assert.rejects(mac.write({ events: [marked('Plan')] }), /sign-in/);
+  google.fail(429);
+  await assert.rejects(mac.write({ events: [marked('Plan')] }), /wait a while/);
+  google.fail(0);
+  const asked = await mac.write({ events: [marked('Plan')] });
+  await mac.write({
+    events: [marked('Plan')],
+    answer: { question: asked.asked[0]!.question.id, choice: 'ALLOW' },
+  });
+  // Before the note of the first computer arrives, and after.
+  const second = await pc.write({ events: [marked('Plan')] });
+  assert.deepEqual([second.asked, second.copies], [[], []]);
+  await pc.write({ events: [{ ...marked('Plan'), other: true }] });
+  await pc.write({ events: [] });
+  assert.equal(google.events.size, 1);
 });
 
 test('only the switch asks macOS, and an unanswered question stays quiet', async (t) => {

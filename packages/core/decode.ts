@@ -13,6 +13,7 @@ import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeCalendars, decodeOutside } from './outside.js';
+import { decodeGoes } from './goes.js';
 import { decodeFileAsks } from './file-asks.js';
 import { decodeDeletedDocuments, decodeDocumentActs, decodeDocuments } from './documents.js';
 import { decodeSources } from './knowledge.js';
@@ -499,6 +500,7 @@ export function parseWorkspace(value: unknown): Workspace {
     events,
     ...(v.outside === undefined ? {} : { outside: decodeOutside(v.outside) }),
     ...(v.calendars === undefined ? {} : { calendars: decodeCalendars(v.calendars) }),
+    ...(v.goes === undefined ? {} : { goes: decodeGoes(v.goes) }),
     deliveredReminders: list(v.deliveredReminders ?? [], 'deliveredReminders', (r) =>
       required(r, 'reminder receipt', 256),
     ),

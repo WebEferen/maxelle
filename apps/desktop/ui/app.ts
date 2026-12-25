@@ -12,7 +12,7 @@ import {
   offeredEvent,
 } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
-import { questionFrom } from './views/act-card.js';
+import { asking as serviceQuestion, questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
 import { Questions } from './questions.js';
 import { Pushes } from './pushes.js';
@@ -224,7 +224,7 @@ import { focusSelector, restoreFocus } from './focus.js';
 import { clockText, minutes } from './planner-layout.js';
 import { WorkspaceStore } from './workspace-store.js';
 import { conversationContext, notesFor } from './conversation-context.js';
-import { CalendarSync } from './calendar-sync.js';
+import { CalendarSync, type AskedEvent, type CalendarSwitch } from './calendar-sync.js';
 import { calendarsDialog, outsideDialog } from './views/calendars.js';
 import { previewReply, replyProblem } from './reply-error.js';
 import { FileShelf, fromBase64, pastedFiles, decodeText } from './files.js';
@@ -289,6 +289,11 @@ const calendars = new CalendarSync({
   commit: (change) => commit(change),
   request: integrationRequest,
   mac: onMac,
+  say: (line) => notice(line, undefined, 'info'),
+  asked(asked) {
+    // Whatever the person is doing keeps the screen; the calendar page still says it waits.
+    if (!dialog.open) showGoogleQuestion(asked);
+  },
   changed() {
     const line = document.querySelector('dialog #calendar-problem');
     if (line) line.textContent = calendars.problem;
@@ -804,7 +809,11 @@ const cloud: CloudSync = new CloudSync({
       (now) => ((replaced = now === before) ? next : now),
       () => {},
     );
-    if (replaced) scheduleAssistant();
+    if (replaced) {
+      scheduleAssistant();
+      // Marks made on the phone are written without waiting for the next look.
+      followCalendars();
+    }
     return replaced;
   },
   lively: () =>
@@ -1633,7 +1642,9 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
   let before = store.current;
   await store.update(
     (workspace) => {
-      const after = reducer((before = workspace));
+      let after = reducer((before = workspace));
+      if (native && after.calendars?.toGoogle)
+        after = core.markNewEvents(before, after, { google: true }, new Date().toISOString());
       return core.observeActivity(before, core.observeAudit(before, after));
     },
     () => {
@@ -1646,7 +1657,11 @@ async function commit(reducer: (workspace: Workspace) => Workspace): Promise<voi
     },
   );
   threadsCommitted(threadContext(), before, store.current);
-  if (before.events !== store.current.events && native)
+  if (before.events !== store.current.events && native) {
+    const known = new Set(before.events.map(({ id }) => id));
+    for (const { id } of store.current.events) if (!known.has(id)) calendars.made.add(id);
+  }
+  if ((before.events !== store.current.events || before.goes !== store.current.goes) && native)
     void calendars.ownChanged().catch((error) => console.warn('Calendars:', messageText(error)));
   if (before.rooms.length > store.current.rooms.length) void meetings?.forgetOrphans().catch(fail);
   if (before !== store.current) {
@@ -2035,6 +2050,7 @@ function render(background = false) {
       ui.calendarView,
       new Date(),
       calendars.problem,
+      calendars.asks.length,
     );
   else if (ui.page === 'tasks')
     body = views.tasksView(store.current, ui.showDone, ui.drafts.get('quick-task'));
@@ -3332,55 +3348,93 @@ async function calendarAction(action: string, id: string) {
     return modal('Calendars', calendarsDialog(store.current, calendars, onMac));
   }
   if (action === 'cal-connect') {
+    close();
     await go('integrations');
-    return openService(id, integrationContext());
+    if (id) openService(id, integrationContext());
+    return;
   }
   if (action === 'cal-show') {
     await go('calendar');
     return calendars.set(id === 'apple-calendar' ? 'apple' : 'google', true);
   }
-  if (action === 'cal-google') return offerToGoogle(id);
+  if (action === 'cal-review') return reviewGoogle();
+  const answered = /^cal-answer-(\d+)$/.exec(action)?.[1];
+  if (answered !== undefined) {
+    const choice = googleQuestion?.choices[Number(answered)];
+    if (!choice) return;
+    const asked = googleQuestion!.id;
+    googleQuestion = undefined;
+    close();
+    const next = await calendars.answer(asked, choice.value);
+    if (next) return showGoogleQuestion(next);
+    return reviewGoogle();
+  }
+  if (action === 'cal-use' || action === 'cal-keep') {
+    const [service, eventId] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)] as [
+      core.GoesService,
+      string,
+    ];
+    const theirs = calendars.changed[service].get(eventId);
+    close();
+    if (action === 'cal-keep') return calendars.keepMine(service, eventId);
+    if (!theirs) return;
+    const { title, date, start, end } = theirs;
+    await commit((s) => core.updateEvent(s, eventId, { title, date, start, end }));
+    calendars.changed[service].delete(eventId);
+    return render();
+  }
+  if (action === 'cal-coming') {
+    const today = dateKey();
+    const coming = core.unmarkedComing(store.current, 'google', today).map((event) => event.id);
+    await commit((s) =>
+      coming.reduce(
+        (next, event) => core.markGoes(next, event, { google: true }, new Date().toISOString()),
+        s,
+      ),
+    );
+    close();
+    return calendars.saved(coming, true);
+  }
   const event = core.outsideEvents(store.current).find((entry) => entry.id === id);
   if (!event) throw new Error('This event is no longer in that calendar.');
   if (action === 'cal-join' && event.link) return openLink(event.link);
   modal(event.title, outsideDialog(event));
 }
-const googleRoom = 'calendar-to-google';
-/** A card in a conversation of its own, so nothing is added without the click on it. */
-async function offerToGoogle(id: string) {
+/** Only what differs from what the event would do anyway is kept as a mark. */
+function goesFromForm(form: HTMLFormElement, id: string) {
+  const goes = id ? core.goesOf(store.current, id) : undefined;
+  const usual = {
+    apple: goes?.apple ?? !!store.current.calendars?.write,
+    google: !!goes?.google,
+  };
+  const marks: Partial<Record<core.GoesService, boolean>> = {};
+  for (const service of core.goesServices) {
+    const input = form.elements.namedItem('goes-' + service);
+    if (!(input instanceof HTMLInputElement)) continue;
+    // A new event that was switched off says so, also when new ones usually go there.
+    const said = !id && service === 'google' && !!store.current.calendars?.toGoogle;
+    if (input.checked !== usual[service] || said) marks[service] = input.checked;
+  }
+  return marks;
+}
+let googleQuestion: core.ServiceQuestion | undefined;
+/** Google's own words and choices. Only a click here answers. */
+function showGoogleQuestion({ id, question }: AskedEvent) {
+  googleQuestion = question;
   const event = store.current.events.find((entry) => entry.id === id);
-  const service = calendars.connected.get('google-calendar');
-  if (!event || !service) throw new Error('Connect Google Calendar in Integrations first.');
-  const messageId = core.newId();
-  await commit((s) => {
-    const agent = s.agents.find((entry) => entry.id === 'maxelle') ?? s.agents[0];
-    const open = s.rooms.some((room) => room.id === googleRoom)
-      ? s
-      : core.createRoom(s, { id: googleRoom, title: 'Google Calendar', agentIds: [agent.id] });
-    const next = core.addMessage(open, googleRoom, {
-      id: messageId,
-      role: 'assistant',
-      agentId: agent.id,
-      text: `Here is “${event.title}” for Google Calendar.`,
-    });
-    return core.setAct(next, googleRoom, messageId, {
-      state: 'asked',
-      offer: {
-        kind: 'event',
-        service: service.id,
-        serviceName: service.name,
-        verbs: ['event'],
-        title: event.title.slice(0, 200),
-        start: `${event.date}T${event.start}`,
-        end: `${event.date}T${event.end}`,
-        place: '',
-        guests: [],
-        about: '',
-      },
-    });
-  });
-  close();
-  openRoom(googleRoom, messageId);
+  const about = event
+    ? `<p class="calendar-about"><strong>${e(event.title)}</strong> ${e(`${prettyDate(event.date)}, ${event.start} to ${event.end}`)}</p>`
+    : '<p class="calendar-about">An event you removed from Maxelle.</p>';
+  modal(
+    'Google asks',
+    `<div class="calendar-question">${about}${serviceQuestion('', 'Google', question, 'cal-answer-')}</div>`,
+  );
+}
+async function reviewGoogle() {
+  const id = calendars.asks[0];
+  if (!id) return render();
+  const question = await calendars.review(id);
+  if (question) showGoogleQuestion(question);
 }
 const runningAutomations = new Set<string>();
 /** A plain instruction for one agent, with the web the way the automation asks for it. */
@@ -4048,13 +4102,13 @@ function recordEditor(
   ui.source = (r && 'source' in r ? r.source : defaults.source) ?? null;
   modal(
     task ? (id ? 'Edit task' : 'New task') : id ? 'Edit event' : 'New event',
-    views.editorDialog(
-      store.current,
-      kind,
-      r,
-      defaults,
-      calendars.connected.has('google-calendar'),
-    ),
+    views.editorDialog(store.current, kind, r, defaults, {
+      services: [
+        ...(onMac && calendars.connected.has('apple-calendar') ? (['apple'] as const) : []),
+        ...(calendars.connected.has('google-calendar') ? (['google'] as const) : []),
+      ],
+      changed: calendars.changed,
+    }),
   );
 }
 async function checkReminders() {
@@ -4821,13 +4875,25 @@ async function handleForm(form: HTMLFormElement) {
         const untouched = (kept ?? '').slice(0, 16) === common.reminderAt.slice(0, 16);
         if (untouched && kept) event.reminderAt = kept;
         weeks = id ? 0 : Number(get('repeat'));
-        await commit((s) =>
-          id
+        const marks = goesFromForm(form, id ?? '');
+        let saved: string[] = [];
+        await commit((s) => {
+          const next = id
             ? core.updateEvent(s, id, event)
             : weeks
               ? core.addWeeklyEvents(s, event, weeks)
-              : core.addEvent(s, event),
-        );
+              : core.addEvent(s, event);
+          const known = new Set(s.events.map((one) => one.id));
+          saved = id ? [id] : next.events.flatMap((one) => (known.has(one.id) ? [] : [one.id]));
+          return saved.reduce(
+            (state, one) => core.markGoes(state, one, marks, new Date().toISOString()),
+            next,
+          );
+        });
+        if (native && Object.keys(marks).length)
+          void calendars
+            .saved(saved, true)
+            .catch((error) => console.warn('Calendars:', messageText(error)));
         if (id && untouched) moved = core.movedReminders(before, store.current);
       } else throw new Error('Unknown planner record.');
       close();
@@ -4987,7 +5053,7 @@ function modelChosen(value: string) {
 function switchChanged(input: HTMLInputElement) {
   const key = input.dataset.assist ?? '';
   const done = key.startsWith('calendar:')
-    ? calendars.set(key.slice('calendar:'.length) as 'apple' | 'write' | 'google', input.checked)
+    ? calendars.set(key.slice('calendar:'.length) as CalendarSwitch, input.checked)
     : key === 'updates'
       ? Promise.resolve(localStorage.setItem(manualUpdates, String(!input.checked)))
       : key === 'reminders'

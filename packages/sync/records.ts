@@ -31,12 +31,13 @@ const kinds = [
   'question',
   'live',
   'outside',
+  'goes',
 ];
 export const choicesKey = 'proactive:choices';
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 8;
+export const format = 9;
 
 /**
  * The default model, memory, learned routines and rules stay on the device they were made on. Other
@@ -62,6 +63,7 @@ export function split(workspace: Workspace): Records {
   for (const entry of workspace.questions ?? []) records.set('question:' + entry.id, { ...entry });
   for (const entry of workspace.live ?? []) records.set('live:' + entry.id, { ...entry });
   for (const entry of workspace.outside ?? []) records.set('outside:' + entry.id, { ...entry });
+  for (const entry of workspace.goes ?? []) records.set('goes:' + entry.id, { ...entry });
   const choices = workspace.proactive && choicesOf(workspace.proactive);
   if (choices && Object.values(choices).some((list) => list.length))
     records.set(choicesKey, { ...choices });
@@ -194,6 +196,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
   const live = ordered(records, 'live', current.live ?? []);
   const automations = ordered(records, 'automation', current.automations ?? []);
   const outside = ordered(records, 'outside', current.outside ?? []);
+  const goes = ordered(records, 'goes', current.goes ?? []);
   for (const { agentId } of automations) need(String(agentId));
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
   // Each device removed a different one of the last agents.
@@ -224,5 +227,6 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     ...(questions.length || current.questions ? { questions } : {}),
     ...(live.length || current.live ? { live } : {}),
     ...(outside.length || current.outside ? { outside } : {}),
+    ...(goes.length || current.goes ? { goes } : {}),
   });
 }

@@ -456,6 +456,16 @@ export async function startServer({
     dir: dataDir,
     runner: calendarRunner,
     connected: (provider) => !!installed(provider),
+    async acts() {
+      const found = installed('google-calendar');
+      const source = found && store.get(found.id);
+      if (!source || source.kind !== 'mcp' || !asksItself(source)) return undefined;
+      const token = await signIns.credential(source);
+      return {
+        start: (call) => googleActs.start(source, source.id, token, call),
+        answer: (question, choice) => googleActs.answer(source, source.id, token, question, choice),
+      };
+    },
     async google(signal) {
       const found = installed('google-calendar');
       if (!found) return undefined;
@@ -545,10 +555,11 @@ export async function startServer({
           if (made.integration.kind !== 'mcp') await personal?.tendHooks();
           return send(res, 200, { ...made, integration: present(made.integration) });
         }
-        const synced = /^\/v1\/calendar\/(read|write)$/.exec(path)?.[1];
+        const synced = /^\/v1\/calendar\/(read|write|google)$/.exec(path)?.[1];
         if (synced && req.method === 'POST') {
           const body = asObject(await readBody(req, 1024 * 1024));
-          return send(res, 200, await calendar[synced as 'read' | 'write'](body));
+          const step = synced === 'google' ? 'writeGoogle' : (synced as 'read' | 'write');
+          return send(res, 200, await calendar[step](body));
         }
         if (path === '/v1/approvals' && req.method === 'GET' && approvals)
           return send(res, 200, approvals.view());

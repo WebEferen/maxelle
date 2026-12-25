@@ -38,6 +38,7 @@ import { Fetcher } from '../logic/fetcher';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, planQuota, providers, type Options, type ProviderId } from '../logic/provider';
+import { createCopies, type PhoneCalendar } from '../logic/copies';
 import { alarms, type Alarm } from '../logic/reminders';
 import { Replier } from '../logic/replier';
 import { PhoneStore, type Storage } from '../logic/store';
@@ -68,6 +69,8 @@ export interface Platform {
   fetch: Options['fetch'];
   files: FileStore;
   speech: Speech;
+  /** The calendars of the phone, where it has any. */
+  calendar?: PhoneCalendar | undefined;
   syncAvailable: boolean;
   redirectUri: string;
   /** Set by tests only. The switch lives in packages/sync/cloud.ts. */
@@ -100,6 +103,8 @@ const validKey = /^[\x21-\x7e]{12,400}$/;
 /** Everything the screens work with. The platform parts are handed in, so tests can fake them. */
 export function createServices(platform: Platform) {
   const store = new PhoneStore(platform.storage);
+  const copies = platform.calendar && createCopies(platform.calendar, platform.storage, store);
+  const addCopies = () => void copies?.run().catch(() => {});
   const key = (provider: ProviderId) => platform.secrets.get(keyName(provider));
   const account: Account = createAccount({
     redirectUri: platform.redirectUri,
@@ -114,6 +119,7 @@ export function createServices(platform: Platform) {
   let putAway = 0;
   const back: (() => void)[] = [];
   platform.onVisible?.((visible) => {
+    if (visible) addCopies();
     if (!visible) putAway = Date.now();
     else for (const go of back.splice(0)) go();
   });
@@ -450,12 +456,14 @@ export function createServices(platform: Platform) {
       fetcher.check();
       sync.soon();
       void remind();
+      addCopies();
     });
     platform.notifier.onPushToken((token) => {
       pushTo = token;
       void register();
     });
     void remind();
+    addCopies();
     void fetcher.load();
     void sync.start();
     void documents.purge().catch(() => {});
@@ -474,6 +482,7 @@ export function createServices(platform: Platform) {
       },
     },
     store,
+    calendar: copies,
     replier,
     fetcher,
     answer,
