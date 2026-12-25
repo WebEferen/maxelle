@@ -83,7 +83,11 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
         assert.deepEqual(await faults(page, phoneOnly), [], screen);
         assert.deepEqual(await misnamed(page), [], screen);
       };
-      const visit = (path: string) => page.goto(new URL(path, page.url()).href);
+      // Leaving a screen that still loads would be noted as an error of the app.
+      const visit = async (path: string) => {
+        await page.waitForLoadState('networkidle');
+        await page.goto(new URL(path, page.url()).href);
+      };
 
       await page.getByRole('button', { name: 'Close' }).click();
       await holds('home', 'Waiting for you');
