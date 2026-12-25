@@ -2,8 +2,10 @@ import { getRandomBytes } from 'expo-crypto';
 import { fetch } from 'expo/fetch';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState } from 'react-native';
+import { access } from './access';
 import { files } from './files';
 import { notifier } from './notifier';
+import { places } from './places';
 import { secrets } from './secrets';
 import type { Platform } from './services';
 import { speech } from './speech';
@@ -14,6 +16,8 @@ export const platform: Platform = {
   encrypted,
   secrets,
   notifier,
+  places,
+  access,
   files,
   speech,
   async authorize(url, redirectUri) {

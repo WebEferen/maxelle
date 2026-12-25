@@ -9,6 +9,7 @@ import { Composer } from '../../ui/composer';
 import { Notice, Round } from '../../ui/controls';
 import { OutsideSheet } from '../../ui/outside-sheet';
 import { FirstSteps } from '../../ui/first-steps';
+import { GoThere } from '../../ui/go-there';
 import { useKeyboardOpen } from '../../ui/floating';
 import { HomeRow } from '../../ui/home-row';
 import { Icon } from '../../ui/icon';
@@ -73,6 +74,9 @@ export default function Home() {
                 else router.push({ pathname: '/add', params: { kind: soon.kind, id: soon.id } });
               }}
             />
+          )}
+          {keyboard || !soon || soon.kind === 'outside' ? null : (
+            <GoThere kind={soon.kind} id={soon.id} />
           )}
           {keyboard || !starting ? null : (
             <FirstSteps steps={steps} onHide={() => void services.dismissSteps()} />

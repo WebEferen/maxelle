@@ -1,4 +1,12 @@
-import { addEvent, addTask, removeEvent, removeTask, updateEvent, updateTask } from '@maxelle/core';
+import {
+  addEvent,
+  addTask,
+  newId,
+  removeEvent,
+  removeTask,
+  updateEvent,
+  updateTask,
+} from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -8,6 +16,7 @@ import { draftOf, inputOf } from '../logic/entry';
 import { Button, Field, Notice, SwitchRow } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { DateField, TimeField } from '../ui/when';
+import { useWhere, Where } from '../ui/where';
 
 export default function Add() {
   const params = useLocalSearchParams<{ kind?: string; id?: string; date?: string }>();
@@ -22,6 +31,7 @@ export default function Add() {
   const [isEvent, setEvent] = useState(params.kind === 'event');
   const [draft, setDraft] = useState(() => draftOf(task, event, params.date ?? dayKey(new Date())));
   const [error, setError] = useState('');
+  const where = useWhere(event ? 'event' : 'task', editing?.id);
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   const close = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
 
@@ -39,14 +49,18 @@ export default function Add() {
     run(async () => {
       if (draft.remind && !services.store.view.workspace.settings.notifications)
         await services.setReminders(true).catch(() => {});
+      const id = editing?.id ?? newId();
       await services.store.update((current) => {
         const input = inputOf(draft, isEvent, editing, new Date());
         if (isEvent) {
           const values = input as Parameters<typeof addEvent>[1];
-          return event ? updateEvent(current, event.id, values) : addEvent(current, values);
+          return event
+            ? updateEvent(current, event.id, values)
+            : addEvent(current, { ...values, id });
         }
-        return task ? updateTask(current, task.id, input) : addTask(current, input);
+        return task ? updateTask(current, task.id, input) : addTask(current, { ...input, id });
       });
+      await where.save(isEvent ? 'event' : 'task', id);
     });
 
   if (params.id && !editing)
@@ -91,6 +105,7 @@ export default function Add() {
           onChange={(remind) => set({ remind })}
         />
       ) : null}
+      <Where where={where} onTime={() => set({ remind: true })} />
       <Notice text={error} />
       <Button label="Save" onPress={() => void save()} disabled={!draft.title.trim()} />
       {editing ? (

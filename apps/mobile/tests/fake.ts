@@ -1,5 +1,7 @@
 import { createWorkspace, type Workspace } from '@maxelle/core';
 import type { SpeechEvent } from '../src/logic/dictation';
+import type { Access } from '../src/logic/permissions';
+import type { PlaceAlarm, PlacesPlatform } from '../src/logic/places';
 import { finishIntro } from '../src/logic/onboarding';
 import { createServices, type Platform } from '../src/services/services';
 import type { Alarm } from '../src/logic/reminders';
@@ -48,7 +50,52 @@ export function fakePlatform({
     stop: jest.fn(),
     cancel: jest.fn(),
   };
+  /** Where the pretend phone is, far from anyone, and what it was asked to do. */
+  const system = {
+    location: 'ask' as Access,
+    notifications: 'ask' as Access,
+    microphone: 'ask' as Access,
+    accuracy: 30,
+    vault: null as string | null,
+    watched: new Map<string, PlaceAlarm>(),
+    delivered: new Set<string>(),
+  };
+  const places = {
+    system: 'ios' as PlacesPlatform['system'],
+    reminds: true,
+    vault: {
+      read: async () => system.vault,
+      write: async (value: string) => void (system.vault = value),
+      erase: jest.fn(async () => void (system.vault = null)),
+    },
+    permission: async () => system.location,
+    ask: jest.fn(async () => {
+      system.location = 'on';
+      return true;
+    }),
+    here: jest.fn(async () => ({
+      latitude: -48.876667,
+      longitude: -123.393333,
+      accuracy: system.accuracy,
+    })),
+    find: jest.fn(async (address: string) =>
+      address.includes('nowhere')
+        ? undefined
+        : { latitude: -48.876667, longitude: -123.393333, label: '1 Ocean Way, Point Nemo' },
+    ),
+    pending: async () => [...system.watched.keys()],
+    add: jest.fn(async (alarm: PlaceAlarm) => void system.watched.set(alarm.id, alarm)),
+    cancel: jest.fn(async (ids: string[]) => {
+      for (const id of ids) system.watched.delete(id);
+    }),
+    open: jest.fn(async (_url: string) => {}),
+  };
   const platform: Platform = {
+    places,
+    access: {
+      notifications: async () => system.notifications,
+      microphone: async () => system.microphone,
+    },
     files: {
       id: () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`,
       keep: async (file, uri) => void bytes.set(file.id, uri),
@@ -112,6 +159,8 @@ export function fakePlatform({
     fetch,
     bytes,
     mic,
+    system,
+    places,
   };
 }
 

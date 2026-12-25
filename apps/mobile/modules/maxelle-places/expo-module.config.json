@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["MaxellePlacesModule"] },
+  "android": { "modules": ["expo.modules.maxelleplaces.MaxellePlacesModule"] }
+}

@@ -9,8 +9,8 @@ export interface Alarm {
   recordId: string;
 }
 
-/** iOS keeps at most 64 planned notifications for an app. */
-export const alarmLimit = 60;
+/** iOS keeps at most 64 planned notifications for an app, and places take 15 of them. */
+export const alarmLimit = 44;
 
 /** The next reminders to plan on this phone. With hidden titles nothing of the record shows. */
 export function alarms(workspace: Workspace, now: Date, hideTitles: boolean): Alarm[] {

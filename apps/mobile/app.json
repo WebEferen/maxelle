@@ -47,6 +47,16 @@
       ],
       "expo-web-browser",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Maxelle uses your location to remind you at places you choose and to save a place when you ask.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "cameraPermission": "Maxelle uses the camera to scan the sync code and to take photos you send.",

@@ -19,7 +19,7 @@ import {
   AccountStep,
   HowStep,
   NameStep,
-  NotifyStep,
+  PermissionsStep,
   Step,
   Welcome,
   WhereStep,
@@ -121,7 +121,7 @@ export default function Intro() {
         ) : place === 'where' ? (
           <WhereStep onDone={() => forward()} />
         ) : place === 'notify' ? (
-          <NotifyStep onDone={() => forward()} />
+          <PermissionsStep onDone={() => forward()} />
         ) : (
           <Step
             art={<DotArt drawing="check" />}

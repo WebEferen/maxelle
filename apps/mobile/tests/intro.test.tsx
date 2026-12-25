@@ -65,7 +65,7 @@ describe('a new phone', () => {
     expect(screen.queryByLabelText(/API key/)).toBeNull();
     await press('Continue');
     expect(screen.getByText('Step 6 of 6')).toBeTruthy();
-    await press('Not now');
+    await press('Next');
     expect(title('You are ready, Sam')).toBeTruthy();
     await press('Go to Home');
     expect(screen.getByRole('button', { name: /First steps/ })).toBeTruthy();
@@ -110,7 +110,7 @@ describe('a new phone', () => {
     expect(radio(/^On my computer/)).toBeChecked();
     expect(screen.getByText('You can turn this on when Premium opens.')).toBeTruthy();
     await press('Continue');
-    expect(title('Get reminders')).toBeTruthy();
+    expect(title('What Maxelle may use on this phone')).toBeTruthy();
   });
 
   test('remembers that the phone was chosen, and asks for its key on Home', async () => {
@@ -120,7 +120,7 @@ describe('a new phone', () => {
     await fireEvent.press(radio(/^Only on this phone/));
     await press('Continue');
     expect(JSON.parse(phone.stored.get('prefs')!).works).toBe('phone');
-    await press('Not now');
+    await press('Next');
     await press('Go to Home');
     expect(screen.getByRole('button', { name: /^Add a model key\. First steps/ })).toBeTruthy();
   });
