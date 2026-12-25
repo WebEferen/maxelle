@@ -18,7 +18,7 @@ function useReducedTransparency(): boolean {
 }
 
 // Keeps white and light grey text at 4.5:1 even with something white right behind the glass.
-const scrim = 'rgba(34, 34, 34, 0.76)';
+const scrim = 'rgba(12, 12, 12, 0.8)';
 
 /** Light that falls on the upper edge of the glass and comes back faintly from below. */
 function Shine({ shape }: { shape: ViewStyle }) {
@@ -56,7 +56,7 @@ function Material({ radius, lit }: { radius: number; lit: boolean }) {
     return (
       <>
         <LinearGradient
-          colors={['rgba(62, 62, 62, 0.9)', 'rgba(36, 36, 36, 0.9)', 'rgba(52, 52, 52, 0.9)']}
+          colors={['rgba(34, 34, 34, 0.92)', 'rgba(18, 18, 18, 0.92)', 'rgba(27, 27, 27, 0.92)']}
           style={[StyleSheet.absoluteFill, shape, styles.rim]}
         />
         {lit ? <Shine shape={shape} /> : null}
@@ -79,9 +79,9 @@ export function Lens({ radius }: { radius: number }) {
   const shine = (
     <LinearGradient
       colors={[
-        'rgba(255, 255, 255, 0.15)',
+        'rgba(255, 255, 255, 0.1)',
+        'rgba(255, 255, 255, 0.03)',
         'rgba(255, 255, 255, 0.06)',
-        'rgba(255, 255, 255, 0.09)',
       ]}
       locations={[0, 0.55, 1]}
       style={[StyleSheet.absoluteFill, shape, styles.lens]}
@@ -131,11 +131,11 @@ export function Surface({
 
 const styles = StyleSheet.create({
   inner: { margin: 1 },
-  solid: { backgroundColor: '#242424', borderWidth: 1, borderColor: '#565656' },
-  solidLens: { backgroundColor: '#454545' },
+  solid: { backgroundColor: '#191919', borderWidth: 1, borderColor: '#565656' },
+  solidLens: { backgroundColor: '#363636' },
   lens: { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.14)' },
   rim: {
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: 'rgba(255, 255, 255, 0.11)',
   },
 });

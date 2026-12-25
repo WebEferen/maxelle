@@ -113,7 +113,7 @@ export function TabBar({ state, emitter, navigateToTab }: BarProps) {
           <LinearGradient
             testID="plan-tint"
             pointerEvents="none"
-            colors={[`rgba(${tint}, 0.16)`, `rgba(${tint}, 0.03)`, `rgba(${tint}, 0.1)`]}
+            colors={[`rgba(${tint}, 0.09)`, `rgba(${tint}, 0.02)`, `rgba(${tint}, 0.05)`]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={[StyleSheet.absoluteFill, { borderRadius: 32 }]}
