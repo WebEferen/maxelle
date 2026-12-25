@@ -11,7 +11,9 @@
     { "source": "/changelog", "destination": "/api/releases?view=changelog" }
   ],
   "functions": {
-    "api/computer.ts": { "includeFiles": "computer/**", "maxDuration": 300 },
+    "api/computer.ts": { "includeFiles": "computer/program.mjs", "maxDuration": 300 },
+    "api/worker.ts": { "includeFiles": "computer/worker.tgz", "maxDuration": 300 },
+    "api/dispatch.ts": { "includeFiles": "computer/worker.tgz", "maxDuration": 300 },
     "api/models.ts": { "maxDuration": 300, "supportsCancellation": true }
   },
   "redirects": [

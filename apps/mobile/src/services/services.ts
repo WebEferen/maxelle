@@ -5,6 +5,7 @@ import {
   cloudViewKey,
   makeLiveRequest,
   askComputer,
+  cloudCan,
   askTeamStop,
   endTeam,
   interruptTeams,
@@ -344,6 +345,12 @@ export function createServices(platform: Platform) {
     replier.clear(roomId);
     await store.update((next) => askComputer(next, roomId, agentIds));
     await sync.run(false);
+    wake(agentIds);
+  }
+  /** The computer goes first. The cloud takes it when nobody else does. */
+  function wake(agentIds: readonly string[]): void {
+    if (sync.view.work?.on && cloudCan(store.view.workspace, agentIds))
+      void account.wake().catch(() => {});
   }
 
   let planned = '';
@@ -530,6 +537,7 @@ export function createServices(platform: Platform) {
         );
       });
       await sync.run(false);
+      wake([agentId]);
       return roomId;
     },
     async addApproval(text: string): Promise<void> {

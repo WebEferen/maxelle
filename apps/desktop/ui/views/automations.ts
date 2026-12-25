@@ -158,6 +158,8 @@ export function automationForm(
   item: Automation | undefined,
   idea?: Idea,
   device?: string,
+  /** The cloud may run it too. */
+  cloudWorks = false,
 ): string {
   const start = item ?? idea;
   const chosen: readonly number[] = start?.days ?? [1, 2, 3, 4, 5];
@@ -211,7 +213,9 @@ export function automationForm(
     ) +
     (item && !runsHere(item, device)
       ? `<div class="auto-device"><p class="small muted">Runs on ${e(item.runsOn?.name)}.</p>${button('automation-move', 'Run on this computer', item.id, 'text-button')}</div>`
-      : '') +
+      : item && cloudWorks
+        ? `<div class="auto-device"><p class="small muted">Runs on this computer.</p>${button('automation-cloud', 'Run in the cloud', item.id, 'text-button')}</div>`
+        : '') +
     `<p class="small muted">If Maxelle is closed at that time, it runs when you open it later that day.${cloud ? ' Each run sends a message to your model provider.' : ''}</p>` +
     '<div class="actions form-actions">' +
     (item

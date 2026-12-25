@@ -2,6 +2,7 @@ import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
+import { cloudWork } from '../../../../packages/sync/plan.js';
 import { useCloud, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Round, Row, SwitchRow } from './controls';
 import { Icon } from './icon';
@@ -165,6 +166,19 @@ export function SyncPanel() {
             value={cloud.keys}
             onChange={(value) => void run(() => services.cloud.act(value ? 'keys-on' : 'keys-off'))}
           />
+          {cloud.work && cloud.plan !== 'basic' ? (
+            <>
+              <Line />
+              <SwitchRow
+                title={cloudWork.title}
+                hint={cloudWork.hint}
+                value={cloud.work.on}
+                onChange={(value) =>
+                  void run(() => services.cloud.act(value ? 'work-on' : 'work-off'))
+                }
+              />
+            </>
+          ) : null}
           <Line />
           <Action
             icon="key"

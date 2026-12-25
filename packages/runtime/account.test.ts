@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
-import { addTask, saveAutomation, createWorkspace, type Workspace } from '../core/index.js';
+import {
+  addTask,
+  moveAutomation,
+  saveAutomation,
+  createWorkspace,
+  type Workspace,
+} from '../core/index.js';
 import { cloud } from '../sync/cloud.js';
 import {
   accountExists,
@@ -37,6 +43,8 @@ async function world() {
   let page = 'https://checkout.stripe.com/c/1';
   const bought: unknown[] = [];
   const rung: Push[] = [];
+  const works = { offered: false, on: false, asked: [] as Record<string, unknown>[] };
+  const workDevice = { id: 'cloud-1', name: 'Maxelle in the cloud' };
   const request: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     seen.push(url.pathname);
@@ -50,6 +58,12 @@ async function world() {
         return Response.json(await tendHooks(sql, user, JSON.parse(String(init?.body))));
       if (url.pathname === '/api/sync')
         return Response.json(await synchronizeAccount(sql, user, JSON.parse(String(init?.body))));
+      if (url.pathname === '/api/worker') {
+        const asked = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        works.asked.push(asked);
+        if (asked.step === 'on' || asked.step === 'off') works.on = asked.step === 'on';
+        return Response.json({ on: works.on, device: workDevice });
+      }
       if (url.pathname === '/api/notify')
         return Response.json(
           await sendNotice(sql, user, JSON.parse(String(init?.body)), async (messages) => {
@@ -67,6 +81,7 @@ async function world() {
           : {
               ...(await accountExists(sql, user)),
               id: user,
+              ...(works.offered ? { work: { on: works.on, device: workDevice } } : {}),
               ...(plan ? { plan } : {}),
               ...(billing ? { billing } : {}),
             },
@@ -86,6 +101,7 @@ async function world() {
     pageIs: (next: string) => (page = next),
     bought,
     rung,
+    works,
   };
 }
 
@@ -708,4 +724,43 @@ test('an address holds a limited number of small events', async () => {
   );
   await assert.rejects(leaveHook(sql, box, [], new Uint8Array(2)), /Too many/);
   await assert.rejects(leaveHook(sql, 'A'.repeat(43), [], new Uint8Array(2)), /nothing at/);
+});
+
+test('the code reaches the cloud only when the person lets it work, and what it ran comes back', async () => {
+  const here = await world();
+  here.sell('premium');
+  here.works.offered = true;
+  const laptop = device(here, here.request);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.equal(laptop.account.status().work?.on, false);
+  assert.equal(here.works.asked.length, 0);
+  await laptop.account.act('work-on', {});
+  const [on] = here.works.asked;
+  assert.equal(on!.code, await laptop.code());
+  assert.ok(on!.zone);
+  const { work, device: own } = laptop.account.status();
+  assert.equal(work?.on, true);
+
+  laptop.workspace = saveAutomation(laptop.workspace, {
+    id: 'news',
+    title: 'News',
+    agentId: 'maxelle',
+    instruction: 'Read the news',
+    days: [1],
+    time: '08:00',
+  });
+  laptop.workspace = moveAutomation(laptop.workspace, 'news', work!.device!);
+  await laptop.sync();
+  await laptop.sync();
+  const told = here.works.asked.filter(({ step }) => step === 'due');
+  assert.equal(told.length, 1);
+  assert.deepEqual(Object.keys(told[0]!), ['step', 'due']);
+  assert.ok(Date.parse(String(told[0]!.due)) > Date.now());
+  assert.equal(laptop.workspace.automations![0]!.runsOn?.id, 'cloud-1');
+
+  await laptop.account.act('work-off', {});
+  assert.equal(laptop.account.status().work?.on, false);
+  await laptop.sync();
+  assert.equal(laptop.workspace.automations![0]!.runsOn?.id, own!.id);
 });

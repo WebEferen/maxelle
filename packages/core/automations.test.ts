@@ -99,3 +99,15 @@ test('an automation runs on one computer, and can move to another', () => {
   assert.equal(core.dueAutomations(state, later, 'work').length, 1);
   assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(state))), state);
 });
+
+test('what runs in the cloud has a next time, and comes back when the cloud may not work', () => {
+  const home = { id: 'home', name: 'Home' };
+  const cloud = { id: 'cloud-1', name: 'Maxelle in the cloud' };
+  const early = new Date(2026, 11, 21, 7);
+  const made = core.saveAutomation(core.createWorkspace(), { ...input, id: 'a' }, early);
+  const moved = core.moveAutomation(made, 'a', cloud, early);
+  assert.equal(core.nextRunOn(moved, 'home', early), undefined);
+  assert.ok(core.nextRunOn(moved, 'cloud-1', early)! > early.toISOString());
+  assert.equal(core.claimAutomations(moved, home), moved);
+  assert.deepEqual(core.claimAutomations(moved, home, true).automations![0]!.runsOn, home);
+});

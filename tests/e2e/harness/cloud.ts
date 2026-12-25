@@ -12,6 +12,13 @@ import {
 } from '../../../apps/landing/server/meeting.testing.js';
 import { withMetering } from '../../../apps/landing/server/metering.js';
 import { limitsFrom, modelChat, type ModelParts } from '../../../apps/landing/server/models.js';
+import {
+  worker,
+  workerView,
+  type WorkerOrder,
+  type WorkerParts,
+} from '../../../apps/landing/server/worker.js';
+import { isWorkerToken, workerOwner } from '../../../apps/landing/server/worker-token.js';
 import { cloud } from '../../../packages/sync/cloud.js';
 import type { Plan } from '../../../packages/sync/plan.js';
 import { removeAccount, ServiceError, synchronizeAccount } from '../../../packages/sync/service.js';
@@ -30,6 +37,11 @@ export async function fakeCloud() {
     /** Of Maxelle voice in calls. None until a test gives some. */
     minutes: undefined as { used: number; included: number } | undefined,
     /** Answers for the AI Gateway. Without it the plan has no models. */
+    /** Whether the service offers to work in the cloud, and what it told the program there. */
+    works: false,
+    order: undefined as WorkerOrder | undefined,
+    /** Paths the worker asked for. */
+    byWorker: [] as string[],
     gateway: undefined as Pick<ModelParts, 'key' | 'request'> | undefined,
   };
   // One connection serves everybody here, so nobody's transaction may land inside another's.
@@ -42,6 +54,22 @@ export async function fakeCloud() {
     database: w.parts.database,
     plan: async () => state.plan,
     open: true,
+  };
+  const secret = 'w'.repeat(64);
+  const works: WorkerParts = {
+    kind: 'worker',
+    key: secret,
+    database: w.parts.database,
+    plan: async () => state.plan,
+    begin: async (_url, _secret, order) => void (state.order = order),
+    boxes: {
+      open: async () => 'https://worker.test',
+      extend: async () => {},
+      alive: async () => true,
+      stop: async () => {},
+      remove: async () => {},
+      forgetPhones: async () => {},
+    },
   };
   const origins = { site: cloud.origin, auth: new URL(cloud.auth).origin };
   const storage = new URL(cloud.storage);
@@ -68,9 +96,14 @@ export async function fakeCloud() {
         .writeHead(made.status, { 'Content-Type': 'application/json' })
         .end(await made.text());
     }
-    const user = auth.userOf(String(request.headers.authorization).slice(7));
-    if (!user) return answer(response, 401, { error: 'Sign in again.' });
+    const sent = String(request.headers.authorization);
     const path = new URL(rest, origins.site).pathname;
+    const byWorker = isWorkerToken(sent);
+    if (byWorker) state.byWorker.push(path);
+    const user = byWorker
+      ? await alone((sql) => workerOwner(sql, secret, sent)).catch(() => undefined)
+      : auth.userOf(sent.slice(7));
+    if (!user) return answer(response, 401, { error: 'Sign in again.' });
     const input = body.length ? (JSON.parse(body.toString()) as object) : {};
     try {
       if (path === '/api/sync')
@@ -93,6 +126,7 @@ export async function fakeCloud() {
           response.write(chunk);
         return response.end();
       }
+      if (path === '/api/worker') return answer(response, 200, await worker(works, user, input));
       if (path === '/api/hooks')
         return answer(response, 200, await alone((sql) => tendHooks(sql, user, input)));
       if (path === '/api/meeting') {
@@ -113,6 +147,7 @@ export async function fakeCloud() {
         exists: rows.length > 0,
         id: user,
         plan: state.plan,
+        ...(state.works ? { work: await alone((sql) => workerView(sql, secret, user)) } : {}),
         billing: await alone((sql) =>
           withMetering(
             sql,
@@ -145,6 +180,7 @@ export async function fakeCloud() {
       return meetingHook(meetings, provider.signed(body), body);
     },
     files: w.store.files,
+    worker: (user: string, input: object) => worker(works, user, input),
     close: server.close,
     /** What another service sends to the public address of a webhook. */
     deliver: (address: string, headers: Record<string, string>, body: string) =>

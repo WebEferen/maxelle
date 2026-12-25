@@ -32,3 +32,13 @@ export const install = [
   `touch ${marker}`,
   installed,
 ].join(' && ');
+
+/** The worker needs the browser only as the place where the app runs, without any desktop. */
+export const workerInstalled = `test -e ${home}/.worker-1`;
+export const workerInstall = [
+  `mkdir -p ${home} && cd ${home}`,
+  'test -f package.json || npm init -y >/dev/null',
+  `npm i --no-audit --no-fund playwright-core@${playwright}`,
+  'npx playwright-core install --with-deps --only-shell chromium',
+  `touch ${home}/.worker-1`,
+].join(' && ');

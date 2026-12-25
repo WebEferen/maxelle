@@ -16,7 +16,10 @@ export interface Boxes {
   /** The sandbox and everything saved from it. Nothing happens when there is none. */
   remove(name: string): Promise<void>;
 }
+/** The computer agents use, or the one where Maxelle itself works. Both use the same hours. */
+export type Kind = 'computer' | 'worker';
 export interface ComputerParts {
+  kind?: Kind;
   database<T>(work: (sql: Sql) => Promise<T>): Promise<T>;
   boxes: Boxes;
   plan(user: string): Promise<Plan | undefined>;
@@ -37,8 +40,11 @@ const leastExtension = 30_000;
 const keptMs = 62 * 24 * 60 * 60_000;
 
 const mac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
-export const sandboxName = (key: string, user: string) =>
-  'maxelle-' + mac(key, 'name:' + user).slice(0, 32);
+export const sandboxName = (key: string, user: string, kind: Kind = 'computer') =>
+  kind === 'computer'
+    ? 'maxelle-' + mac(key, 'name:' + user).slice(0, 32)
+    : 'maxelle-worker-' + mac(key, 'worker:' + user).slice(0, 32);
+const nameOf = ({ key, kind }: ComputerParts, user: string) => sandboxName(key, user, kind);
 export const sessionKey = (key: string, session: string) => mac(key, 'session:' + session);
 
 interface Session {
@@ -54,13 +60,13 @@ const monthStart = (now: number) => {
 const iso = (time: number) => new Date(time).toISOString();
 
 /** Closes what ran out, and reads what runs and how much of this month is used. */
-async function read(sql: Sql, user: string, now: number) {
+async function read(sql: Sql, user: string, now: number, kind: Kind = 'computer') {
   await sql.query(
     'update maxelle.computer_sessions set ended_at = deadline where user_id = $1 and ended_at is null and deadline <= $2',
     [user, iso(now)],
   );
   const { rows } = await sql.query(
-    `select id, started_at, deadline, ended_at, url from maxelle.computer_sessions
+    `select id, kind, started_at, deadline, ended_at, url from maxelle.computer_sessions
      where user_id = $1 and coalesce(ended_at, deadline) > $2`,
     [user, iso(monthStart(now))],
   );
@@ -70,7 +76,7 @@ async function read(sql: Sql, user: string, now: number) {
   for (const row of rows) {
     const started = new Date(row.started_at as string | Date).getTime();
     const from = Math.max(started, monthStart(now));
-    if (row.ended_at === null) {
+    if (row.ended_at === null && row.kind === kind) {
       live = {
         id: String(row.id),
         started,
@@ -79,7 +85,8 @@ async function read(sql: Sql, user: string, now: number) {
       };
       used += Math.max(0, now - from);
     } else {
-      const spent = Math.max(0, new Date(row.ended_at as string | Date).getTime() - from);
+      const ended = row.ended_at === null ? now : new Date(row.ended_at as string | Date).getTime();
+      const spent = Math.max(0, ended - from);
       used += spent;
       before += spent;
     }
@@ -118,7 +125,7 @@ export async function computer(
   };
   const { step } = body;
   const now = parts.now ?? Date.now;
-  const name = sandboxName(parts.key, user);
+  const name = nameOf(parts, user);
   if (step === 'stop') return stop(parts, user);
   if (step === 'erase') return eraseComputer(parts, user);
   if (step === 'forget') {
@@ -148,7 +155,7 @@ export async function computer(
 
   if (step === 'status') {
     const found = await locked(parts, user, async (sql) => {
-      const { live, used, before } = await read(sql, user, now());
+      const { live, used, before } = await read(sql, user, now(), parts.kind);
       if (!live) return { state: answer('off', used) };
       const deadline = until(live, before);
       if (deadline <= now()) {
@@ -171,7 +178,7 @@ export async function computer(
 
   if (step === 'token') {
     const role: Role = body.role === 'agent' || body.role === 'phone' ? body.role : 'viewer';
-    const { live, used } = await locked(parts, user, (sql) => read(sql, user, now()));
+    const { live, used } = await locked(parts, user, (sql) => read(sql, user, now(), parts.kind));
     if (!live?.url) throw new ServiceError(409, 'The cloud computer is not running.');
     return {
       ...answer('on', used),
@@ -186,7 +193,7 @@ export async function computer(
         'delete from maxelle.computer_sessions where user_id = $1 and ended_at < $2',
         [user, iso(now() - keptMs)],
       );
-      const { live, used } = await read(sql, user, now());
+      const { live, used } = await read(sql, user, now(), parts.kind);
       if (live) return { live, used, fresh: false };
       const left = included - used;
       if (left < leastSeconds) throw usedUp();
@@ -197,8 +204,8 @@ export async function computer(
         url: '',
       };
       await sql.query(
-        'insert into maxelle.computer_sessions (id, user_id, started_at, deadline) values ($1, $2, $3, $4)',
-        [session.id, user, iso(session.started), iso(session.deadline)],
+        'insert into maxelle.computer_sessions (id, user_id, started_at, deadline, kind) values ($1, $2, $3, $4, $5)',
+        [session.id, user, iso(session.started), iso(session.deadline), parts.kind ?? 'computer'],
       );
       return { live: session, used, fresh: true };
     });
@@ -235,7 +242,7 @@ export async function computer(
     throw new ServiceError(503, 'The cloud computer could not start. Try again.');
   }
   const ready = await locked(parts, user, async (sql) => {
-    const { live, used, before } = await read(sql, user, now());
+    const { live, used, before } = await read(sql, user, now(), parts.kind);
     if (live?.id !== session.id) return { kept: false, used };
     const deadline = until(live, before);
     await sql.query('update maxelle.computer_sessions set url = $2, deadline = $3 where id = $1', [
@@ -256,20 +263,20 @@ export async function computer(
 
 async function stop(parts: ComputerParts, user: string): Promise<{ state: 'off' }> {
   await locked(parts, user, async (sql) => {
-    const { live } = await read(sql, user, (parts.now ?? Date.now)());
+    const { live } = await read(sql, user, (parts.now ?? Date.now)(), parts.kind);
     if (live) await end(sql, live.id, (parts.now ?? Date.now)());
   });
   // Also without a session, in case one was left running.
-  await parts.boxes.stop(sandboxName(parts.key, user));
+  await parts.boxes.stop(nameOf(parts, user));
   return { state: 'off' };
 }
 
 /** Removes the computer with everything on it. The hours already used stay counted. */
 export async function eraseComputer(parts: ComputerParts, user: string): Promise<{ state: 'off' }> {
   await locked(parts, user, async (sql) => {
-    const { live } = await read(sql, user, (parts.now ?? Date.now)());
+    const { live } = await read(sql, user, (parts.now ?? Date.now)(), parts.kind);
     if (live) await end(sql, live.id, (parts.now ?? Date.now)());
   });
-  await parts.boxes.remove(sandboxName(parts.key, user));
+  await parts.boxes.remove(nameOf(parts, user));
   return { state: 'off' };
 }

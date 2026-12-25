@@ -100,6 +100,11 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
           'Remove it in Settings, Permissions, and the machine is deleted with everything on it. A computer nobody used for 30 days is deleted too. The records of the hours stay for about two months.',
         ],
         [
+          'Work in the cloud when your computer is off',
+          'This is off unless you turn it on, and it is part of Premium and Ultimate. Maxelle then answers your phone and runs the automations you moved there on a machine in Frankfurt, run by Vercel for us. It is the one exception to what we say about the sync code above: while the switch is on, we keep your sync code, encrypted, and your synced data can be read on that machine while it works. It is held in the memory of the machine and is gone when the work ends. We also keep the time of the next automation there.',
+          'Turn it off in Settings, Account and sync, and we delete the code and the machine. ChatGPT and Claude sign-ins and connected services are never copied there.',
+        ],
+        [
           'Paid plans',
           'When you buy a plan or model credits, you pay on pages run by Stripe. Stripe receives your name, email address, billing address, tax details and card or other payment data, processes the payment, issues receipts and prevents fraud. Stripe also uses some of this data under its own [privacy policy](https://stripe.com/privacy). Your card data never reaches us.',
           'We keep the identifier Stripe gives you next to your account, which plan you have, and a record of credits bought, added and taken back. We do this to provide what you bought and to meet accounting and tax duties. These records stay when you delete the synced copy, for as long as the law requires.',

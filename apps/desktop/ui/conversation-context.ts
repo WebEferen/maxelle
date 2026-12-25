@@ -76,6 +76,9 @@ function recentMessages(
   return history;
 }
 
+const awayInstruction =
+  'You work in the cloud now, because the computer of the user is off or busy. You have the synced conversations, tasks, calendar, notes and documents. Files, folders, apps, connected services such as mail and chats, and the web browser of that computer are not here. When the request needs one of them, do the part you can do, then say plainly what has to wait until Maxelle is open on their computer. Never claim to have used them.';
+
 const maxNotes = 20;
 /** Notes for one reply. When there are many, the ones about the last question come first. */
 export function notesFor(workspace: Workspace, roomId: string, agent: Agent): MemoryNote[] {
@@ -151,6 +154,7 @@ export function conversationContext(
     spoken = false,
     acts = [],
     cloud = false,
+    away = false,
     document,
     services,
     meeting,
@@ -170,6 +174,8 @@ export function conversationContext(
     acts?: readonly ActTarget[];
     /** There is a cloud computer to offer. */
     cloud?: boolean;
+    /** This runs in the cloud, without the person's computer. */
+    away?: boolean;
     /** Connected services and tools that blocks of an automation may name. */
     services?: readonly FlowService[] | undefined;
     /** The document of this conversation. Its older versions stay out of the history. */
@@ -202,6 +208,7 @@ export function conversationContext(
     `You are ${agent.name}. Your role: ${agent.role}. ${agent.instructions}`,
     `Conversation participants: ${participants.join(', ')}. Offer practical next steps when useful.`,
     'Your context is the supplied text. Distinguish proposed actions from completed actions. Reply in the language used by the user.',
+    ...(away ? [awayInstruction] : []),
     ...(task ? [`Now is ${now.toString()}.`] : [planInstruction(now)]),
     // A reply that already has permission must not ask for more.
     ...(excerpts || task || meeting || team?.next ? [] : [recallInstruction]),

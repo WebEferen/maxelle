@@ -524,6 +524,9 @@ function meetingContext() {
   };
 }
 /** A paid, signed-in account has a cloud computer. */
+/** Maxelle in the cloud, when the person lets it work. */
+const cloudWorker = () =>
+  cloud.view.work?.on && cloud.view.plan !== 'basic' ? cloud.view.work.device : undefined;
 const hasCloudComputer = () => cloud.view.state === 'on' && cloud.view.plan !== 'basic';
 if (cloudPane) ui.remote = hasCloudComputer;
 /** The service says whether it is on. The plan alone is not enough. */
@@ -750,7 +753,7 @@ const updates = new Updates({
   },
   announce: (text) => notice(text, undefined, 'info'),
 });
-const cloud = new CloudSync({
+const cloud: CloudSync = new CloudSync({
   status: cloudStatus,
   step: cloudStep,
   pay: cloudBilling,
@@ -785,6 +788,7 @@ const cloud = new CloudSync({
     return replaced;
   },
   lively: () =>
+    !!cloud.view.worker ||
     Date.now() - answeredAt < 10 * 60_000 ||
     (approvals.phones().length > 0 && core.openQuestions(store.current).length > 0),
   synced: () =>
@@ -1651,7 +1655,7 @@ function scheduleAssistant(delay = 400) {
   }, delay);
 }
 async function runAssistant() {
-  if (store.conflicted || !store.current.profile.name) return;
+  if (cloud.view.worker || store.conflicted || !store.current.profile.name) return;
   const foreground = document.visibilityState === 'visible' && document.hasFocus();
   await assistant.tick(foreground);
   const offer = foreground ? undefined : assistant.notification();
@@ -2662,6 +2666,7 @@ async function requestReply(
         spoken: calls.roomId === roomId,
         acts,
         cloud: hasCloudComputer(),
+        away: !!cloud.view.worker,
         knowledge: shared?.context(),
         ...(paper && editing
           ? {
@@ -3436,7 +3441,12 @@ async function checkAutomations() {
   try {
     // Without its own name this computer cannot tell which of them it should run.
     if (!cloud.view.device) await cloud.start();
-    const due = () => core.dueAutomations(store.current, new Date(), cloud.view.device?.id);
+    const { device, worker } = cloud.view;
+    const due = () =>
+      core
+        .dueAutomations(store.current, new Date(), device?.id)
+        // One that nobody took yet belongs to a computer of the person.
+        .filter(({ runsOn }) => !worker || runsOn);
     if (!due().length) return;
     // The phone may have changed or removed one since the last sync.
     await cloud.run(false);
@@ -3455,7 +3465,10 @@ async function answerAsks() {
   if (!native || !device || store.conflicted) return;
   for (const room of store.current.rooms)
     if (core.teamStopAsked(room) && teams.going(room.id)) stopReply(room.id);
-  const holds = (id: string) => !!store.current.documents?.some((entry) => entry.id === id);
+  const holds = cloud.view.worker
+    ? core.cloudAnswers(store.current)
+    : ({ document }: core.MessageAsk) =>
+        !document || !!store.current.documents?.some((entry) => entry.id === document);
   if (core.asksWait(store.current, new Date(), holds)) {
     await store.update(
       (now) => core.claimAsks(now, device, new Date(), holds),
@@ -3510,7 +3523,7 @@ const mindEvery = 10 * 60_000;
 /** Does what the phone asked to correct or forget, then renews the copy it looks at. */
 async function tendMind() {
   const device = cloud.view.device;
-  if (!native || !device || store.conflicted) return;
+  if (!native || !device || cloud.view.worker || store.conflicted) return;
   const asks = (store.current.mindAsks ?? []).filter((ask) => ask.device === device.id);
   if (!asks.length && Date.now() - mindSharedAt < mindEvery) return;
   mindSharedAt = Date.now();
@@ -3596,11 +3609,21 @@ async function automationAction(action: string, id: string) {
     await social.load();
     return modal(
       item.title,
-      automationForm(store.current, item, undefined, cloud.view.device?.id) + social.section(item),
+      automationForm(store.current, item, undefined, cloud.view.device?.id, !!cloudWorker()) +
+        social.section(item),
     );
   }
   close();
   if (action === 'automation-run') return runAutomation(id, false);
+  if (action === 'automation-cloud') {
+    const device = cloudWorker();
+    if (!device) return;
+    await commit((s) => core.moveAutomation(s, id, device));
+    render();
+    return notice(
+      `${item.title} now runs in the cloud, also when this computer is off. Files and connected services of this computer are not there.`,
+    );
+  }
   if (action === 'automation-move') {
     const { device } = cloud.view;
     if (!device) return;
@@ -4813,10 +4836,12 @@ function switchChanged(input: HTMLInputElement) {
         ? handleAction('notifications', '', document.createElement('button'), false)
         : key === 'cloud-keys'
           ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
-          : settingChange(key, input.checked, {
-              ...activityContext(),
-              render: () => void switchesSettled().then(() => render()),
-            });
+          : key === 'cloud-work'
+            ? cloud.act(input.checked ? 'work-on' : 'work-off')
+            : settingChange(key, input.checked, {
+                ...activityContext(),
+                render: () => void switchesSettled().then(() => render()),
+              });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();

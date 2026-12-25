@@ -249,7 +249,10 @@ const server = await startServer({
   listModels,
   accounts,
   account: (parts) => {
-    const account = (personal = createAccount(parts));
+    const account = (personal = createAccount({
+      ...parts,
+      worker: process.env.MAXELLE_CLOUD_WORKER === '1',
+    }));
     return {
       ...account,
       async act(step, body) {

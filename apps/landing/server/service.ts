@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { vercelBoxes } from './boxes.ts';
+import { beginWork, vercelBoxes, workerSetup } from './boxes.ts';
 import type { ComputerParts } from './computer.ts';
 import type { DocumentParts } from './documents.ts';
 import type { MeetingParts } from './meeting.ts';
@@ -8,6 +8,7 @@ import { supabaseStore } from './storage.ts';
 import { withDatabase } from './http.ts';
 import { limitsFrom, type ModelParts } from './models.ts';
 import { planFor } from './plan.ts';
+import type { WorkerParts } from './worker.ts';
 import { voiceLimits, type VoiceParts } from './voice.ts';
 import { cloud } from '../../../packages/sync/cloud.ts';
 import { ServiceError } from '../../../packages/sync/service.ts';
@@ -31,6 +32,23 @@ export function requireComputer(): ComputerParts {
   const parts = computerParts();
   if (!parts) throw new ServiceError(503, 'The cloud computer is not available yet.');
   return parts;
+}
+
+/** Closed until the deployment says otherwise, as it needs its own program and table. */
+export function workerParts(): WorkerParts | undefined {
+  const parts = process.env.WORKER_OPEN === '1' ? computerParts() : undefined;
+  if (!parts) return undefined;
+  return {
+    ...parts,
+    kind: 'worker',
+    begin: beginWork,
+    boxes: vercelBoxes({
+      ...workerSetup,
+      program: () => readFile(new URL('../computer/worker.tgz', import.meta.url)),
+      snapshot: process.env.WORKER_SNAPSHOT,
+      tags: { purpose: 'worker' },
+    }),
+  };
 }
 
 type RequestContext = {

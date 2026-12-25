@@ -2,7 +2,7 @@ import type { Agent, Message } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useServices } from '../services/context';
+import { useCloud, useServices } from '../services/context';
 import { Chip } from './chip';
 import { Button, Field, Notice } from './controls';
 import { Shimmer } from './shimmer';
@@ -11,6 +11,7 @@ import { useRun } from './use-run';
 
 const states = {
   waiting: 'Waiting for your computer. It answers when Maxelle is open there.',
+  cloud: 'Waiting for your computer, or for Maxelle in the cloud.',
   working: 'Your computer is working on it.',
   failed: 'The change was not made.',
 };
@@ -30,6 +31,7 @@ export function DocumentAsk({
   asked: { roomId: string; message: Message } | undefined;
 }) {
   const { askToChange } = useServices();
+  const { work } = useCloud();
   const router = useRouter();
   const { error, run } = useRun();
   const [sending, setSending] = useState(false);
@@ -62,7 +64,7 @@ export function DocumentAsk({
         multiline
       />
       <Button
-        label="Send to my computer"
+        label={work?.on ? 'Send' : 'Send to my computer'}
         disabled={sending || !text.trim() || ask?.state === 'waiting' || ask?.state === 'working'}
         onPress={() => {
           setSending(true);
@@ -75,7 +77,9 @@ export function DocumentAsk({
       {asked && ask ? (
         <View style={{ gap: 8 }}>
           <T kind="note" accessibilityLiveRegion="polite">
-            {ask.error ? `${states.failed} ${ask.error}` : states[ask.state]}
+            {ask.error
+              ? `${states.failed} ${ask.error}`
+              : states[ask.state === 'waiting' && work?.on ? 'cloud' : ask.state]}
           </T>
           {ask.state === 'working' ? <Shimmer label="Working" lines={2} /> : null}
           <Button

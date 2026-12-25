@@ -1,5 +1,6 @@
 import { escapeText as e, field, input } from '@maxelle/design-system';
 import { renderSVG } from 'uqr';
+import { cloudWork } from '../../../../packages/sync/plan.js';
 import { emailSignIn } from '../../../../packages/sync/cloud.js';
 import { pairText } from '../../../../packages/sync/pair.js';
 import type { CloudView } from '../cloud-sync.js';
@@ -142,6 +143,9 @@ export function accountSection(
       'Your OpenAI, Gemini and Anthropic keys reach your other devices, encrypted with your sync code. ChatGPT and Claude sign-ins stay here.',
       view.keys,
     ) +
+    (view.work && view.plan !== 'basic'
+      ? switchRow('cloud-work', cloudWork.title, cloudWork.hint, view.work.on)
+      : '') +
     '</div>' +
     problem(error) +
     '<div class="set-save">' +

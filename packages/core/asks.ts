@@ -51,11 +51,10 @@ export function askComputer(
   };
 }
 
-type Holds = (document: string) => boolean;
+/** Whether this computer can answer it, for example because it holds the document. */
+type Holds = (ask: MessageAsk) => boolean;
 const takes = (ask: MessageAsk, holds: Holds, now: Date) =>
-  ask.state === 'waiting' &&
-  now.getTime() - Date.parse(ask.at) <= fresh &&
-  (!ask.document || holds(ask.document));
+  ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) <= fresh && holds(ask);
 
 /** Takes what waits. Another computer may do the same, so it counts only after a sync. */
 export function claimAsks(
@@ -70,6 +69,26 @@ export function claimAsks(
     return { ...message, ask: { ...ask, state: 'working', by: device, at: now.toISOString() } };
   });
 }
+
+/** A computer of the person that is awake goes first. */
+const cloudWaits = 20_000;
+const cloudModels = ['maxelle', 'openai', 'gemini'];
+/**
+ * What Maxelle in the cloud may answer. A model on a computer was chosen so that nothing leaves
+ * it, and sign-ins of other apps stay where they were made.
+ */
+/** Agents without a model of their own use the one the cloud works with. */
+export const cloudCan = (state: Workspace, agentIds: readonly string[]): boolean =>
+  agentIds.every((id) => {
+    const own = state.agents.find((agent) => agent.id === id)?.model;
+    return !own || cloudModels.includes(own.provider);
+  });
+export const cloudAnswers =
+  (state: Workspace, now = new Date(), waits = cloudWaits): Holds =>
+  ({ agentIds, document, at }) =>
+    now.getTime() - Date.parse(at) >= waits &&
+    cloudCan(state, agentIds) &&
+    (!document || !!state.documents?.some((entry) => entry.id === document));
 
 export interface Asked {
   roomId: string;

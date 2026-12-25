@@ -11,9 +11,13 @@ export interface CloudHost {
   /** Emails a code to sign in with. */
   email(address: string): Promise<CloudAccount>;
   otp(code: string): Promise<CloudAccount>;
-  sync(
-    workspace: Workspace,
-  ): Promise<{ ticket: string; workspace?: Workspace; plan?: Plan; billing?: Billing }>;
+  sync(workspace: Workspace): Promise<{
+    ticket: string;
+    workspace?: Workspace;
+    plan?: Plan;
+    billing?: Billing;
+    work?: { on: boolean };
+  }>;
   keep(ticket: string): Promise<void>;
   current(): Workspace;
   /** Saves the merged workspace, unless the person changed something since `before`. */
@@ -127,6 +131,7 @@ export class CloudSync {
     this.set({
       ...account,
       billing: account.billing,
+      work: account.work,
       mail: account.mail,
       ...(account.state === 'off' ? { last: '' } : {}),
     });
@@ -180,8 +185,8 @@ export class CloudSync {
     try {
       for (let attempt = 0; attempt < attempts; attempt++) {
         const before = this.host.current();
-        const { ticket, workspace, plan, billing } = await this.host.sync(before);
-        if (plan) this.set({ plan, ...(billing ? { billing } : {}) });
+        const { ticket, workspace, plan, billing, work } = await this.host.sync(before);
+        if (plan) this.set({ plan, work, ...(billing ? { billing } : {}) });
         if (workspace && !(await this.host.replace(before, workspace))) continue;
         await this.host.keep(ticket);
         // Something was typed meanwhile, so it goes with the next round.

@@ -101,3 +101,15 @@ test('a long chat of a folder with a chat named in it still fits one request', (
   const content = messages.reduce((sum, message) => sum + Buffer.byteLength(message.content), 0);
   assert.ok(content < 160_000 - 2000, String(content));
 });
+
+test('an agent in the cloud is told what is not there', () => {
+  const state = core.createRoom(core.createWorkspace(), {
+    id: 'r',
+    title: 'T',
+    agentIds: ['mira'],
+  });
+  const system = (away: boolean) =>
+    conversationContext(state, state.rooms[0]!, agentOf(state), { away })[0]!.content;
+  assert.match(system(true), /You work in the cloud now/);
+  assert.doesNotMatch(system(false), /You work in the cloud now/);
+});

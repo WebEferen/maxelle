@@ -1,4 +1,5 @@
 import {
+  cloudCan,
   markRoomRead,
   undoPlan,
   type Message,
@@ -259,13 +260,16 @@ function Named({ text, mentions }: { text: string; mentions: readonly ChatMentio
 function Waiting({ room }: { room: Room }) {
   const { answer, withdraw } = useServices();
   const { keys } = usePhone();
-  const models = useCloud().billing?.models;
+  const { billing, work } = useCloud();
+  const models = billing?.models;
+  const workspace = useWorkspace();
   const now = useNow();
   const asked = room.messages.findLast((message) => message.role === 'user');
   const ask = asked?.ask;
   if (!asked || !ask) return null;
   const slow = ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) > 90_000;
   const failed = ask.state === 'failed';
+  const inCloud = !!work?.on && cloudCan(workspace, ask.agentIds);
   return (
     <View style={{ gap: 8, alignItems: 'flex-start' }}>
       {failed ? (
@@ -275,8 +279,12 @@ function Waiting({ room }: { room: Room }) {
           {ask.state === 'working'
             ? `Working on ${ask.by?.name ?? 'your computer'}…`
             : slow
-              ? 'Your computer has not answered yet. Open Maxelle there. Your message waits.'
-              : 'Waiting for your computer…'}
+              ? inCloud
+                ? 'There is no answer yet. Your message waits for your computer or for Maxelle in the cloud.'
+                : 'Your computer has not answered yet. Open Maxelle there. Your message waits.'
+              : inCloud
+                ? 'Waiting for your computer, or for Maxelle in the cloud…'
+                : 'Waiting for your computer…'}
         </T>
       )}
       {failed || slow ? (

@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
-import { parseWorkspace, reminders, type Workspace } from '@maxelle/core';
+import { nextRunOn, parseWorkspace, reminders, type Workspace } from '@maxelle/core';
 import {
   authorizeUrl,
   codeOf,
@@ -38,6 +38,8 @@ import {
   type Billing,
   type Plan,
   billingOf,
+  cloudWorkOf,
+  type CloudWork,
   computerHours,
   documentSpace,
 } from '../../../../packages/sync/plan.js';
@@ -71,6 +73,8 @@ export interface AccountStatus {
   plan: Plan;
   /** As the service last said. Only read, nothing is sold on a phone. */
   billing?: Billing;
+  /** Whether Maxelle may work in the cloud. Missing while the service does not offer it. */
+  work?: CloudWork;
   /** Set while the code from an email is awaited. */
   mail?: { email: string; resendAt: number };
 }
@@ -296,6 +300,7 @@ export function createAccount(options: AccountOptions) {
   async function status(): Promise<AccountStatus> {
     const saved = await read<Session>('session');
     const billing = billingOf(await read('billing'));
+    const work = await read<CloudWork>('work');
     return {
       state: signingIn ? 'signing-in' : !saved ? 'off' : (await read('code')) ? 'on' : 'code',
       label: saved?.label ?? '',
@@ -303,6 +308,7 @@ export function createAccount(options: AccountOptions) {
       keys: (await read<boolean>('keys')) !== false,
       plan: planOf(await read('plan')),
       ...(saved && billing ? { billing } : {}),
+      ...(saved && work ? { work } : {}),
       ...(mail && !saved ? { mail } : {}),
     };
   }
@@ -318,11 +324,39 @@ export function createAccount(options: AccountOptions) {
     if (Date.now() - planChecked > 60 * 60_000) {
       planChecked = Date.now();
       const answer = (await call('GET', '/api/account').catch(() => undefined)) as
-        | { plan?: unknown; billing?: unknown }
+        | { plan?: unknown; billing?: unknown; work?: unknown }
         | undefined;
       if (answer) await keepPlan(answer);
+      const works = cloudWorkOf(answer?.work);
+      if (works) await write('work', works);
+      else if (answer) await drop('work');
     }
     return planOf(await read('plan'));
+  }
+
+  let toldDue: string | undefined;
+  /** The cloud sleeps until then, so it has to know when the person changed something. */
+  async function planWork(workspace: Workspace): Promise<void> {
+    const held = await read<CloudWork>('work');
+    if (!held?.on || !held.device) return;
+    const due = nextRunOn(workspace, held.device.id) ?? '';
+    if (due === toldDue) return;
+    await call('POST', '/api/worker', { step: 'due', due });
+    toldDue = due;
+  }
+
+  /** The code goes along only when the person turns it on. The service seals it. */
+  async function letWork(on: boolean): Promise<void> {
+    const code = await read<string>('code');
+    if (on && !code) throw new AccountError(409, 'Syncing is off.');
+    const { timeZone: zone } = new Intl.DateTimeFormat().resolvedOptions();
+    const answer = await call(
+      'POST',
+      '/api/worker',
+      on ? { step: 'on', code, zone } : { step: 'off' },
+    );
+    await write('work', cloudWorkOf(answer) ?? { on });
+    toldDue = undefined;
   }
 
   /** Asked for only while somebody looks. */
@@ -488,7 +522,7 @@ export function createAccount(options: AccountOptions) {
     mail = undefined;
     await forgetCopy();
     planChecked = 0;
-    await drop('session', 'owner', 'plan', 'billing');
+    await drop('session', 'owner', 'plan', 'billing', 'work');
     if (saved) await revoke(saved).catch(() => {});
     return status();
   }
@@ -530,10 +564,24 @@ export function createAccount(options: AccountOptions) {
         ...(step === 'token' ? { role: 'phone' } : {}),
         ...(using ? { using } : {}),
       }),
+    /** Lets the cloud do what waits. Does nothing while the person has it off. */
+    async wake(): Promise<void> {
+      if ((await read<CloudWork>('work'))?.on) await call('POST', '/api/worker', { step: 'wake' });
+    },
     email,
     otp,
     async step(
-      step: 'google' | 'github' | 'cancel' | 'leave' | 'erase' | 'delete' | 'keys-on' | 'keys-off',
+      step:
+        | 'google'
+        | 'github'
+        | 'cancel'
+        | 'leave'
+        | 'erase'
+        | 'delete'
+        | 'keys-on'
+        | 'keys-off'
+        | 'work-on'
+        | 'work-off',
     ): Promise<AccountStatus> {
       if (step === 'google' || step === 'github') await signIn(step);
       else if (step === 'cancel') {
@@ -541,6 +589,7 @@ export function createAccount(options: AccountOptions) {
         error = '';
       } else if (step === 'keys-on') await drop('keys');
       else if (step === 'keys-off') await write('keys', false);
+      else if (step === 'work-on' || step === 'work-off') await letWork(step === 'work-on');
       else if (step === 'leave') return leave();
       else {
         await call('DELETE', step === 'delete' ? '/api/account?everything=1' : '/api/account');
@@ -750,6 +799,7 @@ export function createAccount(options: AccountOptions) {
       const code = await read<string>('code');
       // The data is safe already. The times go again with the next change.
       if (code) await plan(workspace, code).catch(() => {});
+      await planWork(workspace).catch(() => {});
     },
   };
 }

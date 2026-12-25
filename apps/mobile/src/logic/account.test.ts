@@ -75,6 +75,8 @@ function phone(sql: Sql, emailSignIn = true) {
       const input = body ? JSON.parse(body) : undefined;
       if (url.endsWith('/api/account') && init.method === 'GET')
         return json({ ...(await accountExists(sql, user)), id: user });
+      if (url.endsWith('/api/worker'))
+        return json({ on: input.step !== 'off', device: { id: 'cloud-1', name: 'Cloud' } });
       if (url.endsWith('/api/account')) return json(await removeAccount(sql, user));
       if (url.endsWith('/api/alerts')) return json(await planAlerts(sql, user, input));
       if (url.endsWith('/api/files')) return json(await handParcel(sql, user, input));
@@ -278,5 +280,27 @@ test('asks for the kinds of news it wants, and reads what a push was about', asy
   const sealed = await keys.seal(id, { kind: 'waiting', recordId: 'r' });
   assert.deepEqual(await account.readPush(id, sealed), { kind: 'waiting', recordId: 'r' });
   await assert.rejects(account.readPush('other', sealed));
+  await db.close();
+});
+
+test('the phone wakes the cloud only while the person lets it work', async () => {
+  const { db, sql } = await service();
+  const { account, seen } = phone(sql);
+  await account.step('google');
+  const asked = () =>
+    seen
+      .filter(({ url }) => url.endsWith('/api/worker'))
+      .map(({ body }) => JSON.parse(body) as { step: string; code?: string });
+  await account.wake();
+  assert.deepEqual(asked(), []);
+  assert.equal((await account.step('work-on')).work?.on, true);
+  assert.equal(asked()[0]!.code, await account.reveal());
+  await account.wake();
+  assert.equal((await account.step('work-off')).work?.on, false);
+  await account.wake();
+  assert.deepEqual(
+    asked().map(({ step }) => step),
+    ['on', 'wake', 'off'],
+  );
   await db.close();
 });

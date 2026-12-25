@@ -15,6 +15,7 @@ import {
 import { operator, pages as textPages } from '../apps/landing/pages.ts';
 import { publicReleases } from '../apps/landing/releases.ts';
 import { buildComputer } from './build-computer.ts';
+import { buildWorker } from './build-worker.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const landing = join(project, 'apps/landing');
@@ -51,6 +52,7 @@ async function services(folder: string): Promise<Service[]> {
 
 export async function buildLanding() {
   await buildComputer();
+  await buildWorker();
   const dist = join(landing, 'dist');
   const staged = await mkdtemp(join(landing, '.landing-build-'));
   try {

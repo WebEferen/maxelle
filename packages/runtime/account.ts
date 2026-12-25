@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import {
   claimAutomations,
+  nextRunOn,
   parseWorkspace,
   reminders,
   type Device,
@@ -31,7 +32,15 @@ import {
   type Vault as ApiKeys,
 } from '../sync/engine.js';
 import { freshDocuments, syncDocuments, type DocumentState } from '../sync/documents.js';
-import { billingOf, paymentHosts, planOf, type Billing, type Plan } from '../sync/plan.js';
+import {
+  billingOf,
+  cloudWorkOf,
+  paymentHosts,
+  planOf,
+  type Billing,
+  type CloudWork,
+  type Plan,
+} from '../sync/plan.js';
 import { sendParcel } from '../sync/parcel.js';
 import { envelopeKeys, openEnvelope, type EnvelopeKeys } from '../sync/envelope.js';
 import { hookLimits, type HookDelivery, type HookMail } from '../sync/hooks.js';
@@ -55,6 +64,8 @@ export interface AccountOptions extends AccountParts {
   openPage?: (url: URL) => void;
   request?: typeof fetch;
   emailSignIn?: boolean;
+  /** This is Maxelle in the cloud. It is told who it works for and signs nobody in. */
+  worker?: boolean;
 }
 /** `code` means another device already synced and this one needs its code. */
 export interface AccountState {
@@ -67,6 +78,10 @@ export interface AccountState {
   billing?: Billing;
   /** Set while the code from an email is awaited. */
   mail?: { email: string; resendAt: number };
+  /** Whether Maxelle may work in the cloud. Missing while the service does not offer it. */
+  work?: CloudWork;
+  /** Set in the cloud itself. */
+  worker?: true;
   /** Tells which computer runs a synced automation. Stays the same after signing out. */
   device?: Device;
 }
@@ -133,6 +148,7 @@ export function createAccount({
   openPage = openInBrowser,
   request = fetch,
   emailSignIn: offersEmail = emailSignIn,
+  worker = false,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & {
   status(): AccountState;
   /** The cloud computer of this account on the service. */
@@ -188,6 +204,7 @@ export function createAccount({
     const saved = read<Session>('session');
     if (!saved) throw new ApiError(401, 'Sign in to sync.');
     if (saved.provider && saved.expires - early > Date.now()) return saved;
+    if (worker) throw new ApiError(401, 'The work in the cloud is over.');
     const mine = () => read<Session>('session')?.refresh === saved.refresh;
     const next = async (): Promise<() => Session> => {
       if (!saved.provider) throw new ApiError(401, 'Sign in again to keep syncing.');
@@ -265,6 +282,8 @@ export function createAccount({
 
   function device(): Device | undefined {
     if (!durable) return undefined;
+    const named = read<Device>('worker');
+    if (named) return named;
     let id = read<string>('device');
     if (!id) write('device', (id = randomUUID()));
     const name = hostname()
@@ -280,6 +299,38 @@ export function createAccount({
     return held ? { billing: held } : {};
   }
 
+  function work(): { work?: CloudWork } {
+    const held = read<CloudWork>('work');
+    return held ? { work: held } : {};
+  }
+
+  let toldDue: string | undefined;
+  /** The cloud sleeps until then, so it has to know when the person changed something. */
+  async function planWork(workspace: Workspace) {
+    const held = read<CloudWork>('work');
+    if (!held?.on || !held.device) return;
+    const due = nextRunOn(workspace, held.device.id) ?? '';
+    if (due === toldDue) return;
+    await call('POST', '/api/worker', { step: 'due', due });
+    toldDue = due;
+  }
+
+  /** The code goes along only when the person turns it on. The service seals it. */
+  async function letWork(on: boolean) {
+    const code = read<string>('code');
+    if (on && !code) throw new ApiError(409, 'Syncing is off.');
+    const { timeZone: zone } = new Intl.DateTimeFormat().resolvedOptions();
+    const answer = await call(
+      'POST',
+      '/api/worker',
+      on ? { step: 'on', code, zone } : { step: 'off' },
+      90_000,
+    );
+    write('work', cloudWorkOf(answer) ?? { on });
+    toldDue = undefined;
+    return status();
+  }
+
   function status(): AccountState {
     const here = device();
     const saved = read<Session>('session');
@@ -291,7 +342,8 @@ export function createAccount({
       keys: read('keys') !== false,
       // What is kept belongs to the account, so it says nothing while nobody is signed in.
       plan: saved ? planOf(read('plan')) : 'basic',
-      ...(saved ? billing() : {}),
+      ...(saved ? { ...billing(), ...work() } : {}),
+      ...(worker ? { worker: true as const } : {}),
       ...(mail && !saved ? { mail } : {}),
       ...(here ? { device: here } : {}),
     };
@@ -306,6 +358,9 @@ export function createAccount({
       const answer = await call('GET', '/api/account').catch(() => undefined);
       if (isObject(answer) && answer.plan !== undefined) write('plan', planOf(answer.plan));
       if (isObject(answer) && answer.billing !== undefined) write('billing', answer.billing);
+      const works = isObject(answer) ? cloudWorkOf(answer.work) : undefined;
+      if (works) write('work', works);
+      else if (isObject(answer)) drop('work');
     }
     return planOf(read('plan'));
   }
@@ -515,7 +570,10 @@ export function createAccount({
         const before = read<SyncState>('state') ?? freshState();
         const held = read('keys') === false ? undefined : heldKeys(body.apiKeys);
         const here = device();
-        const claim = (next: Workspace) => (here ? claimAutomations(next, here) : next);
+        // The cloud runs only what the person moved there.
+        const cloudGone = !read<CloudWork>('work')?.on || read('plan') === 'basic';
+        const claim = (next: Workspace) =>
+          here && !worker ? claimAutomations(next, here, cloudGone) : next;
         let result = await synchronize(claim(workspace), before, keys, push, held);
         const claimed = claim(result.workspace);
         // One made on the phone just arrived, and the other devices should know who runs it.
@@ -539,6 +597,7 @@ export function createAccount({
           changed,
           plan: await plan(),
           ...billing(),
+          ...work(),
           ...(changed ? { workspace: result.workspace } : {}),
           ...(newKeys.length
             ? {
@@ -588,9 +647,11 @@ export function createAccount({
         const { state, workspace } = pending;
         write('state', state);
         pending = undefined;
+        if (worker) return { ok: true };
         // The data is safe already. Reminders for the phone go again with the next change.
         await planAlerts(workspace).catch(() => {});
         await tendHooks().catch(() => {});
+        await planWork(workspace).catch(() => {});
       }
       return { ok: true };
     },
@@ -701,6 +762,8 @@ export function createAccount({
       if (step !== 'state') planChecked = 0;
       return openMeetings(keys.secret, answer);
     },
+    'work-on': () => letWork(true),
+    'work-off': () => letWork(false),
     portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');
@@ -719,7 +782,7 @@ export function createAccount({
       planChecked = 0;
       boxed = '';
       payingUntil = 0;
-      drop('session', 'owner', 'plan', 'billing', 'hooks', 'meeting');
+      drop('session', 'owner', 'plan', 'billing', 'work', 'hooks', 'meeting');
       if (saved) await revoke(saved).catch(() => {});
       return status();
     },
@@ -739,6 +802,25 @@ export function createAccount({
       return steps.leave!({});
     },
   };
+
+  if (worker)
+    steps.begin = (body) => {
+      const { code, token, device: named, hours } = body;
+      if (read('code') || typeof code !== 'string' || typeof token !== 'string' || !isObject(named))
+        throw new ApiError(400, 'This request is not valid.');
+      const until = Date.now() + Number(hours) * 60 * 60_000;
+      write('worker', { id: String(named.id), name: String(named.name) });
+      write('session', {
+        user: '',
+        label: '',
+        access: token,
+        refresh: '',
+        expires: until,
+        provider: 'supabase',
+      } satisfies Session);
+      write('code', code);
+      return status();
+    };
 
   /** Ends the session of this device only. The others stay signed in. */
   async function revoke(saved: Session): Promise<void> {

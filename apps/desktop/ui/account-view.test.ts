@@ -36,3 +36,15 @@ test('with email on there is one field for the address, then one for the code', 
   const later = accountSection(waiting, new Date(now.getTime() + 2), true);
   assert.doesNotMatch(later, /data-action="cloud-resend"[^>]*disabled/);
 });
+
+test('working in the cloud is offered only with a plan, starts off and says what it means', () => {
+  const on: CloudView = { ...off, state: 'on', label: 'ann', plan: 'premium' };
+  const html = (view: CloudView) => accountSection(view, now, false);
+  assert.doesNotMatch(html(on), /cloud-work/);
+  assert.doesNotMatch(html({ ...on, plan: 'basic', work: { on: false } }), /cloud-work/);
+  const offered = html({ ...on, work: { on: false } });
+  assert.match(offered, /cloud-work/);
+  assert.match(offered, /Off unless you turn it on/);
+  assert.match(offered, /can be read on that computer while it works/);
+  assert.match(offered, /Turning this off deletes the code/);
+});

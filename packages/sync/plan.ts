@@ -118,3 +118,25 @@ export const premium = {
   ],
   soon: 'Premium is not open yet. Everything else in Maxelle stays free.',
 } as const;
+
+/** Whether Maxelle works in the cloud for this account, and which device it is there. */
+export interface CloudWork {
+  on: boolean;
+  device?: { id: string; name: string };
+}
+export function cloudWorkOf(value: unknown): CloudWork | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { on, device } = value as { on?: unknown; device?: { id?: unknown; name?: unknown } };
+  return {
+    on: on === true,
+    ...(typeof device?.id === 'string' && typeof device.name === 'string'
+      ? { device: { id: device.id, name: device.name } }
+      : {}),
+  };
+}
+
+/** The same promise on every device. It has to say that the data is readable while it works. */
+export const cloudWork = {
+  title: 'Work in the cloud when my computer is off',
+  hint: 'Off unless you turn it on. Maxelle then answers your phone, writes documents and lets agents work together on a computer we host, with the models of your plan or your own API key. Agents with a model on your own computer wait for it. For that our server keeps your sync code, sealed, and your synced data can be read on that computer while it works. Turning this off deletes the code and that computer. It uses the hours of your cloud computer, and anything that goes out still waits for your yes.',
+};

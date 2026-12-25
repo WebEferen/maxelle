@@ -3,7 +3,8 @@ import { dispatchAlerts } from '../../../packages/sync/service.ts';
 import { sweepObjects } from '../server/documents.ts';
 import { sendPushes } from '../server/expo.ts';
 import { withDatabase } from '../server/http.ts';
-import { documentParts } from '../server/service.ts';
+import { documentParts, workerParts } from '../server/service.ts';
+import { wakeDue } from '../server/worker.ts';
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
 
@@ -16,6 +17,9 @@ export async function GET(request: Request): Promise<Response> {
   const parts = documentParts();
   if (parts)
     await sweepObjects(parts).catch(() => console.error('Stored documents wait to be deleted.'));
+  const works = workerParts();
+  if (works)
+    await wakeDue(works).catch(() => console.error('Work in the cloud waits for the next run.'));
   try {
     return Response.json(await withDatabase((sql) => dispatchAlerts(sql, sendPushes)));
   } catch (error) {

@@ -182,13 +182,29 @@ export function enableAutomation(
 export const runsHere = (item: Automation, device: string | undefined) =>
   !item.runsOn || item.runsOn.id === device;
 
-/** Takes the automations no computer does yet, such as one made on the phone. */
-export function claimAutomations(state: Workspace, device: Device): Workspace {
-  if (automationsOf(state).every((item) => item.runsOn)) return state;
+/** Maxelle in the cloud is one more device, and the service names it. */
+export const cloudDevice = (device: Device | undefined): boolean =>
+  !!device?.id.startsWith('cloud-');
+
+/** When this device has to be there next. */
+export const nextRunOn = (state: Workspace, device: string, now = new Date()): string | undefined =>
+  automationsOf(state)
+    .filter(({ runsOn }) => runsOn?.id === device)
+    .flatMap((item) => nextRun(item, now) ?? [])
+    .sort((a, b) => a.getTime() - b.getTime())[0]
+    ?.toISOString();
+
+/**
+ * Takes the automations no computer does yet, such as one made on the phone, and those of the
+ * cloud when it may not work any more.
+ */
+export function claimAutomations(state: Workspace, device: Device, cloudGone = false): Workspace {
+  const free = ({ runsOn }: Automation) => !runsOn || (cloudGone && cloudDevice(runsOn));
+  if (!automationsOf(state).some(free)) return state;
   return {
     ...state,
     automations: automationsOf(state).map((item) =>
-      item.runsOn ? item : { ...item, runsOn: device },
+      free(item) ? { ...item, runsOn: device } : item,
     ),
   };
 }

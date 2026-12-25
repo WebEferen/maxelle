@@ -19,6 +19,8 @@ import {
   planOf,
   type Plan,
   billingOf,
+  cloudWorkOf,
+  type CloudWork,
   type Billing,
   type PaidPlan,
 } from '../../../packages/sync/plan.js';
@@ -281,6 +283,10 @@ export interface CloudAccount {
   billing?: Billing;
   /** Set while the code from an email is awaited. */
   mail?: { email: string; resendAt: number };
+  /** Whether Maxelle may work in the cloud. Missing while the service does not offer it. */
+  work?: CloudWork;
+  /** Set when this is Maxelle in the cloud and nobody sits in front of it. */
+  worker?: true;
   /** This computer, as synced automations know it. */
   device?: Device;
 }
@@ -292,12 +298,18 @@ export type CloudStep =
   | 'erase'
   | 'delete'
   | 'keys-on'
-  | 'keys-off';
+  | 'keys-off'
+  | 'work-on'
+  | 'work-off';
 export type BillingStep = 'checkout' | 'credits' | 'minutes' | 'portal';
 function billingPart(value: unknown): { billing?: Billing } {
   const billing = billingOf(value);
   return billing ? { billing } : {};
 }
+const workPart = (value: unknown): { work?: CloudWork } => {
+  const work = cloudWorkOf(value);
+  return work ? { work } : {};
+};
 function cloudAccount(value: unknown): CloudAccount {
   if (!record(value)) return unexpected('account');
   const { state, label, error, keys, device, mail } = value;
@@ -310,6 +322,8 @@ function cloudAccount(value: unknown): CloudAccount {
     keys: keys !== false,
     plan: planOf(value.plan),
     ...billingPart(value.billing),
+    ...workPart(value.work),
+    ...(value.worker === true ? { worker: true as const } : {}),
     ...(record(mail)
       ? { mail: { email: String(mail.email), resendAt: Number(mail.resendAt) || 0 } }
       : {}),
@@ -379,6 +393,7 @@ export async function cloudSync(workspace: Workspace): Promise<{
   keysChanged: boolean;
   plan: Plan;
   billing?: Billing;
+  work?: CloudWork;
 }> {
   const value = await integrationRequest('POST', '/v1/account/sync', { workspace });
   if (!record(value) || typeof value.ticket !== 'string') return unexpected('sync');
@@ -387,6 +402,7 @@ export async function cloudSync(workspace: Workspace): Promise<{
     keysChanged: value.keysChanged === true,
     plan: planOf(value.plan),
     ...billingPart(value.billing),
+    ...workPart(value.work),
     ...(value.changed === true ? { workspace: parseWorkspace(value.workspace) } : {}),
   };
 }
