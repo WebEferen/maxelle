@@ -1,6 +1,6 @@
 import { openQuestions, outsideEvents, waitingCards } from '@maxelle/core';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useCloud, usePhone, useServices, useWorkspace } from '../../services/context';
 import { firstSteps } from '../../logic/onboarding';
@@ -26,6 +26,20 @@ export default function Home() {
   const { keys, works, stepsDismissed } = usePhone();
   const services = useServices();
   const router = useRouter();
+  // Set by the "Ask Maxelle" widget.
+  const { do: wanted, code } = useLocalSearchParams<{ do?: string; code?: string }>();
+  const navigation = useNavigation<{
+    setParams(params: { do: undefined; code: undefined }): void;
+  }>();
+  const [start, setStart] = useState<'write' | 'dictate' | 'photo'>();
+  useEffect(() => {
+    if (wanted !== 'write' && wanted !== 'dictate' && wanted !== 'photo') return;
+    // Anyone can make this link. Without the widget's code it only puts the cursor in the message.
+    void services.glance.allows(code).then(
+      (ours) => setStart(ours ? wanted : 'write'),
+      () => setStart('write'),
+    );
+  }, [services, wanted, code]);
   const say = useSay();
   const now = useNow();
   const keyboard = useKeyboardOpen();
@@ -83,6 +97,11 @@ export default function Home() {
           )}
           <Composer
             placeholder="Message Maxelle"
+            start={start}
+            onStarted={() => {
+              setStart(undefined);
+              navigation.setParams({ do: undefined, code: undefined });
+            }}
             onSend={(text, files, mentions) => say('', text, undefined, false, files, mentions)}
           />
         </View>

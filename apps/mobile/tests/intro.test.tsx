@@ -282,6 +282,7 @@ describe('first steps on Home', () => {
       works: 'computer',
       notifyAnswers: false,
       notifyWaiting: false,
+      followWork: true,
     });
   });
 });

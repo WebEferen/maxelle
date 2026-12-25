@@ -99,6 +99,57 @@
       ],
       "expo-sharing",
       [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "ai.maxelle.app.widgets",
+          "groupIdentifier": "group.ai.maxelle.app",
+          "enablePushNotifications": true,
+          "frequentUpdates": false,
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "Today",
+              "displayName": "Today",
+              "description": "Your next event, your tasks and what waits for your yes.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryRectangular",
+                  "accessoryCircular",
+                  "accessoryInline"
+                ],
+                "initialLayout": "./src/widgets/today.tsx"
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "initialLayout": "./src/widgets/today.android.tsx"
+              }
+            },
+            {
+              "name": "AskMaxelle",
+              "displayName": "Ask Maxelle",
+              "description": "Write, dictate or send a photo.",
+              "ios": {
+                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "initialLayout": "./src/widgets/ask.tsx"
+              },
+              "android": {
+                "minWidth": 250,
+                "minHeight": 60,
+                "targetCellWidth": 4,
+                "targetCellHeight": 1,
+                "initialLayout": "./src/widgets/ask.android.tsx"
+              }
+            }
+          ]
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

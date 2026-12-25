@@ -639,6 +639,32 @@ export function createAccount({
       return { ok: true };
     },
     /**
+     * Keeps the lock screen of the phones right. Only counts, times and a picture's name go out,
+     * and what the work is about is a name the service cannot read.
+     */
+    async activity(body) {
+      const code = read<string>('code');
+      const { ref, event, state, begin } = body;
+      if (
+        !code ||
+        typeof ref !== 'string' ||
+        !/^(work|next:event|next:task):[a-zA-Z0-9._-]{1,128}$/.test(ref) ||
+        (event !== 'update' && event !== 'end')
+      )
+        throw new ApiError(400, 'This request is not valid.');
+      const keys = await openKeys(code);
+      const { phase, done, total, since, shape } = isObject(state) ? state : ({} as JsonObject);
+      return await call('POST', '/api/activities', {
+        step: 'push',
+        proof: keys.proof,
+        activity: await keys.name('activity:' + ref),
+        event,
+        ...(isObject(state) ? { state: { phase, done, total, since, shape } } : {}),
+        ...(begin === true ? { begin: true } : {}),
+        ...(ref.startsWith('next:') ? { next: true } : {}),
+      });
+    },
+    /**
      * The workspace is saved, so this is what both sides agree on. Remembering it earlier would
      * make records that never reached the workspace look deleted.
      */

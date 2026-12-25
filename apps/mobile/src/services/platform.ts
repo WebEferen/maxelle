@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { AppState } from 'react-native';
 import { access } from './access';
 import { files } from './files';
+import { glance } from './glance';
 import { notifier } from './notifier';
 import { places } from './places';
 import { secrets } from './secrets';
@@ -19,6 +20,7 @@ export const platform: Platform = {
   notifier,
   places,
   access,
+  glance,
   files,
   speech,
   calendar,

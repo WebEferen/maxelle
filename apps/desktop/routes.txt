@@ -72,6 +72,7 @@ POST /v1/account/credits
 POST /v1/account/minutes
 POST /v1/account/portal
 POST /v1/account/notify
+POST /v1/account/activity
 POST /v1/account/meeting
 POST /v1/cloud/status
 POST /v1/cloud/start

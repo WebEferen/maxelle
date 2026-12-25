@@ -16,6 +16,7 @@ import { asking as serviceQuestion, questionFrom } from './views/act-card.js';
 import { Approvals, type ApprovedPhone } from './approvals.js';
 import { Questions } from './questions.js';
 import { Pushes } from './pushes.js';
+import { LockScreen } from './lock-screen.js';
 import { Presence } from './presence.js';
 import { approvalDialog, approvalForm, approvalSection } from './views/approvals.js';
 import { decodeCatalog } from './integration-responses.js';
@@ -337,6 +338,11 @@ const questions = new Questions({
   },
 });
 const pushes = new Pushes((push) => integrationRequest('POST', '/v1/account/notify', { ...push }));
+const lockScreen = new LockScreen({
+  state: () => store.current,
+  working: (roomId) => teams.going(roomId) || ui.writing.has(roomId),
+  send: (update) => integrationRequest('POST', '/v1/account/activity', { ...update }),
+});
 const presence = new Presence(() => document.hasFocus());
 for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'])
   addEventListener(type, () => presence.touched(), { capture: true, passive: true });
@@ -5368,6 +5374,9 @@ async function init() {
     void social.load();
   scheduleAssistant(0);
   if (native) setInterval(watchPhones, 5000);
+  setInterval(() => {
+    if (cloud.view.state === 'on') void lockScreen.look().catch(fail);
+  }, 5000);
   setInterval(() => {
     const now = new Date();
     app

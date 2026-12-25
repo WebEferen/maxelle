@@ -13,10 +13,11 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { useServices, useWorkspace } from '../services/context';
+import { useFollowed, useServices, useWorkspace } from '../services/context';
 import { dayKey } from '../logic/views';
 import { draftOf, inputOf } from '../logic/entry';
 import { AlsoIn, offered } from '../ui/also-in';
+import { followable } from '../logic/glance';
 import { Button, Field, Notice, SwitchRow } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { DateField, TimeField } from '../ui/when';
@@ -43,6 +44,13 @@ export default function Add() {
   const [turned, setTurned] = useState<Partial<Record<GoesService, boolean>>>({});
   const also = { ...usual, ...turned };
   const where = useWhere(event ? 'event' : 'task', editing?.id);
+  const followed = useFollowed();
+  const kind = event ? 'event' : 'task';
+  const ahead =
+    editing && services.glance.live
+      ? followable(workspace, { kind, id: editing.id }, false)
+      : undefined;
+  const following = !!editing && followed?.id === editing.id && followed.kind === kind;
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   const close = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
 
@@ -136,6 +144,22 @@ export default function Add() {
       <Where where={where} onTime={() => set({ remind: true })} />
       <Notice text={error} />
       <Button label="Save" onPress={() => void save()} disabled={!draft.title.trim()} />
+      {ahead && ahead.start > Date.now() ? (
+        <Button
+          label={following ? 'Stop showing on the lock screen' : 'Show on the lock screen'}
+          kind="secondary"
+          hint="Counts down to the start"
+          onPress={() => {
+            setError('');
+            const change = following
+              ? services.glance.unfollow()
+              : services.glance.follow({ kind, id: editing!.id });
+            void change.catch((reason: unknown) =>
+              setError(reason instanceof Error ? reason.message : 'That did not work.'),
+            );
+          }}
+        />
+      ) : null}
       {editing ? (
         <Button
           label="Delete"
