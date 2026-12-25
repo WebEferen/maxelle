@@ -27,6 +27,7 @@ import {
   inviteAgents,
   newId,
 } from '@maxelle/core';
+import { forComputer } from '../logic/named';
 import { arrived, type Note } from '../logic/notes';
 import { openChannel, type Channel } from '../../../../packages/sync/channel';
 import { emailSignIn } from '../../../../packages/sync/cloud';
@@ -422,6 +423,7 @@ export function createServices(platform: Platform) {
     }
     if (here || state.works === 'phone' || last?.files?.length)
       return replier.answer(roomId, agentIds);
+    if (sync.view.state === 'on' && last && forComputer(last)) return toComputer(roomId, agentIds);
     // Nobody waits for a computer to wake up for something this phone can answer.
     if (await replier.canAnswer(agentIds))
       return replier.answer(roomId, agentIds, sync.view.state === 'on');

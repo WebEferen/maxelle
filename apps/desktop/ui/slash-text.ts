@@ -1,12 +1,6 @@
 import { icon } from '@maxelle/design-system';
 import type { Choice } from './mentions.js';
 
-/** The "/word" being typed right before the caret, if any. Paths and dates are left alone. */
-export function slashQuery(value: string, caret: number) {
-  const found = /(?:^|\s)\/([\p{L}\p{N}_-]{0,60})$/u.exec(value.slice(0, caret));
-  return found ? { start: caret - found[1].length - 1, query: found[1] } : null;
-}
-
 export interface ChatConnector {
   name: string;
   tools: { name: string; description: string }[];

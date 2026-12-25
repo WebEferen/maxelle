@@ -247,6 +247,8 @@ export default function Chat() {
           ) : null}
           <Composer
             placeholder="Message"
+            roomId={room?.id ?? ''}
+            members={members.map((member) => member.id)}
             onSend={send}
             {...(replying && room ? { onStop: () => replier.stop(room.id) } : {})}
           />
@@ -256,13 +258,17 @@ export default function Chat() {
   );
 }
 
-/** The text of the person, with what "#" named set apart. */
+/** The text of the person, with the agents and chats it names set apart. */
 function Named({ text, mentions }: { text: string; mentions: readonly ChatMention[] }) {
-  const spans = mentionSpans(
+  const { agents } = useWorkspace();
+  const chats = mentions.map(({ title }) => title);
+  const spans = mentionSpans(text, chats, '#');
+  for (const span of mentionSpans(
     text,
-    mentions.map(({ title }) => title),
-    '#',
-  );
+    agents.map(({ name }) => name),
+  ))
+    if (!spans.some(({ start, end }) => span.start < end && start < span.end)) spans.push(span);
+  spans.sort((a, b) => a.start - b.start);
   return [...spans, { start: text.length, end: text.length }].map((span, index) => (
     <Fragment key={span.start}>
       {text.slice(spans[index - 1]?.end ?? 0, span.start)}

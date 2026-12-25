@@ -21,20 +21,6 @@ export function highlightMentions(escaped: string, names: readonly string[]): st
     .join('');
 }
 
-/** The "@..." being typed right before the caret, if any. */
-export function mentionQuery(value: string, caret: number) {
-  const before = value.slice(0, caret);
-  const found = /(?<![\p{L}\p{N}_.])@([\p{L}\p{N}_-]{0,60}(?: [\p{L}\p{N}_-]{0,30})?)$/u.exec(
-    before,
-  );
-  return found ? { start: found.index, query: found[1] ?? '' } : null;
-}
-
-export function matchingAgents<T extends { name: string }>(agents: readonly T[], query: string) {
-  const wanted = query.toLocaleLowerCase();
-  return agents.filter((agent) => agent.name.toLocaleLowerCase().startsWith(wanted));
-}
-
 /** Puts the chip of a named chat in place of its "#Title" in already escaped text. */
 export function highlightChats(
   escaped: string,
@@ -57,10 +43,4 @@ export function highlightChats(
       return marked + part.slice(from);
     })
     .join('');
-}
-
-/** The "#..." being typed right before the caret, if any. Titles can be several words. */
-export function chatQuery(value: string, caret: number) {
-  const found = /(?<![\p{L}\p{N}_.&#])#(|[^#@\s][^#@\n]{0,59})$/u.exec(value.slice(0, caret));
-  return found ? { start: found.index, query: found[1]! } : null;
 }

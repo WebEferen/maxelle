@@ -25,8 +25,11 @@ export function AddMenu({
   onTeam,
   onClose,
   origin,
+  start = 'menu',
 }: {
   origin?: Origin | undefined;
+  /** The page it opens on. */
+  start?: 'menu' | 'model';
   /** Files already on the message. */
   count: number;
   onFiles: (found: Picked[]) => void;
@@ -43,7 +46,7 @@ export function AddMenu({
   const models = useCloud().billing?.models;
   const router = useRouter();
   const { error, run } = useRun();
-  const [page, setPage] = useState<keyof typeof titles>('menu');
+  const [page, setPage] = useState<keyof typeof titles>(start);
   const [refused, setRefused] = useState(false);
   const { provider, model } = workspace.settings;
   const { ref: sheet, close } = useSheet(onClose);

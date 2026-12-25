@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
 import { Icon } from './icon';
@@ -6,6 +7,7 @@ import { colors } from './theme';
 
 export function MenuRow({
   icon,
+  leading,
   title,
   note,
   onPress,
@@ -14,6 +16,8 @@ export function MenuRow({
 }: {
   /** Left out for a choice that is not made. */
   icon?: IconName | undefined;
+  /** In place of the icon, such as a face. */
+  leading?: ReactNode;
   title: string;
   note?: string | undefined;
   onPress: (event: GestureResponderEvent) => void;
@@ -30,7 +34,7 @@ export function MenuRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
     >
-      <View style={styles.tile}>{icon ? <Icon name={icon} size={19} /> : null}</View>
+      {leading ?? <View style={styles.tile}>{icon ? <Icon name={icon} size={19} /> : null}</View>}
       <View style={{ flex: 1 }}>
         <T kind="item">{title}</T>
         {note ? <T kind="small">{note}</T> : null}

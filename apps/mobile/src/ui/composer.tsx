@@ -1,4 +1,5 @@
 import { mentionsIn, type ChatChoice, type ChatMention } from '@maxelle/core';
+import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
@@ -14,8 +15,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { addPicked, isImage, type Picked } from '../logic/attachments';
-import { erased, nameable, pick, suggestions } from '../logic/named';
-import { useWorkspace } from '../services/context';
+import { caretAfter, erased, nameable, offers, type Offer } from '../logic/named';
+import { useCloud, usePhone, useWorkspace } from '../services/context';
 import { AddMenu } from './add-menu';
 import { Notice, Round } from './controls';
 import { DictationButton } from './dictation-button';
@@ -23,6 +24,7 @@ import { Glint } from './glint';
 import { Icon } from './icon';
 import { MenuRow } from './menu-row';
 import { takePhoto } from './pick';
+import { Face } from './portrait';
 import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
@@ -38,6 +40,8 @@ export function Composer({
   onStop,
   start,
   onStarted,
+  roomId = '',
+  members = [],
 }: {
   placeholder: string;
   onSend: (text: string, files: Picked[], mentions: ChatMention[]) => Promise<void> | void;
@@ -46,16 +50,54 @@ export function Composer({
   /** What a link into the app asked to begin with. */
   start?: 'write' | 'dictate' | 'photo' | undefined;
   onStarted?: () => void;
+  /** The conversation it writes in. "#" does not offer it. */
+  roomId?: string;
+  members?: readonly string[];
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Picked[]>([]);
   const [problem, setProblem] = useState('');
-  const [menu, setMenu] = useState<{ origin?: Origin | undefined }>();
+  const [menu, setMenu] = useState<{ origin?: Origin | undefined; start?: 'model' }>();
   const [picked, setPicked] = useState<ChatChoice[]>([]);
-  const choices = nameable(useWorkspace());
+  const [cursor, setCursor] = useState(0);
+  const router = useRouter();
+  const workspace = useWorkspace();
+  const { works } = usePhone();
+  const cloud = useCloud();
+  const computer = cloud.state === 'on' && works !== 'phone';
+  const reach = { computer, cloudComputer: computer && cloud.plan !== 'basic' };
   const named = mentionsIn(text, picked);
   const titles = named.map(({ title }) => title);
-  const offered = suggestions(text, choices).filter(({ title }) => !titles.includes(title));
+  const offered = offers(text, Math.min(cursor, text.length), {
+    agents: workspace.agents,
+    members,
+    chats: nameable(workspace, reach, roomId),
+    picked: named,
+    reach,
+  });
+  const count = offered.found.length;
+  const offering = count > 0;
+  useEffect(() => {
+    if (offering)
+      AccessibilityInfo.announceForAccessibility(
+        `${count} ${count === 1 ? 'suggestion' : 'suggestions'} above the message`,
+      );
+  }, [offering]);
+  const write = (next: string) => {
+    setCursor(caretAfter(text, next));
+    setText(next);
+  };
+  const choose = ({ insert = '', chat, opens }: Offer) => {
+    const before = text.slice(0, offered.start) + insert;
+    if (chat) setPicked([...picked.filter(({ title }) => title !== chat.title), chat]);
+    setText(before + text.slice(cursor));
+    setCursor(before.length);
+    if (!opens) return;
+    Keyboard.dismiss();
+    if (opens === 'model') setMenu({ start: 'model' });
+    else router.push(opens);
+  };
+  const atEnd = (words: string) => write(`${text}${text && !/\s$/.test(text) ? ' ' : ''}${words}`);
   const { fontScale } = useWindowDimensions();
   const plus = useRef<ComponentRef<typeof View>>(null);
   const empty = !text.trim() && !files.length;
@@ -141,21 +183,19 @@ export function Composer({
           ))}
         </ScrollView>
       ) : null}
-      {offered.length ? (
-        <View accessibilityRole="menu" style={styles.offered}>
-          {offered.map((choice) => (
+      {offering ? (
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.offered}>
+          {offered.found.map((offer) => (
             <MenuRow
-              key={choice.kind + choice.id}
-              icon={choice.kind === 'group' ? 'team' : 'chats'}
-              title={'#' + choice.title}
-              note={choice.kind === 'group' ? `${choice.size} chats` : 'Chat'}
-              onPress={() => {
-                setPicked([...picked, choice]);
-                setText(pick(text, choice.title));
-              }}
+              key={offer.key}
+              icon={offer.icon}
+              leading={offer.agent ? <Face agent={offer.agent} size={34} /> : undefined}
+              title={offer.title}
+              note={offer.note}
+              onPress={() => choose(offer)}
             />
           ))}
-        </View>
+        </ScrollView>
       ) : null}
       {named.length ? (
         <View style={styles.named}>
@@ -207,8 +247,9 @@ export function Composer({
           onChangeText={(next) => {
             // Typing takes over from speaking.
             if (next !== text) dictation.cancel();
-            setText(erased(text, next, titles));
+            write(erased(text, next, titles));
           }}
+          onSelectionChange={({ nativeEvent: { selection } }) => setCursor(selection.end)}
           // iOS keeps the height of what was sent, which leaves the empty field above the buttons.
           style={[styles.input, !text && { height: 22 + 22 * Math.min(2, fontScale) }]}
         />
@@ -228,6 +269,7 @@ export function Composer({
       {menu ? (
         <AddMenu
           origin={menu.origin}
+          start={menu.start}
           count={files.length}
           onClose={close}
           onFiles={(found) => {
@@ -235,11 +277,9 @@ export function Composer({
             setFiles(next.files);
             setProblem(next.problem);
           }}
-          onName={() => setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}#`)}
-          onTeam={() => setText((now) => 'Work on this as a team: ' + now)}
-          onMention={(name) =>
-            setText((now) => `${now}${now && !/\s$/.test(now) ? ' ' : ''}@${name} `)
-          }
+          onName={() => atEnd('#')}
+          onTeam={() => write('Work on this as a team: ' + text)}
+          onMention={(name) => atEnd(`@${name} `)}
         />
       ) : null}
     </Surface>
@@ -263,7 +303,8 @@ const styles = StyleSheet.create({
   remove: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
   problem: { paddingHorizontal: 10, paddingBottom: 6 },
   status: { paddingHorizontal: 10, paddingBottom: 6 },
-  offered: { paddingHorizontal: 8, paddingBottom: 6 },
+  // Four rows and a half, so that it shows there is more.
+  offered: { maxHeight: 216, marginHorizontal: 8, marginBottom: 6 },
   named: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 8, paddingBottom: 6 },
   badge: {
     paddingHorizontal: 10,

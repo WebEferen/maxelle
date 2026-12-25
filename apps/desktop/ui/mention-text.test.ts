@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  chatQuery,
-  highlightChats,
-  highlightMentions,
-  matchingAgents,
-  mentionQuery,
-} from './mention-text.js';
+import { chatQuery, matchingAgents, mentionQuery } from '@maxelle/core';
+import { highlightChats, highlightMentions } from './mention-text.js';
 
 test('only known agents are highlighted, never inside addresses or tags', () => {
   const marked = highlightMentions(

@@ -1,21 +1,193 @@
-import { chatChoices, matchingChats, mentionSpans, type ChatChoice } from '@maxelle/core';
-import type { Workspace } from '@maxelle/core';
+import {
+  chatChoices,
+  chatQuery,
+  matchingAgents,
+  matchingChats,
+  mentionQuery,
+  mentionSpans,
+  ofDocument,
+  slashQuery,
+  type Agent,
+  type ChatChoice,
+  type Message,
+  type Workspace,
+} from '@maxelle/core';
+import type { IconName } from '../../../../packages/design-system/icons.js';
 
-/** What "#" offers on a phone: chats and groups. */
-export const nameable = (workspace: Workspace): ChatChoice[] =>
-  chatChoices(workspace).filter(({ kind }) => kind === 'chat' || kind === 'group');
-
-/** The list for a "#" being typed at the end of the message, newest first. */
-export function suggestions(text: string, choices: readonly ChatChoice[]): ChatChoice[] {
-  const typed = /(?:^|\s)#([^#\n]{0,40})$/.exec(text)?.[1];
-  if (typed === undefined) return [];
-  return matchingChats(choices, typed)
-    .sort((a, b) => b.at.localeCompare(a.at))
-    .slice(0, 5);
+/** One line of the list over the message field. */
+export interface Offer {
+  key: string;
+  title: string;
+  note: string;
+  icon?: IconName;
+  agent?: Agent;
+  /** What takes the place of the typed mark and word. */
+  insert?: string;
+  chat?: ChatChoice;
+  opens?: 'model' | '/add?kind=task' | '/add?kind=event' | '/mind';
 }
 
-export const pick = (text: string, title: string): string =>
-  text.slice(0, text.lastIndexOf('#')) + `#${title} `;
+/** What this phone can hand a message to. */
+export interface Reach {
+  computer: boolean;
+  cloudComputer: boolean;
+}
+
+/** What "#" offers: chats and groups, and documents when a computer is there to read them. */
+export const nameable = (workspace: Workspace, reach: Reach, roomId = ''): ChatChoice[] =>
+  chatChoices(workspace)
+    .filter(({ kind, id }) =>
+      kind === 'chat'
+        ? id !== roomId && !ofDocument(workspace, id)
+        : kind === 'group' || reach.computer,
+    )
+    .sort((a, b) => b.at.localeCompare(a.at));
+
+const chatNote = ({ kind, size }: ChatChoice) =>
+  kind === 'document'
+    ? 'Document'
+    : kind === 'chat'
+      ? 'Chat'
+      : size === 1
+        ? '1 chat'
+        : `${size} chats`;
+const chatIcon = { chat: 'chats', group: 'team', document: 'documents' } as const;
+
+const commands: (Offer & { needs?: keyof Reach; words?: string })[] = [
+  {
+    key: 'team',
+    icon: 'team',
+    title: 'Work as a team',
+    note: 'They split the work and ask each other',
+    insert: 'Work on this as a team: ',
+    words: 'coordinate agents',
+  },
+  {
+    key: 'browser',
+    icon: 'browser',
+    title: 'Use the browser',
+    note: 'Your computer does it on a website',
+    insert: 'Use the browser: ',
+    needs: 'computer',
+  },
+  {
+    key: 'computer',
+    icon: 'computer',
+    title: 'Use my computer',
+    note: 'It does something in your apps',
+    insert: 'Use my computer: ',
+    needs: 'computer',
+  },
+  {
+    key: 'cloud',
+    icon: 'cloud',
+    title: 'Use the cloud computer',
+    note: 'It works there while you do something else',
+    insert: 'Use the cloud computer: ',
+    needs: 'cloudComputer',
+  },
+  {
+    key: 'task',
+    icon: 'tasks',
+    title: 'New task',
+    note: 'Add it to your plan',
+    opens: '/add?kind=task',
+  },
+  {
+    key: 'event',
+    icon: 'calendar',
+    title: 'New event',
+    note: 'Put it in the calendar',
+    opens: '/add?kind=event',
+  },
+  {
+    key: 'model',
+    icon: 'settings',
+    title: 'Model',
+    note: 'What answers on this phone',
+    opens: 'model',
+  },
+  {
+    key: 'mind',
+    icon: 'learn',
+    title: 'What Maxelle knows',
+    note: 'Memory of your agents',
+    opens: '/mind',
+  },
+];
+
+/** The list for the "@", "#" or "/" being typed before the caret, and where that begins. */
+export function offers(
+  text: string,
+  caret: number,
+  from: {
+    agents: readonly Agent[];
+    /** Who is in this conversation. Nobody yet in a new one. */
+    members: readonly string[];
+    chats: readonly ChatChoice[];
+    picked: readonly { title: string }[];
+    reach: Reach;
+  },
+): { start: number; found: Offer[] } {
+  const chat = chatQuery(text, caret);
+  // A picked title followed by more words is the message going on.
+  if (chat && !from.picked.some(({ title }) => chat.query.startsWith(title + ' ')))
+    return {
+      start: chat.start,
+      found: matchingChats(from.chats, chat.query)
+        .slice(0, 15)
+        .map((choice) => ({
+          key: choice.kind + choice.id,
+          icon: chatIcon[choice.kind],
+          title: '#' + choice.title,
+          note: chatNote(choice),
+          insert: `#${choice.title} `,
+          chat: choice,
+        })),
+    };
+  const slash = slashQuery(text, caret);
+  if (slash) {
+    const wanted = slash.query.toLocaleLowerCase();
+    return {
+      start: slash.start,
+      found: commands
+        .filter(({ needs }) => !needs || from.reach[needs])
+        .filter(({ title, words = '' }) =>
+          `${title} ${words}`.toLocaleLowerCase().includes(wanted),
+        ),
+    };
+  }
+  const agent = mentionQuery(text, caret);
+  return agent
+    ? {
+        start: agent.start,
+        found: matchingAgents(from.agents, agent.query).map((entry) => ({
+          key: entry.id,
+          agent: entry,
+          title: '@' + entry.name,
+          note:
+            entry.role +
+            (from.members.length && !from.members.includes(entry.id) ? ', will join' : ''),
+          insert: `@${entry.name} `,
+        })),
+      }
+    : { start: caret, found: [] };
+}
+
+/** Where the caret stands after an edit, from the two texts alone. */
+export function caretAfter(before: string, after: string): number {
+  const shorter = Math.min(before.length, after.length);
+  let same = 0;
+  while (same < shorter && before[same] === after[same]) same++;
+  let tail = 0;
+  while (tail < shorter - same && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+  return after.length - tail;
+}
+
+/** Only a computer can do these, so no model on the phone is asked first. */
+export const forComputer = ({ text, mentions = [] }: Message): boolean =>
+  mentions.some(({ kind }) => kind === 'document') ||
+  /^\s*use (the browser|my computer|the cloud computer)\s*:/i.test(text);
 
 /** One Backspace that reaches a name takes the whole of it. */
 export function erased(before: string, after: string, titles: readonly string[]): string {

@@ -95,6 +95,8 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
         await done.waitFor();
         // The walks run with reduced motion, which once left the sheet without its glass.
         await waitFor(() => page.evaluate(glassed), `${about} has no background.`);
+        // The whole sheet fades in, and half of it has no contrast.
+        await page.waitForTimeout(500);
         assert.deepEqual(await faults(page, sheet), [], about);
         await page.screenshot({ path: `.build/scratch/${about}.png` });
         await done.click();
@@ -102,6 +104,36 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       }
       await page.getByRole('textbox', { name: 'Code from your computer' }).fill(approval);
       await page.getByRole('button', { name: 'Use this code' }).click();
+      await visit('/');
+      const field = page.getByRole('textbox', { name: 'Message' });
+      for (const [typed, offered, written] of [
+        ['Ask @mi', /^@Mira, /, 'Ask @Mira '],
+        ['/bro', /^Use the browser, /, 'Use the browser: '],
+        ['See #', /^#.+, Chat$/, /^See #.+ $/],
+      ] as const) {
+        await field.fill('');
+        await field.pressSequentially(typed);
+        const offer = page.getByRole('button', { name: offered }).first();
+        await offer.waitFor();
+        assert.deepEqual(await faults(page, phoneOnly), [], typed);
+        await page.screenshot({ path: `.build/scratch/list ${typed.replace('/', '')}.png` });
+        await offer.click();
+        assert.match(
+          await field.inputValue(),
+          typeof written === 'string' ? new RegExp(`^${written}$`) : written,
+        );
+        await offer.waitFor({ state: 'detached' });
+      }
+      // In the middle of a sentence too.
+      await field.fill('Ask about it');
+      for (let at = 0; at < 'about it'.length; at++) await field.press('ArrowLeft');
+      await field.pressSequentially('@mi');
+      await page.getByRole('button', { name: /^@Mira, / }).click();
+      assert.equal(await field.inputValue(), 'Ask @Mira about it');
+      await field.fill('/');
+      await page.getByRole('button', { name: /^Work as a team/ }).waitFor();
+      await page.screenshot({ path: '.build/scratch/list slash.png' });
+      await field.fill('');
       for (const [path, title] of [
         ['/plan', 'Today'],
         ['/team', 'Your team'],

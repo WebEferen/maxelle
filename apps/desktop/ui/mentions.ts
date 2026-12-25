@@ -1,7 +1,5 @@
-import type { Agent } from '@maxelle/core';
+import { chatQuery, matchingAgents, mentionQuery, slashQuery, type Agent } from '@maxelle/core';
 import { escapeText as e } from '@maxelle/design-system';
-import { chatQuery, matchingAgents, mentionQuery } from './mention-text.js';
-import { slashQuery } from './slash-text.js';
 import { agentFace } from './view-helpers.js';
 
 export interface Choice {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { slashChoices, slashQuery } from './slash-text.js';
+import { slashQuery } from '@maxelle/core';
+import { slashChoices } from './slash-text.js';
 
 test('a slash opens the list only at the start of a word', () => {
   assert.deepEqual(slashQuery('/ji', 3), { start: 0, query: 'ji' });

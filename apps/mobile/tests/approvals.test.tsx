@@ -115,6 +115,28 @@ test('"#" names a chat from the message field, and the message keeps what was na
   );
 });
 
+test('"@" and "/" open their lists in the message field', async () => {
+  const phone = fakePlatform({ workspace: waiting() });
+  await open(phone.services, '/chat/r');
+  const type = (text: string) =>
+    act(async () => void fireEvent.changeText(screen.getByLabelText('Message'), text));
+  await type('Ask @mi');
+  await press(/^@Mira, /);
+  expect(screen.getByLabelText('Message').props.value).toBe('Ask @Mira ');
+  expect(screen.queryByRole('button', { name: /^@Mira, / })).toBeNull();
+
+  await type('/');
+  // Nothing syncs here, so nothing that only a computer can do is offered.
+  expect(screen.queryByRole('button', { name: /^Use the browser/ })).toBeNull();
+  await press(/^Work as a team/);
+  expect(screen.getByLabelText('Message').props.value).toBe('Work on this as a team: ');
+
+  await type('/mod');
+  await press(/^Model, /);
+  expect(screen.getByLabelText('Message', { includeHiddenElements: true }).props.value).toBe('');
+  expect(screen.getByRole('header', { name: 'Model' })).toBeTruthy();
+});
+
 test('a question of a running task is answered from the phone, for the computer that asks', async () => {
   const workspace = askQuestion(waiting(), {
     id: 'ask-1',
