@@ -26,6 +26,7 @@
 - **Sorts out your day.** Two things at 17:00? It finds a free slot and shows you before and after. Nothing moves until you agree.
 - **Writes the reply.** It reads the thread and prepares the mail. You read all of it, then you send it.
 - **Learns your routines.** Groceries every Thursday? It asks once if you want the list ready next time. Say no and it leaves it.
+- **Runs a team.** Give Maxelle something bigger and it splits the work between agents, checks what comes back and hands you one result.
 - **Works beside you.** Documents and spreadsheets you edit together, notes from meetings, voice, automations, and a browser it can use while you watch.
 
 <table>

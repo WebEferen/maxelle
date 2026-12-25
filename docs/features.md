@@ -27,6 +27,7 @@
 ## In the app
 
 - **A team.** Agents with their own role, alone or several in one conversation. Call one in with `@`.
+- **Work done together.** Ask Maxelle to coordinate something bigger, or ask agents to argue a question through. They write in turn, the lead checks and asks again, and you get one result. You can pause them or add a word at any time, also from the phone. After 20 messages they ask you before going on.
 - **Voice.** Talk with one agent or the whole team, or dictate a message. In 25 European languages Maxelle listens and speaks on your computer, without the network.
 - **A folder.** Pick one in a conversation and agents read it, change files and run commands in a copy. You see what changed and apply it whole or file by file. Commands ask first. They run in a sandbox on macOS; Windows and Linux have none, so there each one asks. A server an agent starts keeps running until you stop it or close Maxelle, and everything that runs is in one place. Say "work until the tests pass" and Maxelle runs the check itself after each answer, for at most 12 rounds or an hour, and stops to ask when it gets nowhere.
 - **A list for longer work.** An agent keeps its steps in one card in the conversation: done, now and next. It is kept after a restart, and any step can become a task of yours.
