@@ -115,11 +115,16 @@ function talkStep(draft: OnboardingDraft, dictation: boolean): string {
   );
 }
 
-function accessStep(draft: OnboardingDraft, system: SystemPermissions): string {
+function accessStep(
+  draft: OnboardingDraft,
+  system: SystemPermissions,
+  places: number,
+  syncing: boolean,
+): string {
   return (
     '<h1 tabindex="-1">What may I do on this computer?</h1><p class="ob-lead">Nothing here is required. You can change it any time in Settings, Permissions.</p>' +
     controlSwitches('onboard:', draft, system) +
-    systemAccess(system) +
+    systemAccess(system, places, syncing) +
     footer(draft, next(), true)
   );
 }
@@ -168,6 +173,8 @@ export function onboardingView(
   chooser: ChooserState,
   system: SystemPermissions,
   local = '',
+  places = 0,
+  syncing = false,
 ): string {
   const body =
     draft.step === 0
@@ -177,7 +184,7 @@ export function onboardingView(
         : draft.step === 2
           ? talkStep(draft, chooser.native)
           : draft.step === 3
-            ? accessStep(draft, system)
+            ? accessStep(draft, system, places, syncing)
             : draft.step === 4
               ? localStep(draft, local)
               : summaryStep(draft);

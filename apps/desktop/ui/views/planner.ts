@@ -5,6 +5,8 @@ import {
   type OutsideEvent,
   type Task,
   type Workspace,
+  placeNameLimit,
+  recordPlace,
 } from '@maxelle/core';
 import type { CalendarViewMode } from '../types.js';
 import { clockText, groupTasks, hourRange, layoutDay, weekDays } from '../planner-layout.js';
@@ -323,6 +325,7 @@ export function editorDialog(
   const timeBox = (name: string, value?: string) =>
     input({ type: 'time', name, value: value || '', attrs: { required: !task } });
   const assignees = [{ id: '', name: 'Me' }, ...s.agents];
+  const at = record?.id ? recordPlace(s, kind, record.id) : undefined;
   return (
     '<form id="record-form" class="stack" data-kind="' +
     kind +
@@ -391,6 +394,25 @@ export function editorDialog(
           value: '',
         })
       : '') +
+    field(
+      'Where',
+      input({
+        name: 'place',
+        value: at?.place.name ?? '',
+        attrs: { autocomplete: 'off', maxlength: placeNameLimit, list: 'places' },
+      }),
+    ) +
+    `<datalist id="places">${(s.places ?? []).map((place) => `<option value="${e(place.name)}"></option>`).join('')}</datalist>` +
+    selectField('Remind me there', {
+      name: 'placeRemind',
+      options: [
+        { id: '', name: 'No' },
+        { id: 'arrive', name: 'When I arrive' },
+        { id: 'leave', name: 'When I leave' },
+      ],
+      value: at?.link.remind ?? '',
+    }) +
+    (at && !at.place.located ? '<p class="small muted">Set this place on your phone.</p>' : '') +
     field(
       'Remind me at',
       input({ type: 'datetime-local', name: 'reminder', value: instantInput(r.reminderAt || '') }),

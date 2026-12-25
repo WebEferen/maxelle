@@ -2004,6 +2004,7 @@ function render(background = false) {
     chooserState(),
     permissions.state,
     onThisComputer(draft?.provider === 'ollama' ? draft.model : '', true),
+    cloud.view.state === 'on',
   );
   if (setup) {
     paint(setup, background);
@@ -4804,6 +4805,18 @@ async function handleForm(form: HTMLFormElement) {
         date: get('date'),
         reminderAt: local ? new Date(local).toISOString() : '',
       };
+      const where = get('place');
+      const remind = get('placeRemind') as core.PlaceRemind | '';
+      const placed = (state: core.Workspace, ids: string[]) =>
+        ids.reduce(
+          (next, record) =>
+            core.setPlaceOf(next, kind as core.PlaceKind, record, {
+              name: where,
+              ...(remind ? { remind } : {}),
+            }),
+          state,
+        );
+      const newId = core.newId();
       if (kind === 'task') {
         const task = {
           ...common,
@@ -4812,7 +4825,11 @@ async function handleForm(form: HTMLFormElement) {
           source: ui.source,
           eventId: get('eventId'),
         };
-        await commit((s) => (id ? core.updateTask(s, id, task) : core.addTask(s, task)));
+        await commit((s) =>
+          placed(id ? core.updateTask(s, id, task) : core.addTask(s, { ...task, id: newId }), [
+            id || newId,
+          ]),
+        );
       } else if (kind === 'event') {
         const event = { ...common, start: get('start'), end: get('end'), link: get('link') };
         const before = store.current;
@@ -4821,25 +4838,33 @@ async function handleForm(form: HTMLFormElement) {
         const untouched = (kept ?? '').slice(0, 16) === common.reminderAt.slice(0, 16);
         if (untouched && kept) event.reminderAt = kept;
         weeks = id ? 0 : Number(get('repeat'));
-        await commit((s) =>
-          id
+        await commit((s) => {
+          const next = id
             ? core.updateEvent(s, id, event)
             : weeks
               ? core.addWeeklyEvents(s, event, weeks)
-              : core.addEvent(s, event),
-        );
+              : core.addEvent(s, event);
+          const had = new Set(s.events.map((record) => record.id));
+          const added = next.events.filter((record) => !had.has(record.id));
+          return placed(next, id ? [id] : added.map((record) => record.id));
+        });
         if (id && untouched) moved = core.movedReminders(before, store.current);
       } else throw new Error('Unknown planner record.');
       close();
       render();
+      const unknown =
+        !!remind &&
+        !!where &&
+        !core.placeNamed(store.current, where.replace(/\s+/g, ' ').trim())?.located;
       notice(
-        kind === 'task'
+        (kind === 'task'
           ? 'Task saved.'
           : weeks
             ? weeks + ' weekly events saved.'
             : moved
               ? `Event saved. ${moved === 1 ? 'Its reminder' : moved + ' reminders'} moved with it.`
-              : 'Event saved.',
+              : 'Event saved.') +
+          (unknown ? ' Set this place on your phone to be reminded there.' : ''),
       );
       await checkReminders();
       break;

@@ -52,9 +52,10 @@ export function onboardingScreen(
   chooser: ChooserState,
   system: SystemPermissions,
   local = '',
+  syncing = false,
 ): string | undefined {
   if (!draft && !state.profile.name) startOnboarding(state, false);
-  return draft && onboardingView(draft, chooser, system, local);
+  return draft && onboardingView(draft, chooser, system, local, state.places?.length ?? 0, syncing);
 }
 export const onboardingActive = () => draft !== undefined;
 export const onboardingDraft = () => draft;
