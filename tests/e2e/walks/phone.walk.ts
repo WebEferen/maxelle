@@ -13,6 +13,8 @@ const mailed = { to: 'bob@example.com', subject: 'Keys', body: 'They are at the 
 // The web export is a phone screen in a browser and has no landmarks. The naming rule of axe also
 // counts the hint under a title as its label, so misnamed() looks at the title alone.
 const phoneOnly = ['region', 'label-content-name-mismatch'];
+// No sheet of the phone has a dialog name, and while one opens its view has no role yet.
+const sheet = [...phoneOnly, 'aria-allowed-attr', 'aria-dialog-name'];
 
 /** Controls whose spoken name leaves out the title they show, which voice commands go by. */
 const misnamed = (page: Page) =>
@@ -31,8 +33,23 @@ const misnamed = (page: Page) =>
       .map(([name, title]) => `"${title}" is called "${name}"`);
   });
 
+/** Whether the glass behind the sheet in front can be seen. */
+const glassed = () => {
+  let node = [...document.querySelectorAll<HTMLElement>('[role=button]')].findLast(
+    ({ innerText }) => innerText.trim() === 'Done',
+  )?.parentElement;
+  while (node) {
+    const back = node.previousElementSibling;
+    if (back && getComputedStyle(back).pointerEvents === 'none' && back.childElementCount > 1)
+      return getComputedStyle(back).opacity === '1';
+    node = node.parentElement;
+  }
+  return false;
+};
+
 walk('the screens of the phone, and an approval tapped on one', async (open) => {
   const cloud = await fakeCloud();
+  cloud.state.works = true;
   try {
     const app = await open({ workspace: ready(), cloud, mail: true });
     app.model.on((asked) => {
@@ -70,6 +87,19 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       await holds('home', 'Waiting for you');
       await visit('/settings');
       await holds('settings', 'ann@example.com');
+      for (const about of ['Work in the cloud', 'Approve from this phone']) {
+        const more = page.getByRole('button', { name: `Know more: ${about}` });
+        await more.scrollIntoViewIfNeeded();
+        await more.click();
+        const done = page.getByRole('button', { name: 'Done' });
+        await done.waitFor();
+        // The walks run with reduced motion, which once left the sheet without its glass.
+        await waitFor(() => page.evaluate(glassed), `${about} has no background.`);
+        assert.deepEqual(await faults(page, sheet), [], about);
+        await page.screenshot({ path: `.build/scratch/${about}.png` });
+        await done.click();
+        await done.waitFor({ state: 'detached' });
+      }
       await page.getByRole('textbox', { name: 'Code from your computer' }).fill(approval);
       await page.getByRole('button', { name: 'Use this code' }).click();
       for (const [path, title] of [

@@ -139,4 +139,33 @@ export function cloudWorkOf(value: unknown): CloudWork | undefined {
 export const cloudWork = {
   title: 'Work in the cloud when my computer is off',
   hint: 'Off unless you turn it on. Maxelle then answers your phone, writes documents and lets agents work together on a computer we host, with the models of your plan or your own API key. Agents with a model on your own computer wait for it. For that our server keeps your sync code, sealed, and your synced data can be read on that computer while it works. That includes the names of your places and the tasks and events they belong to, but not where they are. Turning this off deletes the code and that computer. It uses the hours of your cloud computer, and anything that goes out still waits for your yes.',
-};
+  /** For a small screen: the main fact in the row, the rest of the promise behind Know more. */
+  short: 'Our server can read your synced data while it works.',
+  points: [
+    {
+      icon: 'chats',
+      title: 'What it does',
+      text: 'Answers your phone, writes documents and lets agents work together, with the models of your plan or your own API key. Agents with a model on your own computer wait for it.',
+    },
+    {
+      icon: 'key',
+      title: 'What we can read',
+      text: 'Our server keeps your sync code, sealed. Your synced data can be read on a computer we host while it works. That includes the names of your places and the tasks and events they belong to, but not where they are.',
+    },
+    {
+      icon: 'check',
+      title: 'What waits for you',
+      text: 'Anything that goes out still waits for your yes.',
+    },
+    {
+      icon: 'clock',
+      title: 'What it uses',
+      text: 'The hours of your cloud computer.',
+    },
+    {
+      icon: 'close',
+      title: 'When you turn it off',
+      text: 'The code and that computer are deleted. It stays off unless you turn it on.',
+    },
+  ],
+} as const;

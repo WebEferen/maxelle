@@ -87,6 +87,7 @@ async function start({ path = '/', work = false, plan = 'premium' as Plan } = {}
     .mockResolvedValue({ user: 'u', access: 'a', expires: Date.now() + 3_600_000 });
   jest.spyOn(account, 'usage').mockResolvedValue({ plan, computerSeconds: 27 * 3600 });
   const wake = jest.spyOn(account, 'wake').mockResolvedValue();
+  if (path === '/settings') phone.services.syncAvailable = true;
   await open(phone.services, path);
   await settle();
   return { phone, channel, wake };
@@ -196,4 +197,22 @@ test('the cloud is left alone while a computer that is on may take it', async ()
   // Nobody took it.
   await later(2000);
   expect(wake).toHaveBeenCalledTimes(1);
+});
+
+test('settings keep the long explanations behind Know more', async () => {
+  await start({ path: '/settings', work: true });
+  const terms = /Your synced data can be read on a computer we host/;
+  expect(screen.getByText('Our server can read your synced data while it works.')).toBeTruthy();
+  expect(screen.queryByText(terms)).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Know more: Work in the cloud' }));
+  await settle();
+  expect(screen.getByText(terms)).toBeTruthy();
+  expect(screen.getByText(/The code and that computer are deleted/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+  await settle();
+  expect(screen.queryByText(terms)).toBeNull();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Know more: Approve from this phone' }));
+  await settle();
+  expect(screen.getByText(/Choose Add a phone on the computer/)).toBeTruthy();
 });

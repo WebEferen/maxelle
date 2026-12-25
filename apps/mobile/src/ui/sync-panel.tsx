@@ -6,6 +6,7 @@ import { cloudWork } from '../../../../packages/sync/plan.js';
 import { useCloud, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Round, Row, SwitchRow } from './controls';
 import { Icon } from './icon';
+import { KnowMore } from './know-more';
 import { Scanner } from './scanner';
 import { fromPress, type Origin } from './origin';
 import { Sheet, useSheet } from './sheet';
@@ -171,12 +172,14 @@ export function SyncPanel() {
               <Line />
               <SwitchRow
                 title={cloudWork.title}
-                hint={cloudWork.hint}
+                hint={cloudWork.short}
                 value={cloud.work.on}
                 onChange={(value) =>
                   void run(() => services.cloud.act(value ? 'work-on' : 'work-off'))
                 }
-              />
+              >
+                <KnowMore about="Work in the cloud" icon="cloud" points={cloudWork.points} />
+              </SwitchRow>
             </>
           ) : null}
           <Line />

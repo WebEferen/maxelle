@@ -3,6 +3,7 @@ import { useCameraPermissions } from 'expo-camera';
 import { useState } from 'react';
 import { useCloud, usePhone, useServices } from '../services/context';
 import { Button, Field, Line, Notice, Row } from './controls';
+import { KnowMore, type Point } from './know-more';
 import { Scanner } from './scanner';
 import { useRun } from './use-run';
 
@@ -40,6 +41,24 @@ export function ApprovalPanel() {
   );
 }
 
+const steps: Point[] = [
+  {
+    icon: 'computer',
+    title: 'On your computer',
+    text: 'Open Settings, Account and sync, and look for Use Maxelle on your phone.',
+  },
+  {
+    icon: 'key',
+    title: 'If it asks for a sync code',
+    text: 'Choose Show sync code in the settings of this phone and type it on the computer.',
+  },
+  {
+    icon: 'camera',
+    title: 'Add a phone',
+    text: 'Choose Add a phone on the computer, then Scan to approve here, and scan what it shows.',
+  },
+];
+
 function AddComputer({ more }: { more: boolean }) {
   const { addApproval } = useServices();
   const { error, run } = useRun();
@@ -51,8 +70,9 @@ function AddComputer({ more }: { more: boolean }) {
     <>
       <Row
         title={more ? 'Another computer' : 'Off'}
-        hint="On your computer, open Settings, Account and sync, and look for Use Maxelle on your phone. If the computer asks for a sync code, choose Show sync code above and type it there. Then choose Add a phone on the computer and scan what it shows."
+        hint="Scan a code from your computer to approve from here."
       />
+      <KnowMore about="Approve from this phone" icon="computer" points={steps} />
       <Button
         label="Scan to approve"
         kind="secondary"

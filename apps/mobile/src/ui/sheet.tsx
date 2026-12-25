@@ -133,7 +133,9 @@ export function Sheet({
   const dim = useAnimatedStyle(() => ({ opacity: bubble ? Math.min(1, open.value) : 1 }));
   const drop = useAnimatedStyle(() => {
     const to = box.value;
-    if (!bubble) return {};
+    // Reduced motion is known only after the first frame, so what that frame hid has to come back.
+    if (!bubble)
+      return { opacity: 1, left: 0, top: 0, right: 0, bottom: 0, borderWidth: 0, borderRadius: 0 };
     if (!to) return { opacity: 0 };
     const rest = 1 - open.value;
     return {

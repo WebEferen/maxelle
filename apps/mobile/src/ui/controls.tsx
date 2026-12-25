@@ -182,18 +182,22 @@ export function SwitchRow({
   value,
   onChange,
   disabled = false,
+  children,
 }: {
   title: string;
   hint: string;
   value: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  /** Under the hint, such as a way to read more. */
+  children?: ReactNode;
 }) {
   return (
     <View style={styles.row}>
       <View style={{ flex: 1 }}>
         <T kind="item">{title}</T>
         <T kind="small">{hint}</T>
+        {children}
       </View>
       <Switch
         accessibilityLabel={title}
