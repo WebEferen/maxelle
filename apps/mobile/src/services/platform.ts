@@ -25,4 +25,8 @@ export const platform: Platform = {
   syncAvailable: true,
   redirectUri: 'maxelle://sign-in',
   visible: () => AppState.currentState === 'active',
+  onVisible: (listener) =>
+    void AppState.addEventListener('change', (next) => {
+      if (next !== 'inactive') listener(next === 'active');
+    }),
 };

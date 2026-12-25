@@ -47,7 +47,7 @@ import { useSay } from '../../ui/use-say';
 export default function Chat() {
   const { id, agent: asked } = useLocalSearchParams<{ id: string; agent?: string }>();
   const workspace = useWorkspace();
-  const { store, replier, answer, stopTeam } = useServices();
+  const { store, replier, answer, stopTeam, goOnTeam, endTeam } = useServices();
   const replies = useReplies();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -176,6 +176,8 @@ export default function Chat() {
               room={room}
               agents={workspace.agents}
               onStop={() => void stopTeam(room.id).catch(() => {})}
+              onGoOn={() => void goOnTeam(room.id).catch(() => {})}
+              onEnd={() => void endTeam(room.id).catch(() => {})}
             />
           ) : null}
           {openQuestions(workspace)

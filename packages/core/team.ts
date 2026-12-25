@@ -1,3 +1,4 @@
+import { modelFor, modelStaysHere } from './index.js';
 import type { Agent, Room, Workspace } from './types.js';
 
 export interface TeamPart {
@@ -177,6 +178,15 @@ export const pauseTeam = (state: Workspace, roomId: string, note = ''): Workspac
           ...(note ? { note: note.slice(0, 300) } : {}),
         },
   );
+
+/** An agent whose model belongs to a company that has not had this conversation. */
+export function bringsCompany(state: Workspace, roomId: string, agentId: string): boolean {
+  const provider = (id: string) => modelFor(state, id).provider;
+  const members = state.rooms.find(({ id }) => id === roomId)?.agentIds ?? [];
+  return (
+    !modelStaysHere(state, agentId) && !members.some((id) => provider(id) === provider(agentId))
+  );
+}
 
 /** Goes on after a yes or a pause, with room for as many replies as at the start. */
 export function goOnTeam(state: Workspace, roomId: string, by = ''): Workspace {

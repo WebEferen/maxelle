@@ -23,7 +23,7 @@ const working = () => {
     said,
     'r',
     { asks, end: false },
-    { agentId: 'maxelle', id: 't', heard: 'm' },
+    { agentId: 'maxelle', id: 't', heard: 'm', by: 'mac' },
   );
   return startPart(finishPart(called, 'r', 1), 'r', 2);
 };
@@ -47,5 +47,8 @@ test('shows who works and asks the computer to pause', async () => {
 test('says why the team rests and how it goes on', async () => {
   await show(pauseTeam(working(), 'r', 'Maxelle was closed.'));
   expect(screen.getByText('The team is paused')).toBeTruthy();
-  expect(screen.getByText('Maxelle was closed. Write a message and they go on.')).toBeTruthy();
+  expect(screen.getByText('Maxelle was closed.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Finish here' }));
+  await settle();
+  expect(screen.getByText('The team did 1 part')).toBeTruthy();
 });

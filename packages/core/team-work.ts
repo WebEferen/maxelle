@@ -6,8 +6,8 @@ import {
   teamOf,
   teamStopAsked,
   type TeamPart,
-  type Workspace,
-} from '@maxelle/core';
+} from './team.js';
+import type { Workspace } from './types.js';
 
 export interface TeamHost {
   state(): Workspace;
@@ -18,8 +18,8 @@ export interface TeamHost {
   words(roomId: string): Promise<void>;
   /** Why the last message did not come. Empty when the person stopped it. */
   trouble(roomId: string): string;
-  /** The person asked to be answered now, so a stopped message does not end the work. */
-  sooner(roomId: string): boolean;
+  /** The message did not come, and still the work goes on at once. */
+  sooner(roomId: string): boolean | Promise<boolean>;
   /** The work ended or waits for the person. */
   rests(roomId: string): void;
   render(): void;
@@ -55,6 +55,9 @@ export class TeamWork {
           await pause('Stopped from another device.');
           break;
         }
+        // Another device took the work over while this one was away.
+        const { by } = room?.team ?? {};
+        if (by && by !== host.device()) break;
         const turn = nextTeamTurn(room);
         if (!turn) break;
         if (turn === 'limit') {
@@ -66,7 +69,7 @@ export class TeamWork {
         const before = room!.team!.replies;
         await host.reply(roomId, agentId, part);
         if ((teamOf(host.state(), roomId)?.replies ?? 0) > before) continue;
-        if (host.sooner(roomId)) continue;
+        if (await host.sooner(roomId)) continue;
         await pause(host.trouble(roomId));
         break;
       }

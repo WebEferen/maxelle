@@ -51,6 +51,7 @@ export * from './recall.js';
 export * from './control.js';
 export * from './checklist.js';
 export * from './team.js';
+export * from './team-work.js';
 export * from './folder-offer.js';
 export * from './threads.js';
 export * from './automations.js';

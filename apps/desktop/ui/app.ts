@@ -176,7 +176,6 @@ import { ThreadFollow } from './thread-follow.js';
 import { teamView } from './views/team.js';
 import { GrowingReply, visibleDraft } from './growing-reply.js';
 import { MessageQueue, type Queued } from './message-queue.js';
-import { TeamWork } from './team-work.js';
 import { Connects } from './connects.js';
 import { FocusMode } from './focus-mode.js';
 import {
@@ -2430,12 +2429,6 @@ function asksToShare(roomId: string, agentIds: readonly string[]): boolean {
   if (ui.roomId === roomId && ui.page === 'room') render();
   return true;
 }
-/** An agent whose model belongs to a company that has not had this conversation. */
-function bringsCompany(roomId: string, agentId: string): boolean {
-  const provider = (id: string) => core.modelFor(store.current, id).provider;
-  const members = store.current.rooms.find(({ id }) => id === roomId)?.agentIds ?? [];
-  return leavesHere(agentId) && !members.some((id) => provider(id) === provider(agentId));
-}
 /** Mentioned agents answer one after another, so each sees what the previous one said. */
 async function requestReplies(roomId: string, agentIds: readonly string[]) {
   const room = store.current.rooms.find((entry) => entry.id === roomId);
@@ -2455,7 +2448,7 @@ const teammates = (agentId: string) =>
   store.current.agents.filter(
     ({ id }) => id !== agentId && !otherAssistant(core.modelFor(store.current, id).provider),
   );
-const teams = new TeamWork({
+const teams = new core.TeamWork({
   state: () => store.current,
   commit,
   reply: (roomId, agentId, part) => requestReply(roomId, agentId, '', 'team', '', '', part),
@@ -2872,7 +2865,7 @@ async function requestReply(
           heard: heardWords,
           by: cloud.view.device?.id ?? '',
           among: others.map((entry) => entry.id),
-          needYes: (ids) => ids.some((entry) => bringsCompany(roomId, entry)),
+          needYes: (ids) => ids.some((entry) => core.bringsCompany(next, roomId, entry)),
         });
       if (!items.length) return next;
       const proposed = core.proposePlan(next, roomId, id, items);

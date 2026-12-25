@@ -1,4 +1,19 @@
-import { modelFor, type Workspace } from '@maxelle/core';
+import {
+  bringsCompany,
+  callTeam,
+  extractTeam,
+  finishPart,
+  modelFor,
+  newId,
+  pauseTeam,
+  teamInstruction,
+  teamOf,
+  teamTurnInstruction,
+  teamTurnMessage,
+  TeamWork,
+  type TeamPart,
+  type Workspace,
+} from '@maxelle/core';
 import { otherAssistant } from '../../../../packages/providers/catalog.js';
 import { loadParts, type FileStore } from './attachments.js';
 import { keepReply, replyContext, visibleDraft, needsComputer } from './chat.js';
@@ -38,6 +53,10 @@ export interface ReplierOptions {
   now?: () => Date;
   files?: FileStore;
   /** Passes the last question of a conversation to the computer. */
+  /** This phone, as the owner of the work of a team. */
+  device?: () => string;
+  /** Resolves with true when a reply was lost because the app was put away, once it is back. */
+  cameBack?: (since: number) => Promise<boolean>;
   handOver?: ((roomId: string, agentIds: readonly string[]) => Promise<void>) | undefined;
 }
 
@@ -64,8 +83,62 @@ export class Replier {
   private readonly listeners = new Set<() => void>();
   private readonly options: ReplierOptions;
 
+  readonly teams: TeamWork;
+  private readonly asked = new Map<string, number>();
+  private readonly stopped = new Set<string>();
+
   constructor(options: ReplierOptions) {
     this.options = options;
+    const { store, device = () => 'phone' } = options;
+    this.teams = new TeamWork({
+      state: () => store.view.workspace,
+      commit: async (change) => void (await store.update(change)),
+      reply: (roomId, agentId, part) => this.forTeam(roomId, agentId, part),
+      // What the person writes is in the conversation already.
+      words: async () => {},
+      trouble: (roomId) => {
+        const text = this.rooms[roomId]?.trouble?.text ?? '';
+        this.set(roomId, {});
+        return this.stopped.delete(roomId) ? '' : text || 'The reply did not come.';
+      },
+      sooner: async (roomId) =>
+        !this.stopped.has(roomId) &&
+        !!(await options.cameBack?.(this.asked.get(roomId) ?? Date.now())),
+      rests: () => {},
+      render: () => {},
+      device,
+    });
+  }
+
+  private async forTeam(roomId: string, agentId: string, part?: TeamPart): Promise<void> {
+    if (this.stops.has(roomId)) return;
+    const stop = new AbortController();
+    this.stops.set(roomId, stop);
+    this.stopped.delete(roomId);
+    this.asked.set(roomId, Date.now());
+    try {
+      await this.one(roomId, agentId, stop.signal, false, true, part);
+      this.set(roomId, {});
+    } catch (error) {
+      const text = error instanceof Error ? error.message : '';
+      this.set(roomId, { trouble: { agentIds: [], text, needsKey: false } });
+    } finally {
+      this.stops.delete(roomId);
+    }
+  }
+
+  /** Lets a team go on here, also one that another device left. */
+  async goOn(roomId: string): Promise<void> {
+    if (this.teams.going(roomId)) return;
+    await this.options.store.update((now) => pauseTeam(now, roomId));
+    await this.teams.goOn(roomId);
+  }
+
+  /** Agents this phone can write for, besides the one that asks. */
+  private async teammates(agentId: string) {
+    const others = this.options.store.view.workspace.agents.filter(({ id }) => id !== agentId);
+    const ready = await Promise.all(others.map(({ id }) => this.canAnswer([id])));
+    return others.filter((_, index) => ready[index]);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -89,6 +162,7 @@ export class Replier {
   }
 
   stop(roomId: string): void {
+    if (this.stops.has(roomId)) this.stopped.add(roomId);
     this.stops.get(roomId)?.abort();
   }
 
@@ -122,6 +196,7 @@ export class Replier {
           return await this.options.handOver?.(roomId, left);
         }
         left.shift();
+        if (teamOf(this.options.store.view.workspace, roomId)?.state === 'working') break;
       }
       this.set(roomId, {});
     } catch (error) {
@@ -130,6 +205,8 @@ export class Replier {
     } finally {
       this.stops.delete(roomId);
     }
+    // One of them started a team, which goes on by itself.
+    await this.teams.run(roomId);
   }
 
   /** True when the computer has to do it. Nothing is saved then. */
@@ -138,6 +215,8 @@ export class Replier {
     agentId: string,
     signal: AbortSignal,
     handsOver: boolean,
+    inTeam = false,
+    part?: TeamPart,
   ): Promise<boolean> {
     const { store, now = () => new Date() } = this.options;
     const workspace: Workspace = store.view.workspace;
@@ -151,7 +230,25 @@ export class Replier {
     this.set(roomId, { replying: { agentId, draft: '' } });
     const { files } = this.options;
     const loaded = files ? await loadParts(room.messages.slice(-32), files) : undefined;
-    const { read, ...context } = replyContext(workspace, room, agent, now(), loaded, handsOver);
+    const others = await this.teammates(agentId);
+    const run = teamOf(workspace, roomId);
+    const heard = room.messages.findLast(({ role }) => role === 'user')?.id ?? '';
+    const team =
+      inTeam && run
+        ? {
+            instruction: teamTurnInstruction(workspace, run, others, part),
+            next: teamTurnMessage(part),
+          }
+        : { instruction: teamInstruction(agent, others) };
+    const { read, ...context } = replyContext(
+      workspace,
+      room,
+      agent,
+      now(),
+      loaded,
+      handsOver,
+      team,
+    );
     const onText = (text: string) =>
       this.set(roomId, { replying: { agentId, draft: visibleDraft(text) } });
     const reply = plan
@@ -163,9 +260,20 @@ export class Replier {
     if (handsOver && needsComputer(reply)) return true;
     let missed = false;
     await store.update((current) => {
-      const kept = keepReply(current, roomId, agentId, reply, now(), read);
-      missed = kept.missed;
-      return kept.workspace;
+      const { text, call } = extractTeam(reply);
+      const said = text.startsWith(agent.name + ':') ? text.slice(agent.name.length + 1) : text;
+      const words = said.trim() || (call ? 'Here is the next step for the team.' : '');
+      const kept = keepReply(current, roomId, agentId, words, now(), read, inTeam);
+      missed = kept.missed && !inTeam;
+      if (part) return finishPart(kept.workspace, roomId, part.id);
+      return callTeam(kept.workspace, roomId, call, {
+        agentId,
+        id: newId(),
+        heard,
+        by: this.options.device?.() ?? 'phone',
+        among: others.map(({ id }) => id),
+        needYes: (ids) => ids.some((id) => bringsCompany(current, roomId, id)),
+      });
     });
     if (missed) throw new Error('Nothing was added to your plan. Say the day and time once more.');
     return false;

@@ -30,6 +30,8 @@ export const needsComputer = (reply: string): boolean => reply.includes(computer
 
 /** Characters of conversation that go with one message, as on the desktop. */
 const historyLimit = 18_000;
+/** A team writes more, and its lead has to see all of it. */
+const teamHistory = { characters: 60_000, messages: 60 };
 
 export function replyContext(
   workspace: Workspace,
@@ -39,6 +41,8 @@ export function replyContext(
   files: ReadonlyMap<string, Part> = new Map(),
   /** The computer can take over what a phone cannot do. */
   handsOver = false,
+  /** Other agents to work with. `next` is what this one does now, while a team works. */
+  team?: { instruction: string; next?: string },
 ): { system: string; messages: Turn[]; read?: MessageRead } {
   // Chats that stay on the computer are not sent anywhere from here either.
   const turn = personTurn(room);
@@ -60,14 +64,16 @@ export function replyContext(
     handsOver
       ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks and the calendar.`
       : '',
+    team?.instruction ?? '',
     planInstruction(now),
     'User-provided profile: ' + JSON.stringify(workspace.profile),
   ]
     .filter(Boolean)
     .join('\n');
   const messages: Turn[] = [];
-  let budget = historyLimit;
-  for (const message of room.messages.slice(-32).reverse()) {
+  let budget = team?.next ? teamHistory.characters : historyLimit;
+  const newest = room.messages.slice(-(team?.next ? teamHistory.messages : 32));
+  for (const message of newest.reverse()) {
     const author =
       message.role === 'assistant'
         ? workspace.agents.find((person) => person.id === message.agentId)?.name
@@ -99,6 +105,7 @@ export function replyContext(
           ? asked.content + '\n\n' + reading.data
           : [...asked.content, { type: 'text', text: reading.data }];
   }
+  if (team?.next) messages.push({ role: 'user', content: team.next });
   return { system, messages, ...(reading?.read.chats.length ? { read: reading.read } : {}) };
 }
 
@@ -157,6 +164,8 @@ export function keepReply(
   reply: string,
   now = new Date(),
   read?: MessageRead,
+  /** What an agent in a team plans waits for a yes. */
+  teaming = false,
 ): { workspace: Workspace; missed: boolean } {
   const { text, items, invalid } = extractPlan(reply);
   const id = newId();
@@ -170,10 +179,10 @@ export function keepReply(
       32_000,
     ),
   });
+  if (!items.length) return { workspace: next, missed: invalid };
+  const proposed = proposePlan(next, roomId, id, items);
   return {
-    workspace: items.length
-      ? acceptPlan(proposePlan(next, roomId, id, items), roomId, id, now)
-      : next,
+    workspace: teaming ? proposed : acceptPlan(proposed, roomId, id, now),
     missed: invalid,
   };
 }

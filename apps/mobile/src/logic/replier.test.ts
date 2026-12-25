@@ -22,6 +22,7 @@ async function phone(
   key: string | null = 'sk-test-key',
   plan?: ReplierOptions['plan'],
   handOver?: ReplierOptions['handOver'],
+  cameBack?: ReplierOptions['cameBack'],
 ) {
   const store = new PhoneStore({ read: async () => null, write: async () => {} });
   await store.load();
@@ -36,6 +37,7 @@ async function phone(
     plan,
     planReady: () => !!plan,
     handOver,
+    ...(cameBack ? { cameBack } : {}),
   });
   let roomId = '';
   let answering: string[] = [];
@@ -175,4 +177,68 @@ test('what only the computer can do goes there, and nothing is said here', async
   // Without a computer behind it, the agent is not told that there is one.
   await replier.answer(roomId, [answering[0]!]);
   assert.doesNotMatch(systems.at(-1)!, /maxelle-computer/);
+});
+
+const team = (...asks: string[]) => ['Plan.', '```maxelle-team', ...asks, '```'].join('\n');
+
+test('a team works on the phone alone, also when the app is put away in between', async () => {
+  const bodies: string[] = [];
+  let lost = 0;
+  const { store, replier, roomId, messages } = await phone(
+    async (_url, init) => {
+      const body = String(init?.body);
+      bodies.push(body);
+      if (body.includes('Your part now: Costs')) {
+        if (!lost++) throw new TypeError('The connection was lost.');
+        return answer('Niko: It costs 900.');
+      }
+      if (body.includes('your turn as the lead')) return answer('Result: 900.');
+      return answer(team('ask: Niko | Costs'));
+    },
+    'sk-test-key',
+    undefined,
+    undefined,
+    async () => lost === 1,
+  );
+  await replier.answer(roomId, ['mira']);
+  assert.deepEqual(
+    messages()
+      .slice(1)
+      .map(({ agentId, text }) => [agentId, text]),
+    [
+      ['mira', 'Plan.'],
+      ['niko', 'It costs 900.'],
+      ['mira', 'Result: 900.'],
+    ],
+  );
+  assert.equal(store.view.workspace.rooms[0]!.team!.state, 'done');
+  assert.match(bodies[1]!, /Mira leads/);
+});
+
+test('a failure pauses the team, and it goes on from the same part', async () => {
+  let broken = true;
+  const { store, replier, roomId, messages } = await phone(async (_url, init) => {
+    const body = String(init?.body);
+    if (body.includes('Your part now'))
+      return broken ? new Response('no', { status: 401 }) : answer('900.');
+    return answer(body.includes('your turn as the lead') ? 'Result.' : team('ask: Niko | Costs'));
+  });
+  await replier.answer(roomId, ['mira']);
+  const run = () => store.view.workspace.rooms[0]!.team!;
+  assert.equal(run().state, 'paused');
+  assert.ok(run().note);
+  assert.equal(replier.snapshot()[roomId]!.trouble, undefined);
+  broken = false;
+  // The same as taking over what a closed computer left.
+  await store.update((s) => ({
+    ...s,
+    rooms: s.rooms.map((room) => ({
+      ...room,
+      team: { ...room.team!, state: 'working' as const, by: 'mac' },
+    })),
+  }));
+  await replier.goOn(roomId);
+  assert.equal(run().state, 'done');
+  assert.equal(run().by, 'phone');
+  assert.equal(messages().at(-1)!.text, 'Result.');
 });

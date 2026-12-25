@@ -6,6 +6,8 @@ import {
   makeLiveRequest,
   askComputer,
   askTeamStop,
+  endTeam,
+  interruptTeams,
   teamOpen,
   assistantOf,
   droppedFiles,
@@ -70,6 +72,8 @@ export interface Platform {
   /** Set by tests only. The switch lives in packages/sync/cloud.ts. */
   emailSignIn?: boolean;
   visible(): boolean;
+  /** Says when the app is put away and when it is back. */
+  onVisible?(listener: (visible: boolean) => void): void;
 }
 
 export interface PhoneState {
@@ -105,12 +109,27 @@ export function createServices(platform: Platform) {
     request: platform.fetch,
     emailSignIn: platform.emailSignIn,
   });
+  const phoneId = () => sync.view.device?.id ?? 'phone';
+  let putAway = 0;
+  const back: (() => void)[] = [];
+  platform.onVisible?.((visible) => {
+    if (!visible) putAway = Date.now();
+    else for (const go of back.splice(0)) go();
+  });
+  /** The system cuts connections of an app that is put away. */
+  async function cameBack(since: number): Promise<boolean> {
+    if (putAway < since) return false;
+    if (!platform.visible()) await new Promise<void>((resolve) => back.push(resolve));
+    return true;
+  }
   const replier = new Replier({
     store,
     key,
     plan: account.models,
     planReady: () => !!view.billing?.models,
     handOver: toComputer,
+    device: phoneId,
+    cameBack,
     fetch: platform.fetch,
     files: platform.files,
   });
@@ -249,6 +268,9 @@ export function createServices(platform: Platform) {
       platform.visible() &&
       [
         ...asking().map(({ ask }) => ask!),
+        ...store.view.workspace.rooms
+          .filter(({ team }) => team?.state === 'working')
+          .map(({ messages, createdAt }) => ({ at: messages.at(-1)?.createdAt ?? createdAt })),
         ...(store.view.workspace.mindAsks ?? []),
         ...(store.view.workspace.questions ?? []),
         ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
@@ -291,10 +313,13 @@ export function createServices(platform: Platform) {
     for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
     const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
     if (view.billing?.models) await startWithPlan();
-    // The team works on the computer, so its lead reads this there.
+    // Whoever runs the team has its lead read this.
     const team = store.view.workspace.rooms.find(({ id }) => id === roomId);
-    if (!here && sync.view.state === 'on' && team?.team && teamOpen(team))
+    if (team?.team && teamOpen(team)) {
+      if (here || team.team.by === phoneId() || sync.view.state !== 'on')
+        return replier.goOn(roomId);
       return toComputer(roomId, [team.team.lead]);
+    }
     if (here || state.works === 'phone' || last?.files?.length)
       return replier.answer(roomId, agentIds);
     // Nobody waits for a computer to wake up for something this phone can answer.
@@ -311,6 +336,7 @@ export function createServices(platform: Platform) {
     await toComputer(roomId, agentIds);
   }
   async function stopTeam(roomId: string): Promise<void> {
+    if (replier.teams.going(roomId)) return replier.stop(roomId);
     await store.update((next) => askTeamStop(next, roomId));
     await sync.run(false);
   }
@@ -394,6 +420,8 @@ export function createServices(platform: Platform) {
     const { workspace } = store.view;
     if (!needsIntro(workspace) && !assistantOf(workspace).onboardedAt)
       await store.update(finishIntro);
+    // Work this phone left when the app was closed waits for the person.
+    await store.update((now) => interruptTeams(now, phoneId()));
     let last = store.view.workspace;
     store.subscribe(() => {
       if (store.view.workspace === last) return;
@@ -443,6 +471,8 @@ export function createServices(platform: Platform) {
     fetcher,
     answer,
     stopTeam,
+    goOnTeam: (roomId: string) => replier.goOn(roomId),
+    endTeam: (roomId: string) => store.update((next) => endTeam(next, roomId)),
     /** The person does not want to wait for the computer any longer. */
     async withdraw(messageId: string): Promise<void> {
       await store.update((next) => endAsk(next, messageId));
