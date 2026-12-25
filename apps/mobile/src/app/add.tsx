@@ -1,10 +1,22 @@
-import { addEvent, addTask, removeEvent, removeTask, updateEvent, updateTask } from '@maxelle/core';
+import {
+  addEvent,
+  addTask,
+  goesOf,
+  markGoes,
+  newId,
+  removeEvent,
+  removeTask,
+  updateEvent,
+  updateTask,
+  type GoesService,
+} from '@maxelle/core';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useServices, useWorkspace } from '../services/context';
 import { dayKey } from '../logic/views';
 import { draftOf, inputOf } from '../logic/entry';
+import { AlsoIn, offered } from '../ui/also-in';
 import { Button, Field, Notice, SwitchRow } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { DateField, TimeField } from '../ui/when';
@@ -22,6 +34,13 @@ export default function Add() {
   const [isEvent, setEvent] = useState(params.kind === 'event');
   const [draft, setDraft] = useState(() => draftOf(task, event, params.date ?? dayKey(new Date())));
   const [error, setError] = useState('');
+  const goes = event ? goesOf(workspace, event.id) : undefined;
+  const usual = {
+    apple: goes?.apple ?? (!!goes?.appleCopy || offered(workspace).adds),
+    google: goes?.google ?? !!goes?.googleCopy,
+  };
+  const [turned, setTurned] = useState<Partial<Record<GoesService, boolean>>>({});
+  const also = { ...usual, ...turned };
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   const close = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
 
@@ -39,11 +58,22 @@ export default function Add() {
     run(async () => {
       if (draft.remind && !services.store.view.workspace.settings.notifications)
         await services.setReminders(true).catch(() => {});
+      // A new event says where it goes. An old one only what was changed here.
+      const marks = event
+        ? turned
+        : {
+            ...(also.apple || usual.apple ? { apple: also.apple } : {}),
+            ...(also.google ? { google: true } : {}),
+          };
+      const id = event?.id ?? newId();
       await services.store.update((current) => {
         const input = inputOf(draft, isEvent, editing, new Date());
         if (isEvent) {
           const values = input as Parameters<typeof addEvent>[1];
-          return event ? updateEvent(current, event.id, values) : addEvent(current, values);
+          const next = event
+            ? updateEvent(current, id, values)
+            : addEvent(current, { ...values, id });
+          return markGoes(next, id, marks, new Date().toISOString());
         }
         return task ? updateTask(current, task.id, input) : addTask(current, input);
       });
@@ -82,6 +112,13 @@ export default function Add() {
       />
       {isEvent ? (
         <TimeField label="Ends" value={draft.end} onChange={(end) => set({ end })} optional />
+      ) : null}
+      {isEvent ? (
+        <AlsoIn
+          workspace={workspace}
+          values={also}
+          onChange={(service, value) => setTurned((now) => ({ ...now, [service]: value }))}
+        />
       ) : null}
       {services.remindersAvailable ? (
         <SwitchRow
