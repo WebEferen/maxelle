@@ -1,5 +1,7 @@
 const own = ['maxelle', 'mira', 'niko'];
 const shapes = ['shape-a', 'shape-b', 'shape-c', 'shape-d', 'shape-e', 'shape-f'] as const;
+/** Every picture an agent can have. */
+export const agentShapes: readonly string[] = [...own, ...shapes];
 
 /** The picture of an agent follows from its id, so every device shows the same one. */
 export function agentShape(id: string): string {

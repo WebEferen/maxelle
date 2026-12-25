@@ -85,7 +85,17 @@ export interface Glance {
     update(id: string, props: WorkProps | NextProps, staleAt: Date): Promise<boolean>;
     /** Without a time it leaves the lock screen at once. */
     end(id: string, props?: WorkProps, until?: Date): Promise<void>;
-    ids(): string[];
+    ids(kind?: 'work' | 'next'): string[];
+  };
+  /** Where the service can push to. Missing without Live Activities. */
+  push?: {
+    /** Whether the tokens belong to Apple's sandbox. */
+    sandbox: boolean;
+    token(id: string): Promise<string | undefined>;
+    /** The token that lets the service start an activity, once the system gave it. */
+    startToken(): string | undefined;
+    /** Told when the system gives or changes a token. */
+    listen(changed: () => void): void;
   };
 }
 
@@ -215,6 +225,11 @@ export function createServices(platform: Platform) {
     followWork: () => state.followWork,
     visible: platform.visible,
     random: platform.random,
+    phoneId,
+    remote: {
+      name: (ref) => account.activityName(ref),
+      send: (step) => account.activity(step),
+    },
   });
   const savePrefs = (patch: Partial<PhoneState>) => {
     const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting, followWork } = {
@@ -291,7 +306,11 @@ export function createServices(platform: Platform) {
   const cloud = listeners(() => view);
   const sync = new CloudSync({
     status: () => account.status(),
-    step: (step) => account.step(step),
+    step: async (step) => {
+      // While the sign-in still works.
+      if (step === 'leave' || step === 'erase' || step === 'delete') await glance.leaving();
+      return account.step(step);
+    },
     enter: (code) => account.enter(code),
     email: (address) => account.email(address),
     otp: (code) => account.otp(code),

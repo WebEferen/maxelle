@@ -30,6 +30,7 @@ const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
 const NOTIFY: &str = "/v1/account/notify";
+const ACTIVITY: &str = "/v1/account/activity";
 const CALENDAR: &str = "/v1/calendar/";
 /// The whole workspace travels both ways.
 const MAX_WORKSPACE: usize = 32 * 1024 * 1024;
@@ -414,7 +415,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "work-on" | "work-off" | "checkout"
-            | "credits" | "minutes" | "portal" | "notify" | "meeting"],
+            | "credits" | "minutes" | "portal" | "notify" | "activity" | "meeting"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -570,6 +571,22 @@ fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
 fn validate_notify_request(body: &Value) -> Result<(), String> {
     let fields = ["id", "kind", "roomId"];
     if only(body, &fields) && fields.iter().all(|name| body[name].is_string()) {
+        Ok(())
+    } else {
+        Err("The request contains unsupported fields.".into())
+    }
+}
+
+/// Counts, times and the name of a picture for a lock screen. Nothing of what the work says.
+fn validate_activity_request(body: &Value) -> Result<(), String> {
+    let fields = ["ref", "event", "state", "begin"];
+    let state = ["phase", "done", "total", "since", "shape"];
+    if only(body, &fields)
+        && body["ref"].is_string()
+        && body["event"].is_string()
+        && (body["state"].is_null() || only(&body["state"], &state))
+        && (body["begin"].is_null() || body["begin"].is_boolean())
+    {
         Ok(())
     } else {
         Err("The request contains unsupported fields.".into())
@@ -797,6 +814,9 @@ pub async fn runtime_request(
     }
     if path == NOTIFY {
         validate_notify_request(body.as_ref().ok_or("Expected a request.")?)?;
+    }
+    if path == ACTIVITY {
+        validate_activity_request(body.as_ref().ok_or("Expected a request.")?)?;
     }
     if path.starts_with(APPROVALS) {
         validate_approval_request(&path, body.as_ref().ok_or("Expected a request.")?)?;
@@ -1102,6 +1122,22 @@ mod tests {
         supplied["apiKey"] = Value::String("renderer-supplied".into());
         assert!(validate_model_request(&supplied).is_err());
         assert!(route("POST", "/v1/accounts/gemini/login").is_none());
+    }
+
+    #[test]
+    fn an_activity_update_carries_no_text() {
+        let valid = serde_json::json!({"ref":"work:room","event":"update","begin":true,
+            "state":{"phase":"working","done":1,"total":2,"since":1,"shape":"mira"}});
+        assert!(validate_activity_request(&valid).is_ok());
+        assert!(validate_activity_request(&serde_json::json!({"ref":"work:r","event":"end"})).is_ok());
+        for (field, value) in [("title", "Trip"), ("goal", "secret")] {
+            let mut request = valid.clone();
+            request[field] = Value::String(value.into());
+            assert!(validate_activity_request(&request).is_err());
+            let mut request = valid.clone();
+            request["state"][field] = Value::String(value.into());
+            assert!(validate_activity_request(&request).is_err());
+        }
     }
 
     #[test]

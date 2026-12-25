@@ -24,11 +24,22 @@ const freshMs = 3 * beatMs;
 const putAwayMs = beatMs;
 const doneStaysMs = 3 * 60_000;
 const startedStaysMs = 5 * 60_000;
+/** As long as a computer's push keeps an activity fresh. */
+const pushedFreshMs = 10 * 60_000;
 
+/** What the service was told of an activity. */
+interface Told {
+  token?: string;
+  name?: string;
+}
 interface Kept {
   stamps: Record<string, string>;
-  work?: { id: string; roomId: string; since: number; props: WorkProps } | undefined;
-  next?: (Followed & { activity: string; since: number; start: number }) | undefined;
+  work?: ({ id: string; roomId: string; since: number; props: WorkProps } & Told) | undefined;
+  next?: (Followed & { activity: string; since: number; start: number } & Told) | undefined;
+  /** The token the service may start activities with, and the day it was told. */
+  starts?: string | undefined;
+  /** Names the service still has to forget. */
+  gone?: string[] | undefined;
 }
 
 export interface KeeperOptions {
@@ -39,6 +50,13 @@ export interface KeeperOptions {
   followWork(): boolean;
   visible(): boolean;
   random(size: number): Uint8Array;
+  /** The name under which this phone does work itself. */
+  phoneId(): string;
+  /** The service that pushes Live Activities. It may not be set up, and then nothing changes. */
+  remote?: {
+    name(ref: string): Promise<string | undefined>;
+    send(step: Record<string, unknown>): Promise<{ activity?: string | null } | undefined>;
+  };
   now?: () => Date;
 }
 
@@ -53,6 +71,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
   let pushedAt = 0;
   let pushedNext = '';
   let quiet = false;
+  let closedUntil = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Conversations the person wrote in on this phone, newest last. */
   const sent: string[] = [];
@@ -63,7 +82,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
     const at = sent.indexOf(roomId);
     if (at >= 0) sent.splice(at, 1);
   };
-  const tell = () => {
+  const announce = () => {
     const next = kept?.next ? { kind: kept.next.kind, id: kept.next.id } : undefined;
     if (next?.id === followed?.id && next?.kind === followed?.kind) return;
     followed = next;
@@ -78,13 +97,30 @@ export function createGlanceKeeper(options: KeeperOptions) {
     return code;
   };
 
+  /** Without the service, a network or a sync code the widgets go on as before. */
+  async function tell(step: Record<string, unknown>) {
+    if (now().getTime() < closedUntil) return undefined;
+    try {
+      return await options.remote?.send(step);
+    } catch (error) {
+      if ((error as { status?: number }).status === 503) closedUntil = now().getTime() + 3_600_000;
+      return undefined;
+    }
+  }
+  const letGo = (state: Kept, gone: Told | undefined) => {
+    if (gone?.name) state.gone = [...(state.gone ?? []), gone.name];
+  };
+
   async function load(): Promise<Kept> {
     if (!kept) {
       const saved = await storage.read(key);
       kept = saved ? (JSON.parse(saved) as Kept) : { stamps: {} };
-      // What nothing remembers cannot be kept right any more.
+      // What nothing remembers cannot be kept right any more, apart from work the service
+      // started, which is taken over below.
+      const started = glance.push && options.remote ? glance.activities.ids('work') : [];
       for (const id of glance.activities.ids())
-        if (id !== kept.work?.id && id !== kept.next?.activity) await glance.activities.end(id);
+        if (id !== kept.work?.id && id !== kept.next?.activity && !started.includes(id))
+          await glance.activities.end(id);
       pushedNext = '';
     }
     return kept;
@@ -151,6 +187,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
         }
       }
       if (current !== state.work) {
+        if (!current) letGo(state, state.work);
         state.work = current;
         await save();
       }
@@ -200,8 +237,72 @@ export function createGlanceKeeper(options: KeeperOptions) {
         return;
       }
     } else await glance.activities.end(current.activity);
+    letGo(state, current);
     state.next = undefined;
     await save();
+  }
+
+  /** Work the service put on the lock screen while the app was closed. */
+  async function adopt(state: Kept, folder: string): Promise<void> {
+    const { push } = glance;
+    if (!push || !options.remote) return;
+    for (const id of glance.activities.ids('work')) {
+      if (id === state.work?.id) continue;
+      const token = await push.token(id);
+      if (!token) continue;
+      // The service knows which work it started on this phone.
+      const answer = await tell({ step: 'token', token, sandbox: push.sandbox });
+      if (!answer) continue;
+      const name = answer.activity;
+      let roomId: string | undefined;
+      for (const room of store.view.workspace.rooms)
+        if (name && (await options.remote.name('work:' + room.id)) === name) roomId = room.id;
+      if (!name || !options.followWork() || (state.work && state.work.roomId === roomId)) {
+        await glance.activities.end(id);
+        // Its token took the place of ours, so ours is told again.
+        if (state.work) delete state.work.token;
+        continue;
+      }
+      // Kept for later when the sync has not brought the work yet.
+      const job = roomId && jobOf(store.view.workspace, roomId, now(), options.hideTitles());
+      if (!roomId || !job || job.state !== 'going' || state.work) continue;
+      const since = now().getTime();
+      state.work = { id, roomId, since, token, name, props: { ...job.props, since, art: folder } };
+      pushed = '';
+      await save();
+    }
+  }
+
+  /** Keeps the service's list of where to push the same as what is on this phone. */
+  async function live(state: Kept): Promise<void> {
+    const { push } = glance;
+    if (!push || !options.remote) return;
+    const before = JSON.stringify(state);
+    const start = options.followWork() ? push.startToken() : undefined;
+    // Told again every day, as the service drops what is old.
+    const starts = start && start + ':' + Math.floor(now().getTime() / 86_400_000);
+    if (start && starts !== state.starts) {
+      if (await tell({ step: 'start-token', token: start, sandbox: push.sandbox }))
+        state.starts = starts;
+    } else if (!options.followWork() && state.starts) {
+      if (await tell({ step: 'forget', start: true })) delete state.starts;
+    }
+    const { work, next } = state;
+    for (const [entry, id, ref] of [
+      [work, work?.id, 'work:' + work?.roomId],
+      [next, next?.activity, 'next:' + next?.kind + ':' + next?.id],
+    ] as const) {
+      if (!entry || !id) continue;
+      const token = await push.token(id);
+      if (!token || token === entry.token) continue;
+      const name = await options.remote.name(ref);
+      if (name && (await tell({ step: 'token', activity: name, token, sandbox: push.sandbox })))
+        Object.assign(entry, { token, name });
+    }
+    for (const name of state.gone ?? [])
+      if (await tell({ step: 'forget', activity: name }))
+        state.gone = state.gone!.filter((other) => other !== name);
+    if (JSON.stringify(state) !== before) await save();
   }
 
   /** Comes back when a short question has become a long one, and to keep the work fresh. */
@@ -225,12 +326,16 @@ export function createGlanceKeeper(options: KeeperOptions) {
       const state = await load();
       art ??= await glance.art();
       await widgets(state, art, look);
+      await adopt(state, art);
       await work(state, art);
       await next(state, art);
+      await live(state);
       schedule(state);
-      tell();
+      announce();
     });
   }
+
+  glance.push?.listen(() => void refresh());
 
   return {
     refresh,
@@ -249,12 +354,18 @@ export function createGlanceKeeper(options: KeeperOptions) {
       clearTimeout(timer);
       return enqueue(async () => {
         const current = kept?.work;
-        if (current && !quiet)
-          await glance.activities.update(
-            current.id,
-            current.props,
-            new Date(now().getTime() + putAwayMs),
-          );
+        if (!current || quiet) return;
+        const room = store.view.workspace.rooms.find(({ id }) => id === current.roomId);
+        const team = room?.team?.state === 'working' ? room.team : undefined;
+        const elsewhere = team
+          ? team.by !== options.phoneId()
+          : !!room?.messages.findLast(({ role }) => role === 'user')?.ask;
+        await glance.activities.update(
+          current.id,
+          current.props,
+          // A computer that pushes to this activity keeps it fresh.
+          new Date(now().getTime() + (current.token && elsewhere ? pushedFreshMs : putAwayMs)),
+        );
       });
     },
     follow(entry: Followed): Promise<void> {
@@ -266,7 +377,11 @@ export function createGlanceKeeper(options: KeeperOptions) {
         if (!found || found.start <= time) throw new Error('This has no time ahead to count to.');
         if (found.start - time > followAheadMs)
           throw new Error('The lock screen can follow it from 8 hours before it starts.');
-        if (state.next) await glance.activities.end(state.next.activity);
+        if (state.next) {
+          await glance.activities.end(state.next.activity);
+          letGo(state, state.next);
+          state.next = undefined;
+        }
         const props = nextProps(found, time, art);
         const id = glance.activities.start('next', props, found.url, new Date(found.start));
         if (!id)
@@ -274,7 +389,8 @@ export function createGlanceKeeper(options: KeeperOptions) {
         state.next = { ...entry, activity: id, since: time, start: found.start };
         pushedNext = JSON.stringify(props);
         await save();
-        tell();
+        announce();
+        await live(state);
       });
       queue = result.catch(() => {});
       return result;
@@ -284,9 +400,11 @@ export function createGlanceKeeper(options: KeeperOptions) {
         const state = await load();
         if (!state.next) return;
         await glance.activities.end(state.next.activity);
+        letGo(state, state.next);
         state.next = undefined;
         await save();
-        tell();
+        announce();
+        await live(state);
       });
     },
     following: {
@@ -295,6 +413,18 @@ export function createGlanceKeeper(options: KeeperOptions) {
         listeners.add(listener);
         return () => void listeners.delete(listener);
       },
+    },
+    /** Has the service forget this phone, while the sign-in still works. */
+    leaving(): Promise<void> {
+      return enqueue(async () => {
+        if (!glance.push || !options.remote) return;
+        await tell({ step: 'forget' });
+        // Nothing is told again while the sign-out goes on.
+        closedUntil = now().getTime() + 60_000;
+        if (!kept) return;
+        delete kept.starts;
+        delete kept.gone;
+      });
     },
     /** Takes everything off the home and lock screen, until the app is opened again. */
     signedOut(): Promise<void> {
@@ -309,7 +439,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
         shown = '';
         sent.length = 0;
         await storage.write({ [key]: null });
-        tell();
+        announce();
       });
     },
     signedIn(): void {

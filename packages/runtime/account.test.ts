@@ -43,6 +43,7 @@ async function world() {
   let page = 'https://checkout.stripe.com/c/1';
   const bought: unknown[] = [];
   const rung: Push[] = [];
+  const pushed: string[] = [];
   const works = { offered: false, on: false, asked: [] as Record<string, unknown>[] };
   const workDevice = { id: 'cloud-1', name: 'Maxelle in the cloud' };
   const request: typeof fetch = async (input, init) => {
@@ -71,6 +72,10 @@ async function world() {
             return [];
           }),
         );
+      if (url.pathname === '/api/activities') {
+        pushed.push(String(init?.body));
+        return Response.json({ sent: 0 });
+      }
       if (url.pathname === '/api/billing') {
         bought.push(JSON.parse(String(init?.body)));
         return Response.json({ url: page });
@@ -101,6 +106,7 @@ async function world() {
     pageIs: (next: string) => (page = next),
     bought,
     rung,
+    pushed,
     works,
   };
 }
@@ -113,6 +119,7 @@ function device(
   durable = true,
   hooks: AccountOptions['hooks'] = { list: () => [], receive: async () => {} },
   emailSignIn = true,
+  worker = false,
 ) {
   const secrets = new Map<string, string>();
   const vault: Vault = {
@@ -127,6 +134,7 @@ function device(
     request,
     hooks,
     emailSignIn,
+    worker,
     callback: () => 'http://127.0.0.1:47831/oauth/callback',
     openPage: (url) => (page = url),
   });
@@ -188,7 +196,6 @@ test('a computer tells the phones of an event, with nothing the service can read
   const laptop = device(here, here.request);
   await laptop.signIn('ann');
   await laptop.sync();
-  const { openKeys } = await import('../sync/seal.js');
   const keys = await openKeys(await laptop.code());
   await saveDevice(here.sql, 'ann', {
     proof: keys.proof,
@@ -205,6 +212,46 @@ test('a computer tells the phones of an event, with nothing the service can read
   });
   for (const body of [{ id: 'm', kind: 'other', roomId: 'r' }, { kind: 'answer' }])
     await assert.rejects(async () => laptop.account.act('notify', body), { status: 400 });
+});
+
+test('the lock screen hears counts and times, and no name or text', async () => {
+  const here = await world();
+  const laptop = device(here, here.request);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const state = { phase: 'working', done: 1, total: 2, since: 5, shape: 'mira' };
+  await laptop.account.act('activity', {
+    ref: 'work:room-trip',
+    event: 'update',
+    begin: true,
+    state: { ...state, doing: 'Find trains', who: 'Mira' },
+    title: 'Trip to Gdansk',
+  });
+  const [body] = here.pushed;
+  assert.doesNotMatch(body!, /room-trip|Find trains|Mira|Gdansk/);
+  const keys = await openKeys(await laptop.code());
+  assert.deepEqual(JSON.parse(body!), {
+    step: 'push',
+    proof: keys.proof,
+    activity: await keys.name('activity:work:room-trip'),
+    event: 'update',
+    state,
+    begin: true,
+  });
+  for (const wrong of [{ ref: 'Trip to Gdansk', event: 'update' }, { ref: 'work:r' }])
+    await assert.rejects(async () => laptop.account.act('activity', wrong), { status: 400 });
+});
+
+test('Maxelle in the cloud tells the lock screen of its own work', async () => {
+  const here = await world();
+  const laptop = device(here, here.request);
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const cloudy = device(here, here.request, true, undefined, true, true);
+  for (const name of ['account:session', 'account:code'])
+    cloudy.secrets.set(name, laptop.secrets.get(name)!);
+  await cloudy.account.act('activity', { ref: 'work:r1', event: 'end' });
+  assert.equal(JSON.parse(here.pushed[0]!).event, 'end');
 });
 
 test('API keys travel sealed, and only while the switch is on', async () => {

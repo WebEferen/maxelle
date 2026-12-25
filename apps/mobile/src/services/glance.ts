@@ -3,6 +3,7 @@
 import { Asset } from 'expo-asset';
 import { requireOptionalNativeModule } from 'expo';
 import { File } from 'expo-file-system';
+import type * as ExpoWidgets from 'expo-widgets';
 import type { LiveActivityFactory } from 'expo-widgets';
 import { Platform as System } from 'react-native';
 import type TodayWidget from '../widgets/today';
@@ -43,10 +44,25 @@ const parts = load();
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 type AnyFactory = LiveActivityFactory<object>;
+const tokens = new Map<string, string>();
+const heard = new Set<string>();
+let startToken: string | undefined;
+let changed = () => {};
 const factories = (): AnyFactory[] =>
   parts?.live ? (Object.values(parts.live) as unknown as AnyFactory[]) : [];
 const running = () => factories().flatMap((factory) => factory.getInstances());
 const found = (id: string) => running().find((activity) => activity.getId() === id);
+function watch() {
+  for (const activity of running()) {
+    const id = activity.getId();
+    if (heard.has(id)) continue;
+    heard.add(id);
+    activity.addPushTokenListener(({ pushToken }) => {
+      tokens.set(id, pushToken);
+      changed();
+    });
+  }
+}
 
 export const glance: Glance = {
   available: !!parts,
@@ -80,7 +96,9 @@ export const glance: Glance = {
     start(kind, props, url, staleAt) {
       try {
         const factory = parts?.live?.[kind] as unknown as AnyFactory | undefined;
-        return factory?.start(plain(props), url, staleAt).getId();
+        const id = factory?.start(plain(props), url, staleAt).getId();
+        watch();
+        return id;
       } catch {
         // Live Activities are turned off for the app, or the system refuses one more.
         return undefined;
@@ -98,6 +116,31 @@ export const glance: Glance = {
         props ? plain(props) : undefined,
       );
     },
-    ids: () => running().map((activity) => activity.getId()),
+    ids: (kind) =>
+      (kind
+        ? ((parts?.live?.[kind] as unknown as AnyFactory | undefined)?.getInstances() ?? [])
+        : running()
+      ).map((activity) => activity.getId()),
   },
+  ...(parts?.live
+    ? {
+        push: {
+          sandbox: __DEV__,
+          async token(id: string) {
+            watch();
+            return tokens.get(id) ?? (await found(id)?.getPushToken()) ?? undefined;
+          },
+          startToken: () => startToken,
+          listen(on: () => void) {
+            changed = on;
+            const { addPushToStartTokenListener } = require('expo-widgets') as typeof ExpoWidgets;
+            addPushToStartTokenListener(({ activityPushToStartToken }) => {
+              startToken = activityPushToStartToken;
+              changed();
+            });
+            watch();
+          },
+        },
+      }
+    : {}),
 };

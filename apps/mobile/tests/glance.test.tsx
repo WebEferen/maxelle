@@ -208,6 +208,7 @@ describe('keeping the phone right', () => {
       followWork: () => followWork,
       visible: () => true,
       random: platform.random,
+      phoneId: () => 'phone',
     });
     await keeper.refresh(true);
     // Nothing is followed that the person did not ask for here.
@@ -262,6 +263,124 @@ describe('keeping the phone right', () => {
   });
 });
 
+describe('where the service can push', () => {
+  const nameOf = (ref: string) => 'name:' + ref;
+
+  async function pushing(workspace: Workspace = teamAtWork(), answers?: () => object) {
+    const { glance, running } = fakeGlance();
+    const tokens = new Map<string, string>();
+    let startToken: string | undefined;
+    let changed = () => {};
+    const push = {
+      sandbox: false,
+      token: async (id: string) => tokens.get(id),
+      startToken: () => startToken,
+      listen: (on: () => void) => (changed = on),
+    };
+    const sent: Record<string, unknown>[] = [];
+    const { platform } = fakePlatform({ workspace });
+    const store = new PhoneStore(platform.storage);
+    await store.load();
+    let followWork = true;
+    const keeper = createGlanceKeeper({
+      glance: { ...glance, push },
+      store,
+      storage: platform.storage,
+      hideTitles: () => false,
+      followWork: () => followWork,
+      visible: () => true,
+      random: platform.random,
+      phoneId: () => 'phone',
+      remote: {
+        name: async (ref) => nameOf(ref),
+        send: async (step) => {
+          sent.push(step);
+          return answers?.() ?? {};
+        },
+      },
+    });
+    return {
+      glance,
+      running,
+      keeper,
+      sent,
+      tokens,
+      follow: (on: boolean) => (followWork = on),
+      async give(start: string | undefined) {
+        startToken = start;
+        changed();
+        await keeper.refresh();
+      },
+    };
+  }
+
+  test('registers the token of an activity and has it forgotten when it ends', async () => {
+    const { running, keeper, sent, tokens } = await pushing();
+    keeper.sent('r1');
+    await settle();
+    tokens.set([...running.keys()][0]!, 'aa11');
+    await keeper.refresh();
+    await keeper.refresh();
+    expect(sent).toEqual([
+      { step: 'token', activity: nameOf('work:r1'), token: 'aa11', sandbox: false },
+    ]);
+    expect(JSON.stringify(sent)).not.toContain('secret');
+  });
+
+  test('forgets the activity that ended and everything at sign-out', async () => {
+    const { running, keeper, sent, tokens, follow, give } = await pushing();
+    await give('start1');
+    keeper.sent('r1');
+    await settle();
+    tokens.set([...running.keys()][0]!, 'aa11');
+    await keeper.refresh();
+    follow(false);
+    await keeper.refresh();
+    expect(running.size).toBe(0);
+    expect(sent.slice(-2)).toEqual([
+      { step: 'forget', start: true },
+      { step: 'forget', activity: nameOf('work:r1') },
+    ]);
+    await keeper.leaving();
+    expect(sent.at(-1)).toEqual({ step: 'forget' });
+  });
+
+  test('offers to be started only while work is followed', async () => {
+    const { sent, follow, give } = await pushing();
+    follow(false);
+    await give('start1');
+    expect(sent).toEqual([]);
+    follow(true);
+    await give('start1');
+    await give('start1');
+    expect(sent).toEqual([{ step: 'start-token', token: 'start1', sandbox: false }]);
+  });
+
+  test('takes over work the service started while the app was closed', async () => {
+    const { glance, running, keeper, tokens } = await pushing(teamAtWork(), () => ({
+      activity: nameOf('work:r1'),
+    }));
+    glance.activities.start('work', {} as never);
+    tokens.set([...running.keys()][0]!, 'bb22');
+    await keeper.refresh(true);
+    expect(glance.activities.end).not.toHaveBeenCalled();
+    expect([...running.values()][0]).toMatchObject({ who: 'Mira', done: 1, total: 2 });
+    expect(glance.activities.start).toHaveBeenCalledTimes(1);
+  });
+
+  test('works as before where the service is not set up', async () => {
+    const { running, keeper, sent, give } = await pushing(teamAtWork(), () => {
+      throw Object.assign(new Error('Live updates are not set up.'), { status: 503 });
+    });
+    await give('start1');
+    keeper.sent('r1');
+    await settle();
+    expect(running.size).toBe(1);
+    await keeper.refresh();
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe('links of the Ask Maxelle widget', () => {
   /** A first run writes the widget, then the app is closed. */
   async function closed() {
@@ -304,6 +423,7 @@ describe('links of the Ask Maxelle widget', () => {
       followWork: () => true,
       visible: () => true,
       random: (size) => new Uint8Array(size).fill(2),
+      phoneId: () => 'phone',
     });
     await keeper.signedOut();
     expect(glance.show.mock.lastCall![1]).not.toBe(code);

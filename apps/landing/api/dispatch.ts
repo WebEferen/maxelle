@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { dispatchAlerts } from '../../../packages/sync/service.ts';
+import { sweepActivities } from '../server/activities.ts';
 import { sweepObjects } from '../server/documents.ts';
 import { sendPushes } from '../server/expo.ts';
 import { withDatabase } from '../server/http.ts';
@@ -20,6 +21,9 @@ export async function GET(request: Request): Promise<Response> {
   const works = workerParts();
   if (works)
     await wakeDue(works).catch(() => console.error('Work in the cloud waits for the next run.'));
+  await withDatabase((sql) => sweepActivities(sql)).catch(() =>
+    console.error('Old tokens wait to be deleted.'),
+  );
   try {
     return Response.json(await withDatabase((sql) => dispatchAlerts(sql, sendPushes)));
   } catch (error) {

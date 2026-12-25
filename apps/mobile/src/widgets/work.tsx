@@ -32,16 +32,23 @@ function Work(props: WorkProps, environment: LiveActivityEnvironment) {
       ? 'Done'
       : waits
         ? 'Waits for your yes'
-        : props.who + ' is working';
+        : props.who
+          ? props.who + ' is working'
+          : props.total
+            ? 'Your team is working'
+            : 'Maxelle is working';
   const under = stale || over ? '' : props.doing;
   const count = props.done + '/' + props.total;
+  // A push knows no folder of pictures, so a symbol stands in until the app is opened.
   const picture = (name: string, side: number) =>
     props.art ? (
       <Image
         uiImage={props.art + name + '.png'}
         modifiers={[resizable(), frame({ width: side, height: side }), accessibilityHidden(true)]}
       />
-    ) : null;
+    ) : (
+      <Image systemName="sparkles" size={side * 0.6} color={ink} />
+    );
   const elapsed = (width: number) =>
     stale || over ? null : (
       <Text

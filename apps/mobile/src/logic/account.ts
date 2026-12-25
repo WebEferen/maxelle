@@ -778,6 +778,27 @@ export function createAccount(options: AccountOptions) {
       });
       await storage.write({ [pushKey]: mark });
     },
+    /** The name a Live Activity has at the service, which cannot read what it stands for. */
+    async activityName(ref: string): Promise<string | undefined> {
+      const code = await read<string>('code');
+      return code ? (await openKeys(code)).name('activity:' + ref) : undefined;
+    },
+    /** Tells the service where to push Live Activities, or to stop. */
+    async activity(
+      step: Record<string, unknown>,
+    ): Promise<{ activity?: string | null } | undefined> {
+      const code = await read<string>('code');
+      if (!code) return undefined;
+      let id = await storage.read(deviceKey);
+      if (!id) {
+        id = base64url(options.random(16));
+        await storage.write({ [deviceKey]: id });
+      }
+      const { proof } = await openKeys(code);
+      return (await call('POST', '/api/activities', { ...step, proof, device: id })) as {
+        activity?: string | null;
+      };
+    },
     /** What a push was about, which only this phone can read. */
     async readPush(id: string, sealed: string): Promise<{ kind: string; recordId: string }> {
       const code = await read<string>('code');

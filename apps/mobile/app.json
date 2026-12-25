@@ -86,7 +86,7 @@
         {
           "bundleIdentifier": "ai.maxelle.app.widgets",
           "groupIdentifier": "group.ai.maxelle.app",
-          "enablePushNotifications": false,
+          "enablePushNotifications": true,
           "frequentUpdates": false,
           "enableAndroid": true,
           "widgets": [
