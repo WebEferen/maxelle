@@ -37,6 +37,35 @@ function Spans({ of, heading }: { of: Span[]; heading?: true }) {
   });
 }
 
+const lengthOf = (cell: Span[] = []) => cell.reduce((sum, { text }) => sum + text.length, 0);
+
+/** Short columns stay as wide as their words, long ones wrap. */
+function Table({ head, rows }: { head: Span[][]; rows: Span[][][] }) {
+  const widths = head.map((title, column) =>
+    Math.min(
+      250,
+      26 + Math.max(lengthOf(title) * 10, ...rows.map((row) => lengthOf(row[column]) * 9), 40),
+    ),
+  );
+  return (
+    <ScrollView horizontal tabIndex={0} style={styles.table}>
+      <View>
+        {[head, ...rows].map((row, index) => (
+          <View key={index} style={[{ flexDirection: 'row' }, index ? styles.below : null]}>
+            {widths.map((width, column) => (
+              <View key={column} style={[styles.cell, { width }]}>
+                <T kind={index ? 'body' : 'label'}>
+                  <Spans of={row[column] ?? []} />
+                </T>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
 function Part({ block }: { block: Block }) {
   if (block.kind === 'rule') return <View style={styles.rule} />;
   if (block.kind === 'code')
@@ -52,22 +81,7 @@ function Part({ block }: { block: Block }) {
         </T>
       </ScrollView>
     );
-  if (block.kind === 'table')
-    return (
-      <ScrollView horizontal tabIndex={0} style={styles.table}>
-        {block.head.map((head, column) => (
-          <View key={column}>
-            {[head, ...block.rows.map((row) => row[column] ?? [])].map((cell, row) => (
-              <View key={row} style={[styles.cell, row ? styles.below : null]}>
-                <T kind={row ? 'body' : 'label'} numberOfLines={1}>
-                  <Spans of={cell} />
-                </T>
-              </View>
-            ))}
-          </View>
-        ))}
-      </ScrollView>
-    );
+  if (block.kind === 'table') return <Table {...block} />;
   if (block.kind === 'item')
     return (
       <View style={[styles.item, { paddingLeft: block.depth * 18 }]}>
@@ -108,7 +122,7 @@ const styles = StyleSheet.create({
   rule: { height: 1, marginVertical: 5, backgroundColor: colors.line },
   code: { flexGrow: 0, borderRadius: 14, backgroundColor: colors.field },
   table: { flexGrow: 0, borderRadius: 14, backgroundColor: colors.field },
-  cell: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 13 },
+  cell: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 13, paddingVertical: 8 },
   below: { borderTopWidth: 1, borderTopColor: colors.line },
   item: { flexDirection: 'row', gap: 8 },
   mark: { minWidth: 16, color: colors.muted },
