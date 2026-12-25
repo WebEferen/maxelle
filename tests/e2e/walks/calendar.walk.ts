@@ -30,11 +30,14 @@ const span = (title: string, date: string, start: string, end: string, calendar 
   calendar,
 });
 
-async function connect(app: App) {
-  for (const [id, name, url, token] of [
-    ['apple-calendar', 'Apple Calendar', undefined, undefined],
-    ['google-calendar', 'Google Calendar', googleOrigin + '/mcp/v1', 'e2e-token'],
-  ])
+const services = {
+  'apple-calendar': ['Apple Calendar', undefined, undefined],
+  'google-calendar': ['Google Calendar', googleOrigin + '/mcp/v1', 'e2e-token'],
+} as const;
+
+async function connect(app: App, ids: (keyof typeof services)[]) {
+  for (const id of ids) {
+    const [name, url, token] = services[id];
     await app.api('POST', '/v1/integrations', {
       id,
       name,
@@ -42,6 +45,7 @@ async function connect(app: App) {
       kind: 'mcp',
       ...(url ? { url, token } : {}),
     });
+  }
 }
 
 walk(
@@ -88,8 +92,28 @@ walk(
       const openSwitches = () => page.getByRole('button', { name: 'Calendars' }).click();
       const closeDialog = () => switches.getByRole('button', { name: 'Close' }).click();
 
-      await connect(app);
+      const editor = page.getByRole('dialog');
+      const newEvent = async () => {
+        await page.getByRole('button', { name: 'Add to calendar' }).click();
+        await editor.getByRole('button', { name: 'Event' }).click();
+      };
+      const shoot = async (name: string) => {
+        assert.deepEqual(await faults(page), [], name);
+        await picture(page, name);
+      };
       await go(page, 'Calendar');
+      await newEvent();
+      await editor.getByRole('button', { name: 'Connect a calendar' }).waitFor();
+      await shoot('editor-none');
+      await closeDialog();
+      await connect(app, ['apple-calendar']);
+      await openSwitches();
+      await closeDialog();
+      await newEvent();
+      await editor.getByText('Only in Maxelle.').waitFor();
+      await shoot('editor-one');
+      await closeDialog();
+      await connect(app, ['google-calendar']);
       assert.equal(await shown('Team sync').count(), 0);
       assert.equal(apple.asked.length, 0);
       await openSwitches();
@@ -116,7 +140,7 @@ walk(
       await closeDialog();
 
       await openSwitches();
-      await toggle('Also add my events to Apple Calendar');
+      await toggle('New events also go to Apple Calendar');
       await closeDialog();
 
       const addEventByHand = async (title: string) => {
@@ -174,19 +198,50 @@ walk(
       assert.equal(apple.events.size, 7);
       assert.ok(apple.events.has('same'));
 
-      // An event goes to Google only with the click on its card.
-      await addEventByHand('Offsite notes');
+      // To both: Google asks, and only the click answers.
+      const allow = async () => {
+        await editor.getByText('Calendar will run').waitFor();
+        await editor.getByRole('button', { name: 'Allow once' }).click();
+      };
+      const mine = () => [...google.events.values()].map(({ title }) => title);
+      await newEvent();
+      await editor.getByLabel('Title').fill('Offsite notes');
+      await editor.getByText('Changes follow to Apple Calendar.', { exact: true }).waitFor();
+      await editor.getByText('Google Calendar', { exact: true }).click();
+      await editor.getByText('to Apple Calendar and Google Calendar.').waitFor();
+      await shoot('editor-both');
+      await editor.getByRole('button', { name: 'Save' }).click();
+      await editor.getByText('Calendar will run create_event').waitFor();
+      assert.equal(google.acted.length, 0);
+      await shoot('google-asks');
+      await allow();
+      await waitFor(() => mine().includes('Offsite notes'), 'Google did not get the event.');
+      await waitFor(() => titles().includes('Offsite notes'), 'Apple did not get the event.');
+      assert.equal(await shown('Offsite notes').count(), 1);
+
       await shown('Offsite notes').click();
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: 'Add to Google Calendar' })
-        .click();
-      const card = page.getByRole('region', { name: 'Prepared event' });
-      await card.waitFor();
-      assert.equal(google.created.length, 0);
-      await card.getByRole('button', { name: 'Add to calendar' }).click();
-      await card.getByText('Added').waitFor();
-      assert.equal(google.created[0]!.summary, 'Offsite notes');
+      await editor.getByLabel('Title').fill('Offsite plan');
+      await editor.getByRole('button', { name: 'Save' }).click();
+      await allow();
+      await waitFor(
+        () => mine().includes('Offsite plan') && titles().includes('Offsite plan'),
+        'The change did not follow.',
+      );
+
+      await shown('Offsite plan').click();
+      await editor.getByText('Google Calendar', { exact: true }).click();
+      await editor.getByRole('button', { name: 'Save' }).click();
+      await allow();
+      await waitFor(() => !mine().includes('Offsite plan'), 'The copy stayed in Google.');
+      assert.ok(titles().includes('Offsite plan'));
+      assert.deepEqual(
+        google.acted.map(({ name, arguments: sent }) => [name, sent.notificationLevel]),
+        [
+          ['create_event', 'NONE'],
+          ['update_event', 'NONE'],
+          ['delete_event', 'NONE'],
+        ],
+      );
 
       await signIn(app, 'ann');
       await synced(page);
@@ -213,13 +268,45 @@ walk(
         // The sheet fades in; the picture waits for it.
         await phone.waitForTimeout(800);
         await picture(phone, 'phone-details');
+
+        // Marked on the phone a while ago, so the computer does not wait for the phone to write.
+        await phone.clock.setFixedTime(Date.now() - 3 * 60_000);
+        await phone.goto(new URL('/add?kind=event', phone.url()).href);
+        await phone.getByLabel('Title').fill('From the phone');
+        await phone.getByRole('button', { name: /^Starts/ }).click();
+        await phone.getByLabel('Hour 11').click();
+        await phone.getByLabel('Minutes 00').click();
+        await phone.getByRole('switch', { name: 'Google Calendar' }).click();
+        await phone.getByText('Your computer adds it when it is on.').first().waitFor();
+        assert.deepEqual(await faults(phone, off), []);
+        await picture(phone, 'phone-form');
+        await phone.getByRole('button', { name: 'Save' }).click();
+        await phone
+          .getByText('From the phone')
+          .filter({ visible: true })
+          .first()
+          .waitFor()
+          .catch(async (error: unknown) => {
+            await picture(phone, 'phone-failed');
+            throw error;
+          });
+        await waitFor(async () => {
+          await syncNow(page);
+          return !!app.workspace().events.some(({ title }) => title === 'From the phone');
+        }, 'The event of the phone did not arrive.');
       } finally {
         await mobile.close();
       }
 
       // Switched off, the events leave at once, and the copy of the sync loses them too.
       await go(page, 'Calendar');
+      await page.getByRole('button', { name: 'Review', exact: true }).click();
+      await editor.getByText('Calendar will run create_event').waitFor();
+      await shoot('google-review');
+      await allow();
+      await waitFor(() => mine().includes('From the phone'), 'Google did not get it.');
       await openSwitches();
+      await shoot('switches-new-1440');
       await toggle('Show Google Calendar');
       await closeDialog();
       assert.equal(await shown('Lunch with Ana').count(), 0);
@@ -228,13 +315,16 @@ walk(
       await toggle('Show Apple Calendar');
       await closeDialog();
       assert.equal(await shown('Team sync').count(), 0);
-      await waitFor(() => !app.workspace().outside?.length, 'The events were not dropped.');
+      await waitFor(
+        () => !!app.workspace().outside?.every(({ events }) => !events.length),
+        'The events were not dropped.',
+      );
       await syncNow(page);
       const later = await openPhoneWeb(cloud, 'ann', code);
       try {
         await later.page.getByRole('button', { name: 'Close' }).click();
         await later.page.goto(new URL('/plan', later.page.url()).href);
-        await later.page.getByText('Offsite notes').first().waitFor();
+        await later.page.getByText('Offsite plan').first().waitFor();
         assert.equal(await later.page.getByText('Lunch with Ana').count(), 0);
       } finally {
         await later.close();

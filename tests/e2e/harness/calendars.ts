@@ -65,14 +65,74 @@ export async function fakeApple(entries: Record<string, Entry>) {
 
 export const googleOrigin = 'https://calendarmcp.googleapis.com';
 
+/** Google Calendar, which asks the person its own question before every act. */
 export async function fakeGoogleCalendar(entries: Entry[]) {
-  const created: Record<string, unknown>[] = [];
+  const events = new Map(entries.map((entry, at) => ['g' + at, entry]));
+  const acted: { name: string; arguments: Record<string, string> }[] = [];
+  let made = 0;
+  const told = (id: string) => {
+    const { title, start, end, place } = events.get(id)!;
+    return {
+      id,
+      summary: title,
+      location: place,
+      start: { dateTime: start },
+      end: { dateTime: end },
+    };
+  };
+  const text = (value: object) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  const at = (time: string) => new Date(time + 'Z').toISOString();
+  function act(name: string, args: Record<string, string>) {
+    acted.push({ name, arguments: args });
+    const id = name === 'create_event' ? 'made' + ++made : args.eventId!;
+    if (name === 'delete_event') events.delete(id);
+    else
+      events.set(id, { title: args.summary!, start: at(args.startTime!), end: at(args.endTime!) });
+    return text({ id });
+  }
+  function call(name: string, args: Record<string, string>, choice?: string) {
+    if (name === 'list_events')
+      return text({ summary: 'sam@example.com', events: [...events.keys()].map(told) });
+    if (name === 'get_event')
+      return events.has(args.eventId!)
+        ? text(told(args.eventId!))
+        : { isError: true, content: [{ type: 'text', text: 'Event not found.' }] };
+    if (choice === 'ALLOW_ONCE') return act(name, args);
+    if (choice) return { isError: true, content: [{ type: 'text', text: 'UserDeniedAction' }] };
+    return {
+      resultType: 'input_required',
+      requestState: 'asked',
+      inputRequests: {
+        confirm: {
+          method: 'elicitation/create',
+          params: {
+            message: `Calendar will run **${name}** on your main calendar.`,
+            requestedSchema: {
+              properties: {
+                answer: {
+                  type: 'string',
+                  title: 'Allow this change?',
+                  enum: ['ALLOW_ONCE', 'DENY_ONCE'],
+                  enumNames: ['Allow once', 'Deny'],
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+  }
   const server = await serve((request, body, response) => {
     if (request.method !== 'POST') return answer(response, 405);
     const { id, method, params } = JSON.parse(body.toString()) as {
       id?: number;
       method: string;
-      params?: { protocolVersion?: string; name?: string; arguments?: Record<string, unknown> };
+      params?: {
+        protocolVersion?: string;
+        name?: string;
+        arguments?: Record<string, string>;
+        inputResponses?: { confirm?: { content?: { answer?: string } } };
+      };
     };
     if (id === undefined) return answer(response, 202);
     let result: object = {};
@@ -92,20 +152,13 @@ export async function fakeGoogleCalendar(entries: Entry[]) {
           },
         ],
       };
-    if (method === 'tools/call') {
-      if (params?.name === 'create_event') created.push(params.arguments ?? {});
-      const events = entries.map((entry, at) => ({
-        id: 'g' + at,
-        summary: entry.title,
-        location: entry.place,
-        start: { dateTime: entry.start },
-        end: { dateTime: entry.end },
-      }));
-      result = {
-        content: [{ type: 'text', text: JSON.stringify({ summary: 'sam@example.com', events }) }],
-      };
-    }
+    if (method === 'tools/call')
+      result = call(
+        params!.name!,
+        params!.arguments ?? {},
+        params!.inputResponses?.confirm?.content?.answer,
+      );
     answer(response, 200, { jsonrpc: '2.0', id, result });
   });
-  return { ...server, created };
+  return { ...server, events, acted };
 }
