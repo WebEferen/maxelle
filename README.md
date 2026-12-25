@@ -39,19 +39,19 @@
     <td>A proposal, and the button that decides</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/media/browser.png" alt="An agent using the browser stops and asks whether it may click Buy now, with Don't, Allow and Stop buttons"></td>
-    <td width="50%"><img src="docs/media/permissions.png" alt="Setup step with switches for browser and computer control and the state of each system permission"></td>
+    <td width="50%"><img src="docs/media/team.png" alt="A conversation where Mira counts the costs of a cafe while Niko plans its first week, with their parts listed above the message field and a Pause button"></td>
+    <td width="50%"><img src="docs/media/mail.png" alt="A prepared mail with its recipient, subject and full text, and the buttons Not now and Send mail"></td>
   </tr>
   <tr>
-    <td>It stops before it buys</td>
-    <td>You choose what it may touch</td>
+    <td>A team that shares the work</td>
+    <td>You read the mail before it goes</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/media/mail.png" alt="A prepared reply with its recipient, subject and full text, and the buttons Not now, Save as draft and Send"></td>
+    <td width="50%"><img src="docs/media/document.png" alt="A conversation beside the document Maxelle wrote in it: an opening plan with a list and a budget table"></td>
     <td width="50%"><img src="docs/media/mind.png" alt="A sphere of pixels with rays for each thing Maxelle knows, one of them selected and explained at the side"></td>
   </tr>
   <tr>
-    <td>You read the mail before it goes</td>
+    <td>A document you write together</td>
     <td>What it knows about you, and why</td>
   </tr>
 </table>
