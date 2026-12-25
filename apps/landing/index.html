@@ -58,12 +58,75 @@
         <img src="./assets/maxelle-icon.png" alt="" width="30" height="30" />Maxelle
       </a>
       <nav aria-label="Page">
-        <a href="#team">Teamwork</a>
-        <a href="#decides">How it decides</a>
-        <a href="#learns">How it learns</a>
-        <a href="#integrations">Integrations</a>
+        <button type="button" id="features-open" aria-expanded="false" aria-controls="features">
+          Features
+        </button>
         <a href="#privacy">Privacy</a>
         <a href="#questions">Questions</a>
+        <div class="features" id="features" hidden>
+          <ul>
+            <li>
+              <a href="#team" data-tip="team"
+                ><b>Teamwork</b><span>One message, many hands</span></a
+              >
+            </li>
+            <li>
+              <a href="#decides" data-tip="decides"
+                ><b>How it decides</b><span>It asks once, then respects a no</span></a
+              >
+            </li>
+            <li>
+              <a href="#learns" data-tip="learns"
+                ><b>How it learns</b><span>Every week you explain less</span></a
+              >
+            </li>
+            <li>
+              <a href="#integrations" data-tip="integrations"
+                ><b>Integrations</b><span>Mail, calendar, code and more</span></a
+              >
+            </li>
+            <li>
+              <a href="#models" data-tip="models"
+                ><b>Models</b><span>Bring the one you already use</span></a
+              >
+            </li>
+            <li class="features-more">
+              <a href="#privacy">Privacy</a><a href="#questions">Questions</a>
+            </li>
+          </ul>
+          <div class="features-tips" aria-hidden="true">
+            <div data-tip="team" data-shown>
+              <p class="tip-art">
+                <img src="./assets/mira.svg" alt="" /><img
+                  src="./assets/maxelle-icon.png"
+                  alt=""
+                /><img src="./assets/niko.svg" alt="" />
+              </p>
+              <b>Work side by side</b>
+              <p>Agents share out the work and ask each other. One Stop ends it all.</p>
+            </div>
+            <div data-tip="decides">
+              <p class="tip-line tip-ask">Order groceries again?</p>
+              <b>You hold the other end</b>
+              <p>It prepares, you decide. After a no it stays quiet.</p>
+            </div>
+            <div data-tip="learns">
+              <p class="tip-weeks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></p>
+              <b>Learned on your computer</b>
+              <p>You choose what it learns from, and you can read and delete all of it.</p>
+            </div>
+            <div data-tip="integrations">
+              <p class="tip-line">Send this mail? <em>Yes</em></p>
+              <b>Nothing leaves without your yes</b>
+              <p>Agents read on their own. Sending waits for your click.</p>
+            </div>
+            <div data-tip="models">
+              <p class="tip-line">ChatGPT, Claude, Gemini, Ollama</p>
+              <b>One for each agent</b>
+              <p>Sign in, use your own key, or run a free model at home.</p>
+            </div>
+          </div>
+        </div>
       </nav>
       <div class="bar-end">
         <!-- slot:source-button -->

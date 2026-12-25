@@ -29,6 +29,40 @@ async function refreshDownloads(): Promise<void> {
 }
 refreshDownloads().catch(() => {});
 
+const features = document.querySelector<HTMLElement>('#features');
+const opener = document.querySelector<HTMLButtonElement>('#features-open');
+if (features && opener) {
+  const show = (on: boolean) => {
+    features.hidden = !on;
+    opener.setAttribute('aria-expanded', String(on));
+  };
+  const tip = (event: Event) => {
+    const name = (event.target as Element).closest<HTMLElement>('a[data-tip]')?.dataset.tip;
+    if (!name) return;
+    for (const part of features.querySelectorAll('.features-tips > div'))
+      part.toggleAttribute('data-shown', part.getAttribute('data-tip') === name);
+  };
+  opener.addEventListener('click', () => show(features.hidden));
+  features.addEventListener('pointerover', tip);
+  features.addEventListener('focusin', tip);
+  features.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('a')) show(false);
+  });
+  document.addEventListener('click', (event) => {
+    const at = event.target as Node;
+    if (!features.contains(at) && !opener.contains(at)) show(false);
+  });
+  document.addEventListener('focusin', (event) => {
+    const at = event.target as Node;
+    if (!features.contains(at) && !opener.contains(at)) show(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || features.hidden) return;
+    show(false);
+    opener.focus();
+  });
+}
+
 const film = document.querySelector<HTMLVideoElement>('video#film-video');
 const toggle = document.querySelector<HTMLButtonElement>('#film-toggle');
 const dialog = document.querySelector<HTMLDialogElement>('#trailer');
