@@ -14,6 +14,10 @@ import { serveWindow } from './web.js';
 export interface Options {
   /** The commands of a chat that works in a folder really run. */
   programs?: boolean;
+  /** Address of a fake that answers the calendar scripts of macOS. */
+  calendar?: string;
+  /** More outside services with a fake, by their origin. */
+  routes?: Record<string, string>;
   /** Nothing is a first start. */
   workspace?: Workspace;
   cloud?: FakeCloud;
@@ -58,8 +62,10 @@ export async function openApp(options: Options = {}): Promise<App> {
       'https://api.openai.com': model.url,
       [mailOrigin]: mail.url,
       ...options.cloud?.routes,
+      ...options.routes,
     },
     options.programs,
+    options.calendar,
   );
   const host = fakeHost(
     runtime,
