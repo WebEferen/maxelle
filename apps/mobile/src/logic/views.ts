@@ -4,6 +4,7 @@ import {
   reminders,
   messageTitle,
   oneLine,
+  outsideEvents,
   unreadCount,
   type Room,
   type Workspace,
@@ -79,7 +80,8 @@ export function chatRows(workspace: Workspace, search = ''): ChatRow[] {
 }
 
 export interface NextUp {
-  kind: 'task' | 'event';
+  /** `outside` is an event of a connected calendar. It can only be read. */
+  kind: 'task' | 'event' | 'outside';
   id: string;
   title: string;
   date: string;
@@ -96,16 +98,29 @@ export function nextUp(workspace: Workspace, now: Date): NextUp[] {
   const events = workspace.events
     .filter((event) => event.date > today || (event.date === today && event.end > clock))
     .map(({ id, title, date, start }): NextUp => ({ kind: 'event', id, title, date, time: start }));
-  return [...tasks, ...events].sort((a, b) =>
+  const outside = outsideEvents(workspace)
+    .filter(({ date, end, allDay }) => date > today || (date === today && (allDay || end > clock)))
+    .map(
+      ({ id, title, date, start, allDay }): NextUp => ({
+        kind: 'outside',
+        id,
+        title,
+        date,
+        time: allDay ? '' : start,
+      }),
+    );
+  return [...tasks, ...events, ...outside].sort((a, b) =>
     (a.date + (a.time || '99:99')).localeCompare(b.date + (b.time || '99:99')),
   );
 }
 
 export function headline(workspace: Workspace, now: Date): [string, string] {
-  const today = agendaForDay(workspace, dayKey(now)).filter(
-    (item) => item.kind === 'event' || !item.record.done,
-  ).length;
-  if (!workspace.tasks.length && !workspace.events.length && !workspace.rooms.length)
+  const day = dayKey(now);
+  const theirs = outsideEvents(workspace, day).length;
+  const today =
+    agendaForDay(workspace, day).filter((item) => item.kind === 'event' || !item.record.done)
+      .length + theirs;
+  if (!theirs && !workspace.tasks.length && !workspace.events.length && !workspace.rooms.length)
     return ['Hello.', 'What is on your mind?'];
   if (!today) return ['A free day.', 'Nothing is planned.'];
   return ['Today.', today === 1 ? 'One thing on your plan.' : `${today} things on your plan.`];

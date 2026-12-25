@@ -1,4 +1,4 @@
-import { openQuestions, waitingCards } from '@maxelle/core';
+import { openQuestions, outsideEvents, waitingCards } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -7,6 +7,7 @@ import { firstSteps } from '../../logic/onboarding';
 import { dayLabel, headline, nextUp } from '../../logic/views';
 import { Composer } from '../../ui/composer';
 import { Notice, Round } from '../../ui/controls';
+import { OutsideSheet } from '../../ui/outside-sheet';
 import { FirstSteps } from '../../ui/first-steps';
 import { useKeyboardOpen } from '../../ui/floating';
 import { HomeRow } from '../../ui/home-row';
@@ -33,6 +34,8 @@ export default function Home() {
   const next = nextUp(workspace, now);
   const waiting = waitingCards(workspace).length + openQuestions(workspace).length;
   const [soon] = next;
+  const [shown, setShown] = useState('');
+  const outside = shown ? outsideEvents(workspace).find(({ id }) => id === shown) : undefined;
   const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : '';
   const steps = firstSteps(workspace, {
     keys,
@@ -64,11 +67,11 @@ export default function Home() {
                   ? `Next up: ${soon.title}, and ${next.length - 1} more. Open the plan`
                   : `Next up: ${soon.title}`
               }
-              onPress={() =>
-                next.length > 1
-                  ? router.navigate('/plan')
-                  : router.push({ pathname: '/add', params: { kind: soon.kind, id: soon.id } })
-              }
+              onPress={() => {
+                if (next.length > 1) router.navigate('/plan');
+                else if (soon.kind === 'outside') setShown(soon.id);
+                else router.push({ pathname: '/add', params: { kind: soon.kind, id: soon.id } });
+              }}
             />
           )}
           {keyboard || !starting ? null : (
@@ -124,6 +127,7 @@ export default function Home() {
           {room.height ? <PixelPortrait size={size} /> : null}
         </View>
       </View>
+      {outside ? <OutsideSheet event={outside} onClose={() => setShown('')} /> : null}
     </Screen>
   );
 }
