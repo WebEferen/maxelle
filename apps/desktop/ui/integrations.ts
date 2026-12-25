@@ -713,14 +713,25 @@ function showWebhookSetup(ctx: IntegrationContext, record: InstalledIntegration,
 }
 
 /** What the "/" list in a conversation can offer. Reports names first, then each tool list. */
-export async function chatTools(report: (list: ChatConnector[]) => void): Promise<void> {
+export async function chatTools(
+  report: (list: ChatConnector[]) => void,
+  /** Whose tools to read. The others are reported by name. */
+  reads: (item: InstalledIntegration) => boolean = () => true,
+): Promise<void> {
   const { integrations } = decodeCatalog(await integrationRequest('GET', '/v1/integrations'));
   const list = integrations
     .filter((item) => item.kind === 'mcp')
-    .map((item) => ({ record: item, name: item.name, tools: [] as ReadTool[], problem: '' }));
+    .map((item) => ({
+      id: item.id,
+      record: item,
+      name: item.name,
+      tools: [] as ReadTool[],
+      problem: '',
+    }));
   report(list);
   await Promise.all(
     list.map(async (item) => {
+      if (!reads(item.record)) return;
       try {
         item.tools = decodeTools(
           await integrationRequest('POST', apiPath(item.record, '/tools'), {}),

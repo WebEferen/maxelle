@@ -99,6 +99,7 @@ import {
 import { BotMeetings } from './bot-meetings.js';
 import { botLink } from '../../../packages/sync/meeting.js';
 import {
+  chatTools,
   filterIntegrations,
   integrationAction,
   integrationSubmit,
@@ -143,6 +144,7 @@ import { watchedButton } from './views/cloud-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
+import type { ChatConnector } from './slash-text.js';
 import { installThreadDrag } from './thread-drag.js';
 import { firstShown, part } from './views/rooms.js';
 import { Assistant } from './assistant.js';
@@ -670,7 +672,11 @@ const motion = createMotion();
 const announce = (text: string) => {
   requiredElement<HTMLElement>('#announce').textContent = text;
 };
-const slash = createSlash((): void => mentions.refresh(), hasCloudComputer);
+const slash = createSlash(
+  (): void => mentions.refresh(),
+  hasCloudComputer,
+  (list) => void shareServices(list),
+);
 /** Chats picked from the "#" list, by where they were being written. */
 const picks = new Map<string, core.ChatMention[]>();
 const pickBox = ({ form }: HTMLTextAreaElement) =>
@@ -828,12 +834,14 @@ const cloud: CloudSync = new CloudSync({
     !!cloud.view.worker ||
     Date.now() - answeredAt < 10 * 60_000 ||
     (approvals.phones().length > 0 && core.openQuestions(store.current).length > 0),
-  synced: () =>
+  synced: () => {
+    void tendServices().catch((err) => console.warn('Integrations:', messageText(err)));
     void tendMind()
       .then(sendFiles)
       .then(answerAsks)
       .then(tendPhones)
-      .catch((err) => console.warn('Phone:', messageText(err))),
+      .catch((err) => console.warn('Phone:', messageText(err)));
+  },
   changed() {
     documentsFollow();
     void startWithPlan().catch(fail);
@@ -3661,8 +3669,9 @@ async function answerAsks() {
     if (core.teamStopAsked(room) && teams.going(room.id)) stopReply(room.id);
   const holds = cloud.view.worker
     ? core.cloudAnswers(store.current)
-    : ({ document }: core.MessageAsk) =>
-        !document || !!store.current.documents?.some((entry) => entry.id === document);
+    : ({ document, service }: core.MessageAsk) =>
+        (!document || !!store.current.documents?.some((entry) => entry.id === document)) &&
+        (!service || core.hasService(store.current, device.id, service));
   if (core.asksWait(store.current, new Date(), holds)) {
     await store.update(
       (now) => core.claimAsks(now, device, new Date(), holds),
@@ -3746,6 +3755,39 @@ async function tendMind() {
     assistant.refresh(true);
     await cloud.run(false);
   }
+}
+let servicesReadAt = -Infinity;
+let toolsReadAt = -Infinity;
+const toolsEvery = 24 * 60 * 60_000;
+document.addEventListener('maxelle:integrations', () => (servicesReadAt = toolsReadAt = -Infinity));
+/** The names of the integrations here and of their tools, so that a phone can offer them. */
+async function shareServices(list: ChatConnector[]) {
+  const device = cloud.view.device;
+  if (!native || !device || cloud.view.worker || store.conflicted) return;
+  await store.update(
+    (state) =>
+      core.shareServices(
+        state,
+        device,
+        list.map(({ id, name, tools }) => ({ id, name, ...(tools.length ? { tools } : {}) })),
+      ),
+    () => {},
+  );
+}
+async function tendServices() {
+  if (!native || !cloud.view.device || cloud.view.worker) return;
+  const now = Date.now();
+  if (now - servicesReadAt < mindEvery) return;
+  servicesReadAt = now;
+  const tools = now - toolsReadAt >= toolsEvery;
+  if (tools) toolsReadAt = now;
+  let list: ChatConnector[] = [];
+  // A program on this computer is not started only to ask what it can do.
+  await chatTools(
+    (found) => (list = found),
+    (item) => tools && !item.command,
+  );
+  await shareServices(list);
 }
 /** Files that another computer holds. This one stays silent about them. */
 const elsewhere = new Set<string>();

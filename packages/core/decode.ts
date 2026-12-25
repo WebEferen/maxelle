@@ -14,6 +14,7 @@ import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
 import { decodeCalendars, decodeOutside } from './outside.js';
+import { decodeServices } from './services.js';
 import { decodeGoes } from './goes.js';
 import { decodeFileAsks } from './file-asks.js';
 import { decodeDeletedDocuments, decodeDocumentActs, decodeDocuments } from './documents.js';
@@ -259,6 +260,8 @@ function ask(value: unknown): MessageAsk {
     at: instant(v.at),
     ...(v.by === undefined ? {} : { by: device(v.by) }),
     ...(v.error === undefined ? {} : { error: string(v.error, 'message.ask', 300) }),
+    ...(v.computer === true ? { computer: true as const } : {}),
+    ...(v.service === undefined ? {} : { service: string(v.service, 'message.ask', 80) }),
     ...(v.document === undefined ? {} : { document: id(v.document) }),
   };
 }
@@ -510,6 +513,7 @@ export function parseWorkspace(value: unknown): Workspace {
     ...(places === undefined ? {} : { places }),
     ...(placeLinks === undefined ? {} : { placeLinks }),
     ...(v.outside === undefined ? {} : { outside: decodeOutside(v.outside) }),
+    ...(v.services === undefined ? {} : { services: decodeServices(v.services) }),
     ...(v.calendars === undefined ? {} : { calendars: decodeCalendars(v.calendars) }),
     ...(v.goes === undefined ? {} : { goes: decodeGoes(v.goes) }),
     deliveredReminders: list(v.deliveredReminders ?? [], 'deliveredReminders', (r) =>

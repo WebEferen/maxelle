@@ -12,6 +12,7 @@ test('a slash opens the list only at the start of a word', () => {
 
 test('teamwork comes first, then browser and computer, integrations, their tools and the built-in actions', () => {
   const docs = {
+    id: 'docs',
     name: 'Docs',
     problem: '',
     tools: [{ name: 'search_pages', description: 'Find pages' }],

@@ -6,11 +6,14 @@ import {
   mentionQuery,
   mentionSpans,
   ofDocument,
+  serviceAsked,
   slashQuery,
   type Agent,
   type ChatChoice,
   type Message,
+  type MessageAsk,
   type Workspace,
+  type offeredServices,
 } from '@maxelle/core';
 import type { IconName } from '../../../../packages/design-system/icons.js';
 
@@ -53,7 +56,8 @@ const chatNote = ({ kind, size }: ChatChoice) =>
         : `${size} chats`;
 const chatIcon = { chat: 'chats', group: 'team', document: 'documents' } as const;
 
-const commands: (Offer & { needs?: keyof Reach; words?: string })[] = [
+type Found = Offer & { needs?: keyof Reach; words?: string };
+const commands: Found[] = [
   {
     key: 'team',
     icon: 'team',
@@ -116,6 +120,33 @@ const commands: (Offer & { needs?: keyof Reach; words?: string })[] = [
   },
 ];
 
+/** Integrations by name, and their tools once a word is typed. */
+const serviceOffers = (services: ReturnType<typeof offeredServices>, wanted: string): Found[] => [
+  ...services.map(
+    ({ id, name, on }): Found => ({
+      key: 'service:' + id,
+      icon: 'mcp',
+      title: name,
+      note: 'On ' + on,
+      insert: `Use ${name}: `,
+    }),
+  ),
+  ...(wanted
+    ? services.flatMap(({ id, name, tools }) =>
+        tools.map(
+          (tool): Found => ({
+            key: `tool:${id}:${tool.name}`,
+            icon: 'custom',
+            title: tool.name,
+            note: tool.description || name,
+            insert: `Use ${name} ${tool.name}: `,
+            words: `${name} ${tool.name.replace(/[_-]/g, ' ')}`,
+          }),
+        ),
+      )
+    : []),
+];
+
 /** The list for the "@", "#" or "/" being typed before the caret, and where that begins. */
 export function offers(
   text: string,
@@ -126,6 +157,8 @@ export function offers(
     members: readonly string[];
     chats: readonly ChatChoice[];
     picked: readonly { title: string }[];
+    /** Integrations of the computers. */
+    services: ReturnType<typeof offeredServices>;
     reach: Reach;
   },
 ): { start: number; found: Offer[] } {
@@ -150,11 +183,10 @@ export function offers(
     const wanted = slash.query.toLocaleLowerCase();
     return {
       start: slash.start,
-      found: commands
-        .filter(({ needs }) => !needs || from.reach[needs])
-        .filter(({ title, words = '' }) =>
-          `${title} ${words}`.toLocaleLowerCase().includes(wanted),
-        ),
+      found: [
+        ...commands.filter(({ needs }) => !needs || from.reach[needs]),
+        ...(from.reach.computer ? serviceOffers(from.services, wanted) : []),
+      ].filter(({ title, words = '' }) => `${title} ${words}`.toLocaleLowerCase().includes(wanted)),
     };
   }
   const agent = mentionQuery(text, caret);
@@ -184,10 +216,17 @@ export function caretAfter(before: string, after: string): number {
   return after.length - tail;
 }
 
-/** Only a computer can do these, so no model on the phone is asked first. */
-export const forComputer = ({ text, mentions = [] }: Message): boolean =>
-  mentions.some(({ kind }) => kind === 'document') ||
-  /^\s*use (the browser|my computer|the cloud computer)\s*:/i.test(text);
+/** What only a computer can do, so that no model on the phone is asked first. */
+export function forComputer(
+  workspace: Workspace,
+  { text, mentions = [] }: Message,
+): Pick<MessageAsk, 'computer' | 'service'> | undefined {
+  const service = serviceAsked(workspace, text);
+  if (service) return { computer: true, service };
+  if (/^\s*use (the browser|my computer|the cloud computer)\s*:/i.test(text))
+    return { computer: true };
+  return mentions.some(({ kind }) => kind === 'document') ? {} : undefined;
+}
 
 /** One Backspace that reaches a name takes the whole of it. */
 export function erased(before: string, after: string, titles: readonly string[]): string {

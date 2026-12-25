@@ -12,6 +12,7 @@ import type { Decision } from './decisions.js';
 import type { TaskQuestion } from './questions.js';
 import type { LiveGrant } from './live.js';
 import type { MessageConnect } from './connect-offer.js';
+import type { DeviceServices } from './services.js';
 import type { MessageAutomation } from './automation-offer.js';
 import type { Block } from './flow.js';
 import type { MessagePlan } from './plan.js';
@@ -70,6 +71,10 @@ export interface MessageAsk {
   error?: string;
   /** A change to this document. Only a computer that holds it takes it. */
   document?: string;
+  /** Only a computer of the person can do it. Maxelle in the cloud leaves it alone. */
+  computer?: true;
+  /** An integration it needs. Only a computer that has it takes it. */
+  service?: string;
 }
 /**
  * The words of another assistant. They stay out of `text`, so no agent, tool, memory or offer
@@ -221,6 +226,8 @@ export interface Workspace {
   places?: Place[];
   placeLinks?: PlaceLink[];
   outside?: OutsideAgenda[];
+  /** The integrations of each computer by name, for a phone. */
+  services?: DeviceServices[];
   goes?: EventGoes[];
   calendars?: CalendarSwitches;
   deliveredReminders: string[];

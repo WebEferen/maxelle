@@ -2,6 +2,7 @@ import { icon } from '@maxelle/design-system';
 import type { Choice } from './mentions.js';
 
 export interface ChatConnector {
+  id: string;
   name: string;
   tools: { name: string; description: string }[];
   problem: string;

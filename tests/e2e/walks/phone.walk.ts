@@ -53,6 +53,8 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
   try {
     const app = await open({ workspace: ready(), cloud, mail: true });
     app.model.on((asked) => {
+      if (asked.last.includes('Use Mail: what is new?'))
+        return { text: planning(asked) ? '{"action":"answer"}' : 'Nothing new came.' };
       if (!asked.last.includes('Mail Bob')) return undefined;
       return planning(asked)
         ? {
@@ -133,7 +135,16 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
       await field.fill('/');
       await page.getByRole('button', { name: /^Work as a team/ }).waitFor();
       await page.screenshot({ path: '.build/scratch/list slash.png' });
+      // The integrations of the computer, and a question that only it can answer.
       await field.fill('');
+      await field.pressSequentially('/mail');
+      await page.getByRole('button', { name: /^Mail, On / }).click();
+      await page.screenshot({ path: '.build/scratch/list service.png' });
+      assert.equal(await field.inputValue(), 'Use Mail: ');
+      await field.pressSequentially('what is new?');
+      await page.getByRole('button', { name: 'Send' }).click();
+      await page.getByText('Nothing new came.').waitFor({ timeout: 25_000 });
+      await visit('/');
       for (const [path, title] of [
         ['/plan', 'Today'],
         ['/team', 'Your team'],

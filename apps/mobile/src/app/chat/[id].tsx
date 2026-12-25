@@ -293,7 +293,7 @@ function Waiting({ room }: { room: Room }) {
   if (!asked || !ask) return null;
   const slow = ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) > 90_000;
   const failed = ask.state === 'failed';
-  const inCloud = !!work?.on && cloudCan(workspace, ask.agentIds);
+  const inCloud = !!work?.on && !ask.computer && cloudCan(workspace, ask.agentIds);
   return (
     <View style={{ gap: 8, alignItems: 'flex-start' }}>
       {failed ? (

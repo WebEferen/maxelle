@@ -33,6 +33,7 @@ export function askComputer(
   agentIds: readonly string[],
   now = new Date(),
   document = '',
+  only: Pick<MessageAsk, 'computer' | 'service'> = {},
 ): Workspace {
   return {
     ...state,
@@ -44,6 +45,7 @@ export function askComputer(
         agentIds: agentIds.filter((id) => room.agentIds.includes(id)),
         at: now.toISOString(),
         ...(document ? { document } : {}),
+        ...only,
       };
       if (!ask.agentIds.length) return room;
       return { ...room, messages: [...room.messages.slice(0, -1), { ...last, ask }] };
@@ -85,7 +87,8 @@ export const cloudCan = (state: Workspace, agentIds: readonly string[]): boolean
   });
 export const cloudAnswers =
   (state: Workspace, now = new Date(), waits = cloudWaits): Holds =>
-  ({ agentIds, document, at }) =>
+  ({ agentIds, document, at, computer }) =>
+    !computer &&
     now.getTime() - Date.parse(at) >= waits &&
     cloudCan(state, agentIds) &&
     (!document || !!state.documents?.some((entry) => entry.id === document));

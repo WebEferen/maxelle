@@ -29,6 +29,7 @@ export * from './assistant.js';
 export * from './proactive.js';
 export * from './overlaps.js';
 export * from './outside.js';
+export * from './services.js';
 export * from './goes.js';
 export * from './habits.js';
 export * from './plan.js';

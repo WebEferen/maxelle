@@ -423,7 +423,8 @@ export function createServices(platform: Platform) {
     }
     if (here || state.works === 'phone' || last?.files?.length)
       return replier.answer(roomId, agentIds);
-    if (sync.view.state === 'on' && last && forComputer(last)) return toComputer(roomId, agentIds);
+    const only = sync.view.state === 'on' && last && forComputer(store.view.workspace, last);
+    if (only) return toComputer(roomId, agentIds, only);
     // Nobody waits for a computer to wake up for something this phone can answer.
     if (await replier.canAnswer(agentIds))
       return replier.answer(roomId, agentIds, sync.view.state === 'on');
@@ -442,11 +443,15 @@ export function createServices(platform: Platform) {
     await store.update((next) => askTeamStop(next, roomId));
     await sync.run(false);
   }
-  async function toComputer(roomId: string, agentIds: readonly string[]): Promise<void> {
+  async function toComputer(
+    roomId: string,
+    agentIds: readonly string[],
+    only: ReturnType<typeof forComputer> = {},
+  ): Promise<void> {
     replier.clear(roomId);
-    await store.update((next) => askComputer(next, roomId, agentIds));
+    await store.update((next) => askComputer(next, roomId, agentIds, new Date(), '', only));
     await sync.run(false);
-    wake(agentIds);
+    if (!only.computer) wake(agentIds);
   }
   let waking: ReturnType<typeof setTimeout> | undefined;
   /** The computer goes first. The cloud takes it when nobody else does. */
@@ -461,7 +466,8 @@ export function createServices(platform: Platform) {
     if (!waking) return;
     clearTimeout(waking);
     waking = undefined;
-    if (asking().some(({ ask }) => ask!.state === 'waiting')) await account.wake().catch(() => {});
+    if (asking().some(({ ask }) => ask!.state === 'waiting' && !ask!.computer))
+      await account.wake().catch(() => {});
   }
 
   const computers = watchComputers();

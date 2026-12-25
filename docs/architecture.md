@@ -213,6 +213,10 @@ A phone that leaves a question wakes it. A computer that is awake goes first: th
 
 `npm run build:landing` packs it into `apps/landing/computer/worker.tgz`.
 
+### Integrations on a phone
+
+A computer syncs the names of its integrations and their tools (`packages/core/services.ts`), sealed like everything else, so the phone can list them after `/`. Addresses, sign-ins and arguments are not part of it. A message that starts with `Use <integration>:` is marked for a computer that has it, and Maxelle in the cloud leaves it alone. A program on the computer is not started only to read its tools; they are added once `/` was used there.
+
 ### Approving from a phone
 
 A card that waits (a mail, an event, a change in a service, a post on X, a question of a service, a yes for the browser or computer) can be answered on a phone the person added on that computer. The computer shows a code with a secret, which the phone scans. The secret never goes through the sync service. The runtime keeps it in its vault (`packages/runtime/approvals.ts`), with the answers already used, and never returns it after showing it once. The phone signs each decision with it (`packages/core/decisions.ts`): the card, a hash of what was shown, the answer and the time. Decisions travel as sealed records like everything else.

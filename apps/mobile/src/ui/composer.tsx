@@ -1,4 +1,4 @@
-import { mentionsIn, type ChatChoice, type ChatMention } from '@maxelle/core';
+import { mentionsIn, offeredServices, type ChatChoice, type ChatMention } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -73,6 +73,7 @@ export function Composer({
     members,
     chats: nameable(workspace, reach, roomId),
     picked: named,
+    services: offeredServices(workspace),
     reach,
   });
   const count = offered.found.length;

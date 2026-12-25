@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addMessage, createRoom, createWorkspace } from '@maxelle/core';
+import {
+  addMessage,
+  createRoom,
+  createWorkspace,
+  offeredServices,
+  shareServices,
+} from '@maxelle/core';
 import { replyContext, say } from './chat.js';
 import { caretAfter, erased, forComputer, nameable, offers } from './named.js';
 
@@ -18,6 +24,7 @@ const titled = (
     members: ['maxelle'],
     chats: nameable(workspace, reach),
     picked,
+    services: offeredServices(workspace),
     reach,
   });
 };
@@ -30,7 +37,11 @@ function chats() {
     title: 'Trip to Rome',
     agentIds: ['maxelle'],
   });
-  return addMessage(workspace, 'a', { role: 'user', text: 'We fly on Friday at 7.' });
+  return shareServices(
+    addMessage(workspace, 'a', { role: 'user', text: 'We fly on Friday at 7.' }),
+    { id: 'mac', name: 'Studio Mac' },
+    [{ id: 'l', name: 'Linear', tools: [{ name: 'list_issues', description: 'Issues' }] }],
+  );
 }
 
 test('"#" offers chats by any word, and one Backspace removes a name', () => {
@@ -96,7 +107,10 @@ test('the lists open where the caret is, not only at the end', () => {
 test('"/" offers only what this phone can start', () => {
   const own = ['Work as a team', 'New task', 'New event', 'Model', 'What Maxelle knows'];
   assert.deepEqual(titlesOf('/', 1, alone), own);
-  assert.equal(titlesOf('/', 1).length, own.length + 3);
+  assert.equal(titlesOf('/', 1).length, own.length + 4);
+  assert.deepEqual(titlesOf('/lin'), ['Linear', 'list_issues']);
+  assert.deepEqual(titlesOf('/lin', 4, alone), []);
+  assert.equal(titled('/issues').found[0]!.insert, 'Use Linear list_issues: ');
   assert.deepEqual(titlesOf('/brow'), ['Use the browser']);
   assert.deepEqual(titlesOf('src/app'), []);
 });
@@ -107,8 +121,12 @@ test('work for a computer goes there at once', () => {
     text,
     ...(kind ? { mentions: [{ kind, id: 'd', title: 'Plan' }] } : {}),
   });
-  assert.ok(forComputer(message('Use my computer: open Notes')));
-  assert.ok(forComputer(message('Sum up #Plan', 'document')));
-  assert.ok(!forComputer(message('Sum up #Plan', 'chat')));
-  assert.ok(!forComputer(message('How do I use my computer?')));
+  const goes = (...from: Parameters<typeof message>) => forComputer(chats(), message(...from));
+  assert.deepEqual(goes('Use my computer: open Notes'), { computer: true });
+  assert.deepEqual(goes('use linear: what is open?'), { computer: true, service: 'Linear' });
+  assert.deepEqual(goes('Use Linear list_issues: mine'), { computer: true, service: 'Linear' });
+  assert.deepEqual(goes('Sum up #Plan', 'document'), {});
+  assert.equal(goes('Sum up #Plan', 'chat'), undefined);
+  assert.equal(goes('Use Linear for this? What do you think: yes or no'), undefined);
+  assert.equal(goes('How do I use my computer?'), undefined);
 });
