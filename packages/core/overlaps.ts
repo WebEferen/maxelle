@@ -1,6 +1,7 @@
 import { assistantOf, logAction, patchAssistant } from './assistant.js';
 import { updateEvent } from './index.js';
-import type { CalendarEvent, Workspace } from './types.js';
+import { outsideEvents } from './outside.js';
+import type { CalendarEvent, OutsideEvent, Workspace } from './types.js';
 
 export interface Slot {
   date: string;
@@ -12,7 +13,7 @@ export interface Overlap {
   key: string;
   /** The event the proposal would move. */
   event: CalendarEvent;
-  other: CalendarEvent;
+  other: CalendarEvent | OutsideEvent;
   slot: Slot;
 }
 
@@ -30,11 +31,14 @@ const dateOf = (now: Date, offset: number) => {
   };
 };
 const clash = (a: Slot, b: Slot) => a.date === b.date && a.start < b.end && b.start < a.end;
-const mark = (event: CalendarEvent) => `${event.id}@${event.date}T${event.start}-${event.end}`;
+const mark = (event: CalendarEvent | OutsideEvent) =>
+  `${event.id}@${event.date}T${event.start}-${event.end}`;
 
 function freeSlot(state: Workspace, event: CalendarEvent, now: Date): Slot | undefined {
   const length = minutes(event.end) - minutes(event.start);
-  const others = state.events.filter((entry) => entry.id !== event.id);
+  // Something that takes a whole day, such as a holiday, leaves its hours free.
+  const outside = outsideEvents(state).filter((entry) => !entry.allDay);
+  const others = [...state.events.filter((entry) => entry.id !== event.id), ...outside];
   for (let offset = 0; offset <= lookAheadDays * 2; offset++) {
     const { key: date, weekend } = dateOf(now, offset);
     if (date < event.date || (weekend && date !== event.date)) continue;
@@ -55,13 +59,21 @@ export function nextOverlap(state: Workspace, now: Date): Overlap | undefined {
   const today = dateOf(now, 0).key;
   const last = dateOf(now, lookAheadDays).key;
   const clock = clockOf(now.getHours() * 60 + now.getMinutes());
-  const upcoming = state.events
+  const outside = new Set<CalendarEvent | OutsideEvent>(
+    outsideEvents(state).filter((event) => !event.allDay),
+  );
+  const upcoming = [...state.events, ...outside]
     .filter((event) => event.date >= today && event.date <= last)
     .filter((event) => event.date > today || event.start > clock)
     .sort((a, b) => (a.date + a.start + a.id).localeCompare(b.date + b.start + b.id));
-  for (const [index, other] of upcoming.entries()) {
-    for (const event of upcoming.slice(index + 1)) {
-      if (event.date !== other.date || event.start >= other.end) break;
+  for (const [index, first] of upcoming.entries()) {
+    for (const second of upcoming.slice(index + 1)) {
+      if (second.date !== first.date || second.start >= first.end) break;
+      if (outside.has(first) && outside.has(second)) continue;
+      // Only an event of Maxelle can be moved.
+      const [other, event] = outside.has(second)
+        ? [second, first as CalendarEvent]
+        : [first, second as CalendarEvent];
       const key = `${mark(other)}|${mark(event)}`;
       const slot = kept.includes(key) ? undefined : freeSlot(state, event, now);
       if (slot) return { key, event, other, slot };

@@ -155,6 +155,35 @@ export interface CalendarEvent {
   /** Where the meeting happens, when it is a Meet, Zoom or Teams one. */
   link?: string;
 }
+export type CalendarService = 'apple-calendar' | 'google-calendar';
+/** An event of a connected calendar. Its own app looks after it, so it is only shown. */
+export interface OutsideEvent {
+  id: string;
+  title: string;
+  date: string;
+  start: string;
+  end: string;
+  allDay?: true;
+  calendar: string;
+  place?: string;
+  link?: string;
+}
+/** What one computer last read from one service. */
+export interface OutsideAgenda {
+  id: string;
+  device: { id: string; name: string };
+  service: CalendarService;
+  at: string;
+  events: OutsideEvent[];
+}
+/** The calendar switches of this device. They do not travel to other ones. */
+export interface CalendarSwitches {
+  apple?: true;
+  write?: true;
+  google?: true;
+  /** Under which this device puts what it reads. */
+  device?: string;
+}
 export interface Workspace {
   version: 1;
   profile: Profile;
@@ -163,6 +192,8 @@ export interface Workspace {
   rooms: Room[];
   tasks: Task[];
   events: CalendarEvent[];
+  outside?: OutsideAgenda[];
+  calendars?: CalendarSwitches;
   deliveredReminders: string[];
   issueAutomation?: IssueAutomation;
   assistant?: AssistantState;
