@@ -1,3 +1,4 @@
+import { calendar } from './calendar';
 import { getRandomBytes } from 'expo-crypto';
 import { fetch } from 'expo/fetch';
 import * as WebBrowser from 'expo-web-browser';
@@ -16,6 +17,7 @@ export const platform: Platform = {
   notifier,
   files,
   speech,
+  calendar,
   async authorize(url, redirectUri) {
     const result = await WebBrowser.openAuthSessionAsync(url, redirectUri);
     return result.type === 'success' ? result.url : undefined;
