@@ -17,6 +17,8 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 export interface AskProps {
   art: string;
+  /** Without it a link from here only opens the message box. */
+  code: string;
 }
 
 /** Runs alone inside the widget: everything it uses has to be declared in it. */
@@ -25,6 +27,8 @@ function AskMaxelle(props: AskProps, environment: WidgetEnvironment) {
   const ink = '#f5f5f5';
   // iOS gives a small widget one place to tap.
   const small = environment.widgetFamily === 'systemSmall';
+  const link = (what: string) =>
+    'maxelle:///?do=' + what + (props.code ? '&code=' + props.code : '');
   const root = [
     frame({ maxWidth: 10000, maxHeight: 10000 }),
     dynamicTypeSize({ max: 'xLarge' }),
@@ -66,11 +70,7 @@ function AskMaxelle(props: AskProps, environment: WidgetEnvironment) {
     return (
       <VStack
         spacing={8}
-        modifiers={[
-          ...root,
-          widgetURL('maxelle:///?do=write'),
-          accessibilityLabel('Write to Maxelle'),
-        ]}
+        modifiers={[...root, widgetURL(link('write')), accessibilityLabel('Write to Maxelle')]}
       >
         {logo(72)}
         {name}
@@ -94,14 +94,14 @@ function AskMaxelle(props: AskProps, environment: WidgetEnvironment) {
         <Spacer />
       </HStack>
       <HStack>
-        {target('Write', 'square.and.pencil', 'maxelle:///?do=write')}
+        {target('Write', 'square.and.pencil', link('write'))}
         <Spacer />
-        {target('Dictate', 'mic', 'maxelle:///?do=dictate')}
+        {target('Dictate', 'mic', link('dictate'))}
         <Spacer />
-        {target('Photo', 'camera', 'maxelle:///?do=photo')}
+        {target('Photo', 'camera', link('photo'))}
       </HStack>
     </VStack>
   );
 }
 
-export default createWidget<AskProps>('AskMaxelle', AskMaxelle, { art: '' });
+export default createWidget<AskProps>('AskMaxelle', AskMaxelle, { art: '', code: '' });

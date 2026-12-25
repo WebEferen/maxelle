@@ -71,7 +71,8 @@ export interface Glance {
   art(): Promise<string>;
   /** Tasks ticked off in the widget since it was last written. */
   ticked(): Promise<string[]>;
-  show(entries: TodayEntry[]): void;
+  /** `code` goes into the links of the Ask widget. */
+  show(entries: TodayEntry[], code: string): void;
   activities: {
     /** Gives the id, or nothing where the system refuses. */
     start(
@@ -213,6 +214,7 @@ export function createServices(platform: Platform) {
     hideTitles: () => state.hideTitles,
     followWork: () => state.followWork,
     visible: platform.visible,
+    random: platform.random,
   });
   const savePrefs = (patch: Partial<PhoneState>) => {
     const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting, followWork } = {
@@ -541,6 +543,7 @@ export function createServices(platform: Platform) {
     glance: {
       available: platform.glance.available,
       live: platform.glance.live,
+      allows: glance.allows,
       follow: glance.follow,
       unfollow: glance.unfollow,
       following: glance.following,

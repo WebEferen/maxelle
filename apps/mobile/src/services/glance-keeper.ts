@@ -15,6 +15,7 @@ import {
 import type { PhoneStore, Storage } from '../logic/store';
 
 const key = 'glance';
+const codeKey = 'widgetCode';
 /** A computer that answers sooner than this needs nothing on the lock screen. */
 export const longJobMs = 30_000;
 const beatMs = 60_000;
@@ -37,6 +38,7 @@ export interface KeeperOptions {
   hideTitles(): boolean;
   followWork(): boolean;
   visible(): boolean;
+  random(size: number): Uint8Array;
   now?: () => Date;
 }
 
@@ -68,6 +70,13 @@ export function createGlanceKeeper(options: KeeperOptions) {
     for (const listener of listeners) listener();
   };
   const save = () => storage.write({ [key]: JSON.stringify(kept) });
+  const newCode = async () => {
+    const code = Array.from(options.random(16), (byte) => byte.toString(16).padStart(2, '0')).join(
+      '',
+    );
+    await storage.write({ [codeKey]: code });
+    return code;
+  };
 
   async function load(): Promise<Kept> {
     if (!kept) {
@@ -103,7 +112,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
     if (!ticked.length && mark === shown) return;
     state.stamps = stampsOf(store.view.workspace, entries);
     await save();
-    glance.show(entries);
+    glance.show(entries, (await storage.read(codeKey)) || (await newCode()));
     shown = mark;
   }
 
@@ -225,6 +234,10 @@ export function createGlanceKeeper(options: KeeperOptions) {
 
   return {
     refresh,
+    /** Whether a link came from our widget. Read from storage, so it works as the app opens. */
+    async allows(code: string | undefined): Promise<boolean> {
+      return !!code && code === (await storage.read(codeKey));
+    },
     /** The person asked for something here. A long job that follows may show on the lock screen. */
     sent(roomId: string): void {
       forget(roomId);
@@ -291,7 +304,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
         if (!glance.available) return;
         for (const id of glance.activities.ids()) await glance.activities.end(id);
         art ??= await glance.art();
-        glance.show(blankToday(now(), art));
+        glance.show(blankToday(now(), art), await newCode());
         kept = { stamps: {} };
         shown = '';
         sent.length = 0;

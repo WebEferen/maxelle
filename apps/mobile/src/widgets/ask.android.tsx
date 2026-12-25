@@ -15,6 +15,8 @@ import type { AskProps } from './ask';
 function AskMaxelle(props: AskProps) {
   'widget';
   const ink = '#f5f5f5';
+  const link = (what: string) =>
+    'maxelle:///?do=' + what + (props.code ? '&code=' + props.code : '');
   const target = (label: string, url: string) => (
     <Column modifiers={[padding(12, 12, 12, 12), openURL(url)]}>
       <Text color={ink} maxLines={1} style={{ fontSize: 14, fontWeight: 'bold' }}>
@@ -31,14 +33,14 @@ function AskMaxelle(props: AskProps) {
         <Image
           source={{ uri: props.art + 'head.png' }}
           contentDescription="Maxelle"
-          modifiers={[size(40, 40), openURL('maxelle:///?do=write')]}
+          modifiers={[size(40, 40), openURL(link('write'))]}
         />
       ) : null}
-      {target('Write', 'maxelle:///?do=write')}
-      {target('Dictate', 'maxelle:///?do=dictate')}
-      {target('Photo', 'maxelle:///?do=photo')}
+      {target('Write', link('write'))}
+      {target('Dictate', link('dictate'))}
+      {target('Photo', link('photo'))}
     </Row>
   );
 }
 
-export default createWidget<AskProps>('AskMaxelle', AskMaxelle, { art: '' });
+export default createWidget<AskProps>('AskMaxelle', AskMaxelle, { art: '', code: '' });

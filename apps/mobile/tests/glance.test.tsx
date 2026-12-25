@@ -1,5 +1,6 @@
 import { addEvent, addTask, removeTask, updateTask, type Workspace } from '@maxelle/core';
 import { fireEvent, screen } from 'expo-router/testing-library';
+import { TextInput } from 'react-native';
 import { applyTicks, jobOf, stampsOf, todayTimeline } from '../src/logic/glance';
 import { createGlanceKeeper } from '../src/services/glance-keeper';
 import { PhoneStore } from '../src/logic/store';
@@ -206,6 +207,7 @@ describe('keeping the phone right', () => {
       hideTitles: () => false,
       followWork: () => followWork,
       visible: () => true,
+      random: platform.random,
     });
     await keeper.refresh(true);
     // Nothing is followed that the person did not ask for here.
@@ -261,17 +263,50 @@ describe('keeping the phone right', () => {
 });
 
 describe('links of the Ask Maxelle widget', () => {
-  test('dictation starts once the app is open, by its own rules', async () => {
-    const made = fakePlatform({ workspace: used() });
-    await open(made.services, '/?do=dictate');
-    expect(made.mic.allow).toHaveBeenCalledTimes(1);
-    expect(made.mic.start).toHaveBeenCalledTimes(1);
+  /** A first run writes the widget, then the app is closed. */
+  async function closed() {
+    const made = await phone(used());
+    await made.services.start();
+    await settle();
+    const code = made.glance.show.mock.lastCall![1];
+    return { ...made, code, again: createServices(made.platform) };
+  }
+
+  test('with the code of the widget dictation starts, also from a closed app', async () => {
+    const { again, code, mic } = await closed();
+    expect(code).toMatch(/^[0-9a-f]{32}$/);
+    await open(again, `/?do=dictate&code=${code}`);
+    await settle();
+    expect(mic.start).toHaveBeenCalledTimes(1);
   });
 
-  test('writing puts the cursor in the message', async () => {
-    const made = fakePlatform({ workspace: used() });
-    await open(made.services, '/?do=write');
-    expect(made.mic.start).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('Message')).toBeTruthy();
+  test.each(['', '&code=wrong'])('with "%s" it only puts the cursor in', async (tail) => {
+    const { again, mic } = await closed();
+    // The Jest stand-in of React Native gives every text input this one mock.
+    const focused = (TextInput as unknown as { prototype: { focus: jest.Mock } }).prototype.focus;
+    focused.mockClear();
+    await open(again, `/?do=dictate${tail}`);
+    await settle();
+    expect(mic.allow).not.toHaveBeenCalled();
+    expect(mic.start).not.toHaveBeenCalled();
+    expect(focused).toHaveBeenCalled();
+  });
+
+  test('signing out makes a new code', async () => {
+    const { glance, platform, code } = await closed();
+    const store = new PhoneStore(platform.storage);
+    await store.load();
+    const keeper = createGlanceKeeper({
+      glance,
+      store,
+      storage: platform.storage,
+      hideTitles: () => false,
+      followWork: () => true,
+      visible: () => true,
+      random: (size) => new Uint8Array(size).fill(2),
+    });
+    await keeper.signedOut();
+    expect(glance.show.mock.lastCall![1]).not.toBe(code);
+    expect(await keeper.allows(code)).toBe(false);
   });
 });

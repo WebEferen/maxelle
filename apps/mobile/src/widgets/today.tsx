@@ -21,6 +21,7 @@ import {
   lineLimit,
   monospacedDigit,
   opacity,
+  privacySensitive,
   resizable,
   strikethrough,
   widgetAccentedRenderingMode,
@@ -53,9 +54,11 @@ function Today(props: TodayProps, environment: WidgetEnvironment) {
         : 'Nothing planned';
     const url = waiting ? 'maxelle:///waiting' : first ? first.url : 'maxelle:///';
     const around = [containerBackground('#00000000', 'widget'), widgetURL(url)];
+    // iOS hides these on a locked phone when the person has set it so. Times stay.
+    const secret = privacySensitive(!!(first && first.title));
     if (family === 'accessoryInline')
       return (
-        <Text modifiers={around}>
+        <Text modifiers={[...around, secret]}>
           {waiting ? firstText + ' · ' + waiting + (waiting === 1 ? ' waits' : ' wait') : firstText}
         </Text>
       );
@@ -64,7 +67,13 @@ function Today(props: TodayProps, environment: WidgetEnvironment) {
         <ZStack
           modifiers={[
             ...around,
-            accessibilityLabel(waiting ? props.waitingLine : 'Next: ' + firstText),
+            accessibilityLabel(
+              waiting
+                ? props.waitingLine
+                : first && first.time
+                  ? 'Next at ' + first.time
+                  : 'Nothing next',
+            ),
           ]}
         >
           <AccessoryWidgetBackground />
@@ -80,8 +89,21 @@ function Today(props: TodayProps, environment: WidgetEnvironment) {
       );
     return (
       <VStack alignment="leading" modifiers={[...around, dynamicTypeSize({ max: 'xLarge' })]}>
-        <Text modifiers={[font({ textStyle: 'headline' }), lineLimit(1)]}>{firstText}</Text>
-        <Text modifiers={[font({ textStyle: 'subheadline' }), lineLimit(2)]}>
+        {first ? (
+          <HStack spacing={4} modifiers={[font({ textStyle: 'headline' }), lineLimit(1)]}>
+            {first.time ? <Text>{first.time}</Text> : null}
+            <Text modifiers={[secret]}>{titleOf(first, next ? 'Event' : 'Task')}</Text>
+          </HStack>
+        ) : (
+          <Text modifiers={[font({ textStyle: 'headline' }), lineLimit(1)]}>{firstText}</Text>
+        )}
+        <Text
+          modifiers={[
+            font({ textStyle: 'subheadline' }),
+            lineLimit(2),
+            privacySensitive(!waiting && !!(next && tasks[0] && tasks[0].title)),
+          ]}
+        >
           {waiting
             ? props.waitingLine
             : tasks.length && next
@@ -138,17 +160,20 @@ function Today(props: TodayProps, environment: WidgetEnvironment) {
               font({ textStyle: 'subheadline', weight: 'medium' }),
               foregroundStyle(ink),
               lineLimit(small ? 2 : 1),
+              privacySensitive(!!event.title),
             ]}
           >
             {titleOf(event, 'Event')}
           </Text>
         </VStack>
       ) : (
-        <Text
+        <HStack
+          spacing={8}
           modifiers={[font({ textStyle: 'subheadline' }), foregroundStyle(muted), lineLimit(1)]}
         >
-          {event.time + '  ' + titleOf(event, 'Event')}
-        </Text>
+          <Text>{event.time}</Text>
+          <Text modifiers={[privacySensitive(!!event.title)]}>{titleOf(event, 'Event')}</Text>
+        </HStack>
       ),
     );
 
@@ -162,16 +187,24 @@ function Today(props: TodayProps, environment: WidgetEnvironment) {
       />
     );
     const words = (
-      <Text
+      <HStack
+        spacing={8}
         modifiers={[
           font({ textStyle: 'subheadline' }),
           foregroundStyle(done ? muted : ink),
-          strikethrough({ isActive: done, pattern: 'solid' }),
           lineLimit(1),
         ]}
       >
-        {(task.time ? task.time + '  ' : '') + titleOf(task, 'Task')}
-      </Text>
+        {task.time ? <Text>{task.time}</Text> : null}
+        <Text
+          modifiers={[
+            strikethrough({ isActive: done, pattern: 'solid' }),
+            privacySensitive(!!task.title),
+          ]}
+        >
+          {titleOf(task, 'Task')}
+        </Text>
+      </HStack>
     );
     return (
       <HStack key={task.id} spacing={8}>

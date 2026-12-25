@@ -10,6 +10,7 @@ import {
   monospacedDigit,
   multilineTextAlignment,
   padding,
+  privacySensitive,
   resizable,
 } from '@expo/ui/swift-ui/modifiers';
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets';
@@ -52,6 +53,7 @@ function Next(props: NextProps, environment: LiveActivityEnvironment) {
           font({ textStyle: 'headline', weight: 'semibold' }),
           foregroundStyle(ink),
           lineLimit(2),
+          privacySensitive(!!props.title),
         ]}
       >
         {props.title || 'Next up'}
@@ -82,7 +84,12 @@ function Next(props: NextProps, environment: LiveActivityEnvironment) {
     minimal: picture(22),
     expandedLeading: picture(40),
     expandedTrailing: countdown(92, true),
-    expandedBottom: words,
+    expandedBottom: (
+      <HStack>
+        {words}
+        <Spacer />
+      </HStack>
+    ),
   };
 }
 

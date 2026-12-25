@@ -68,13 +68,13 @@ export const glance: Glance = {
     const entries = await parts.today.getTimeline();
     return [...new Set(entries.flatMap(({ props }) => props.ticked ?? []))];
   },
-  show(entries) {
+  show(entries, code) {
     if (!parts) return;
     const art = entries[0]!.props.art;
     if (ios)
       parts.today.updateTimeline(entries.map(({ date, props }) => ({ date, props: plain(props) })));
     else parts.today.updateSnapshot(plain(entries[0]!.props));
-    parts.ask.updateSnapshot({ art });
+    parts.ask.updateSnapshot({ art, code });
   },
   activities: {
     start(kind, props, url, staleAt) {
