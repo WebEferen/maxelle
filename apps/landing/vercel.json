@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "regions": ["fra1"],
+  "crons": [{ "path": "/api/dispatch", "schedule": "*/5 * * * *" }],
   "rewrites": [
     { "source": "/hooks/:box", "destination": "/api/hook?box=:box" },
     { "source": "/changelog", "destination": "/api/releases?view=changelog" }
