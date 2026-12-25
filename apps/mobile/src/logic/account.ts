@@ -624,6 +624,7 @@ export function createAccount(options: AccountOptions) {
       ticket: string;
       workspace?: Workspace;
       plan: Plan;
+      work?: CloudWork;
       apiKeys: Record<string, string | null>;
     }> {
       const code = await read<string>('code');
@@ -645,6 +646,8 @@ export function createAccount(options: AccountOptions) {
         return {
           ticket,
           plan: await currentPlan(),
+          // Without it every sync would forget that the person lets Maxelle work in the cloud.
+          ...(await read<CloudWork>('work').then((work) => (work ? { work } : {}))),
           ...(result.workspace !== own ? { workspace: result.workspace } : {}),
           apiKeys: Object.fromEntries(changed.map((name) => [name, result.vault[name] ?? null])),
         };
