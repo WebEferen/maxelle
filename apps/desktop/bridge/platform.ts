@@ -332,6 +332,11 @@ function cloudAccount(value: unknown): CloudAccount {
 }
 export const cloudStatus = async (): Promise<CloudAccount> =>
   cloudAccount(await integrationRequest('GET', '/v1/account'));
+/** The runtime holds this until another device says there is something new. */
+export async function cloudLook(): Promise<boolean> {
+  const value = await integrationRequest('POST', '/v1/account/look');
+  return record(value) && value.look === true;
+}
 export const cloudStep = async (step: CloudStep): Promise<CloudAccount> =>
   cloudAccount(
     step === 'google' || step === 'github'

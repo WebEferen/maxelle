@@ -55,6 +55,7 @@ import {
   cloudEnterCode,
   cloudOtp,
   cloudKeep,
+  cloudLook,
   documentsKeep,
   documentsPass,
   cloudStatus,
@@ -774,6 +775,7 @@ const updates = new Updates({
   announce: (text) => notice(text, undefined, 'info'),
 });
 const cloud: CloudSync = new CloudSync({
+  ...(native ? { look: cloudLook } : {}),
   status: cloudStatus,
   step: cloudStep,
   pay: cloudBilling,

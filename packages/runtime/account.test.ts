@@ -23,6 +23,7 @@ import { hookLimits, leaveHook, tendHooks } from '../sync/hooks.js';
 import { ApiError } from '../integrations/errors.js';
 import { envelopeKeys } from '../sync/envelope.js';
 import { openKeys } from '../sync/seal.js';
+import { fakeRealtime, socketServer } from '../sync/realtime-testing.js';
 import { fakeAuth, schema } from '../sync/testing.js';
 import { createAccount, type AccountOptions } from './account.js';
 import type { Vault } from '../integrations/vault.js';
@@ -113,6 +114,7 @@ function device(
   durable = true,
   hooks: AccountOptions['hooks'] = { list: () => [], receive: async () => {} },
   emailSignIn = true,
+  rest: Partial<AccountOptions> = {},
 ) {
   const secrets = new Map<string, string>();
   const vault: Vault = {
@@ -129,6 +131,7 @@ function device(
     emailSignIn,
     callback: () => 'http://127.0.0.1:47831/oauth/callback',
     openPage: (url) => (page = url),
+    ...rest,
   });
   return {
     account,
@@ -763,4 +766,55 @@ test('the code reaches the cloud only when the person lets it work, and what it 
   assert.equal(laptop.account.status().work?.on, false);
   await laptop.sync();
   assert.equal(laptop.workspace.automations![0]!.runsOn?.id, own!.id);
+});
+
+test('a computer hears when another one sent something, and says goodbye', async () => {
+  const here = await world();
+  const realtime = fakeRealtime((token) => {
+    const person = here.auth.userOf(token);
+    return person && 'uuid-' + person;
+  });
+  const server = socketServer({ port: 0, host: '127.0.0.1' });
+  server.on('connection', (socket) => realtime.connect(socket));
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const { port } = server.address() as { port: number };
+  const computer = () =>
+    device(here, here.request, true, undefined, true, {
+      socket: () => new WebSocket(`ws://127.0.0.1:${port}`),
+      lookMs: 300,
+    });
+  const look = async (from: ReturnType<typeof computer>) =>
+    (await from.account.act('look', {})) as { look: boolean };
+
+  const signedOut = computer();
+  assert.deepEqual(await look(signedOut), { look: false });
+  assert.equal(realtime.connections, 0);
+
+  const laptop = computer();
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const desk = computer();
+  await desk.signIn('ann');
+  await desk.account.act('code', { code: await laptop.code() });
+  // Joining counts as news, since something may have come while it was away.
+  assert.deepEqual(await look(desk), { look: true });
+  assert.deepEqual(await look(laptop), { look: true });
+  const waiting = look(desk);
+  laptop.workspace = addTask(laptop.workspace, { id: 't', title: 'Pay rent' });
+  await laptop.sync();
+  assert.deepEqual(await waiting, { look: true });
+  await laptop.sync();
+  assert.deepEqual(await look(desk), { look: false });
+  const said = realtime.received.filter(({ event }) => event === 'broadcast');
+  assert.equal(said.length, 1);
+  assert.deepEqual(said[0]!.payload.payload, {});
+
+  const gone = look(desk);
+  await desk.account.act('leave', {});
+  assert.deepEqual(await gone, { look: false });
+  laptop.account.close();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(realtime.received.filter(({ event }) => event === 'phx_leave').length, 2);
+  realtime.drop();
+  server.close();
 });

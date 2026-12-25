@@ -27,6 +27,8 @@ export interface CloudHost {
   /** Someone is talking to this computer from another device. */
   lively(): boolean;
   synced(): void;
+  /** Answers when another device says there is something new, or after a while that none did. */
+  look?(): Promise<boolean>;
 }
 export interface CloudView extends CloudAccount {
   syncing: boolean;
@@ -40,6 +42,8 @@ const talking = 6000;
 /** The service sleeps between requests, so a window nobody looks at rarely wakes it. */
 const hidden = 30 * 60_000;
 const attempts = 4;
+/** However often another device speaks, a round starts at most this often. */
+const apart = 3000;
 
 const messageOf = (error: unknown): string =>
   String(error instanceof Error ? error.message : error)
@@ -60,6 +64,9 @@ export class CloudSync {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private resend: ReturnType<typeof setTimeout> | undefined;
+  private nudged = false;
+  private began = 0;
+  private listening = false;
   private readonly host: CloudHost;
   private readonly delays: { settle: number; every: number; poll: number };
 
@@ -87,6 +94,36 @@ export class CloudSync {
     if (this.view.state === 'on' && !this.running) this.plan(0);
   }
 
+  /** Another device has something new. */
+  nudge(): void {
+    if (this.view.state !== 'on') return;
+    this.nudged = true;
+    if (!this.running) this.plan(this.wait());
+  }
+
+  private wait(): number {
+    return Math.max(0, this.began + apart - Date.now());
+  }
+
+  /** Asks the host again and again while syncing is on. The host holds each question a while. */
+  private async listen(): Promise<void> {
+    if (this.listening || !this.host.look || this.view.worker) return;
+    this.listening = true;
+    while (this.view.state === 'on') {
+      let rest = 30_000;
+      try {
+        if (await this.host.look()) {
+          this.nudge();
+          rest = 0;
+        } else rest = 1000;
+      } catch {
+        // The host may answer again later.
+      }
+      if (rest) await new Promise((resolve) => setTimeout(resolve, rest));
+    }
+    this.listening = false;
+  }
+
   private set(patch: Partial<CloudView>): void {
     const next = { ...this.view, ...patch };
     const quiet = (Object.keys(next) as (keyof CloudView)[]).every(
@@ -99,6 +136,7 @@ export class CloudSync {
       if (sent) this.resend = setTimeout(() => this.host.changed(), sent - Date.now() + 100);
     }
     this.view = next;
+    if (next.state === 'on') void this.listen();
     if (!quiet) this.host.changed();
   }
 
@@ -171,10 +209,22 @@ export class CloudSync {
     if (this.view.state !== 'on') return Promise.resolve();
     clearTimeout(this.timer);
     if (asked) this.set({ syncing: true });
+    if (!this.running) {
+      this.began = Date.now();
+      this.nudged = false;
+    }
     this.running ??= this.exchange().then((done) => {
       this.running = undefined;
       this.set({ syncing: false });
-      this.plan(this.host.lively() ? talking : this.host.visible() ? this.delays.every : hidden);
+      this.plan(
+        this.nudged
+          ? this.wait()
+          : this.host.lively()
+            ? talking
+            : this.host.visible()
+              ? this.delays.every
+              : hidden,
+      );
       if (done) this.host.synced();
     });
     return this.running;

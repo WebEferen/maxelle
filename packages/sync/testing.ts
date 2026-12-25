@@ -18,7 +18,7 @@ function migrations(): string {
     .join('\n');
 }
 
-/** The roles of Supabase, and its storage tables with the rights it gives by default. */
+/** The roles of Supabase, and its storage and realtime tables with the rights it gives by default. */
 export const roles = `create role anon; create role authenticated; create role supabase_auth_admin;
 create schema storage;
 create table storage.buckets (id text primary key, name text not null, public boolean default false,
@@ -29,6 +29,17 @@ alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated;
 grant all on all tables in schema storage to anon, authenticated;
 grant usage on all sequences in schema storage to anon, authenticated;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as
+  $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+create schema realtime;
+create table realtime.messages (id serial primary key, topic text, extension text);
+create function realtime.topic() returns text language sql stable as
+  $$ select current_setting('realtime.topic', true) $$;
+alter table realtime.messages enable row level security;
+grant usage on schema auth, realtime to anon, authenticated;
+grant select, insert on realtime.messages to anon, authenticated;
+grant usage on all sequences in schema realtime to anon, authenticated;
 `;
 export const schema = roles + migrations();
 

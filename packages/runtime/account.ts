@@ -23,6 +23,7 @@ import {
   type Send,
   type Tokens,
 } from '../sync/auth.js';
+import { openChannel, type Channel } from '../sync/channel.js';
 import { cloud, emailSignIn } from '../sync/cloud.js';
 import {
   freshState,
@@ -66,6 +67,10 @@ export interface AccountOptions extends AccountParts {
   emailSignIn?: boolean;
   /** This is Maxelle in the cloud. It is told who it works for and signs nobody in. */
   worker?: boolean;
+  /** Connects the channel that tells which devices are here. */
+  socket?: (url: string) => WebSocket;
+  /** How long a question about other devices is held. */
+  lookMs?: number;
 }
 /** `code` means another device already synced and this one needs its code. */
 export interface AccountState {
@@ -149,6 +154,8 @@ export function createAccount({
   request = fetch,
   emailSignIn: offersEmail = emailSignIn,
   worker = false,
+  socket,
+  lookMs = 25_000,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & {
   status(): AccountState;
   /** The cloud computer of this account on the service. */
@@ -157,6 +164,8 @@ export function createAccount({
   models(body: object, signal: AbortSignal): Promise<Response>;
   /** Minutes and tokens of a call with the cloud voice. */
   voice(body: object): Promise<unknown>;
+  /** Tells the other devices that this one is leaving. */
+  close(): void;
 } {
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
@@ -178,7 +187,16 @@ export function createAccount({
   const drop = (...names: string[]) => {
     for (const name of names) vault.delete('account:' + name);
   };
+  let channel: Channel | undefined;
+  let heard = false;
+  let answer: (() => void) | undefined;
+  const hangUp = () => {
+    channel?.close();
+    channel = undefined;
+    answer?.();
+  };
   const forgetCopy = () => {
+    hangUp();
     pending = undefined;
     arrived = undefined;
     drop('code', 'state', 'alerts', 'documents');
@@ -230,6 +248,25 @@ export function createAccount({
         renewal = undefined;
       });
     return renewal;
+  }
+
+  /** Holds the channel of the account while the person is signed in and syncing is on. */
+  function listen(): void {
+    const here = device();
+    if (channel || worker || !here || !read('code') || !read<Session>('session')?.user) return;
+    channel = openChannel({
+      here: { device: here.id, kind: 'computer' },
+      session: () =>
+        session().catch((reason: unknown) => {
+          if (reason instanceof ApiError && reason.status === 401) hangUp();
+          throw reason;
+        }),
+      look: () => {
+        heard = true;
+        answer?.();
+      },
+      ...(socket ? { socket } : {}),
+    });
   }
 
   async function call(method: string, path: string, body?: unknown, ms = 40_000): Promise<unknown> {
@@ -559,11 +596,33 @@ export function createAccount({
       error = '';
       return status();
     },
+    async look() {
+      listen();
+      answer?.();
+      if (!heard)
+        await new Promise<void>((done) => {
+          const late = setTimeout(done, lookMs);
+          answer = () => {
+            clearTimeout(late);
+            done();
+          };
+        });
+      answer = undefined;
+      const look = heard;
+      heard = false;
+      return { look };
+    },
     async sync(body) {
       const code = read<string>('code');
       if (!code) throw new ApiError(409, 'Syncing is off.');
       if (running) throw new ApiError(429, 'Syncing is already running.');
       running = true;
+      let sent = false;
+      const tracked = async (request: unknown) => {
+        const answered = await push(request);
+        sent ||= Object.keys(answered.accepted ?? {}).length > 0;
+        return answered;
+      };
       try {
         const workspace = parseWorkspace(body.workspace);
         const keys = await openKeys(code);
@@ -574,7 +633,7 @@ export function createAccount({
         const cloudGone = !read<CloudWork>('work')?.on || read('plan') === 'basic';
         const claim = (next: Workspace) =>
           here && !worker ? claimAutomations(next, here, cloudGone) : next;
-        let result = await synchronize(claim(workspace), before, keys, push, held);
+        let result = await synchronize(claim(workspace), before, keys, tracked, held);
         const claimed = claim(result.workspace);
         // One made on the phone just arrived, and the other devices should know who runs it.
         if (claimed !== result.workspace)
@@ -582,7 +641,7 @@ export function createAccount({
             claimed,
             result.state,
             keys,
-            push,
+            tracked,
             held && { names: held.names, values: result.vault },
           );
         if (read<string>('code') !== code) throw new ApiError(409, 'Syncing is off.');
@@ -618,6 +677,7 @@ export function createAccount({
         throw new ApiError(500, 'The synced data could not be combined. Nothing was changed.');
       } finally {
         running = false;
+        if (sent) channel?.look();
       }
     },
     /** Tells the phones that asked for this kind of news. What it is about is sealed. */
@@ -832,6 +892,7 @@ export function createAccount({
 
   return {
     status,
+    close: hangUp,
     tendHooks: () => tendHooks().catch(() => {}),
     hookAddress(id, mark) {
       const mine = read('code') ? read<EnvelopeKeys>('hooks') : undefined;

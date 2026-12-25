@@ -414,7 +414,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "work-on" | "work-off" | "checkout"
-            | "credits" | "minutes" | "portal" | "notify" | "meeting"],
+            | "credits" | "minutes" | "portal" | "notify" | "meeting" | "look"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -1157,6 +1157,12 @@ mod tests {
             let path = format!("/v1/account/{step}");
             assert_eq!(route("POST", &path).is_some(), email_sign_in(CLOUD));
         }
+    }
+
+    #[test]
+    fn the_window_may_wait_for_news_of_other_devices() {
+        assert!(route("POST", "/v1/account/look").is_some());
+        assert!(route("GET", "/v1/account/look").is_none());
     }
 
     #[test]
