@@ -184,6 +184,8 @@ export interface InstalledIntegration extends Omit<IntegrationRecord, 'nonce'> {
   repository?: string;
   hasToken: boolean;
   webhookPath: string | null;
+  /** Whether Maxelle in the cloud may use it. Missing where that cannot be chosen. */
+  cloud?: 'on' | 'off' | 'closed';
   /** Where other services reach this webhook, when the person is signed in to Maxelle. */
   webhookUrl?: string;
 }

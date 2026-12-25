@@ -527,6 +527,7 @@ function connectorPart(service: Service, part: Part): string {
         : part.role === 'tools'
           ? `<code>${e(displayUrl(record.url) || 'On this Mac')}</code>`
           : hookAddress(record)) +
+      (lost ? '' : cloudPart(record)) +
       (entry?.id === 'x' && posting?.view?.posts.length
         ? `<h3>Posts</h3>${postLog(posting.view.posts)}`
         : '') +
@@ -535,6 +536,47 @@ function connectorPart(service: Service, part: Part): string {
         : '') +
       `<div class="integration-detail-actions">${actions}${button('remove', 'Remove', record.id, 'text-button', off)}</div>`,
   );
+}
+
+/** One sign-in for this computer and the cloud, so there is only a switch and no second sign-in. */
+function cloudPart({ cloud, id }: InstalledIntegration): string {
+  if (!cloud) return '';
+  const closed = cloud === 'closed';
+  return `<div class="connector-cloud">${toggle({
+    label: 'Works in the cloud too',
+    checked: cloud === 'on',
+    attrs: {
+      'data-integration-cloud': id,
+      'aria-describedby': 'connector-cloud',
+      disabled: closed,
+    },
+  })}<p class="small muted" id="connector-cloud">${
+    closed
+      ? 'Turn on “Work in the cloud when my computer is off” in Settings first.'
+      : 'When your computer is off, Maxelle in the cloud reads it with the same sign-in. Our server can read that sign-in while it works.'
+  }</p></div>`;
+}
+
+/** Settles before it is shown as done, because the sign-in moves. */
+export async function integrationCloud(
+  input: HTMLInputElement,
+  ctx: IntegrationContext,
+): Promise<void> {
+  const record = findRecord(input.dataset.integrationCloud ?? '');
+  if (!record) return;
+  const on = input.checked;
+  input.disabled = true;
+  try {
+    await integrationRequest('POST', apiPath(record, '/cloud'), { on });
+    record.cloud = on ? 'on' : 'off';
+    document.dispatchEvent(new Event('maxelle:integrations'));
+    ctx.notice(on ? `${record.name} works in the cloud too.` : `${record.name} is back here only.`);
+  } catch (error) {
+    input.checked = !on;
+    throw error;
+  } finally {
+    input.disabled = false;
+  }
 }
 
 /** What the connected service is good for, one click away. */
@@ -725,6 +767,7 @@ export async function chatTools(
       id: item.id,
       record: item,
       name: item.name,
+      cloud: item.cloud === 'on',
       tools: [] as ReadTool[],
       problem: '',
     }));

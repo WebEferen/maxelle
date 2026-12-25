@@ -6,6 +6,8 @@ export interface ChatConnector {
   name: string;
   tools: { name: string; description: string }[];
   problem: string;
+  /** Maxelle in the cloud may use it too. */
+  cloud?: boolean;
 }
 
 const surfaces = [

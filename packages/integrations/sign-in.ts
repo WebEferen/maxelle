@@ -116,10 +116,16 @@ export function createSignIns(
     callback,
     openPage = openInBrowser,
     fetchFor = vendorFetch,
+    share,
   }: {
     callback: () => string;
     openPage?: (url: URL) => void;
     fetchFor?: (deadline: AbortSignal) => FetchLike;
+    /** For sign-ins that the cloud uses too. */
+    share?: {
+      fresh(source: Source): Promise<void>;
+      renew(source: Source, valid: () => boolean, work: () => Promise<void>): Promise<void>;
+    };
   },
 ) {
   const attempts = new Map<string, Attempt>();
@@ -227,11 +233,19 @@ export function createSignIns(
   };
 
   async function current(source: Source): Promise<string | undefined> {
+    await share?.fresh(source);
     const saved = store.read(source);
     if (!saved?.startsWith(mark)) return saved;
-    const { client, tokens, expires = 0 } = decodeSigned(saved);
-    if (!tokens) return undefined;
-    if (expires - early > Date.now() || !tokens.refresh_token) return tokens.access_token;
+    const valid = () => {
+      const { tokens, expires = 0 } = decodeSigned(store.read(source));
+      return expires - early > Date.now() || !tokens?.refresh_token;
+    };
+    if (!valid()) await (share?.renew(source, valid, () => renew(source)) ?? renew(source));
+    return decodeSigned(store.read(source)).tokens?.access_token;
+  }
+
+  async function renew(source: Source): Promise<void> {
+    const { client } = decodeSigned(store.read(source));
     const { auth } = await library();
     const provider = providerFor(source);
     const again = () => {
@@ -249,7 +263,6 @@ export function createSignIns(
     } catch {
       again();
     }
-    return decodeSigned(store.read(source)).tokens?.access_token;
   }
 }
 export type SignIns = ReturnType<typeof createSignIns>;

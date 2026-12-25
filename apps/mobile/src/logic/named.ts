@@ -1,6 +1,7 @@
 import {
   chatChoices,
   chatQuery,
+  cloudService,
   matchingAgents,
   matchingChats,
   mentionQuery,
@@ -123,11 +124,11 @@ const commands: Found[] = [
 /** Integrations by name, and their tools once a word is typed. */
 const serviceOffers = (services: ReturnType<typeof offeredServices>, wanted: string): Found[] => [
   ...services.map(
-    ({ id, name, on }): Found => ({
+    ({ id, name, on, cloud }): Found => ({
       key: 'service:' + id,
       icon: 'mcp',
       title: name,
-      note: 'On ' + on,
+      note: 'On ' + on + (cloud ? ' and in the cloud' : ''),
       insert: `Use ${name}: `,
     }),
   ),
@@ -216,13 +217,13 @@ export function caretAfter(before: string, after: string): number {
   return after.length - tail;
 }
 
-/** What only a computer can do, so that no model on the phone is asked first. */
+/** What a computer does, or the cloud with an integration it may use, so that no model on the phone is asked first. */
 export function forComputer(
   workspace: Workspace,
   { text, mentions = [] }: Message,
 ): Pick<MessageAsk, 'computer' | 'service'> | undefined {
   const service = serviceAsked(workspace, text);
-  if (service) return { computer: true, service };
+  if (service) return cloudService(workspace, service) ? { service } : { computer: true, service };
   if (/^\s*use (the browser|my computer|the cloud computer)\s*:/i.test(text))
     return { computer: true };
   return mentions.some(({ kind }) => kind === 'document') ? {} : undefined;

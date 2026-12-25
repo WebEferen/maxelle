@@ -14,16 +14,17 @@ import {
 import { shift, type WindowPage } from '../../../packages/cloud-computer/worker-shift.js';
 import { engine } from '../harness/app.js';
 import { fakeCloud, type FakeCloud } from '../harness/cloud.js';
-import { fakeModel } from '../harness/model.js';
+import { mailOrigin, mailUrl } from '../harness/mail.js';
+import { fakeModel, planning } from '../harness/model.js';
 import { phone } from '../harness/phone.js';
 import { ready } from '../harness/seed.js';
 import { waitFor, walk } from '../harness/walk.js';
-import { openSettings, signIn, syncCode, synced } from './steps.js';
+import { go, openSettings, signIn, syncCode, synced } from './steps.js';
 
 const root = new URL('../../../../', import.meta.url);
 
 /** What the sandbox would run, on this computer and against the fakes. */
-async function atWork(cloud: FakeCloud, model: string) {
+async function atWork(cloud: FakeCloud, model: string, routes: Record<string, string> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'maxelle-worker-'));
   const errors: string[] = [];
   const context = await (await engine()).newContext({ reducedMotion: 'reduce', locale: 'en-US' });
@@ -35,7 +36,7 @@ async function atWork(cloud: FakeCloud, model: string) {
       file: fileURLToPath(new URL('../../../packages/runtime/server.js', import.meta.url)),
       args: ['--import', new URL('../harness/preload.js', import.meta.url).href],
       env: {
-        E2E_ROUTES: JSON.stringify({ 'https://api.openai.com': model, ...cloud.routes }),
+        E2E_ROUTES: JSON.stringify({ 'https://api.openai.com': model, ...cloud.routes, ...routes }),
       },
     },
     async page() {
@@ -202,6 +203,101 @@ walk('turning the work in the cloud off deletes the code and ends it', async (op
     await worker.done;
     assert.equal(existsSync(worker.dir), false);
     await assert.rejects(cloud.worker('ann', { step: 'wake' }), { status: 409 });
+  } finally {
+    await worker?.close();
+    await model.close();
+    await cloud.close();
+  }
+});
+
+walk('an integration connected once works on the computer and in the cloud', async (open) => {
+  const cloud = await fakeCloud();
+  const model = await fakeModel();
+  cloud.state.works = true;
+  let worker: Awaited<ReturnType<typeof atWork>> | undefined;
+  try {
+    const laptop = await open({ workspace: ready(), cloud, mail: true });
+    const { page, api, mail } = laptop;
+    await api('POST', '/v1/integrations', {
+      id: 'mail',
+      name: 'Mail',
+      provider: 'custom',
+      kind: 'mcp',
+      url: mailUrl,
+      token: 'only-key',
+    });
+    await signIn(laptop, 'ann');
+    await synced(page);
+    const code = await syncCode(page);
+    const choice = page.getByRole('switch', { name: 'Works in the cloud too' });
+    const look = async () => {
+      await go(page, 'Integrations');
+      await page.locator('[data-action="integration-open"]', { hasText: 'Mail' }).first().click();
+      await choice.waitFor();
+    };
+    await look();
+    assert.ok(await choice.isDisabled());
+    await page.keyboard.press('Escape');
+    await openSettings(page);
+    await page.getByText('Work in the cloud when my computer is off', { exact: true }).click();
+    await waitFor(
+      async () => ((await cloud.worker('ann', { step: 'state' })) as { on: boolean }).on,
+      'It was not turned on.',
+    );
+    await look();
+    assert.equal(await choice.isChecked(), false);
+    await page.getByText('Works in the cloud too').click();
+    await page.getByText('Mail works in the cloud too.').waitFor();
+    assert.ok(await choice.isChecked());
+    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+    await page.keyboard.press('Escape');
+    const mine = await phone(cloud, 'ann', code, '');
+    await waitFor(
+      async () =>
+        !!(await mine.sync()).services?.some(({ services }) =>
+          services.some(({ name, cloud: there }) => name === 'Mail' && there),
+        ),
+      'The phone was not told.',
+    );
+    await page.goto('about:blank');
+
+    const before = mail.searched.length;
+    await mine.change((state) => {
+      const agent = state.agents[0]!.id;
+      const next = createRoom(state, { id: 'news', title: 'News', agentIds: [agent] });
+      return askComputer(
+        addMessage(next, 'news', { id: 'q', role: 'user', text: 'Use Mail: what is new?' }),
+        'news',
+        [agent],
+        new Date(Date.now() - 60_000),
+        '',
+        { service: 'Mail' },
+      );
+    });
+    let offered = '';
+    model.on((asked) => {
+      const all = JSON.stringify(asked);
+      if (!all.includes('what is new?')) return undefined;
+      if (!planning(asked)) return { text: 'Nothing new in your mail.' };
+      offered += all;
+      return {
+        text: JSON.stringify(
+          all.includes('Done.')
+            ? { action: 'answer' }
+            : { action: 'call', connector: 'mail', tool: 'search_mail', arguments: {} },
+        ),
+      };
+    });
+    await cloud.worker('ann', { step: 'wake' });
+    worker = await atWork(cloud, model.url, { [mailOrigin]: mail.url });
+    const last = async () =>
+      (await mine.sync()).rooms.find(({ id }) => id === 'news')?.messages.at(-1);
+    await waitFor(async () => (await last())?.role === 'assistant', 'No answer came.');
+    assert.equal((await last())?.text, 'Nothing new in your mail.');
+    assert.deepEqual(mail.searched.slice(before), ['Bearer only-key']);
+    assert.ok(offered.includes('search_mail') && !offered.includes('send_mail'));
+    await worker.done;
+    assert.deepEqual(worker.errors, []);
   } finally {
     await worker?.close();
     await model.close();

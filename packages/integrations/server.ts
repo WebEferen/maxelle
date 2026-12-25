@@ -29,6 +29,7 @@ import { createCalendarSync } from './calendar.js';
 import { asksItself, createGoogleActs } from './google-act.js';
 import { actCall, changeCall, ownSite, pageOf } from './acts.js';
 import { createGateway, mcpManifest } from './gateway.js';
+import { createShared, type SharedService } from './shared.js';
 import { accessOf, createSignIns } from './sign-in.js';
 import { googleApp, hasGoogleApp } from './google-app.js';
 import { searchDirectory, type DirectoryProgram } from './directory.js';
@@ -73,6 +74,8 @@ export interface PersonalAccount {
   finish(query: URLSearchParams): Promise<boolean>;
   /** Tells maxelle.ai about new and removed webhooks, and takes what waits there. */
   tendHooks(): Promise<void>;
+  /** What sharing a sign-in with the cloud needs of the account. */
+  shared?: SharedService;
   /** The public address of a webhook, once this computer is signed in. */
   hookAddress(id: string, mark: string): string | undefined;
 }
@@ -343,7 +346,6 @@ export async function startServer({
     const at = server.address();
     return `http://127.0.0.1:${at && typeof at === 'object' ? at.port : port}/oauth/callback`;
   };
-  const signIns = createSignIns({ read: store.secret, write: store.keepSecret }, { callback });
   const social = createSocial({
     ...socialOptions,
     dir: dataDir,
@@ -380,10 +382,20 @@ export async function startServer({
       },
     },
   });
+  const shared = personal?.shared && createShared({ store, registry, service: personal.shared });
+  const signIns = createSignIns(
+    { read: store.secret, write: store.keepSecret },
+    { callback, ...(shared ? { share: shared } : {}) },
+  );
+  /** Leaving takes the sign-ins back first, while the service still knows this computer. */
+  const goes = ['work-off', 'leave', 'erase', 'delete'];
   const approvals = openApprovals?.({ vault: store.vault, durable: vaultKey?.length === 32 });
   if (approvals) cloud?.phones?.(approvals);
   const present = (record: InstalledIntegration): InstalledIntegration => {
-    if (record.kind === 'mcp') return record;
+    if (record.kind === 'mcp') {
+      const cloud = shared?.view(store.get(record.id));
+      return cloud ? { ...record, cloud } : record;
+    }
     const webhookUrl = personal?.hookAddress(record.id, store.get(record.id).nonce);
     return webhookUrl ? { ...record, webhookUrl } : record;
   };
@@ -450,6 +462,7 @@ export async function startServer({
     createMcpClient,
     programClient,
     (id) => (builtIn(store.get(id).provider) ? builtInClient(id) : undefined),
+    !personal?.shared?.worker,
   );
   const installed = (provider: string) => store.list().find((item) => item.provider === provider);
   const calendar = createCalendarSync({
@@ -522,7 +535,7 @@ export async function startServer({
           try {
             const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
             if (!(await personal?.finish(query)) && !(await social.finish(query)))
-              await signIns.finish(query);
+              await shared?.changed((await signIns.finish(query)).id);
           } catch (error) {
             text = error instanceof ApiError ? error.message : 'Signing in did not work.';
           }
@@ -553,6 +566,7 @@ export async function startServer({
         if (path === '/v1/integrations' && req.method === 'POST') {
           const made = store.install(asObject(await readBody(req, 65536)));
           if (made.integration.kind !== 'mcp') await personal?.tendHooks();
+          else await shared?.changed(made.integration.id);
           return send(res, 200, { ...made, integration: present(made.integration) });
         }
         const synced = /^\/v1\/calendar\/(read|write|google)$/.exec(path)?.[1];
@@ -719,7 +733,10 @@ export async function startServer({
           // Both carry what the app holds, which can be long.
           const large = accountStep === 'sync' || accountStep === 'documents';
           const body = asObject(await readBody(req, large ? maxWorkspace : 4096));
-          return send(res, 200, await personal.act(accountStep, body));
+          if (goes.includes(accountStep)) await shared?.takeBack();
+          const done = await personal.act(accountStep, body);
+          if (accountStep === 'keep') await shared?.tend().catch(() => {});
+          return send(res, 200, done);
         }
         if (path === '/v1/integrations/find' && req.method === 'POST') {
           const { query } = asObject(await readBody(req, 4096));
@@ -764,7 +781,7 @@ export async function startServer({
           return send(res, 200, { ok: true, durable: vaultKey?.length === 32 });
         }
         const route =
-          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|act|sign-in))?$/.exec(
+          /^\/v1\/integrations\/([a-z0-9][a-z0-9_-]{0,62})(?:\/(test|tools|call|act|sign-in|cloud))?$/.exec(
             path,
           );
         if (!route?.[1]) throw new ApiError(404, 'Unknown local endpoint.');
@@ -773,6 +790,7 @@ export async function startServer({
           const found = store.get(id);
           const { kind } = found;
           if (builtIn(found.provider)) await social.forget(found);
+          void shared?.forget(id);
           store.remove(id);
           await programs.remove(id);
           if (kind !== 'mcp') void personal?.tendHooks();
@@ -784,7 +802,8 @@ export async function startServer({
             operation !== 'tools' &&
             operation !== 'call' &&
             operation !== 'act' &&
-            operation !== 'sign-in')
+            operation !== 'sign-in' &&
+            operation !== 'cloud')
         )
           throw new ApiError(405, 'Unsupported method.');
         const source = store.get(id);
@@ -799,6 +818,12 @@ export async function startServer({
               ? `Signed delivery received at ${last.receivedAt}.`
               : 'Waiting for a signed delivery. Add the address at the sender and send a test event.',
           });
+        }
+        if (operation === 'cloud') {
+          if (!shared) throw new ApiError(404, 'Unknown local endpoint.');
+          if (typeof body.on !== 'boolean') throw new ApiError(400, 'This request is not valid.');
+          await shared.set(source, body.on);
+          return send(res, 200, { cloud: shared.view(source) ?? 'closed' });
         }
         const manifest = mcpManifest(registry, source.provider);
         const program = source.provider === 'local';

@@ -102,6 +102,7 @@ import {
   chatTools,
   filterIntegrations,
   integrationAction,
+  integrationCloud,
   integrationSubmit,
   integrationView,
   connectedProviders,
@@ -3769,7 +3770,12 @@ async function shareServices(list: ChatConnector[]) {
       core.shareServices(
         state,
         device,
-        list.map(({ id, name, tools }) => ({ id, name, ...(tools.length ? { tools } : {}) })),
+        list.map(({ id, name, tools, cloud }) => ({
+          id,
+          name,
+          ...(tools.length ? { tools } : {}),
+          ...(cloud ? { cloud: true as const } : {}),
+        })),
       ),
     () => {},
   );
@@ -3857,7 +3863,7 @@ async function automationAction(action: string, id: string) {
     await commit((s) => core.moveAutomation(s, id, device));
     render();
     return notice(
-      `${item.title} now runs in the cloud, also when this computer is off. Files and connected services of this computer are not there.`,
+      `${item.title} now runs in the cloud, also when this computer is off. Files of this computer are not there, and of your integrations only those that work in the cloud too.`,
     );
   }
   if (action === 'automation-move') {
@@ -5160,6 +5166,14 @@ document.addEventListener('change', (ev) => {
     if (ev.target.checked) ui.drafts.set('document-used', 'yes');
     else ui.drafts.delete('document-used');
     void switchesSettled().then(() => render());
+    return;
+  }
+  if (ev.target instanceof HTMLInputElement && ev.target.dataset.integrationCloud) {
+    // The computer may be closed right after this, so the phone is told at once.
+    integrationCloud(ev.target, integrationContext())
+      .then(tendServices)
+      .then(() => cloud.run(false))
+      .catch(fail);
     return;
   }
   if (ev.target instanceof HTMLElement && flowEditor.changed(ev.target)) return;

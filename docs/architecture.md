@@ -209,13 +209,25 @@ This is the one place where our side can read synced data, so the rules are narr
 - **Turning it off** deletes the code, ends the session and removes the sandbox. Erasing the synced copy or the account does the same.
 - **The token** of a session opens syncing, documents, models and notifications, and only while that session runs. Billing, deletion, webhooks and the cloud computer refuse it.
 
-A phone that leaves a question wakes it. A computer that is awake goes first: the cloud takes a question only after 20 seconds, and only when every agent asked uses the plan or an API key. A model on a computer, ChatGPT and Claude sign-ins never move there. An automation runs there after the person moves it. The devices tell the service when the next one is due, and nothing else about it. Connected services, folders and apps are not there, agents are told so, and whatever goes out waits for a yes. After three minutes without work the program ends the session itself.
+A phone that leaves a question wakes it. A computer that is awake goes first: the cloud takes a question only after 20 seconds, and only when every agent asked uses the plan or an API key. A model on a computer, ChatGPT and Claude sign-ins never move there. An automation runs there after the person moves it. The devices tell the service when the next one is due, and nothing else about it. Folders, apps and integrations that were not shared are not there, agents are told so, and whatever goes out waits for a yes. After three minutes without work the program ends the session itself.
 
 `npm run build:landing` packs it into `apps/landing/computer/worker.tgz`.
 
 ### Integrations on a phone
 
-A computer syncs the names of its integrations and their tools (`packages/core/services.ts`), sealed like everything else, so the phone can list them after `/`. Addresses, sign-ins and arguments are not part of it. A message that starts with `Use <integration>:` is marked for a computer that has it, and Maxelle in the cloud leaves it alone. A program on the computer is not started only to read its tools; they are added once `/` was used there.
+A computer syncs the names of its integrations and their tools (`packages/core/services.ts`), sealed like everything else, so the phone can list them after `/`. Addresses, sign-ins and arguments are not part of it. A message that starts with `Use <integration>:` is marked for a computer that has it. Maxelle in the cloud takes it only when that integration works in the cloud too. A program on the computer is not started only to read its tools; they are added once `/` was used there.
+
+### One sign-in for the computer and the cloud
+
+An integration has a switch, off by default, that lets Maxelle in the cloud use it. There is no second sign-in. The computer seals the connection with the sync code and leaves it at `/api/connections` (`apps/landing/server/connections.ts`), and the program in the cloud, which holds the code while it works, keeps it in its memory.
+
+Renewal keys often work once, and an old one used again can end the whole sign-in. So a side renews only after it took the lease of that connection, with the newest version in hand (`packages/integrations/shared.ts`):
+
+- The computer writes down that it owes a new version before it renews. If the service does not hear of it, the next sync sends it.
+- The cloud never takes a lease over from a computer, however old it is, because the computer may hold the newer one. A computer may take over from the cloud after two minutes, as the cloud keeps nothing.
+- Without the service nobody renews. A sign-in that has not ended yet goes on working.
+
+The cloud only reads: changes are not offered to agents there and `/act` is closed. Turning the switch or the work in the cloud off, signing out and erasing bring the newest version back to the computer and delete the row. Turned off on a phone, the row waits for the computer, and the service no longer has the code. Programs, apps of the Mac, X, Product Hunt and Google are not shared. Google asks for a security review before its restricted data may pass through a server.
 
 ### Approving from a phone
 

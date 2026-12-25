@@ -13,6 +13,8 @@ const allowed: readonly RegExp[] = [
   new RegExp(`^POST /v1/account/(${steps})$`),
   /^GET \/v1\/(account|accounts|accounts\/limits|integrations|inbox|approvals|social|assistants|local\/models)$/,
   /^POST \/v1\/(assist|models\/reply|models\/list|files)$/,
+  // Both only read. What changes something has another path, which stays closed.
+  /^POST \/v1\/integrations\/[\w-]{1,64}\/(tools|call)$/,
   /^(GET|DELETE) \/v1\/files\/[\w-]{1,64}$/,
   /^GET \/v1\/files\/[\w-]{1,64}\/look$/,
   /^GET \/v1\/drafts\/[\w-]{1,64}$/,

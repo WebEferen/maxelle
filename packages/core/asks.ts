@@ -1,3 +1,4 @@
+import { cloudService } from './services.js';
 import type { Device, Message, MessageAsk, Workspace } from './types.js';
 
 /** After this long the question is stale, and an answer out of nowhere would only surprise. */
@@ -87,8 +88,9 @@ export const cloudCan = (state: Workspace, agentIds: readonly string[]): boolean
   });
 export const cloudAnswers =
   (state: Workspace, now = new Date(), waits = cloudWaits): Holds =>
-  ({ agentIds, document, at, computer }) =>
+  ({ agentIds, document, at, computer, service }) =>
     !computer &&
+    (!service || cloudService(state, service)) &&
     now.getTime() - Date.parse(at) >= waits &&
     cloudCan(state, agentIds) &&
     (!document || !!state.documents?.some((entry) => entry.id === document));

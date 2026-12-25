@@ -113,7 +113,8 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         [
           'Work in the cloud when your computer is off',
           'This is off unless you turn it on, and it is part of Premium and Ultimate. Maxelle then answers your phone and runs the automations you moved there on a machine in Frankfurt, run by Vercel for us. It is the one exception to what we say about the sync code above: while the switch is on, we keep your sync code, encrypted, and your synced data can be read on that machine while it works. That includes the names of your places and the tasks and events they belong to, but not where they are. It is held in the memory of the machine and is gone when the work ends. We also keep the time of the next automation there.',
-          'Turn it off in Settings, Account and sync, and we delete the code and the machine. ChatGPT and Claude sign-ins and connected services are never copied there.',
+          'Turn it off in Settings, Account and sync, and we delete the code and the machine. ChatGPT and Claude sign-ins are never copied there.',
+          'An integration works there only if you turn on “Works in the cloud too” for it. We then keep its address and its sign-in or key, encrypted with your sync code, so that your computer and the cloud can use the same one. Like your synced data, it can be read on that machine while Maxelle works there, and Maxelle only reads from the integration. Turn the switch off, or turn off the work in the cloud, and your computer takes the sign-in back and our copy is deleted. If you turn the work off on your phone, the encrypted copy stays, without the code that opens it, until your computer is on again. Google services, programs and apps on your computer cannot be used there.',
         ],
         [
           'Paid plans',

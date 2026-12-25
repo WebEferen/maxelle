@@ -27,6 +27,8 @@ const tools = [
 
 export async function fakeMail() {
   const sent: Record<string, unknown>[] = [];
+  /** Each search, with the key it came with. */
+  const searched: string[] = [];
   const server = await serve((request, body, response) => {
     if (request.method !== 'POST') return answer(response, 405);
     const { id, method, params } = JSON.parse(body.toString()) as {
@@ -45,10 +47,11 @@ export async function fakeMail() {
     if (method === 'tools/list') result = { tools };
     if (method === 'tools/call') {
       if (params?.name === 'send_mail') sent.push(params.arguments ?? {});
+      else searched.push(String(request.headers.authorization));
       result = { content: [{ type: 'text', text: 'Done.' }] };
     }
     answer(response, 200, { jsonrpc: '2.0', id, result });
   });
-  return { ...server, sent };
+  return { ...server, sent, searched };
 }
 export type FakeMail = Awaited<ReturnType<typeof fakeMail>>;

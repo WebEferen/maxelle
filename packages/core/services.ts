@@ -9,6 +9,8 @@ export interface OfferedService {
   id: string;
   name: string;
   tools: OfferedTool[];
+  /** Maxelle in the cloud may use it too, when no computer is on. */
+  cloud?: true;
 }
 /** What one computer can reach, for the "/" list of a phone. */
 export interface DeviceServices {
@@ -49,7 +51,7 @@ function bounded(value: unknown): OfferedService[] {
       if (size > most.bytes) break;
       if (tool.name) tools.push(tool);
     }
-    return { id, name, tools };
+    return { id, name, tools, ...(entry.cloud === true ? { cloud: true as const } : {}) };
   });
 }
 
@@ -76,9 +78,10 @@ export function shareServices(
   const [next] = decodeServices([
     {
       device,
-      services: services.map(({ id, name, tools }) => ({
+      services: services.map(({ id, name, tools, cloud }) => ({
         id,
         name,
+        cloud,
         tools: tools ?? before?.services.find((one) => one.id === id)?.tools ?? [],
       })),
     },
@@ -95,8 +98,12 @@ export function offeredServices(state: Workspace): (OfferedService & { on: strin
     for (const service of services) {
       const key = service.name.toLowerCase();
       const known = found.get(key);
-      if (!known || known.tools.length < service.tools.length)
-        found.set(key, { ...service, on: device.name });
+      const best = !known || known.tools.length < service.tools.length;
+      const cloud = known?.cloud || service.cloud;
+      found.set(key, {
+        ...(best ? { ...service, on: device.name } : known),
+        ...(cloud ? { cloud } : {}),
+      });
     }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -105,6 +112,12 @@ export const hasService = (state: Workspace, device: string, name: string): bool
   !!state.services
     ?.find(({ id }) => id === device)
     ?.services.some((service) => service.name.toLowerCase() === name.toLowerCase());
+
+/** Whether some computer let the cloud use the integration of this name. */
+export const cloudService = (state: Workspace, name: string): boolean =>
+  !!state.services?.some(({ services }) =>
+    services.some((one) => one.cloud && one.name.toLowerCase() === name.toLowerCase()),
+  );
 
 /** The integration a message starts with, as in "Use Linear: ..." or "Use Linear list_issues: ...". */
 export function serviceAsked(state: Workspace, text: string): string | undefined {

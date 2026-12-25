@@ -79,7 +79,7 @@ function recentMessages(
 }
 
 const awayInstruction =
-  'You work in the cloud now, because the computer of the user is off or busy. You have the synced conversations, tasks, calendar, notes and documents. Files, folders, apps, connected services such as mail and chats, and the web browser of that computer are not here. When the request needs one of them, do the part you can do, then say plainly what has to wait until Maxelle is open on their computer. Never claim to have used them.';
+  'You work in the cloud now, because the computer of the user is off or busy. You have the synced conversations, tasks, calendar, notes and documents. Files, folders, apps and the web browser of that computer are not here. Of the connected services such as mail and chats you have only those offered to you as tools, and you can only read them. When the request needs one of them, do the part you can do, then say plainly what has to wait until Maxelle is open on their computer. Never claim to have used something that is not here.';
 
 const maxNotes = 20;
 /** Notes for one reply. When there are many, the ones about the last question come first. */

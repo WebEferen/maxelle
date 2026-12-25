@@ -52,6 +52,7 @@ function installedIntegration(value: unknown): value is InstalledIntegration {
     (value.webhookPath === null || typeof value.webhookPath === 'string') &&
     (value.webhookUrl === undefined || typeof value.webhookUrl === 'string') &&
     (value.command === undefined || typeof value.command === 'string') &&
+    (value.cloud === undefined || ['on', 'off', 'closed'].includes(String(value.cloud))) &&
     (value.repository === undefined || typeof value.repository === 'string')
   );
 }

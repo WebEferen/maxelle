@@ -2,6 +2,7 @@
  * maxelle.ai on this computer: the real sync and document services over a test database, and the
  * sign-in of Supabase as far as the app uses it. Nothing is sent to Google, GitHub or Stripe.
  */
+import { connections } from '../../../apps/landing/server/connections.js';
 import { documents } from '../../../apps/landing/server/documents.js';
 import { world } from '../../../apps/landing/server/documents.testing.js';
 import { meeting, meetingHook, type MeetingParts } from '../../../apps/landing/server/meeting.js';
@@ -135,6 +136,12 @@ export async function fakeCloud() {
           return response.end();
         }
         if (path === '/api/worker') return answer(response, 200, await worker(works, user, input));
+        if (path === '/api/connections')
+          return answer(
+            response,
+            200,
+            await alone((sql) => connections(sql, user, input, byWorker)),
+          );
         if (path === '/api/hooks')
           return answer(response, 200, await alone((sql) => tendHooks(sql, user, input)));
         if (path === '/api/meeting') {

@@ -125,6 +125,12 @@ test('work for a computer goes there at once', () => {
   assert.deepEqual(goes('Use my computer: open Notes'), { computer: true });
   assert.deepEqual(goes('use linear: what is open?'), { computer: true, service: 'Linear' });
   assert.deepEqual(goes('Use Linear list_issues: mine'), { computer: true, service: 'Linear' });
+  // The cloud may read this one too, so the question does not have to wait for the computer.
+  const shared = chats();
+  shared.services![0]!.services[0]!.cloud = true;
+  assert.deepEqual(forComputer(shared, message('Use Linear: what is open?')), {
+    service: 'Linear',
+  });
   assert.deepEqual(goes('Sum up #Plan', 'document'), {});
   assert.equal(goes('Sum up #Plan', 'chat'), undefined);
   assert.equal(goes('Use Linear for this? What do you think: yes or no'), undefined);

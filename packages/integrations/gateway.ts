@@ -33,6 +33,8 @@ export function createGateway(
   createClient?: McpFactory,
   local?: (id: string) => McpFactory,
   builtin?: (id: string) => McpFactory | undefined,
+  /** In the cloud nobody is there to approve a change, so agents only read. */
+  mayChange = true,
 ): ConnectorGateway {
   const cache = new Map<string, { key: string; at: number; tools: Promise<Listed> }>();
 
@@ -83,7 +85,8 @@ export function createGateway(
     async tools(id) {
       const { name, provider } = store.get(id);
       try {
-        return { id, name, provider, ...(await list(id)) };
+        const { tools, changes } = await list(id);
+        return { id, name, provider, tools, ...(mayChange && changes ? { changes } : {}) };
       } catch (error) {
         const reason = error instanceof ApiError ? error.message : 'Tool list failed.';
         return { id, name, provider, tools: [], error: reason };

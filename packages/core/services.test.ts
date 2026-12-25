@@ -64,4 +64,9 @@ test('Maxelle in the cloud leaves a question for a computer alone', () => {
   };
   assert.ok(waits());
   assert.ok(!waits({ computer: true, service: 'Linear' }));
+  assert.ok(!waits({ service: 'Linear' }));
+  state = core.shareServices(state, mac, [{ id: 'l', name: 'Linear', cloud: true }]);
+  assert.ok(waits({ service: 'linear' }));
+  state = core.shareServices(state, mac, [{ id: 'l', name: 'Linear' }]);
+  assert.ok(!waits({ service: 'Linear' }));
 });

@@ -926,6 +926,16 @@ export function createAccount({
       // Before the service knows the address, a delivery there would be lost.
       return box && boxed.includes(box) ? `${cloud.origin}/hooks/${box}` : undefined;
     },
+    shared: {
+      worker,
+      works: () => (worker ? true : read<Session>('session') && read<CloudWork>('work')?.on),
+      async keys() {
+        const code = read<string>('code');
+        const here = device();
+        return code && here ? { keys: await openKeys(code), device: here.id } : undefined;
+      },
+      ask: (body) => call('POST', '/api/connections', body),
+    },
     computer: (body, ms) => call('POST', '/api/computer', body, ms),
     models,
     async voice(body) {

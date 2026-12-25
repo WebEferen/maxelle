@@ -99,6 +99,7 @@ POST /v1/integrations/{id}/tools
 POST /v1/integrations/{id}/call
 POST /v1/integrations/{id}/act
 POST /v1/integrations/{id}/sign-in
+POST /v1/integrations/{id}/cloud
 POST /v1/project/state
 POST /v1/project/remove
 POST /v1/project/folder
