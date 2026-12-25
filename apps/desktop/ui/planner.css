@@ -44,15 +44,8 @@
   color: #fff;
 }
 
-.plan-calendars {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  margin: -6px 0 6px;
-}
 .plan-problem {
-  margin: 0;
+  margin: -6px 0 6px;
   color: #a9a9a9;
   font-size: 12.5px;
 }

@@ -300,7 +300,7 @@ export function calendarView(
       variant: 'ghost',
       attrs: { 'data-action': 'calendar-view', 'data-id': id, 'aria-pressed': view === id },
     });
-  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions"><div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header><div class="plan-calendars">${btn('cal-calendars', 'Calendars', { className: 'studio-text' })}<p class="plan-problem" role="status">${e(problem)}</p></div>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
+  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions">${btn('cal-calendars', 'Calendars', { className: 'studio-text' })}<div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header><p class="plan-problem" role="status">${e(problem)}</p>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
 }
 
 type EditorRecord = Partial<Task & CalendarEvent>;
