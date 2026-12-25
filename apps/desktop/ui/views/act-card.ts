@@ -72,15 +72,21 @@ export function questionFrom(answer: unknown): ServiceQuestion | undefined {
   const { id, title = '', text = '', choices } = question;
   return { id, title, text, choices };
 }
-function asking(id: string, offer: Plain, question: ServiceQuestion): string {
+/** A question of a service, word for word, with its own choices. */
+export function asking(
+  id: string,
+  serviceName: string,
+  question: ServiceQuestion,
+  action = 'act-answer-',
+): string {
   const refusing = question.choices.findIndex(({ value }) => value.startsWith('DENY'));
   const answer = (index: number, className: string) =>
-    btn('act-answer-' + index, question.choices[index].label, { id, className });
+    btn(action + index, question.choices[index].label, { id, className });
   const allowing = question.choices.map((_, index) => index).filter((at) => at !== refusing);
   const no = refusing < 0 ? '' : answer(refusing, 'text-button');
   const yes = allowing.map((at, order) => answer(at, order ? '' : 'primary'));
   const many = question.choices.length > 3;
-  return `<div class="act-asks" role="group" aria-label="${e(offer.serviceName)} asks you"><p>${e(question.title || offer.serviceName + ' asks you to confirm.')}</p><div class="act-question" tabindex="0" role="region" aria-label="What ${e(offer.serviceName)} will do">${renderMarkdown(question.text, 'act-' + id)}</div></div>
+  return `<div class="act-asks" role="group" aria-label="${e(serviceName)} asks you"><p>${e(question.title || serviceName + ' asks you to confirm.')}</p><div class="act-question" tabindex="0" role="region" aria-label="What ${e(serviceName)} will do">${renderMarkdown(question.text, 'act-' + id)}</div></div>
     <div class="plan-foot act-choices"${many ? ' data-many' : ''}>${(many ? [...yes, no] : [no, ...yes]).join('')}</div>`;
 }
 
@@ -97,7 +103,7 @@ export function actCard(
   if (offer.kind === 'x') return xCard(message, offer, posting);
   const label = e('Prepared ' + (offer.kind === 'change' ? 'change: ' + offer.title : offer.kind));
   if (question && state === 'asked')
-    return `<section class="plan-card act-card" data-state="proposed" aria-label="${label}">${head(offer)}${asking(id, offer, question)}</section>`;
+    return `<section class="plan-card act-card" data-state="proposed" aria-label="${label}">${head(offer)}${asking(id, offer.serviceName, question)}</section>`;
   const open = act.url ? btn('act-open', 'Open', { id }) : '';
   const problem =
     state === 'failed'

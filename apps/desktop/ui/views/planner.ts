@@ -6,6 +6,7 @@ import {
   type Task,
   type Workspace,
 } from '@maxelle/core';
+import { alsoIn, type AlsoIn } from './calendars.js';
 import type { CalendarViewMode } from '../types.js';
 import { clockText, groupTasks, hourRange, layoutDay, weekDays } from '../planner-layout.js';
 import { evidencePanel } from '../issue-automation.js';
@@ -293,6 +294,7 @@ export function calendarView(
   view: CalendarViewMode = 'day',
   now = new Date(),
   problem = '',
+  asks = 0,
 ) {
   const choice = (id: CalendarViewMode, label: string) =>
     controlButton({
@@ -300,7 +302,7 @@ export function calendarView(
       variant: 'ghost',
       attrs: { 'data-action': 'calendar-view', 'data-id': id, 'aria-pressed': view === id },
     });
-  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions">${btn('cal-calendars', 'Calendars', { className: 'studio-text' })}<div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header><p class="plan-problem" role="status">${e(problem)}</p>${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
+  return `<section class="page studio-page plan-page is-${view}"><header class="studio-head plan-head"><h1>Calendar</h1><div class="plan-head-actions">${btn('cal-calendars', 'Calendars', { className: 'studio-text' })}<div class="segmented-control" role="group" aria-label="Calendar view">${choice('day', 'Day')}${choice('week', 'Week')}</div>${btn('calendar-add', 'Add to calendar', { className: 'studio-cta', pictogram: 'plus' })}</div></header><p class="plan-problem" role="status">${e(problem)}</p>${asks ? `<p class="plan-asks">Google asks about ${asks === 1 ? '1 event' : asks + ' events'}${btn('cal-review', 'Review', { className: 'studio-text' })}</p>` : ''}${view === 'week' ? weekView(s, day, now) : dayView(s, day)}</section>`;
 }
 
 type EditorRecord = Partial<Task & CalendarEvent>;
@@ -309,8 +311,7 @@ export function editorDialog(
   kind: 'task' | 'event',
   record: EditorRecord | null | undefined,
   defaults: EditorRecord = {},
-  /** Google Calendar is connected, so an event can be offered to it. */
-  google = false,
+  also: AlsoIn = { services: [], changed: { apple: new Map(), google: new Map() } },
 ) {
   const task = kind === 'task';
   const r = { ...defaults, ...record };
@@ -377,6 +378,7 @@ export function editorDialog(
             attrs: { autocomplete: 'off', maxlength: 1024, placeholder: 'Meet, Zoom or Teams' },
           }),
         )) +
+    (task ? '' : alsoIn(s, record?.id || '', also)) +
     (!task && record?.id ? button('meeting-event', 'Take notes', record.id, 'text-button') : '') +
     (!task && !record
       ? selectField('Repeat', {
@@ -399,9 +401,6 @@ export function editorDialog(
       ? '<p class="small muted">Enable notifications in Settings to receive reminders while Maxelle is open.</p>'
       : '') +
     (task && record?.id ? evidencePanel(s, record.id) : '') +
-    (!task && record?.id && google
-      ? button('cal-google', 'Add to Google Calendar', record.id, 'text-button')
-      : '') +
     (r.source ? button('source', 'Open source conversation', r.source.roomId, 'text-button') : '') +
     '<div class="actions form-actions">' +
     (record ? button('delete-' + kind, 'Delete', record.id, 'text-button') : '') +
