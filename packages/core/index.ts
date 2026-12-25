@@ -1,3 +1,4 @@
+import { unlinkGoes } from './goes.js';
 import { parseFiles, parseOutside, parseSteps, parseWork } from './decode.js';
 import { decodeMentions, decodeRead } from './chat-mentions.js';
 import { decodeSources } from './knowledge.js';
@@ -28,6 +29,7 @@ export * from './assistant.js';
 export * from './proactive.js';
 export * from './overlaps.js';
 export * from './outside.js';
+export * from './goes.js';
 export * from './habits.js';
 export * from './plan.js';
 export * from './automation-offer.js';
@@ -456,6 +458,7 @@ function removeRecord(state: Workspace, key: 'tasks' | 'events', id: string): Wo
     ...(key === 'events' && state.tasks.some((task) => task.eventId === id)
       ? { tasks: state.tasks.map((task) => (task.eventId === id ? unlinked(task) : task)) }
       : {}),
+    ...(key === 'events' && state.goes ? { goes: unlinkGoes(state.goes, id) } : {}),
     [key]: state[key].filter((record) => record.id !== id),
     deliveredReminders: (state.deliveredReminders ?? []).filter(
       (receipt) => !receipt.startsWith(`${kind}:${id}:`),

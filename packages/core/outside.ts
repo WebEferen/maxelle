@@ -71,7 +71,8 @@ export function decodeOutside(value: unknown): OutsideAgenda[] {
     if (!service || !device.id || Number.isNaN(Date.parse(at)) || !Array.isArray(v.events))
       continue;
     const id = `${device.id}:${service}`;
-    found.set(id, { id, device, service, at, events: bounded(v.events) });
+    const adds = v.adds === true ? { adds: true as const } : {};
+    found.set(id, { id, device, service, at, events: bounded(v.events), ...adds });
   }
   return [...found.values()];
 }
@@ -82,6 +83,7 @@ export function decodeCalendars(value: unknown): CalendarSwitches {
     ...(v.apple === true ? { apple: true as const } : {}),
     ...(v.write === true ? { write: true as const } : {}),
     ...(v.google === true ? { google: true as const } : {}),
+    ...(v.toGoogle === true ? { toGoogle: true as const } : {}),
     ...(line(v.device, 64) ? { device: line(v.device, 64) } : {}),
   };
 }
@@ -91,7 +93,8 @@ export function setOutside(state: Workspace, agenda: OutsideAgenda): Workspace {
   const [next] = decodeOutside([agenda]);
   if (!next) return state;
   const before = state.outside?.find(({ id }) => id === next.id);
-  if (before && JSON.stringify(before.events) === JSON.stringify(next.events)) return state;
+  const told = ({ events, adds }: OutsideAgenda) => JSON.stringify([events, !!adds]);
+  if (before && told(before) === told(next)) return state;
   return {
     ...state,
     outside: [...(state.outside ?? []).filter((entry) => entry !== before), next],
@@ -118,12 +121,18 @@ const sameAs = ({
 export function outsideEvents(state: Workspace, date?: string): OutsideEvent[] {
   if (!state.outside?.length) return [];
   const seen = new Set(state.events.map(sameAs));
+  // A copy Maxelle made in Google Calendar, whatever a person did to it since.
+  const copies = (state.goes ?? []).flatMap(({ googleCopy }) =>
+    googleCopy?.ref ? [googleCopy.ref + '@'] : [],
+  );
   const found: OutsideEvent[] = [];
   for (const agenda of state.outside)
     for (const event of agenda.events) {
       if (date && event.date !== date) continue;
       const key = sameAs(event);
       if (seen.has(key)) continue;
+      if (agenda.service === 'google-calendar' && copies.some((one) => event.id.startsWith(one)))
+        continue;
       seen.add(key);
       found.push(event);
     }
