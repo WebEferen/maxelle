@@ -297,6 +297,16 @@ export function createAccount(options: AccountOptions) {
   };
   const push = (body: unknown) => call('POST', '/api/sync', body) as Promise<SyncAnswer>;
 
+  /** Names this phone, to the service that pushes and to the other devices. */
+  async function deviceId(): Promise<string> {
+    let id = await storage.read(deviceKey);
+    if (!id) {
+      id = base64url(options.random(16));
+      await storage.write({ [deviceKey]: id });
+    }
+    return id;
+  }
+
   async function status(): Promise<AccountStatus> {
     const saved = await read<Session>('session');
     const billing = billingOf(await read('billing'));
@@ -530,6 +540,12 @@ export function createAccount(options: AccountOptions) {
   return {
     status,
     usage,
+    deviceId,
+    /** For the channel that tells which devices are here. */
+    async channelSession(): Promise<{ user: string; access: string; expires: number }> {
+      const { user, access, expires } = await session();
+      return { user, access, expires };
+    },
     /** One request to the models of the plan. The answer is read by the caller as it arrives. */
     async models(body: ChatRequest, signal?: AbortSignal): Promise<Response> {
       const { access } = await session();
@@ -624,7 +640,10 @@ export function createAccount(options: AccountOptions) {
       ticket: string;
       workspace?: Workspace;
       plan: Plan;
+      work?: CloudWork;
       apiKeys: Record<string, string | null>;
+      /** Something went up that another device may want. */
+      sent?: boolean;
     }> {
       const code = await read<string>('code');
       if (!code) throw new AccountError(409, 'Syncing is off.');
@@ -634,7 +653,13 @@ export function createAccount(options: AccountOptions) {
         const before = saved === null ? freshState() : (JSON.parse(saved) as SyncState);
         const own = parseWorkspace(workspace);
         const shared = (await read<boolean>('keys')) !== false;
-        const result = await synchronize(own, before, keys, push, shared ? held : undefined);
+        let sent = false;
+        const tracked = async (request: unknown) => {
+          const answered = await push(request);
+          sent ||= Object.keys(answered.accepted ?? {}).length > 0;
+          return answered;
+        };
+        const result = await synchronize(own, before, keys, tracked, shared ? held : undefined);
         if ((await read<string>('code')) !== code) throw new AccountError(409, 'Syncing is off.');
         error = '';
         const ticket = base64url(options.random(16));
@@ -644,7 +669,10 @@ export function createAccount(options: AccountOptions) {
           : [];
         return {
           ticket,
+          sent,
           plan: await currentPlan(),
+          // Without it every sync would forget that the person lets Maxelle work in the cloud.
+          ...(await read<CloudWork>('work').then((work) => (work ? { work } : {}))),
           ...(result.workspace !== own ? { workspace: result.workspace } : {}),
           apiKeys: Object.fromEntries(changed.map((name) => [name, result.vault[name] ?? null])),
         };
@@ -761,11 +789,7 @@ export function createAccount(options: AccountOptions) {
       const mark = hash(JSON.stringify([token, held, remind, kinds]));
       if ((await storage.read(pushKey)) === mark) return;
       const keys = await openKeys(code);
-      let id = await storage.read(deviceKey);
-      if (!id) {
-        id = base64url(options.random(16));
-        await storage.write({ [deviceKey]: id });
-      }
+      const id = await deviceId();
       const have = await Promise.all(held.map((alert) => keys.name('alert:' + alert)));
       const want = await Promise.all(kinds.map((kind) => keys.name('notice:' + kind)));
       await call('POST', '/api/devices', {
@@ -789,11 +813,7 @@ export function createAccount(options: AccountOptions) {
     ): Promise<{ activity?: string | null } | undefined> {
       const code = await read<string>('code');
       if (!code) return undefined;
-      let id = await storage.read(deviceKey);
-      if (!id) {
-        id = base64url(options.random(16));
-        await storage.write({ [deviceKey]: id });
-      }
+      const id = await deviceId();
       const { proof } = await openKeys(code);
       return (await call('POST', '/api/activities', { ...step, proof, device: id })) as {
         activity?: string | null;

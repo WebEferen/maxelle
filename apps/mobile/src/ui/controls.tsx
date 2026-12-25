@@ -67,6 +67,7 @@ export function Round({
   plain = false,
   disabled = false,
   ref,
+  children,
 }: {
   icon: IconName;
   label: string;
@@ -75,6 +76,8 @@ export function Round({
   plain?: boolean;
   disabled?: boolean;
   ref?: Ref<ComponentRef<typeof View>>;
+  /** In place of the icon, for one that changes in front of the person. */
+  children?: ReactNode;
 }) {
   return (
     <Pressable
@@ -91,7 +94,7 @@ export function Round({
         (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 },
       ]}
     >
-      <Icon name={icon} color={solid ? colors.inverse : colors.ink} />
+      {children ?? <Icon name={icon} color={solid ? colors.inverse : colors.ink} />}
     </Pressable>
   );
 }

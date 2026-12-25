@@ -22,8 +22,16 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCloud, usePhone, useReplies, useServices, useWorkspace } from '../../services/context';
+import {
+  useCloud,
+  useComputers,
+  usePhone,
+  useReplies,
+  useServices,
+  useWorkspace,
+} from '../../services/context';
 import type { Picked } from '../../logic/attachments';
+import { waitingOff } from '../../logic/presence';
 import { dayLabel } from '../../logic/views';
 import { ActCard, ControlCard, QuestionCard } from '../../ui/act-card';
 import { Attached } from '../../ui/attached';
@@ -273,6 +281,7 @@ function Waiting({ room }: { room: Room }) {
   const models = billing?.models;
   const workspace = useWorkspace();
   const now = useNow();
+  const off = useComputers().all === 'off';
   const asked = room.messages.findLast((message) => message.role === 'user');
   const ask = asked?.ask;
   if (!asked || !ask) return null;
@@ -287,13 +296,15 @@ function Waiting({ room }: { room: Room }) {
         <T kind="note" accessibilityLiveRegion="polite">
           {ask.state === 'working'
             ? `Working on ${ask.by?.name ?? 'your computer'}…`
-            : slow
-              ? inCloud
-                ? 'There is no answer yet. Your message waits for your computer or for Maxelle in the cloud.'
-                : 'Your computer has not answered yet. Open Maxelle there. Your message waits.'
-              : inCloud
-                ? 'Waiting for your computer, or for Maxelle in the cloud…'
-                : 'Waiting for your computer…'}
+            : off
+              ? waitingOff(inCloud)
+              : slow
+                ? inCloud
+                  ? 'There is no answer yet. Your message waits for your computer or for Maxelle in the cloud.'
+                  : 'Your computer has not answered yet. Open Maxelle there. Your message waits.'
+                : inCloud
+                  ? 'Waiting for your computer, or for Maxelle in the cloud…'
+                  : 'Waiting for your computer…'}
         </T>
       )}
       {failed || slow ? (

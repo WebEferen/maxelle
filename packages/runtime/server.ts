@@ -287,6 +287,7 @@ async function stop(): Promise<void> {
   stopping = true;
   shutdown.abort();
   accounts.close();
+  personal?.close();
   voice.close();
   await liveCalls.close();
   privacy.close();

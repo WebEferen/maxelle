@@ -37,6 +37,16 @@ globalThis.fetch = async (input, init) => {
   return realFetch(input instanceof Request ? new Request(to, input) : to, init);
 };
 
+const Socket = globalThis.WebSocket;
+globalThis.WebSocket = class extends Socket {
+  constructor(address: string | URL, protocols?: string | string[]) {
+    const url = new URL(address);
+    const web = new URL(url.href.replace(/^ws/, 'http'));
+    const to = loopback(url.hostname) ? web : (rerouted(web) ?? refuse(url.origin));
+    super(to.href.replace(/^http/, 'ws'), protocols);
+  }
+};
+
 // MCP servers are reached by a checked address of their public name, not through fetch.
 const realLookup = dns.lookup;
 dns.lookup = (async (name: string, options: object) =>

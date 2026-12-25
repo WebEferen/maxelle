@@ -41,6 +41,10 @@ export function useFollowed() {
   const { following } = useServices().glance;
   return useSyncExternalStore(following.subscribe, following.snapshot, following.snapshot);
 }
+export function useComputers() {
+  const { computers } = useServices();
+  return useSyncExternalStore(computers.subscribe, computers.snapshot, computers.snapshot);
+}
 export function useFetching() {
   const { fetcher } = useServices();
   return useSyncExternalStore(fetcher.subscribe, fetcher.snapshot, fetcher.snapshot);

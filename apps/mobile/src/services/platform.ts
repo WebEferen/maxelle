@@ -30,6 +30,7 @@ export const platform: Platform = {
   },
   random: (size) => getRandomBytes(size),
   fetch: (url, init) => fetch(url, init as Parameters<typeof fetch>[1]),
+  socket: (url) => new WebSocket(url),
   syncAvailable: true,
   redirectUri: 'maxelle://sign-in',
   visible: () => AppState.currentState === 'active',

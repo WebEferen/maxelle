@@ -58,6 +58,7 @@ function phone(sql: Sql, emailSignIn = true) {
   const store = memory();
   const seen: { url: string; body: string }[] = [];
   const auth = fakeAuth();
+  let works: object | undefined;
   const account = createAccount({
     emailSignIn,
     redirectUri: 'maxelle://sign-in',
@@ -74,9 +75,12 @@ function phone(sql: Sql, emailSignIn = true) {
       const user = 'user_1';
       const input = body ? JSON.parse(body) : undefined;
       if (url.endsWith('/api/account') && init.method === 'GET')
-        return json({ ...(await accountExists(sql, user)), id: user });
-      if (url.endsWith('/api/worker'))
-        return json({ on: input.step !== 'off', device: { id: 'cloud-1', name: 'Cloud' } });
+        return json({ ...(await accountExists(sql, user)), id: user, ...works });
+      if (url.endsWith('/api/worker')) {
+        const work = { on: input.step !== 'off', device: { id: 'cloud-1', name: 'Cloud' } };
+        if (input.step === 'on' || input.step === 'off') works = { work };
+        return json(work);
+      }
       if (url.endsWith('/api/account')) return json(await removeAccount(sql, user));
       if (url.endsWith('/api/alerts')) return json(await planAlerts(sql, user, input));
       if (url.endsWith('/api/files')) return json(await handParcel(sql, user, input));
@@ -295,6 +299,8 @@ test('the phone wakes the cloud only while the person lets it work', async () =>
   assert.deepEqual(asked(), []);
   assert.equal((await account.step('work-on')).work?.on, true);
   assert.equal(asked()[0]!.code, await account.reveal());
+  // A sync must not make the phone forget it, or it would never wake the cloud again.
+  assert.equal((await account.sync(createWorkspace(), none)).work?.on, true);
   await account.wake();
   assert.equal((await account.step('work-off')).work?.on, false);
   await account.wake();

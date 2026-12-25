@@ -59,7 +59,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
       sections: [
         [
           'The short version',
-          'Your workspace is stored on your computer. You need no account, the app has no analytics, and we cannot read your conversations. Data leaves your computer when you use a cloud model, connect a service, let an agent use the web, turn on syncing, or when the app looks for a new version.',
+          'Your workspace is stored on your computer. You need no account, the app has no analytics, and we cannot read your conversations. Data leaves your computer when you use a cloud model, connect a service, look up an address or open a route on your phone, let an agent use the web, turn on syncing, or when the app looks for a new version.',
         ],
         [
           'Who is responsible',
@@ -71,7 +71,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'What the app keeps on your computer',
-          'Conversations, profiles, tasks, calendar entries, memory notes and learned routines. API keys go to the credential store of your system. Keys for connected services are encrypted. We have no access to any of it.',
+          'Conversations, profiles, tasks, calendar entries, memory notes and learned routines. API keys go to the credential store of your system. Keys for connected services are encrypted. On a phone, Maxelle keeps its copy of your workspace in an encrypted database. We have no access to any of it.',
         ],
         [
           'Cloud models',
@@ -86,11 +86,22 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
           'The app talks directly to the services you connect. Agents only read there. A mail or a draft is made only when you see it whole and click to approve it. An event goes to your Apple or Google calendar only when you choose that, for one event or with a switch for new ones. While an outside calendar is shown, Maxelle keeps the title, time, calendar name, place and meeting link of its events from a week back to 60 days ahead, and they sync to your other devices like your own events when syncing is on. Turning the switch off removes them. What an agent reads there may be passed to the model you picked so it can answer. We do not receive this data, sell it or use it for advertising. This includes data from Google services.',
         ],
         [
+          'Places on your tasks and events',
+          'You can put a place on a task or an event. You give the place a name. The name, what it belongs to and whether to remind you there are part of your workspace, and sync in the same encrypted copy when syncing is on. A mark that one of your phones knows where the place is travels with them.',
+          'The exact point on the map stays on the phone where you set it. We never receive it. We add no address to a place, but a name you type yourself syncs as you wrote it, also when it is an address. The app does not give the names of your places to a model. A model sees one only when you write it in a message.',
+          'When you search for an address, it goes to the map service of your phone’s system. On an iPhone that is Apple. When you tap “Take me there”, the destination goes to the map app you chose. Their own privacy policies apply.',
+          'On an iPhone, you can be reminded when you arrive or leave. The system watches for the place. Maxelle keeps no record of where you go. Using your location is optional, and you can turn it off in the settings of your phone. We do this to provide the feature you asked for. A place stays until you delete it.',
+        ],
+        [
+          'The lock screen of your phone',
+          'To keep a Live Activity on your iPhone current while the app is closed, our server receives the phase of the work, how many parts are done out of how many, when it started, which agent picture to show, a random-looking identifier and the push address Apple gave your phone, and passes them to Apple. It receives no names, titles or text. We keep the address of an activity for up to 12 hours and the address that starts one for up to 30 days.',
+        ],
+        [
           'An account and syncing',
           emailSignIn
             ? 'Both are optional. You sign in with Google, GitHub or a code we email you. When you do, we process your email address, the name you give and technical data about the sign-in. Supabase runs the sign-in for us, and Send.io delivers the email with the code.'
             : 'Both are optional. You sign in with Google or GitHub. When you do, we process your email address, the name you give and technical data about the sign-in. Supabase runs the sign-in for us.',
-          'Your conversations, tasks, calendar, agents, automations and profile are then encrypted on your device and copied to our database in Frankfurt, run by Supabase and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. API keys for models are part of the encrypted copy unless you turn that off in Settings. A copy of what Maxelle learned about you (memory notes, routines and habits) is part of it too, so your phone can show it to you. Connections and their keys stay on your computer.',
+          'Your conversations, tasks, calendar, agents, automations and profile are then encrypted on your device and copied to our database in Frankfurt, run by Supabase and reached through Vercel. The key is your sync code. It never reaches us, so we cannot read the copy or restore it. We do see how many records there are, how large they are and when they change. While Maxelle is open and syncing, Supabase can see that a device of yours is connected, not what it does. API keys for models are part of the encrypted copy unless you turn that off in Settings. A copy of what Maxelle learned about you (memory notes, routines and habits) is part of it too, so your phone can show it to you. Connections and their keys stay on your computer.',
           'When you add a webhook while signed in, other services send its events to an address at maxelle.ai. We encrypt each event for your computer as it arrives, keep it until your computer takes it or for 3 days, and cannot read it afterwards.',
           'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. Delete account there removes your sign-in too; records of purchases stay as described below. Supabase and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
         ],
@@ -101,7 +112,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         ],
         [
           'Work in the cloud when your computer is off',
-          'This is off unless you turn it on, and it is part of Premium and Ultimate. Maxelle then answers your phone and runs the automations you moved there on a machine in Frankfurt, run by Vercel for us. It is the one exception to what we say about the sync code above: while the switch is on, we keep your sync code, encrypted, and your synced data can be read on that machine while it works. It is held in the memory of the machine and is gone when the work ends. We also keep the time of the next automation there.',
+          'This is off unless you turn it on, and it is part of Premium and Ultimate. Maxelle then answers your phone and runs the automations you moved there on a machine in Frankfurt, run by Vercel for us. It is the one exception to what we say about the sync code above: while the switch is on, we keep your sync code, encrypted, and your synced data can be read on that machine while it works. That includes the names of your places and the tasks and events they belong to, but not where they are. It is held in the memory of the machine and is gone when the work ends. We also keep the time of the next automation there.',
           'Turn it off in Settings, Account and sync, and we delete the code and the machine. ChatGPT and Claude sign-ins and connected services are never copied there.',
         ],
         [

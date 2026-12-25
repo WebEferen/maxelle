@@ -58,6 +58,7 @@ POST /v1/account/cancel
 POST /v1/account/reveal
 POST /v1/account/code
 POST /v1/account/sync
+POST /v1/account/look
 POST /v1/account/keep
 POST /v1/account/file
 POST /v1/account/leave

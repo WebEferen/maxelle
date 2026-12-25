@@ -108,3 +108,63 @@ test('the sign-in with a code shows its failure and drops the address when it is
   await sync.act('cancel');
   assert.equal(sync.view.mail, undefined);
 });
+
+test('another device can ask for a round, at most one every three seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const { sync, box } = setup({ visible: () => false });
+  sync.nudge();
+  t.mock.timers.tick(0);
+  await settled();
+  assert.equal(box.syncs, 1);
+  sync.nudge();
+  sync.nudge();
+  t.mock.timers.tick(2999);
+  await settled();
+  assert.equal(box.syncs, 1);
+  t.mock.timers.tick(1);
+  await settled();
+  assert.equal(box.syncs, 2);
+  await sync.act('leave');
+});
+
+test('one that arrives during a round brings another one after it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  let rounds = 0;
+  const { sync } = setup({
+    sync: async () => {
+      if (++rounds === 1) sync.nudge();
+      return { ticket: 't' + rounds };
+    },
+  });
+  await sync.run(false);
+  t.mock.timers.tick(3000);
+  await settled();
+  assert.equal(rounds, 2);
+  await sync.act('leave');
+});
+
+test('the host is asked while syncing is on, and no more after signing out', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const asked: ((look: boolean) => void)[] = [];
+  const { sync, box } = setup({ look: () => new Promise((resolve) => asked.push(resolve)) });
+  await sync.start();
+  assert.equal(asked.length, 1);
+  t.mock.timers.tick(0);
+  await settled();
+  const before = box.syncs;
+  asked[0]!(true);
+  await settled();
+  t.mock.timers.tick(3000);
+  await settled();
+  assert.equal(box.syncs, before + 1);
+  assert.equal(asked.length, 2);
+  await sync.act('leave');
+  asked[1]!(false);
+  await settled();
+  t.mock.timers.tick(30_000);
+  await settled();
+  assert.equal(asked.length, 2);
+});

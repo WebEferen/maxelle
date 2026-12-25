@@ -21,7 +21,7 @@ export interface UsageTile {
 }
 
 const day = (date: Date) => date.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
-function duration(seconds: number): string {
+export function duration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
   if (!hours) return `${minutes} min`;

@@ -94,3 +94,45 @@ test('no token is issued for a password', async () => {
   assert.ok((await hook({ authentication_method: 'token_refresh', claims: later })).error);
   await db.close();
 });
+
+test('a person reaches their own Realtime channel and nobody else’s', async () => {
+  const db = new PGlite();
+  await db.exec(schema);
+  const ann = '00000000-0000-4000-8000-00000000000a';
+  const bob = '00000000-0000-4000-8000-00000000000b';
+  await db.exec(`insert into realtime.messages (topic, extension) values
+    ('account:${ann}', 'presence'), ('account:${ann}', 'broadcast'),
+    ('account:${ann}', 'postgres_changes')`);
+  const join = async (role: string, user: string, topic: string) => {
+    await db.exec(`set role ${role};
+      set request.jwt.claim.sub = '${user}';
+      set realtime.topic = '${topic}'`);
+  };
+  const writes = (extension: string) =>
+    db.query('insert into realtime.messages (topic, extension) values ($1, $2)', [
+      'account:' + ann,
+      extension,
+    ]);
+  const seen = async () =>
+    (await db.query<{ extension: string }>('select extension from realtime.messages')).rows
+      .map(({ extension }) => extension)
+      .sort();
+
+  await join('authenticated', ann, 'account:' + ann);
+  assert.deepEqual(await seen(), ['broadcast', 'presence']);
+  await writes('presence');
+  await writes('broadcast');
+  await assert.rejects(writes('postgres_changes'), /row-level security/);
+  for (const [role, user, topic] of [
+    ['authenticated', bob, 'account:' + ann],
+    ['authenticated', ann, 'account:' + bob],
+    ['authenticated', ann, 'account'],
+    ['authenticated', '', 'account:'],
+    ['anon', ann, 'account:' + ann],
+  ] as const) {
+    await join(role, user, topic);
+    assert.deepEqual(await seen(), [], `${role} ${topic}`);
+    await assert.rejects(writes('presence'), /row-level security/, `${role} ${topic}`);
+  }
+  await db.close();
+});

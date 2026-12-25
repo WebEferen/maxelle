@@ -2,10 +2,18 @@ import { openQuestions, outsideEvents, waitingCards } from '@maxelle/core';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useCloud, usePhone, useServices, useWorkspace } from '../../services/context';
+import {
+  useCloud,
+  useComputers,
+  usePhone,
+  useServices,
+  useWorkspace,
+} from '../../services/context';
 import { firstSteps } from '../../logic/onboarding';
 import { dayLabel, headline, nextUp } from '../../logic/views';
 import { Composer } from '../../ui/composer';
+import { ComputerButton } from '../../ui/computer-button';
+import { ComputersSheet } from '../../ui/computers-sheet';
 import { Notice, Round } from '../../ui/controls';
 import { OutsideSheet } from '../../ui/outside-sheet';
 import { FirstSteps } from '../../ui/first-steps';
@@ -52,6 +60,8 @@ export default function Home() {
   const [shown, setShown] = useState('');
   const outside = shown ? outsideEvents(workspace).find(({ id }) => id === shown) : undefined;
   const sync = cloud.state !== 'on' ? 'Not syncing' : cloud.error ? 'Sync problem' : '';
+  const computers = useComputers().all;
+  const [where, setWhere] = useState(false);
   const steps = firstSteps(workspace, {
     keys,
     syncing: cloud.state === 'on',
@@ -132,6 +142,9 @@ export default function Home() {
             </T>
           </Pressable>
         ) : null}
+        {sync || computers === 'unknown' ? null : (
+          <ComputerButton on={computers === 'on'} onPress={() => setWhere(true)} />
+        )}
         <Round icon="settings" label="Settings" onPress={() => router.push('/settings')} />
       </View>
       <T kind="hero" style={[{ textAlign: 'center' }, short && styles.small]}>
@@ -151,6 +164,7 @@ export default function Home() {
         </View>
       </View>
       {outside ? <OutsideSheet event={outside} onClose={() => setShown('')} /> : null}
+      {where ? <ComputersSheet onClose={() => setWhere(false)} /> : null}
     </Screen>
   );
 }
