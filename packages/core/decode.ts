@@ -1,4 +1,5 @@
 import { decodeDecisions } from './decisions.js';
+import { decodePlaceLinks, decodePlaces } from './places.js';
 import { decodeQuestions } from './questions.js';
 import { decodeLiveGrants } from './live.js';
 import { decodeChecklist } from './checklist.js';
@@ -489,6 +490,14 @@ export function parseWorkspace(value: unknown): Workspace {
     (t) => t.id,
     'tasks',
   );
+  const places = v.places === undefined ? undefined : decodePlaces(v.places);
+  const placeLinks =
+    v.placeLinks === undefined
+      ? undefined
+      : decodePlaceLinks(v.placeLinks, new Set(places?.map((place) => place.id)), {
+          task: new Set(tasks.map((item) => item.id)),
+          event: eventIds,
+        });
   return {
     version: 1,
     profile: profile(v.profile),
@@ -497,6 +506,8 @@ export function parseWorkspace(value: unknown): Workspace {
     rooms,
     tasks,
     events,
+    ...(places === undefined ? {} : { places }),
+    ...(placeLinks === undefined ? {} : { placeLinks }),
     ...(v.outside === undefined ? {} : { outside: decodeOutside(v.outside) }),
     ...(v.calendars === undefined ? {} : { calendars: decodeCalendars(v.calendars) }),
     deliveredReminders: list(v.deliveredReminders ?? [], 'deliveredReminders', (r) =>

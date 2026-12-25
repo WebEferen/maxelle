@@ -31,12 +31,14 @@ const kinds = [
   'question',
   'live',
   'outside',
+  'place',
+  'placelink',
 ];
 export const choicesKey = 'proactive:choices';
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 8;
+export const format = 10;
 
 /**
  * The default model, memory, learned routines and rules stay on the device they were made on. Other
@@ -62,6 +64,10 @@ export function split(workspace: Workspace): Records {
   for (const entry of workspace.questions ?? []) records.set('question:' + entry.id, { ...entry });
   for (const entry of workspace.live ?? []) records.set('live:' + entry.id, { ...entry });
   for (const entry of workspace.outside ?? []) records.set('outside:' + entry.id, { ...entry });
+  // After the tasks and events: a device that reads a link without its record drops the link.
+  for (const place of workspace.places ?? []) records.set('place:' + place.id, { ...place });
+  for (const link of workspace.placeLinks ?? [])
+    records.set(`placelink:${link.kind}:${link.recordId}`, { ...link });
   const choices = workspace.proactive && choicesOf(workspace.proactive);
   if (choices && Object.values(choices).some((list) => list.length))
     records.set(choicesKey, { ...choices });
@@ -194,6 +200,10 @@ export function assemble(current: Workspace, records: Records, known: Records): 
   const live = ordered(records, 'live', current.live ?? []);
   const automations = ordered(records, 'automation', current.automations ?? []);
   const outside = ordered(records, 'outside', current.outside ?? []);
+  const places = ordered(records, 'place', current.places ?? []);
+  const placeLinks = [...records].flatMap(([key, value]) =>
+    key.startsWith('placelink:') ? [value] : [],
+  );
   for (const { agentId } of automations) need(String(agentId));
   if (current.issueAutomation) need(current.issueAutomation.rule.agentId);
   // Each device removed a different one of the last agents.
@@ -224,5 +234,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     ...(questions.length || current.questions ? { questions } : {}),
     ...(live.length || current.live ? { live } : {}),
     ...(outside.length || current.outside ? { outside } : {}),
+    ...(places.length || current.places ? { places } : {}),
+    ...(placeLinks.length || current.placeLinks ? { placeLinks } : {}),
   });
 }
