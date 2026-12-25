@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { MonthTiles } from '../ui/month-tiles';
 import { ApprovalPanel } from '../ui/approval-panel';
 import { useMayWatch } from '../ui/use-may-watch';
@@ -20,7 +20,7 @@ import { useRun } from '../ui/use-run';
 export default function Settings() {
   const services = useServices();
   const workspace = useWorkspace();
-  const { keys, hideTitles, notifyAnswers, notifyWaiting } = usePhone();
+  const { keys, hideTitles, notifyAnswers, notifyWaiting, followWork } = usePhone();
   const { error, run } = useRun();
   const router = useRouter();
   const mayWatch = useMayWatch();
@@ -115,6 +115,41 @@ export default function Settings() {
           <Row title="Reminders work in the phone app" hint="This preview cannot show them." />
         )}
       </Card>
+      {services.glance.available ? (
+        <>
+          <T kind="label" accessibilityRole="header">
+            Widgets and lock screen
+          </T>
+          <Card>
+            <SwitchRow
+              title="Show titles"
+              hint="Also decides what reminders show"
+              value={!hideTitles}
+              onChange={(on) => void run(() => services.setHideTitles(!on))}
+            />
+            {services.glance.live ? (
+              <>
+                <Line />
+                <SwitchRow
+                  title="Follow work on the lock screen"
+                  hint="Who is doing what while a team or a longer job runs"
+                  value={followWork}
+                  onChange={(on) => void run(() => services.setFollowWork(on))}
+                />
+              </>
+            ) : null}
+            <Line />
+            <Row
+              title="Add a widget"
+              hint={
+                Platform.OS === 'ios'
+                  ? 'Hold an empty spot on your Home Screen, tap Edit, then Add Widget, and pick Maxelle. For the lock screen, hold it and tap Customize.'
+                  : 'Hold an empty spot on your home screen, tap Widgets and pick Maxelle.'
+              }
+            />
+          </Card>
+        </>
+      ) : null}
       <Notice text={error} />
       <T kind="small">
         {keys.length ? 'Keys are in the key store of this phone. ' : ''}

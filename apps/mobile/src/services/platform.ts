@@ -3,6 +3,7 @@ import { fetch } from 'expo/fetch';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState } from 'react-native';
 import { files } from './files';
+import { glance } from './glance';
 import { notifier } from './notifier';
 import { secrets } from './secrets';
 import type { Platform } from './services';
@@ -14,6 +15,7 @@ export const platform: Platform = {
   encrypted,
   secrets,
   notifier,
+  glance,
   files,
   speech,
   async authorize(url, redirectUri) {

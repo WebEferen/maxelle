@@ -35,6 +35,8 @@ import { createDocuments } from '../logic/documents';
 import type { FileStore, Picked } from '../logic/attachments';
 import type { Speech } from '../logic/dictation';
 import { Fetcher } from '../logic/fetcher';
+import type { NextProps, TodayEntry, WorkProps } from '../logic/glance';
+import { createGlanceKeeper } from './glance-keeper';
 import { createAccount, type Account, type AccountOptions } from '../logic/account';
 import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, planQuota, providers, type Options, type ProviderId } from '../logic/provider';
@@ -57,12 +59,42 @@ export interface Notifier {
   onPushToken(listener: (token: string) => void): void;
 }
 
+/** Widgets and Live Activities of the phone. */
+export interface Glance {
+  /** False where there are no widgets. */
+  available: boolean;
+  /** False where there are no Live Activities. */
+  live: boolean;
+  /** Whether a task can be ticked off in the widget and read back. */
+  canTick: boolean;
+  /** Puts the pictures where widgets can read them and gives that folder. */
+  art(): Promise<string>;
+  /** Tasks ticked off in the widget since it was last written. */
+  ticked(): Promise<string[]>;
+  show(entries: TodayEntry[]): void;
+  activities: {
+    /** Gives the id, or nothing where the system refuses. */
+    start(
+      kind: 'work' | 'next',
+      props: WorkProps | NextProps,
+      url: string,
+      staleAt: Date,
+    ): string | undefined;
+    /** False when it is gone. */
+    update(id: string, props: WorkProps | NextProps, staleAt: Date): Promise<boolean>;
+    /** Without a time it leaves the lock screen at once. */
+    end(id: string, props?: WorkProps, until?: Date): Promise<void>;
+    ids(): string[];
+  };
+}
+
 export interface Platform {
   storage: Storage;
   /** Whether what is stored is encrypted by the app itself. */
   encrypted(): boolean;
   secrets: AccountOptions['secrets'];
   notifier: Notifier;
+  glance: Glance;
   authorize: AccountOptions['authorize'];
   random: AccountOptions['random'];
   fetch: Options['fetch'];
@@ -89,6 +121,8 @@ export interface PhoneState {
   approvers: Device[];
   notifyAnswers: boolean;
   notifyWaiting: boolean;
+  /** Show long work on the lock screen. */
+  followWork: boolean;
 }
 
 const keyName = (provider: ProviderId) => 'key.' + provider;
@@ -114,8 +148,13 @@ export function createServices(platform: Platform) {
   let putAway = 0;
   const back: (() => void)[] = [];
   platform.onVisible?.((visible) => {
-    if (!visible) putAway = Date.now();
-    else for (const go of back.splice(0)) go();
+    if (!visible) {
+      putAway = Date.now();
+      void glance.hidden();
+    } else {
+      for (const go of back.splice(0)) go();
+      void glance.refresh(true);
+    }
   });
   /** The system cuts connections of an app that is put away. */
   async function cameBack(since: number): Promise<boolean> {
@@ -165,9 +204,18 @@ export function createServices(platform: Platform) {
     approvers: [],
     notifyAnswers: false,
     notifyWaiting: false,
+    followWork: true,
   };
+  const glance = createGlanceKeeper({
+    glance: platform.glance,
+    store,
+    storage: platform.storage,
+    hideTitles: () => state.hideTitles,
+    followWork: () => state.followWork,
+    visible: platform.visible,
+  });
   const savePrefs = (patch: Partial<PhoneState>) => {
-    const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting } = {
+    const { hideTitles, stepsDismissed, works, notifyAnswers, notifyWaiting, followWork } = {
       ...state,
       ...patch,
     };
@@ -178,6 +226,7 @@ export function createServices(platform: Platform) {
         works,
         notifyAnswers,
         notifyWaiting,
+        followWork,
       }),
     });
   };
@@ -260,7 +309,10 @@ export function createServices(platform: Platform) {
       }
       if (view.state === cloudState) return;
       // Signed out: what this phone may approve goes with the account.
-      if (view.state === 'off' && cloudState === 'on') void keepApprovals([]);
+      if (view.state === 'off' && cloudState === 'on') {
+        void keepApprovals([]);
+        void glance.signedOut();
+      } else if (view.state === 'on') glance.signedIn();
       cloudState = view.state;
       void register();
     },
@@ -309,6 +361,7 @@ export function createServices(platform: Platform) {
 
   /** The computer answers when the person chose so and it can: files never leave this phone. */
   async function answer(roomId: string, agentIds: readonly string[], here = false): Promise<void> {
+    glance.sent(roomId);
     // A question that failed or still waits elsewhere is asked once, by whoever answers now.
     const earlier = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages ?? [];
     for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
@@ -421,6 +474,7 @@ export function createServices(platform: Platform) {
       works: prefs.works === 'phone' ? 'phone' : 'computer',
       notifyAnswers: prefs.notifyAnswers === true,
       notifyWaiting: prefs.notifyWaiting === true,
+      followWork: prefs.followWork !== false,
       approvers: (await approvals().catch(() => [])).map(({ computer }) => computer),
     });
     // Someone who already uses the app never gets the introduction, also after deleting everything.
@@ -450,12 +504,14 @@ export function createServices(platform: Platform) {
       fetcher.check();
       sync.soon();
       void remind();
+      void glance.refresh();
     });
     platform.notifier.onPushToken((token) => {
       pushTo = token;
       void register();
     });
     void remind();
+    void glance.refresh(true);
     void fetcher.load();
     void sync.start();
     void documents.purge().catch(() => {});
@@ -478,7 +534,17 @@ export function createServices(platform: Platform) {
     fetcher,
     answer,
     stopTeam,
-    goOnTeam: (roomId: string) => replier.goOn(roomId),
+    goOnTeam: (roomId: string) => {
+      glance.sent(roomId);
+      return replier.goOn(roomId);
+    },
+    glance: {
+      available: platform.glance.available,
+      live: platform.glance.live,
+      follow: glance.follow,
+      unfollow: glance.unfollow,
+      following: glance.following,
+    },
     endTeam: (roomId: string) => store.update((next) => endTeam(next, roomId)),
     /** The person does not want to wait for the computer any longer. */
     async withdraw(messageId: string): Promise<void> {
@@ -642,6 +708,12 @@ export function createServices(platform: Platform) {
       await savePrefs({ hideTitles });
       publish({ hideTitles });
       await remind();
+      await glance.refresh();
+    },
+    async setFollowWork(followWork: boolean): Promise<void> {
+      await savePrefs({ followWork });
+      publish({ followWork });
+      await glance.refresh();
     },
     async setNotify(patch: { notifyAnswers?: boolean; notifyWaiting?: boolean }): Promise<void> {
       const on = Object.values(patch).some(Boolean);

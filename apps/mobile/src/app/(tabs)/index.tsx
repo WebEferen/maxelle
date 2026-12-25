@@ -1,5 +1,5 @@
 import { openQuestions, waitingCards } from '@maxelle/core';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useCloud, usePhone, useServices, useWorkspace } from '../../services/context';
@@ -24,6 +24,11 @@ export default function Home() {
   const { keys, works, stepsDismissed } = usePhone();
   const services = useServices();
   const router = useRouter();
+  // Set by the "Ask Maxelle" widget.
+  const { do: wanted } = useLocalSearchParams<{ do?: string }>();
+  const navigation = useNavigation<{ setParams(params: { do: undefined }): void }>();
+  const start =
+    wanted === 'write' || wanted === 'dictate' || wanted === 'photo' ? wanted : undefined;
   const say = useSay();
   const now = useNow();
   const keyboard = useKeyboardOpen();
@@ -76,6 +81,8 @@ export default function Home() {
           )}
           <Composer
             placeholder="Message Maxelle"
+            start={start}
+            onStarted={() => navigation.setParams({ do: undefined })}
             onSend={(text, files, mentions) => say('', text, undefined, false, files, mentions)}
           />
         </View>

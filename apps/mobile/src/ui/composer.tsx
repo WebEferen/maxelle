@@ -1,7 +1,8 @@
 import { mentionsIn, type ChatChoice, type ChatMention } from '@maxelle/core';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
+  AppState,
   Image,
   Keyboard,
   Platform,
@@ -21,6 +22,7 @@ import { DictationButton } from './dictation-button';
 import { Glint } from './glint';
 import { Icon } from './icon';
 import { MenuRow } from './menu-row';
+import { takePhoto } from './pick';
 import { fromPress, type Origin } from './origin';
 import { Surface } from './surface';
 import { T } from './text';
@@ -34,11 +36,16 @@ export function Composer({
   placeholder,
   onSend,
   onStop,
+  start,
+  onStarted,
 }: {
   placeholder: string;
   onSend: (text: string, files: Picked[], mentions: ChatMention[]) => Promise<void> | void;
   /** Present while a reply is being written. */
   onStop?: () => void;
+  /** What a link into the app asked to begin with. */
+  start?: 'write' | 'dictate' | 'photo' | undefined;
+  onStarted?: () => void;
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Picked[]>([]);
@@ -75,6 +82,31 @@ export function Composer({
       setProblem(reason instanceof Error ? reason.message : 'That did not work.');
     }
   };
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const begin = async (what: NonNullable<typeof start>) => {
+    if (what === 'write') input.current?.focus();
+    else if (what === 'dictate') {
+      if (dictation.available && !listening) dictation.toggle();
+    } else {
+      const found = await takePhoto().catch(() => undefined);
+      if (found?.length) setFiles((now) => addPicked(now, found).files);
+      else if (!found) setProblem('Maxelle may not use the camera.');
+    }
+  };
+  useEffect(() => {
+    if (!start) return;
+    let began = false;
+    // The microphone and the camera wait until the app is in front.
+    const go = () => {
+      if (began || AppState.currentState === 'background') return;
+      began = true;
+      onStarted?.();
+      void begin(start);
+    };
+    const state = AppState.addEventListener('change', (next) => next === 'active' && go());
+    go();
+    return () => state.remove();
+  }, [start]);
   const close = () => {
     setMenu(undefined);
     if (plus.current) AccessibilityInfo.sendAccessibilityEvent?.(plus.current, 'focus');
@@ -158,6 +190,7 @@ export function Composer({
           }}
         />
         <TextInput
+          ref={input}
           accessibilityLabel="Message"
           // The longer one does not fit beside the buttons in large text.
           placeholder={dictation.available && fontScale > 1.3 ? 'Message' : placeholder}
