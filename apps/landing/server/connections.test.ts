@@ -251,7 +251,7 @@ test('a new sign-in on the computer reaches the cloud, and a removed one leaves 
   assert.equal(cloud.store.list().length, 0);
 });
 
-test('a key is shared too, and programs, Google and the apps of the Mac are not', async (t) => {
+test('a key is shared too, and Google, X and the apps of the Mac are not', async (t) => {
   const { mac, cloud } = await harness(t);
   mac.store.install({
     id: 'keyed',
@@ -265,7 +265,11 @@ test('a key is shared too, and programs, Google and the apps of the Mac are not'
   assert.equal(await cloud.use('keyed'), 'key-1');
   for (const input of [
     { id: 'g', name: 'G', kind: 'mcp', url: 'https://gmail.googleapis.com/mcp' },
-    { id: 'apple-mail', name: 'Mail', kind: 'mcp', provider: 'apple-mail' },
+    { id: 'x', name: 'X', kind: 'mcp', provider: 'x' },
+    // Other systems do not have the apps of a Mac at all.
+    ...(process.platform === 'darwin'
+      ? [{ id: 'apple-mail', name: 'Mail', kind: 'mcp', provider: 'apple-mail' }]
+      : []),
   ]) {
     mac.store.install(input);
     const source = mac.store.get(input.id);
