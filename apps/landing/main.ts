@@ -1,4 +1,5 @@
 import { createHomeArt } from '../desktop/ui/home-art.js';
+import { showComputers } from './computers.js';
 import { playTeam } from './team.js';
 import { threadBox, threadEnds, threadPath, threadPoints } from './thread.js';
 
@@ -114,6 +115,8 @@ if (dialog && trailer && open) {
 
 const team = document.querySelector<HTMLElement>('#team');
 if (team) playTeam(team, still);
+const computers = document.querySelector<HTMLElement>('#computers');
+if (computers) showComputers(computers, still);
 
 const cards = [...document.querySelectorAll<HTMLElement>('.card')];
 const seen = new IntersectionObserver(

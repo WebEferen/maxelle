@@ -81,6 +81,11 @@
               >
             </li>
             <li>
+              <a href="#computers" data-tip="computers"
+                ><b>Computers</b><span>Yours, and one in the cloud</span></a
+              >
+            </li>
+            <li>
               <a href="#integrations" data-tip="integrations"
                 ><b>Integrations</b><span>Mail, calendar, code and more</span></a
               >
@@ -114,6 +119,11 @@
               <p class="tip-weeks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></p>
               <b>Learned on your computer</b>
               <p>You choose what it learns from, and you can read and delete all of it.</p>
+            </div>
+            <div data-tip="computers">
+              <p class="tip-line">You are in control <em>Hand back</em></p>
+              <b>Watch it work, take over any time</b>
+              <p>With the laptop closed, your agents can go on in the cloud.</p>
             </div>
             <div data-tip="integrations">
               <p class="tip-line">Send this mail? <em>Yes</em></p>
@@ -422,6 +432,80 @@
             <p>A conversation opens a service when your question calls for it, not all at once.</p>
           </li>
         </ul>
+      </section>
+
+      <section class="computers" id="computers" aria-labelledby="computers-title">
+        <div class="places wrap">
+          <div class="places-copy">
+            <h2 id="computers-title">Your computer, and one in the cloud.</h2>
+            <ol class="places-list">
+              <li>
+                <button type="button">On your computer</button>
+                <p>
+                  Agents have their own browser and, once you allow it, the apps on your Mac or
+                  Windows PC. You see every step. Before buying, sending or deleting they ask.
+                </p>
+              </li>
+              <li>
+                <button type="button">In the cloud</button>
+                <p>
+                  A second computer with a browser that stays signed in. Watch it live, take over to
+                  type a password yourself, then hand it back. The agent never sees what you typed.
+                </p>
+              </li>
+              <li>
+                <button type="button">With the laptop closed</button>
+                <p>
+                  Turn on work in the cloud and your agents answer the phone while your computer
+                  sleeps. While it is on, our server can read what it works with. Turn it off and
+                  its key is erased.
+                </p>
+              </li>
+            </ol>
+            <p class="places-note">The cloud computer is part of Premium and Ultimate.</p>
+          </div>
+          <div class="places-stage" aria-hidden="true">
+            <div class="place-cloud">
+              <div class="place-bar">
+                <b>Cloud computer</b><span class="held">You are in control</span
+                ><span class="works">Mira is working</span>
+              </div>
+              <div class="place-login">
+                <strong>Sign in</strong><i>sam@example.com</i
+                ><i class="secret"><s></s><s></s><s></s><s></s><s></s><s></s><s></s></i>
+              </div>
+              <div class="place-tasks">
+                <strong>Saturday</strong><span data-done>Book the baker</span
+                ><span>Order the milk</span><span>Print the menu</span>
+              </div>
+            </div>
+            <div class="laptop">
+              <div class="laptop-lid">
+                <div class="laptop-screen">
+                  <div class="place-bar"><b>beans.example</b><span>Mira is browsing</span></div>
+                  <div class="place-shop">
+                    <i></i>
+                    <p>
+                      <strong>House blend, 5 kg</strong><span>Fits your budget</span><u>Buy now</u>
+                    </p>
+                  </div>
+                  <div class="place-ask">
+                    <b>May I click Buy now?</b><span>Don't</span><span class="yes">Allow</span>
+                  </div>
+                  <svg class="place-cursor" viewBox="0 0 24 24">
+                    <path d="M4 2l15 11-7 1-3 7z" />
+                  </svg>
+                </div>
+                <div class="laptop-back"><img src="./assets/maxelle-icon.png" alt="" /></div>
+              </div>
+              <div class="laptop-base"><i></i></div>
+            </div>
+            <div class="place-phone">
+              <p>What is left for Saturday?</p>
+              <p class="reply">Two things: order the milk and print the menu.</p>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="models wrap" id="models" aria-labelledby="models-title">
