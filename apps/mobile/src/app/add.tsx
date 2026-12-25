@@ -20,6 +20,7 @@ import { AlsoIn, offered } from '../ui/also-in';
 import { Button, Field, Notice, SwitchRow } from '../ui/controls';
 import { Screen } from '../ui/screen';
 import { DateField, TimeField } from '../ui/when';
+import { useWhere, Where } from '../ui/where';
 
 export default function Add() {
   const params = useLocalSearchParams<{ kind?: string; id?: string; date?: string }>();
@@ -41,6 +42,7 @@ export default function Add() {
   };
   const [turned, setTurned] = useState<Partial<Record<GoesService, boolean>>>({});
   const also = { ...usual, ...turned };
+  const where = useWhere(event ? 'event' : 'task', editing?.id);
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
   const close = () => (router.canGoBack() ? router.back() : router.replace('/plan'));
 
@@ -65,7 +67,7 @@ export default function Add() {
             ...(also.apple || usual.apple ? { apple: also.apple } : {}),
             ...(also.google ? { google: true } : {}),
           };
-      const id = event?.id ?? newId();
+      const id = editing?.id ?? newId();
       if (isEvent && Object.keys(marks).length) services.calendar?.made(id);
       await services.store.update((current) => {
         const input = inputOf(draft, isEvent, editing, new Date());
@@ -76,8 +78,9 @@ export default function Add() {
             : addEvent(current, { ...values, id });
           return markGoes(next, id, marks, new Date().toISOString());
         }
-        return task ? updateTask(current, task.id, input) : addTask(current, input);
+        return task ? updateTask(current, task.id, input) : addTask(current, { ...input, id });
       });
+      await where.save(isEvent ? 'event' : 'task', id);
     });
 
   if (params.id && !editing)
@@ -130,6 +133,7 @@ export default function Add() {
           onChange={(remind) => set({ remind })}
         />
       ) : null}
+      <Where where={where} onTime={() => set({ remind: true })} />
       <Notice text={error} />
       <Button label="Save" onPress={() => void save()} disabled={!draft.title.trim()} />
       {editing ? (

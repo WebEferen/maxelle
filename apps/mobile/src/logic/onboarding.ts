@@ -25,7 +25,6 @@ export const missingSteps = (workspace: Workspace): IntroStep[] => {
   const filled: Partial<Record<IntroStep, boolean>> = {
     name: !!workspace.profile.name,
     about: !!workspace.profile.about,
-    notify: workspace.settings.notifications,
   };
   return introSteps.filter((step) => !filled[step]);
 };

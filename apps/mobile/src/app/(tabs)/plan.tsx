@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useServices, useWorkspace } from '../../services/context';
 import { dayKey, dayName, shiftDay } from '../../logic/views';
 import { Empty, Line, Round } from '../../ui/controls';
+import { atPlace, GoThere } from '../../ui/go-there';
 import { Icon } from '../../ui/icon';
 import { OutsideSheet } from '../../ui/outside-sheet';
 import { Screen } from '../../ui/screen';
@@ -48,7 +49,12 @@ export default function Plan() {
     <Check
       key={task.id}
       task={task}
-      note={task.date && task.date < day ? 'From ' + dayName(task.date, { weekday: 'long' }) : ''}
+      note={[
+        task.date && task.date < day ? 'From ' + dayName(task.date, { weekday: 'long' }) : '',
+        atPlace(workspace, 'task', task.id).slice(3),
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       onToggle={() => void store.update((next) => updateTask(next, task.id, { done: !task.done }))}
       onOpen={() => edit('task', task.id)}
     />
@@ -153,9 +159,13 @@ export default function Plan() {
                   >
                     {item.title}
                   </T>
-                  <T kind="small">{item.kind === 'event' ? `Until ${item.record.end}` : 'Task'}</T>
+                  <T kind="small">
+                    {(item.kind === 'event' ? `Until ${item.record.end}` : 'Task') +
+                      atPlace(workspace, item.kind, item.id)}
+                  </T>
                 </Pressable>
               )}
+              {item.kind === 'outside' ? null : <GoThere kind={item.kind} id={item.id} round />}
             </View>
           ))}
         </View>
@@ -214,6 +224,7 @@ function Check({
         </T>
         {note ? <T kind="small">{note}</T> : null}
       </Pressable>
+      <GoThere kind="task" id={task.id} round />
     </View>
   );
 }

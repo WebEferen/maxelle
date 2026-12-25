@@ -63,11 +63,22 @@ export function controlSwitches(
   );
 }
 
+/** Not a permission of this computer: it says what the phone sends over. */
+function placesRow(places: number, syncing: boolean): string {
+  const state = !syncing
+    ? 'Syncing is off'
+    : places
+      ? `On, ${places} ${places === 1 ? 'place' : 'places'}`
+      : 'Set up on your phone';
+  return `<li class="set-row"><span class="set-copy"><span class="set-title">Places from your phone</span><span class="set-hint">Places you name on your phone show up here with your tasks and events. This computer gets their names, not where they are. It does not ask for your location.</span></span><span class="set-hint">${state}</span></li>`;
+}
+
 /** The real state of each system permission, with a way to change it. */
-export function systemAccess(system: SystemPermissions): string {
+export function systemAccess(system: SystemPermissions, places: number, syncing: boolean): string {
+  const phone = placesRow(places, syncing);
   const known = system.permissions.filter((entry) => uses[entry.id]);
   if (!known.length)
-    return '<p class="set-lead access-list">System permissions show up here in the desktop app.</p>';
+    return `<p class="set-lead access-list">System permissions show up here in the desktop app.</p><ul class="set-panel" aria-label="From your phone">${phone}</ul>`;
   const rows = known
     .map(({ id, state }) => {
       const [title, use] = uses[id];
@@ -93,9 +104,9 @@ export function systemAccess(system: SystemPermissions): string {
     ? `<div class="access-help"><p class="set-hint">Turned it on in System Settings and still see Allow? Reopen Maxelle. If that does not help, remove Maxelle from the list there with the minus button, then choose Allow again.</p>${act('access-reopen', 'Reopen Maxelle')}</div>`
     : '';
   if (known.some(({ id }) => id === 'notifications'))
-    return `<ul class="set-panel access-list" aria-label="System permissions">${rows}</ul>${help}`;
+    return `<ul class="set-panel access-list" aria-label="System permissions">${rows}${phone}</ul>${help}`;
   return (
     `<ul class="set-panel access-list" aria-label="System permissions">${rows}` +
-    `<li class="set-row"><span class="set-copy"><span class="set-title">Notifications</span><span class="set-hint">For reminders. The system decides how they look.</span></span>${act('access-open', 'Open settings', { id: 'notifications', aria: 'Open system settings for Notifications' })}</li></ul>`
+    `<li class="set-row"><span class="set-copy"><span class="set-title">Notifications</span><span class="set-hint">For reminders. The system decides how they look.</span></span>${act('access-open', 'Open settings', { id: 'notifications', aria: 'Open system settings for Notifications' })}</li>${phone}</ul>`
   );
 }

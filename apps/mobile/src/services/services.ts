@@ -40,6 +40,8 @@ import { finishIntro, needsIntro, type Works } from '../logic/onboarding';
 import { isProvider, planQuota, providers, type Options, type ProviderId } from '../logic/provider';
 import { createCopies, type PhoneCalendar } from '../logic/copies';
 import { alarms, type Alarm } from '../logic/reminders';
+import { permissionList, type Access } from '../logic/permissions';
+import { createPlaces, type PlacesPlatform } from '../logic/places';
 import { Replier } from '../logic/replier';
 import { PhoneStore, type Storage } from '../logic/store';
 
@@ -64,6 +66,9 @@ export interface Platform {
   encrypted(): boolean;
   secrets: AccountOptions['secrets'];
   notifier: Notifier;
+  places: PlacesPlatform;
+  /** What the system allows now. Reading it asks nothing. */
+  access: { notifications(): Promise<Access>; microphone(): Promise<Access> };
   authorize: AccountOptions['authorize'];
   random: AccountOptions['random'];
   fetch: Options['fetch'];
@@ -359,9 +364,47 @@ export function createServices(platform: Platform) {
       void account.wake().catch(() => {});
   }
 
+  const places = createPlaces(platform.places, store, () => state.hideTitles);
+  const permissions = permissionList({
+    system: platform.places.system,
+    notifications: platform.notifier.available
+      ? {
+          access: () => platform.access.notifications(),
+          on: () => store.view.workspace.settings.notifications,
+          async turnOn() {
+            await services.setReminders(true);
+            await services.setNotify({ notifyWaiting: true });
+          },
+        }
+      : undefined,
+    location: {
+      access: () => platform.places.permission(),
+      async ask() {
+        const granted = await platform.places.ask();
+        void places.replan();
+        return granted;
+      },
+    },
+    calendar: copies && {
+      access: async () => {
+        const state = await platform.calendar!.permission();
+        return state === 'granted' ? 'on' : state === 'denied' ? 'off' : 'ask';
+      },
+      ask: async () => (await copies.allow()) === 'granted',
+    },
+    microphone: platform.speech.available
+      ? {
+          access: () => platform.access.microphone(),
+          ask: async () =>
+            !(await platform.speech.allow(store.view.workspace.settings.dictation ?? '')),
+        }
+      : undefined,
+  });
+
   let planned = '';
   let planning: Promise<void> = Promise.resolve();
   function remind(): Promise<void> {
+    void places.replan();
     planning = planning
       .then(async () => {
         if (store.view.status !== 'ready' || !platform.notifier.available) return;
@@ -495,6 +538,8 @@ export function createServices(platform: Platform) {
     },
     account,
     phone,
+    places,
+    permissions,
     /** What the computer showed after the person added this phone there. */
     approvalKeys: approvals,
     /** Proof for the cloud computer, one for each computer this phone is paired with. */

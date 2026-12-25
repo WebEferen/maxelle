@@ -12,9 +12,10 @@ import {
 import type { Provider } from '../../../../packages/sync/auth';
 import { planNames, premium, type Plan } from '../../../../packages/sync/plan';
 import type { Works } from '../logic/onboarding';
-import { useCloud, useServices, useWorkspace } from '../services/context';
+import { useCloud, useServices } from '../services/context';
 import { Button, Field, Notice } from './controls';
 import { DotArt } from './dot-art';
+import { PermissionList } from './permission-list';
 import { PixelPortrait } from './pixel-portrait';
 import { PlanBadge, PremiumSheet, usePlan } from './plan';
 import { SignIn } from './sign-in';
@@ -24,13 +25,25 @@ import { colors } from './theme';
 import { useRun } from './use-run';
 
 /** A screen reader starts each step at its title. */
-function Title({ children }: { children: string }) {
+function Title({ children, oneLine }: { children: string; oneLine?: boolean }) {
   const title = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
     if (title.current) AccessibilityInfo.sendAccessibilityEvent?.(title.current, 'focus');
   }, [children]);
   return (
-    <T kind="title" ref={title} style={{ textAlign: 'center' }}>
+    <T
+      kind="title"
+      ref={title}
+      style={{ textAlign: 'center' }}
+      {...(oneLine
+        ? {
+            numberOfLines: 1,
+            adjustsFontSizeToFit: true,
+            minimumFontScale: 0.5,
+            maxFontSizeMultiplier: 1.25,
+          }
+        : {})}
+    >
       {children}
     </T>
   );
@@ -40,12 +53,14 @@ function Title({ children }: { children: string }) {
 export function Step({
   art,
   title,
+  oneLine,
   lead,
   children,
   actions,
 }: {
   art?: ReactNode;
   title: string;
+  oneLine?: boolean;
   lead?: string;
   children?: ReactNode;
   actions?: ReactNode;
@@ -54,7 +69,7 @@ export function Step({
     <>
       <View style={{ flexGrow: 1, justifyContent: 'center', gap: 14 }}>
         {art}
-        <Title>{title}</Title>
+        <Title {...(oneLine ? { oneLine } : {})}>{title}</Title>
         {lead ? <T style={{ textAlign: 'center', color: colors.inkSoft }}>{lead}</T> : null}
         {children}
       </View>
@@ -378,43 +393,15 @@ function Choice({
   );
 }
 
-export function NotifyStep({ onDone }: { onDone: () => void }) {
-  const services = useServices();
-  const { settings } = useWorkspace();
-  const { error, run } = useRun();
-  const on = settings.notifications;
+export function PermissionsStep({ onDone }: { onDone: () => void }) {
   return (
     <Step
-      art={<DotArt drawing="bell" />}
-      title="Get reminders"
-      lead="Maxelle can remind you of tasks and events on this phone, even when your computer is off."
-      actions={
-        !services.remindersAvailable || on ? (
-          <Button label="Continue" onPress={onDone} />
-        ) : (
-          <>
-            <Button
-              label="Turn on reminders"
-              onPress={() =>
-                void run(async () => {
-                  await services.setReminders(true);
-                  onDone();
-                })
-              }
-            />
-            <Button label="Not now" kind="ghost" onPress={onDone} />
-          </>
-        )
-      }
+      oneLine
+      title="What Maxelle may use"
+      lead="All of this is optional. You can change it later in Settings."
+      actions={<Button label="Next" onPress={onDone} />}
     >
-      {on || !services.remindersAvailable ? (
-        <T kind="note" style={{ textAlign: 'center' }}>
-          {on
-            ? 'Reminders are on.'
-            : 'Reminders work in the phone app. This preview cannot show them.'}
-        </T>
-      ) : null}
-      <Notice text={error} />
+      <PermissionList />
     </Step>
   );
 }

@@ -1,5 +1,6 @@
 import type { DeletedDocument, DocumentActs, WorkDocument } from './documents.js';
 import type { MessageSource } from './knowledge.js';
+import type { Place, PlaceLink } from './places.js';
 import type { Meeting, MessageMeeting } from './meetings.js';
 import type { ChatMention, ChatRef, MessagePost, MessageRead } from './chat-mentions.js';
 import type { Proactive } from './proactive.js';
@@ -217,6 +218,8 @@ export interface Workspace {
   rooms: Room[];
   tasks: Task[];
   events: CalendarEvent[];
+  places?: Place[];
+  placeLinks?: PlaceLink[];
   outside?: OutsideAgenda[];
   goes?: EventGoes[];
   calendars?: CalendarSwitches;

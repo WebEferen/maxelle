@@ -75,7 +75,10 @@ export const notifier: Notifier = {
     });
   },
   async replace(alarms, hideTitles) {
-    await Notifications.cancelAllScheduledNotificationsAsync();
+    // Reminders of places are planned apart and must survive this.
+    for (const { identifier } of await Notifications.getAllScheduledNotificationsAsync())
+      if (!identifier.startsWith('place:'))
+        await Notifications.cancelScheduledNotificationAsync(identifier);
     if (!alarms.length || !granted(await Notifications.getPermissionsAsync())) return;
     const channelId = await channel(hideTitles);
     for (const alarm of alarms)

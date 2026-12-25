@@ -224,7 +224,7 @@ function permissionSection(
         ),
       ) +
       '<h3>System permissions</h3>' +
-      systemAccess(system) +
+      systemAccess(system, s.places?.length ?? 0, !!cloud?.signedIn) +
       '<h3>Learn from</h3><p class="set-lead">Turning one off deletes the activity learned from it. Memory notes stay until you delete them.</p>' +
       panel(
         learnableSources

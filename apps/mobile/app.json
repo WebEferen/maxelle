@@ -14,8 +14,8 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSSpeechRecognitionUsageDescription": "Maxelle turns what you dictate into text on this phone.",
-        "NSCalendarsUsageDescription": "Maxelle shows your calendars and adds the events you choose. It changes only the events it added.",
-        "NSCalendarsFullAccessUsageDescription": "Maxelle shows your calendars and adds the events you choose. It changes only the events it added."
+        "NSCalendarsUsageDescription": "Maxelle adds the events you choose to your calendars, looks whether they are there already, and changes only the events it added.",
+        "NSCalendarsFullAccessUsageDescription": "Maxelle adds the events you choose to your calendars, looks whether they are there already, and changes only the events it added."
       }
     },
     "android": {
@@ -53,6 +53,16 @@
         }
       ],
       "expo-web-browser",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Maxelle uses your location to remind you at places you choose and to save a place when you ask.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
+        }
+      ],
       [
         "expo-image-picker",
         {

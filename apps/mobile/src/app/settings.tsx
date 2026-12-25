@@ -8,6 +8,7 @@ import { useMeetingBot } from '../ui/use-meeting-bot';
 import { usePhone, useServices, useWorkspace } from '../services/context';
 import { Button, Card, Line, Notice, Row, SwitchRow } from '../ui/controls';
 import { Model } from '../ui/model';
+import { PermissionList } from '../ui/permission-list';
 import { fromPress, type Origin } from '../ui/origin';
 import { PlanBadge, PremiumSheet, usePlan } from '../ui/plan';
 import { Screen } from '../ui/screen';
@@ -116,6 +117,13 @@ export default function Settings() {
         )}
       </Card>
       <Notice text={error} />
+      <T kind="label" accessibilityRole="header">
+        Permissions
+      </T>
+      <Card>
+        <PermissionList />
+      </Card>
+      <Button label="Your places" kind="secondary" onPress={() => router.push('/places')} />
       <T kind="small">
         {keys.length ? 'Keys are in the key store of this phone. ' : ''}
         {services.encrypted()

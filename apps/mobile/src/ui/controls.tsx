@@ -26,8 +26,11 @@ export function Button({
   disabled = false,
   style,
   hint,
+  name,
 }: {
   label: string;
+  /** What a screen reader says, when the label alone does not tell buttons apart. */
+  name?: string;
   onPress: (event: GestureResponderEvent) => void;
   kind?: Kind;
   disabled?: boolean;
@@ -37,6 +40,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={name}
       accessibilityState={{ disabled }}
       accessibilityHint={hint}
       disabled={disabled}

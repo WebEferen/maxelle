@@ -10,6 +10,11 @@ import {
   addEvent,
   addTask,
   askComputer,
+  recordPlace,
+  removePlace,
+  removeTask,
+  setPlaceOf,
+  updateTask,
   askMind,
   latestMind,
   mindOf,
@@ -626,4 +631,53 @@ test('files on their way have a limit', async () => {
     /Too many files/,
   );
   await db.close();
+});
+
+test('places sync by name, an older device keeps them, and deletes take the links along', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  let start = addTask(createWorkspace(), { id: 't1', title: 'Batteries' });
+  start = setPlaceOf(start, 'task', 't1', { name: 'Shop', remind: 'arrive' });
+  const phone = new Device(sql, keys, start);
+  const old = new Device(sql, keys);
+  await phone.sync();
+  await old.sync();
+  // As a version before places left it: the history moved on and the records are not here.
+  old.state.format = 8;
+  for (const [id, { key }] of Object.entries(old.state.known))
+    if (key.startsWith('place')) delete old.state.known[id];
+  delete old.workspace.places;
+  delete old.workspace.placeLinks;
+  old.workspace = updateTask(old.workspace, 't1', { title: 'AA batteries' });
+  await old.sync();
+  await phone.sync();
+  for (const { workspace } of [old, phone]) {
+    assert.equal(recordPlace(workspace, 'task', 't1')?.place.name, 'Shop');
+    assert.equal(workspace.tasks[0]!.title, 'AA batteries');
+  }
+
+  const everything = await synchronizeAccount(sql, 'user_1', {
+    proof: keys.proof,
+    cursor: 0,
+    push: [],
+  });
+  const opened = await Promise.all(
+    everything.changes.flatMap(({ id, sealed }) => (sealed ? [keys.open(id, sealed)] : [])),
+  );
+  assert.ok(opened.some((record) => (record as { key: string }).key === 'placelink:task:t1'));
+  assert.doesNotMatch(JSON.stringify(opened), /latitude|longitude|radius|address/);
+
+  // A device that does not know links deletes the task and leaves the link behind.
+  old.workspace = removeTask(old.workspace, 't1');
+  for (const [id, { key }] of Object.entries(old.state.known))
+    if (key.startsWith('placelink:')) delete old.state.known[id];
+  delete old.workspace.placeLinks;
+  await old.sync();
+  await phone.sync();
+  assert.deepEqual(phone.workspace.placeLinks, []);
+
+  phone.workspace = removePlace(phone.workspace, phone.workspace.places![0]!.id);
+  await phone.sync();
+  await old.sync();
+  assert.deepEqual(old.workspace.places, []);
 });

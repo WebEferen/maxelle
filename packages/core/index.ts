@@ -459,6 +459,11 @@ function removeRecord(state: Workspace, key: 'tasks' | 'events', id: string): Wo
       ? { tasks: state.tasks.map((task) => (task.eventId === id ? unlinked(task) : task)) }
       : {}),
     ...(key === 'events' && state.goes ? { goes: unlinkGoes(state.goes, id) } : {}),
+    ...(state.placeLinks?.some((link) => link.kind === kind && link.recordId === id)
+      ? {
+          placeLinks: state.placeLinks.filter((link) => link.kind !== kind || link.recordId !== id),
+        }
+      : {}),
     [key]: state[key].filter((record) => record.id !== id),
     deliveredReminders: (state.deliveredReminders ?? []).filter(
       (receipt) => !receipt.startsWith(`${kind}:${id}:`),
@@ -612,6 +617,7 @@ export function markReminderDelivered(state: Workspace, id: string): Workspace {
     return state;
   return { ...state, deliveredReminders: [...(state.deliveredReminders ?? []), id] };
 }
+export * from './places.js';
 export * from './sheet-refs.js';
 export * from './sheet-edits.js';
 export * from './scene.js';
