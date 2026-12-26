@@ -18,6 +18,8 @@ interface Item {
   name: string;
 }
 const permissionErrors: Record<string, string> = {
+  'permission:film':
+    'Maxelle may not record the screen yet. On your computer, turn on Screen Recording in Settings, Permissions.',
   'permission:accessibility':
     'Maxelle needs access to Accessibility first. Turn it on in Settings, Permissions.',
   'permission:screen':
@@ -224,6 +226,11 @@ export class Computer {
 
   async screenshot(): Promise<string> {
     const taken = await this.#call('screenshot');
+    return isObject(taken) ? text(taken.image) : '';
+  }
+  /** The whole screen for the person, whatever app is in front. No agent gets it. */
+  async film(width: number): Promise<string> {
+    const taken = await this.#call('film', { width });
     return isObject(taken) ? text(taken.image) : '';
   }
   async saveScreenshot(path: string): Promise<void> {

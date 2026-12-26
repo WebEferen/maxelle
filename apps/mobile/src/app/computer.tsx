@@ -46,7 +46,7 @@ export default function Computer() {
         <Empty
           art="calm"
           title="Not turned on"
-          text="On your computer, open Settings, Account and sync, and turn on the cloud computer for this phone."
+          text="On your computer, open Settings, Account and sync, and turn on Cloud computer next to this phone."
         />
       ) : phase !== 'on' ? (
         <>

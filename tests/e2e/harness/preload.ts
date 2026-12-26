@@ -93,6 +93,9 @@ const realSpawn = processes.spawn;
 processes.spawn = ((command: string, args: string[] = [], options?: object) => {
   if (process.env.E2E_PROGRAMS && /[/\\]code[/\\]supervisor\.js$/.test(args[0] ?? ''))
     return realSpawn(command, args, options ?? {});
+  // The stand-in for the helper that takes pictures of the screen.
+  if (process.env.MAXELLE_CONTROL_BIN && command === process.env.MAXELLE_CONTROL_BIN)
+    return realSpawn(command, args, options ?? {});
   const opener = /(^|\/|\\)(open|xdg-open|rundll32\.exe)$/.test(command);
   report(opener ? { opened: args.at(-1) } : { spawned: command });
   return realSpawn(opener ? process.execPath : '/e2e-no-such-program', opener ? ['-e', ''] : []);

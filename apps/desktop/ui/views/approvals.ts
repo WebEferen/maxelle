@@ -2,7 +2,13 @@ import { renderSVG } from 'uqr';
 import { icon } from '@maxelle/design-system';
 import { action as btn, escapeText as e, field, input } from '../view-helpers.js';
 import type { CloudView } from '../cloud-sync.js';
-import type { ApprovedPhone } from '../approvals.js';
+import type { ApprovedPhone, LiveView } from '../approvals.js';
+
+const views: [view: LiveView, title: string, hint: string][] = [
+  ['cloud', 'Cloud computer', 'See it and use it'],
+  ['watch', 'Browser of this computer', 'See what an agent does there'],
+  ['screen', 'Whole screen of this computer', 'See everything on it, also other apps'],
+];
 
 /** The way from nothing to a phone that syncs and approves. It is on the page in every state. */
 function phoneSteps(state: CloudView['state']): string {
@@ -51,9 +57,14 @@ export function approvalSection(
   if (state !== 'on' || !phones.length) return phoneSteps(state);
   const rows = phones
     .map(
-      ({ id, name, added, cloud }) =>
+      ({ id, name, added, ...phone }) =>
         `<div class="set-row"><span class="set-copy"><span class="set-title">${e(name)}</span><span class="set-hint">Added ${new Date(added).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span>${btn('approve-remove', 'Take away', { id, className: 'text-button' })}</div>` +
-        `<div class="set-row"><span class="set-copy"><span class="set-hint">Cloud computer on this phone: ${cloud ? 'it can see and use it' : 'off'}</span></span>${btn('approve-cloud', cloud ? 'Turn off' : 'Turn on', { id, className: 'text-button' })}</div>`,
+        views
+          .map(
+            ([view, title, hint]) =>
+              `<label class="set-row set-switch"><span class="set-copy"><span class="set-title">${title}</span><span class="set-hint">${hint}</span></span><input type="checkbox" role="switch" class="jx-toggle__control" data-phone-view="${view}" data-id="${id}" aria-label="${title} on ${e(name)}"${phone[view] ? ' checked' : ''}><span class="jx-toggle__track" aria-hidden="true"></span></label>`,
+          )
+          .join(''),
     )
     .join('');
   return `<div class="set-panel approve-phones"><div class="set-row"><span class="set-copy"><span class="set-title">Approve from your phone</span><span class="set-hint">These phones can send, add, post and allow what waits here. Keep Maxelle open, so it carries out their answers.</span></span>${btn('approve-add', 'Add a phone', {})}</div>${rows}</div>`;

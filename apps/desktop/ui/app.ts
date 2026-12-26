@@ -13,7 +13,7 @@ import {
 } from './meeting-actions.js';
 import { accessView, documentsView, readersLabel, versionsView } from './views/documents.js';
 import { asking as serviceQuestion, questionFrom } from './views/act-card.js';
-import { Approvals, type ApprovedPhone } from './approvals.js';
+import { Approvals, type ApprovedPhone, type LiveView } from './approvals.js';
 import { Questions } from './questions.js';
 import { Pushes } from './pushes.js';
 import { LockScreen } from './lock-screen.js';
@@ -141,7 +141,7 @@ import { replierFor } from './views/chat-cards.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
 import { CloudPane } from './cloud-pane.js';
-import { watchedButton } from './views/cloud-pane.js';
+import { watchedButton, watchedHere, watchedHereButton } from './views/cloud-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
@@ -428,7 +428,23 @@ const cloudPane = native
   : undefined;
 /** How many phones see the cloud computer. */
 let phonesWatching = 0;
-const watchedItem = () => (cloudPane?.shown ? '' : watchedButton(phonesWatching));
+/** The phone that sees this computer itself. */
+let watchedBy: { id: string; name: string; scope: 'window' | 'screen' } | undefined;
+const watchedItem = () =>
+  watchedBy ? watchedHereButton(watchedBy) : cloudPane?.shown ? '' : watchedButton(phonesWatching);
+function watchHere() {
+  if (cloud.view.state !== 'on' && !watchedBy) return;
+  integrationRequest('GET', '/v1/approvals')
+    .then((value) => {
+      const next = approved(value).watching ?? undefined;
+      if (JSON.stringify(next) === JSON.stringify(watchedBy)) return;
+      if (next && next.id !== watchedBy?.id)
+        notice(watchedHere(next) + '. You can stop it in the menu.', undefined, 'info');
+      watchedBy = next;
+      render(true);
+    })
+    .catch(() => {});
+}
 function watchPhones() {
   const asked = hasCloudComputer()
     ? cloudComputer('status').then(({ phones = 0 }) => phones)
@@ -875,16 +891,8 @@ const approvals: Approvals = new Approvals({
       approved(await integrationRequest('POST', '/v1/approvals/add', { name, computer })),
     remove: async (id) =>
       approved(await integrationRequest('POST', '/v1/approvals/remove', { id })).phones,
-    // This computer itself cannot be watched until a phone can reach it.
-    allow: async (id, cloud) =>
-      approved(
-        await integrationRequest('POST', '/v1/approvals/allow', {
-          id,
-          cloud,
-          watch: false,
-          screen: false,
-        }),
-      ).phones,
+    allow: async (id, views) =>
+      approved(await integrationRequest('POST', '/v1/approvals/allow', { id, ...views })).phones,
     marks: async (computer) =>
       approved(await integrationRequest('POST', '/v1/approvals/marks', { computer })).marks,
     check: async (computer, decision) =>
@@ -906,6 +914,7 @@ const approved = (value: unknown) =>
     phones: ApprovedPhone[];
     text: string;
     marks: string[];
+    watching?: typeof watchedBy | null;
     known: boolean;
     fresh: boolean;
   };
@@ -4280,10 +4289,6 @@ async function handleAction(
   if (action.startsWith('act-')) return actAction(action, id);
   if (action.startsWith('cal-')) return calendarAction(action, id);
   if (action === 'approve-add') return modal('Add a phone', approvalForm());
-  if (action === 'approve-cloud') {
-    await approvals.allowCloud(id, !approvals.phones().find((entry) => entry.id === id)?.cloud);
-    return render();
-  }
   if (action === 'approve-remove') {
     await approvals.remove(id);
     return render();
@@ -4315,6 +4320,11 @@ async function handleAction(
       await updates.check(true);
       break;
     case 'phone-stop':
+      if (watchedBy) {
+        await integrationRequest('POST', '/v1/approvals/stop', {});
+        watchedBy = undefined;
+        return render(true);
+      }
       phonesWatching = (await cloudComputer('disconnect')).phones ?? 0;
       return render(true);
     case 'update-show':
@@ -5168,6 +5178,14 @@ document.addEventListener('change', (ev) => {
     void switchesSettled().then(() => render());
     return;
   }
+  if (ev.target instanceof HTMLInputElement && ev.target.dataset.phoneView) {
+    const { id = '', phoneView } = ev.target.dataset;
+    void approvals
+      .allow(id, phoneView as LiveView)
+      .catch(fail)
+      .finally(() => render(true));
+    return;
+  }
   if (ev.target instanceof HTMLInputElement && ev.target.dataset.integrationCloud) {
     // The computer may be closed right after this, so the phone is told at once.
     integrationCloud(ev.target, integrationContext())
@@ -5431,7 +5449,10 @@ async function init() {
   )
     void social.load();
   scheduleAssistant(0);
-  if (native) setInterval(watchPhones, 5000);
+  if (native) {
+    setInterval(watchPhones, 5000);
+    setInterval(watchHere, 3000);
+  }
   setInterval(() => {
     if (cloud.view.state === 'on') void lockScreen.look().catch(fail);
   }, 5000);

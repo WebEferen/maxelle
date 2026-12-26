@@ -1,3 +1,4 @@
+import { useRouter, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { IconName } from '../../../../packages/design-system/icons';
@@ -5,6 +6,7 @@ import { computerHours } from '../../../../packages/sync/plan';
 import { advice, lastSeen, stateWords, type ComputerState } from '../logic/presence';
 import { duration, type AccountUsage } from '../logic/usage';
 import { useCloud, useComputers, useServices } from '../services/context';
+import { Button } from './controls';
 import { Icon } from './icon';
 import { Sheet } from './sheet';
 import { T } from './text';
@@ -16,20 +18,38 @@ const icons: Record<ComputerState, IconName> = {
   unknown: 'computer',
 };
 
-function Row({ icon, title, note }: { icon: IconName; title: string; note: string }) {
+function Row({
+  icon,
+  title,
+  note,
+  onSee,
+}: {
+  icon: IconName;
+  title: string;
+  note: string;
+  onSee?: (() => void) | undefined;
+}) {
   return (
-    <View accessible accessibilityLabel={`${title}. ${note}`} style={styles.row}>
-      <Icon name={icon} size={22} />
-      <View style={{ flex: 1 }}>
-        <T kind="item">{title}</T>
-        <T kind="small">{note}</T>
+    <View style={styles.row}>
+      <View accessible accessibilityLabel={`${title}. ${note}`} style={[styles.row, { flex: 1 }]}>
+        <Icon name={icon} size={22} />
+        <View style={{ flex: 1 }}>
+          <T kind="item">{title}</T>
+          <T kind="small">{note}</T>
+        </View>
       </View>
+      {onSee ? <Button label="See" name={`See ${title}`} kind="secondary" onPress={onSee} /> : null}
     </View>
   );
 }
 
 export function ComputersSheet({ onClose }: { onClose: () => void }) {
   const { account } = useServices();
+  const router = useRouter();
+  const see = (path: Href) => () => {
+    onClose();
+    router.push(path);
+  };
   const { list, all } = useComputers();
   const { work, plan } = useCloud();
   const now = useNow();
@@ -58,6 +78,7 @@ export function ComputersSheet({ onClose }: { onClose: () => void }) {
             icon={icons[state]}
             title={name}
             note={stateWords[state] + (seen ? `. ${lastSeen(seen, now)}` : '')}
+            onSee={state === 'on' ? see(`/watch/${encodeURIComponent(id)}`) : undefined}
           />
         ))}
         <Row
@@ -65,6 +86,14 @@ export function ComputersSheet({ onClose }: { onClose: () => void }) {
           title="Maxelle in the cloud"
           note={(work?.on ? 'Work in the cloud is on' : 'Work in the cloud is off') + used}
         />
+        {hours ? (
+          <Row
+            icon="computer"
+            title="Cloud computer"
+            note="A desktop of your own on the internet"
+            onSee={see('/computer')}
+          />
+        ) : null}
         <T kind="note">{advice(all, !!work?.on, plan)}</T>
       </View>
     </Sheet>

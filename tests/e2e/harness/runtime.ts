@@ -1,7 +1,7 @@
 /** The real runtime service of the app, on a free port and with an empty data folder. */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,14 +17,28 @@ export interface Runtime {
   stop(): Promise<void>;
 }
 
+const screenHelper = `#!${process.execPath}
+const image = require('node:fs').readFileSync(${JSON.stringify(
+  join(process.cwd(), 'packages/cloud-computer/desktop/wallpaper.jpg'),
+)}, 'base64');
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, op } = JSON.parse(line);
+  console.log(JSON.stringify(op === 'film' ? { id, ok: { image } } : { id, error: 'No.' }));
+});
+`;
+
 export async function startRuntime(
   routes: Record<string, string>,
   /** Commands of a chat that works in a folder may really run. */
   programs = false,
   /** Answers the calendar scripts of macOS. */
   calendar = '',
+  /** Stands in for the helper that takes pictures of the screen. */
+  screen = false,
 ): Promise<Runtime> {
   const home = await mkdtemp(join(tmpdir(), 'maxelle-e2e-'));
+  const helper = join(home, 'screen-helper');
+  if (screen) await writeFile(helper, screenHelper, { mode: 0o755 });
   const data = join(home, 'integrations');
   const child = spawn(
     process.execPath,
@@ -43,6 +57,7 @@ export async function startRuntime(
         MAXELLE_NATIVE_CHILD: '1',
         MAXELLE_BROWSER_HEADLESS: '1',
         E2E_ROUTES: JSON.stringify(routes),
+        ...(screen ? { MAXELLE_CONTROL_BIN: helper } : {}),
         ...(programs ? { E2E_PROGRAMS: '1' } : {}),
         // The window runs in UTC, and both have to agree on what day an event is.
         ...(calendar ? { E2E_CALENDAR: calendar, TZ: 'UTC' } : {}),

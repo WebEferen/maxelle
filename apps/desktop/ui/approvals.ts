@@ -6,7 +6,11 @@ export interface ApprovedPhone {
   name: string;
   added: string;
   cloud?: boolean;
+  /** The browser of this computer, and on top of that its whole screen. */
+  watch?: boolean;
+  screen?: boolean;
 }
+export type LiveView = 'cloud' | 'watch' | 'screen';
 
 /** The runtime keeps the secrets and the list of used answers. None of them are read back. */
 export interface ApprovalVault {
@@ -14,7 +18,7 @@ export interface ApprovalVault {
   /** The text the phone has to scan. It is returned this once. */
   add(name: string, computer: Device): Promise<{ text: string; phones: ApprovedPhone[] }>;
   remove(id: string): Promise<ApprovedPhone[]>;
-  allow(id: string, cloud: boolean): Promise<ApprovedPhone[]>;
+  allow(id: string, views: Record<LiveView, boolean>): Promise<ApprovedPhone[]>;
   marks(computer: string): Promise<string[]>;
   check(computer: string, decision: Decision): Promise<boolean>;
   /** False when unknown or already used. Recorded before it says true. */
@@ -69,8 +73,15 @@ export class Approvals {
     await this.#publish();
   }
 
-  async allowCloud(id: string, on: boolean): Promise<void> {
-    this.#phones = await this.#host.vault.allow(id, on);
+  /** Turns one view on or off. The whole screen includes the browser. */
+  async allow(id: string, view: LiveView): Promise<void> {
+    const phone = this.phones().find((entry) => entry.id === id);
+    if (!phone) return;
+    const views = { cloud: !!phone.cloud, watch: !!phone.watch, screen: !!phone.screen };
+    views[view] = !views[view];
+    if (view === 'screen' && views.screen) views.watch = true;
+    if (view === 'watch' && !views.watch) views.screen = false;
+    this.#phones = await this.#host.vault.allow(id, views);
     await this.#publish();
   }
 

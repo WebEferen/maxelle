@@ -21,6 +21,10 @@ export const liveMark = (secret: string, computer: string) =>
 export const cloudViewKey = (secret: string, computer: string) =>
   macOf(secret, 'maxelle/cloud-view/' + computer);
 
+/** What one view of this computer is sealed with. Nobody but the pair can make it. */
+export const liveViewKey = (secret: string, computer: string, nonce: string) =>
+  macOf(secret, ['maxelle/live-view', computer, nonce].join('/'));
+
 export function setLiveGrant(state: Workspace, computer: string, marks: string[]): Workspace {
   const others = (state.live ?? []).filter(({ id }) => id !== computer);
   const before = state.live?.find(({ id }) => id === computer)?.marks ?? [];

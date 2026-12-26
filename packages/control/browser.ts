@@ -66,7 +66,7 @@ export class Browser {
     ].join('\n');
   }
 
-  screenshot = () => this.#view.screenshot();
+  screenshot = (width?: number) => this.#view.screenshot(width);
   text = async () => text(await this.#view.evaluate('__maxelle.text()'));
 
   async #placeOf(ref: number): Promise<Place> {

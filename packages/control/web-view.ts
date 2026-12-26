@@ -84,7 +84,7 @@ export class WebView implements PageView {
                 .evaluate(`document.execCommand('insertText', false, ${JSON.stringify(value)})`)
                 .then(() => {}),
             press: async (name) => void (await host('key', { ...stroke(name) })),
-            screenshot: async () => text(await host('shot')),
+            screenshot: async (width) => text(await host('shot', width ? { width } : {})),
           };
   }
 
@@ -168,7 +168,7 @@ export class WebView implements PageView {
   click = (x: number, y: number) => this.#page.click(x, y);
   insert = (value: string) => this.#page.insert(value);
   press = (name: string) => this.#page.press(name);
-  screenshot = () => this.#page.screenshot();
+  screenshot = (width?: number) => this.#page.screenshot(width);
   /** The page stays on the screen, because the person may be reading it. */
   async close(): Promise<void> {}
 }

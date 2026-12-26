@@ -17,8 +17,8 @@ export interface PageView {
   insert(text: string): Promise<void>;
   /** Such as Enter or ctrl+a. */
   press(name: string): Promise<void>;
-  /** JPEG, base64. */
-  screenshot(): Promise<string>;
+  /** JPEG, base64. About as wide as asked, where the program can do that. */
+  screenshot(width?: number): Promise<string>;
   /** What happened that the page itself does not show. */
   notes?(): string[];
   tabs(): Promise<Tab[]>;

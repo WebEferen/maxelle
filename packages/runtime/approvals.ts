@@ -12,6 +12,7 @@ import {
   liveMark,
   liveRequestLife,
   liveSigned,
+  liveViewKey,
   type LiveScope,
 } from '../core/live.js';
 import { ApiError } from '../integrations/errors.js';
@@ -150,13 +151,14 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
     async watcher(
       computer: string,
       asking: unknown,
-    ): Promise<{ phone: ApprovedPhone; scope: LiveScope } | undefined> {
+    ): Promise<{ phone: ApprovedPhone; scope: LiveScope; key: string } | undefined> {
       const request = decodeLiveRequest(asking);
       if (!request) return undefined;
       let found: Kept | undefined;
       for (const phone of read<Kept>(phonesRow))
         if (await liveSigned(phone.secret, computer, request)) found = phone;
       if (!found?.watch || (request.scope === 'screen' && !found.screen)) return undefined;
+      const key = await liveViewKey(found.secret, computer, request.nonce);
       // Nothing is awaited between reading the list and writing it.
       const seen = read<{ nonce: string; at: number }>(watchedRow).filter(
         (entry) => Date.now() - entry.at < 3 * liveRequestLife,
@@ -164,7 +166,7 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
       if (seen.some((entry) => entry.nonce === request.nonce)) return undefined;
       keep(watchedRow, [...seen, { nonce: request.nonce, at: Date.now() }]);
       const { id: chosen, name, added } = found;
-      return { phone: { id: chosen, name, added }, scope: request.scope };
+      return { phone: { id: chosen, name, added }, scope: request.scope, key };
     },
     /** Written down before the answer is yes, so nothing is carried out a second time. */
     async use(body: Record<string, unknown>) {

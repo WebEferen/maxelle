@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { faults } from '../harness/app.js';
+import { fakeCloud } from '../harness/cloud.js';
+import { openPhoneWeb } from '../harness/phone-web.js';
+import { ready } from '../harness/seed.js';
+import { waitFor, walk } from '../harness/walk.js';
+import { addPhone, openSettings, signIn, synced } from './steps.js';
+
+const phoneOnly = ['region', 'label-content-name-mismatch'];
+const pictures = process.env.PICTURES ?? '.build/scratch/watch';
+
+walk('a phone sees the screen of the computer once it is allowed there', async (open) => {
+  const cloud = await fakeCloud();
+  await mkdir(pictures, { recursive: true });
+  try {
+    const app = await open({ workspace: ready(), cloud, screen: true });
+    await signIn(app, 'ann');
+    await synced(app.page);
+    const { code, approval } = await addPhone(app.page);
+    await waitFor(() => !!app.workspace().minds?.length, 'The computer did not say its name.');
+    const mobile = await openPhoneWeb(cloud, 'ann', code);
+    try {
+      const { page } = mobile;
+      await page.getByRole('button', { name: 'Close' }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Code from your computer' }).fill(approval);
+      await page.getByRole('button', { name: 'Use this code' }).click();
+      await page.getByText('This phone can approve what waits there.').waitFor();
+      await page.goBack();
+
+      await page.getByRole('button', { name: /^Your computer is connected/ }).click();
+      await page.getByRole('button', { name: /^See / }).first().click();
+      await page.getByText(/Turn it on there in Settings/).waitFor();
+      assert.deepEqual(await faults(page, phoneOnly), []);
+      await page.screenshot({ path: `${pictures}/phone-not-allowed.png` });
+
+      await openSettings(app.page);
+      const allow = app.page.getByRole('switch', { name: /^Whole screen of this computer/ });
+      await allow.click({ force: true });
+      // The whole screen includes the browser, and that switch follows once it is kept.
+      const browser = app.page.getByRole('switch', { name: /^Browser of this/ });
+      await waitFor(() => browser.isChecked(), 'The switches did not turn on.');
+      await allow.scrollIntoViewIfNeeded();
+      await app.page.screenshot({ path: `${pictures}/desktop-switches.png` });
+
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.getByRole('img', { name: 'Screen of your computer' }).first().waitFor();
+      assert.deepEqual(await faults(page, phoneOnly), []);
+      await page.screenshot({ path: `${pictures}/phone-screen.png` });
+
+      const stop = app.page.getByRole('button', { name: /^Stop phone\. .* sees this screen/ });
+      await stop.waitFor();
+      await app.page.screenshot({ path: `${pictures}/desktop-watched.png` });
+      await stop.click();
+      await page.getByText('Your computer ended the view.').waitFor();
+      await stop.waitFor({ state: 'detached' });
+      assert.equal(await page.getByRole('img', { name: 'Screen of your computer' }).count(), 0);
+    } finally {
+      await mobile.close();
+    }
+  } finally {
+    await cloud.close();
+  }
+});

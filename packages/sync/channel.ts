@@ -1,6 +1,7 @@
 /**
- * The one private Realtime channel of an account. Presence tells which devices are connected, and
- * the only message, `look`, tells the others to sync now. Nothing else may go through it.
+ * The one private Realtime channel of an account. Presence tells which devices are connected,
+ * `look` tells the others to sync now, and `live` carries a view of a computer to a phone, sealed
+ * by the two of them. Nothing else may go through it.
  */
 import { cloud } from './cloud.js';
 
@@ -25,11 +26,15 @@ export interface ChannelOptions {
   peers?(peers: Peer[] | undefined): void;
   /** Something new may wait: another device said so, or this one was away. */
   look(): void;
+  /** A sealed parcel of a view. Everybody on the channel gets it, so it says who it is for. */
+  live?(parcel: unknown): void;
   timing?: Partial<typeof timing>;
 }
 export interface Channel {
   /** Tells the others, now or as soon as the channel is joined. */
   look(): void;
+  /** False when the channel is not joined. The parcel is gone then. */
+  live(parcel: object): boolean;
   close(): void;
 }
 
@@ -209,6 +214,7 @@ export function openChannel(options: ChannelOptions): Channel {
       tell();
     } else if (event === 'broadcast') {
       if (payload.event === 'look') options.look();
+      else if (payload.event === 'live') options.live?.(payload.payload);
     } else if (
       event === 'phx_error' ||
       event === 'phx_close' ||
@@ -242,6 +248,10 @@ export function openChannel(options: ChannelOptions): Channel {
   void connect();
   return {
     look,
+    live(parcel) {
+      if (joined) send('broadcast', { type: 'broadcast', event: 'live', payload: parcel });
+      return !!joined;
+    },
     close() {
       if (closed) return;
       closed = true;

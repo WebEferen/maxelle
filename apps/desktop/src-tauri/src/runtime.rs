@@ -512,6 +512,7 @@ fn approval_fields(step: &str) -> Option<&'static [&'static str]> {
     Some(match step {
         "add" => &["name", "computer"],
         "remove" => &["id"],
+        "stop" => &[],
         "allow" => &["id", "cloud", "watch", "screen"],
         "marks" => &["computer"],
         "check" | "use" => &["computer", "decision"],
@@ -534,6 +535,7 @@ fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
         && match step {
             "add" => only(&body["computer"], &["id", "name"]) && body["name"].is_string(),
             "remove" => body["id"].is_string(),
+            "stop" => true,
             "allow" => {
                 body["id"].is_string()
                     && ["cloud", "watch", "screen"]
@@ -1309,6 +1311,8 @@ mod tests {
             serde_json::json!({"id":"a","cloud":"yes","watch":false,"screen":false})
         ));
         assert!(ok("marks", serde_json::json!({"computer":"mac"})));
+        assert!(ok("stop", serde_json::json!({})));
+        assert!(!ok("stop", serde_json::json!({"id":"a"})));
         assert!(!ok("list", serde_json::json!({})));
     }
 
@@ -1393,6 +1397,7 @@ mod tests {
             ("POST", "/v1/approvals/marks"),
             ("POST", "/v1/approvals/check"),
             ("POST", "/v1/approvals/use"),
+            ("POST", "/v1/approvals/stop"),
             ("GET", "/v1/social"),
             ("POST", "/v1/social/post"),
             ("POST", "/v1/social/auto"),

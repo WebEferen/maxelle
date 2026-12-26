@@ -104,7 +104,7 @@ async function setup() {
       list: async () => runtime.view().phones,
       add: async (name, device) => runtime.add({ name, computer: device }),
       remove: async (id) => runtime.remove({ id }).phones,
-      allow: async (id, cloud) => runtime.allow({ id, cloud }).phones,
+      allow: async (id, views) => runtime.allow({ id, ...views }).phones,
       marks: async (id) => (await runtime.marks({ computer: id })).marks,
       check: async (id, decision) => (await runtime.check({ computer: id, decision })).known,
       use: async (id, decision) => (await runtime.use({ computer: id, decision })).fresh,
@@ -310,7 +310,7 @@ test('a phone learns that it may watch only once the computer allows it, and los
     return core.mayWatch(s.phone.workspace, s.key);
   };
   assert.equal(await may(), false);
-  await s.approvals.allowCloud(phone!.id, true);
+  await s.approvals.allow(phone!.id, 'cloud');
   assert.equal(await may(), true);
   assert.equal(await core.mayWatch(s.phone.workspace, { ...s.key, secret: 'b'.repeat(64) }), false);
   await s.approvals.remove(phone!.id);

@@ -1,6 +1,6 @@
 # Live view of the person's own computer: how the pictures travel
 
-Not decided. The phone and the computer already agree on who may watch and for what (`packages/core/live.ts`, `packages/runtime/approvals.ts`), and the session on the computer (`packages/control/live.ts`) talks to any transport that can carry the messages of the cloud computer's viewer.
+The first version sends about one sealed picture a second over the account's Supabase Realtime channel, which needed nothing new on either side. At most 170 kB a second is about 0.6 GB an hour, sent once more to each listening device, and it counts against the traffic of the Supabase plan. What follows is the comparison for a faster view, which is not decided. The phone and the computer already agree on who may watch and for what (`packages/core/live.ts`, `packages/runtime/approvals.ts`), and the session on the computer (`packages/control/live.ts`) talks to any transport that can carry the messages of the cloud computer's viewer.
 
 Figures assume about 1 GB per hour of watching (JPEG frames for a phone screen, 3 to 5 a second). That is an estimate, not a measurement. Prices are list prices for Frankfurt read in December 2026.
 

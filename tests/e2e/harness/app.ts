@@ -16,6 +16,8 @@ export interface Options {
   programs?: boolean;
   /** Address of a fake that answers the calendar scripts of macOS. */
   calendar?: string;
+  /** The screen of this computer is a picture that never changes. */
+  screen?: boolean;
   /** More outside services with a fake, by their origin. */
   routes?: Record<string, string>;
   /** Nothing is a first start. */
@@ -66,6 +68,7 @@ export async function openApp(options: Options = {}): Promise<App> {
     },
     options.programs,
     options.calendar,
+    options.screen,
   );
   const host = fakeHost(
     runtime,

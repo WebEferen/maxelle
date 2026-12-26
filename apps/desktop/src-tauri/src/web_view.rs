@@ -493,7 +493,11 @@ mod system {
                 press(&view, request);
                 reply(Ok(json!({})));
             }
-            "shot" => picture(tab, None, reply),
+            "shot" => picture(
+                tab,
+                request["width"].as_f64().map(|width| width.clamp(120.0, 2000.0)),
+                reply,
+            ),
             _ => reply(Err("Unknown action.".into())),
         }
     }

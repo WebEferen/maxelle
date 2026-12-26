@@ -484,7 +484,11 @@ export function createServices(platform: Platform) {
     const wait = computers.next(store.view.workspace);
     if (wait) recount = setTimeout(count, wait);
   }
+  const nonce = () =>
+    Array.from(platform.random(16), (byte) => byte.toString(16).padStart(2, '0')).join('');
   let channel: Channel | undefined;
+  /** Views of a computer that are open on this phone. */
+  const viewers = new Set<(parcel: unknown) => void>();
   /** Connected only while the app is open in front. */
   function follow(): void {
     const wanted = !!platform.socket && platform.visible() && sync.view.state === 'on';
@@ -509,6 +513,7 @@ export function createServices(platform: Platform) {
         count();
       },
       look: () => sync.nudge(),
+      live: (parcel) => viewers.forEach((viewer) => viewer(parcel)),
     });
   }
 
@@ -709,6 +714,17 @@ export function createServices(platform: Platform) {
     permissions,
     /** What the computer showed after the person added this phone there. */
     approvalKeys: approvals,
+    /** What a view of a computer of the person needs. */
+    watch: {
+      pair: async (id: string) => (await approvals()).find(({ computer }) => computer.id === id),
+      device: () => account.deviceId(),
+      send: (parcel: object) => channel?.live(parcel) ?? false,
+      hear(viewer: (parcel: unknown) => void) {
+        viewers.add(viewer);
+        return () => void viewers.delete(viewer);
+      },
+      nonce,
+    },
     /** Proof for the cloud computer, one for each computer this phone is paired with. */
     async cloudRequests(): Promise<LiveRequest[]> {
       return Promise.all(
@@ -716,7 +732,7 @@ export function createServices(platform: Platform) {
           makeLiveRequest(
             { computer, secret: await cloudViewKey(secret, computer.id) },
             'window',
-            Array.from(platform.random(16), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+            nonce(),
           ),
         ),
       );

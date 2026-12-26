@@ -218,6 +218,8 @@ impl Host {
             "scroll" => self.scroll(reference, request["screens"].as_f64().unwrap_or(1.0)),
             "resume" => self.resume(),
             "screenshot" => self.screenshot(),
+            "film" => picture(request["width"].as_f64().unwrap_or(960.0).clamp(320.0, 1600.0))
+                .map(|(_, image)| json!({ "image": image })),
             "save_screenshot" => self.save_screenshot(request["path"].as_str().unwrap_or_default()),
             _ => Err("Unknown operation.".into()),
         }
@@ -645,18 +647,23 @@ impl Host {
 
     fn screenshot(&mut self) -> Result<Value, String> {
         self.guard()?;
-        let output = powershell(
-            "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $w=[Math]::Min(1440,$b.Width); $s=New-Object Drawing.Bitmap $i,$w,([int]($b.Height*$w/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); \"$w \" + [Convert]::ToBase64String($m.ToArray())",
-            "",
-        )
-        .ok_or("Could not take a picture of the screen.")?;
-        let (width, image) = output
-            .split_once(' ')
-            .ok_or("Could not take a picture of the screen.")?;
-        let width: f64 = width.parse().map_err(|_| "Could not read the picture.")?;
+        let (width, image) = picture(1440.0)?;
         self.scale = f64::from(unsafe { GetSystemMetrics(SM_CXSCREEN) }) / width;
         Ok(json!({ "image": image }))
     }
+}
+
+/// The main screen as JPEG in base64, and how wide it became.
+fn picture(most: f64) -> Result<(f64, String), String> {
+    let script = format!(
+        "Add-Type -AssemblyName System.Drawing,System.Windows.Forms; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); $w=[Math]::Min({most:.0},$b.Width); $s=New-Object Drawing.Bitmap $i,$w,([int]($b.Height*$w/$b.Width)); $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); \"$w \" + [Convert]::ToBase64String($m.ToArray())"
+    );
+    let output = powershell(&script, "").ok_or("Could not take a picture of the screen.")?;
+    let (width, image) = output
+        .split_once(' ')
+        .ok_or("Could not take a picture of the screen.")?;
+    let width: f64 = width.parse().map_err(|_| "Could not read the picture.")?;
+    Ok((width, image.to_string()))
 }
 
 fn key_code(name: &str) -> Option<u16> {

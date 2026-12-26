@@ -25,6 +25,7 @@ import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
 import { createApprovals } from './approvals.js';
+import { createWatch } from './watch.js';
 import { createAssist } from './assist.js';
 import { createAssistants } from './assistants.js';
 import { createCloudComputer } from './computer.js';
@@ -42,6 +43,7 @@ import { Chromium } from '../control/chromium.js';
 import { hostChannel, WebView } from '../control/web-view.js';
 import { createControl } from '../control/runs.js';
 import { controlSurfaces } from '../control/surfaces.js';
+import { Computer } from '../control/computer.js';
 import { createFolders } from '../code/folders.js';
 
 const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
@@ -200,6 +202,16 @@ const cloud = createCloudComputer({
     return personal.computer(body, ms);
   },
 });
+let filming: Computer | undefined;
+const watch = createWatch({
+  device: () => personal?.here(),
+  send: (parcel) => personal?.live(parcel),
+  shots: {
+    window: (width) => browser.screenshot(width),
+    screen: (width) =>
+      (filming ??= new Computer(process.env.MAXELLE_CONTROL_BIN, () => {})).film(width),
+  },
+});
 const control = createControl(
   (input, tools, signal, onThought) =>
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
@@ -252,12 +264,14 @@ const server = await startServer({
     const account = (personal = createAccount({
       ...parts,
       worker: process.env.MAXELLE_CLOUD_WORKER === '1',
+      live: watch.hear,
     }));
     return {
       ...account,
       async act(step, body) {
         // Signing out leaves nothing running that this account pays hours for.
         if (step === 'leave' || step === 'erase') {
+          await watch.close();
           await cloud.close();
           await liveCalls.close();
         }
@@ -268,6 +282,7 @@ const server = await startServer({
   cloud,
   assistants: createAssistants,
   approvals: createApprovals,
+  watch,
   files,
   voice: { ...voice, live: liveCalls.act },
   ...(vaultKey ? { vaultKey } : {}),
@@ -286,6 +301,8 @@ async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   shutdown.abort();
+  await watch.close();
+  filming?.close();
   accounts.close();
   personal?.close();
   voice.close();

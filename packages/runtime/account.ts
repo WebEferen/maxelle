@@ -69,6 +69,8 @@ export interface AccountOptions extends AccountParts {
   worker?: boolean;
   /** Connects the channel that tells which devices are here. */
   socket?: (url: string) => WebSocket;
+  /** A sealed parcel of a phone that watches this computer. */
+  live?: (parcel: unknown) => void;
   /** How long a question about other devices is held. */
   lookMs?: number;
 }
@@ -155,6 +157,7 @@ export function createAccount({
   emailSignIn: offersEmail = emailSignIn,
   worker = false,
   socket,
+  live,
   lookMs = 25_000,
 }: AccountOptions): Omit<PersonalAccount, 'status'> & {
   status(): AccountState;
@@ -164,6 +167,9 @@ export function createAccount({
   models(body: object, signal: AbortSignal): Promise<Response>;
   /** Minutes and tokens of a call with the cloud voice. */
   voice(body: object): Promise<unknown>;
+  /** The id of this computer, and the way to the phone that watches it. */
+  here(): string | undefined;
+  live(parcel: object): void;
   /** Tells the other devices that this one is leaving. */
   close(): void;
 } {
@@ -265,6 +271,7 @@ export function createAccount({
         heard = true;
         answer?.();
       },
+      ...(live ? { live } : {}),
       ...(socket ? { socket } : {}),
     });
   }
@@ -919,6 +926,8 @@ export function createAccount({
   return {
     status,
     close: hangUp,
+    here: () => device()?.id,
+    live: (parcel) => void channel?.live(parcel),
     tendHooks: () => tendHooks().catch(() => {}),
     hookAddress(id, mark) {
       const mine = read('code') ? read<EnvelopeKeys>('hooks') : undefined;

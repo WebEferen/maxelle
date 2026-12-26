@@ -12,7 +12,12 @@ export interface LiveTarget {
 
 /** The window or the screen being watched. */
 export interface LiveSurface {
-  film(width: number, frame: (picture: Omit<Frame, 'n'>) => void): () => void;
+  /** `frame` says whether the picture was sent. `say` tells the phone why there is none. */
+  film(
+    width: number,
+    frame: (picture: Omit<Frame, 'n'>) => boolean,
+    say: (text: string) => void,
+  ): () => void;
   at(x: number, y: number): Promise<LiveTarget | undefined>;
   focused(): Promise<LiveTarget | undefined>;
   input(input: Input): Promise<void>;
@@ -20,8 +25,15 @@ export interface LiveSurface {
   release(): Promise<void>;
 }
 
-export type FromPhone = ViewerMessage | { t: 'answer'; id: number; yes: boolean };
-export type ToPhone = ControlMessage | { t: 'ask'; id: number; text: string };
+export type FromPhone =
+  | ViewerMessage
+  | { t: 'answer'; id: number; yes: boolean }
+  /** The person touched the picture. */
+  | { t: 'here' };
+export type ToPhone =
+  | ControlMessage
+  | { t: 'ask'; id: number; text: string }
+  | { t: 'note'; text: string };
 
 /** The way to the phone. Which one it is does not matter here. */
 export interface LiveLink {
@@ -37,6 +49,8 @@ export const liveIdleMs = 5 * 60_000;
 /** After the person at the computer touched it, the phone waits this long. */
 export const localFirstMs = 3000;
 const inFlight = 3;
+/** A picture nobody confirmed by then was lost on the way. */
+const lostMs = 8000;
 
 const textual = /text|combo|search|editable|stepper/i;
 const messengers =
@@ -76,6 +90,8 @@ export interface LiveSessionOptions {
   /** The sign on the computer. It shows as long as the session lives. */
   sign(state: { phone: string; controlling: boolean } | null): void;
   phone: string;
+  /** The phone only sees. Nothing it sends touches the computer. */
+  watchOnly?: boolean;
   ended?(why: LiveEnd): void;
   now?: () => number;
 }
@@ -89,6 +105,7 @@ export function createLiveSession({
   surface,
   sign,
   phone,
+  watchOnly = false,
   ended,
   now = Date.now,
 }: LiveSessionOptions) {
@@ -102,7 +119,7 @@ export function createLiveSession({
   /** A button that was let through and is still held down, and where it went down. */
   let pressed: Extract<Input, { x: number; y: number }> | undefined;
   let pending: { id: number; run: () => Promise<void> } | undefined;
-  const flying = new Set<number>();
+  const flying = new Map<number, number>();
   /** Clicking by position is asked once. */
   const known = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
@@ -181,20 +198,29 @@ export function createLiveSession({
     (message) => {
       if (over) return;
       if (message.t !== 'ack') touched = now();
-      if (message.t === 'ack') flying.delete(message.n);
-      else if (message.t === 'watch') {
+      if (message.t === 'ack') {
+        // One confirmation covers what was sent before it, in case an earlier one got lost.
+        for (const n of flying.keys()) if (n <= message.n) flying.delete(n);
+      } else if (message.t === 'watch') {
         cut?.();
         flying.clear();
-        cut = surface.film(message.width, (picture) => {
-          if (over || flying.size >= inFlight) return;
-          flying.add(++count);
-          link.frame({ ...picture, n: count });
-        });
+        cut = surface.film(
+          message.width,
+          (picture) => {
+            for (const [n, at] of flying) if (now() - at > lostMs) flying.delete(n);
+            if (over || flying.size >= inFlight) return false;
+            flying.set(++count, now());
+            link.frame({ ...picture, n: count });
+            return true;
+          },
+          (text) => over || link.send({ t: 'note', text }),
+        );
         tell();
       } else if (message.t === 'unwatch') {
         cut?.();
         cut = undefined;
-      } else if (message.t === 'take') {
+      } else if (watchOnly) return;
+      else if (message.t === 'take') {
         holds = now() - local >= localFirstMs;
         tell();
       } else if (message.t === 'give') {

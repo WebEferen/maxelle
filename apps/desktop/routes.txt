@@ -9,6 +9,7 @@ POST /v1/approvals/allow
 POST /v1/approvals/marks
 POST /v1/approvals/check
 POST /v1/approvals/use
+POST /v1/approvals/stop
 POST /v1/social/post
 POST /v1/social/auto-post
 POST /v1/social/auto

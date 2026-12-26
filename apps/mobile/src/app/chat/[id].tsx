@@ -12,7 +12,6 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -42,6 +41,7 @@ import { FileRow } from '../../ui/file-row';
 import { useKeyboardOpen } from '../../ui/floating';
 import { useReducedMotion } from '../../ui/frame';
 import { Icon } from '../../ui/icon';
+import { KeyboardRoom } from '../../ui/keyboard-room';
 import { Markdown } from '../../ui/markdown';
 import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
@@ -104,11 +104,7 @@ export default function Chat() {
     );
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      role="main"
-      style={[styles.screen, { paddingTop: insets.top + 8 }]}
-    >
+    <KeyboardRoom role="main" style={[styles.screen, { paddingTop: insets.top + 8 }]}>
       <View style={styles.header}>
         <Round
           icon="left"
@@ -254,7 +250,7 @@ export default function Chat() {
           />
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 
@@ -287,13 +283,17 @@ function Waiting({ room }: { room: Room }) {
   const models = billing?.models;
   const workspace = useWorkspace();
   const now = useNow();
-  const off = useComputers().all === 'off';
+  const { all, list } = useComputers();
+  const off = all === 'off';
+  const router = useRouter();
   const asked = room.messages.findLast((message) => message.role === 'user');
   const ask = asked?.ask;
   if (!asked || !ask) return null;
   const slow = ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) > 90_000;
   const failed = ask.state === 'failed';
   const inCloud = !!work?.on && !ask.computer && cloudCan(workspace, ask.agentIds);
+  const by = ask.state === 'working' ? ask.by?.id : undefined;
+  const seen = by !== undefined && list.some(({ id, state }) => id === by && state === 'on');
   return (
     <View style={{ gap: 8, alignItems: 'flex-start' }}>
       {failed ? (
@@ -313,6 +313,13 @@ function Waiting({ room }: { room: Room }) {
                   : 'Waiting for your computer…'}
         </T>
       )}
+      {seen ? (
+        <Button
+          label="See what it does"
+          kind="secondary"
+          onPress={() => router.push(`/watch/${encodeURIComponent(by)}`)}
+        />
+      ) : null}
       {failed || slow ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {failed ? (

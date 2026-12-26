@@ -111,6 +111,7 @@ export interface ServerOptions {
   assistants?: (parts: { vault: Vault; dataDir: string }) => AssistantEndpoints;
   /** Phones that may approve from afar. Their secrets stay in the vault. */
   approvals?: (parts: { vault: Vault; durable: boolean }) => ApprovalEndpoints;
+  watch?: PhoneWatch;
   files?: FileStore;
   voice?: LocalVoice;
   programs?: ProgramsOptions;
@@ -124,7 +125,26 @@ type ApprovalEndpoints = { view(): object } & Record<
   'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use',
   (body: JsonObject) => object
 > &
-  CloudPhones;
+  CloudPhones &
+  LivePhones;
+/** Which phones may see this computer. */
+interface LivePhones {
+  watcher(
+    computer: string,
+    asking: unknown,
+  ): Promise<
+    { phone: { id: string; name: string }; scope: 'window' | 'screen'; key: string } | undefined
+  >;
+}
+/** A phone that watches this computer. */
+interface PhoneWatch {
+  phones(from: LivePhones): void;
+  view(): object | undefined;
+  /** The person at this computer ends it. */
+  stop(): Promise<void>;
+  /** What the phone may see changed, so it has to ask again. */
+  close(): Promise<void>;
+}
 /** Which phones may see the cloud computer. */
 interface CloudPhones {
   cloudKeys(): Promise<{ computer: string; keys: string[] } | undefined>;
@@ -327,6 +347,7 @@ export async function startServer({
   account: openAccount,
   assistants: openAssistants,
   approvals: openApprovals,
+  watch,
   files,
   voice,
   programs: programOptions,
@@ -390,7 +411,10 @@ export async function startServer({
   /** Leaving takes the sign-ins back first, while the service still knows this computer. */
   const goes = ['work-off', 'leave', 'erase', 'delete'];
   const approvals = openApprovals?.({ vault: store.vault, durable: vaultKey?.length === 32 });
-  if (approvals) cloud?.phones?.(approvals);
+  if (approvals) {
+    cloud?.phones?.(approvals);
+    watch?.phones(approvals);
+  }
   const present = (record: InstalledIntegration): InstalledIntegration => {
     if (record.kind === 'mcp') {
       const cloud = shared?.view(store.get(record.id));
@@ -576,13 +600,20 @@ export async function startServer({
           return send(res, 200, await calendar[step](body));
         }
         if (path === '/v1/approvals' && req.method === 'GET' && approvals)
-          return send(res, 200, approvals.view());
-        const approving = /^\/v1\/approvals\/(add|remove|allow|marks|check|use)$/.exec(path)?.[1];
+          return send(res, 200, { ...approvals.view(), watching: watch?.view() ?? null });
+        const approving = /^\/v1\/approvals\/(add|remove|allow|marks|check|use|stop)$/.exec(
+          path,
+        )?.[1];
         if (approving && req.method === 'POST' && approvals) {
           const body = asObject(await readBody(req, 65536));
+          if (approving === 'stop') {
+            await watch?.stop();
+            return send(res, 200, { ...approvals.view(), watching: null });
+          }
           const step = approving as 'add' | 'remove' | 'allow' | 'marks' | 'check' | 'use';
           const answer = await approvals[step](body);
           if (step === 'remove' || step === 'allow' || step === 'marks') cloud?.phonesChanged?.();
+          if (step === 'remove' || step === 'allow') await watch?.close();
           return send(res, 200, answer);
         }
         if (path === '/v1/social' && req.method === 'GET') return send(res, 200, social.view());

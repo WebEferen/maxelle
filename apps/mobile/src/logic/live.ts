@@ -55,7 +55,7 @@ interface Options {
   wait?: (ms: number) => Promise<void>;
 }
 
-const encoded = ({ jpeg, width, height }: Frame) => {
+export const encoded = ({ jpeg, width, height }: Frame) => {
   let bytes = '';
   for (let at = 0; at < jpeg.length; at += 8192)
     bytes += String.fromCharCode(...jpeg.subarray(at, at + 8192));

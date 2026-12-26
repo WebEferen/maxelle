@@ -57,13 +57,20 @@ const answer = (action: string, label: string, primary = false) =>
 const watchedText = (phones: number) =>
   phones > 1 ? `${phones} phones are watching` : 'A phone is watching';
 
+const stopPhone = (label: string, tip: string): string =>
+  `<button type="button" class="dock-link dock-watched" data-action="phone-stop" aria-label="Stop phone. ${label}">
+        <span class="dock-glyph">${icon('phone')}</span><span class="dock-label" aria-hidden="true">Stop phone</span>
+        <span class="dock-tip" aria-hidden="true">${tip}. Stop</span></button>`;
+
 /** In the sidebar while the pane is closed, so nobody watches without it showing. */
 export const watchedButton = (phones: number): string =>
-  phones
-    ? `<button type="button" class="dock-link dock-watched" data-action="phone-stop" aria-label="Stop phone. ${watchedText(phones)} your cloud computer">
-        <span class="dock-glyph">${icon('phone')}</span><span class="dock-label" aria-hidden="true">Stop phone</span>
-        <span class="dock-tip" aria-hidden="true">${watchedText(phones)}. Stop</span></button>`
-    : '';
+  phones ? stopPhone(watchedText(phones) + ' your cloud computer', watchedText(phones)) : '';
+
+export const watchedHere = ({ name, scope }: { name: string; scope: 'window' | 'screen' }) =>
+  `${name} sees ${scope === 'screen' ? 'this screen' : 'the browser of Maxelle'}`;
+/** The same while a phone sees this computer itself. */
+export const watchedHereButton = (by: { name: string; scope: 'window' | 'screen' }): string =>
+  stopPhone(e(watchedHere(by)), e(watchedHere(by)));
 
 export type Holder = 'you' | 'other' | 'agent' | '';
 export const holderOf = (view: CloudComputerView, live: LiveControl | undefined): Holder =>

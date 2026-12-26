@@ -2,6 +2,7 @@ use super::is_closed;
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, CFTypeID, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
 use core_foundation::number::CFNumber;
 use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop};
 use core_foundation::string::{CFString, CFStringRef};
@@ -49,6 +50,7 @@ extern "C" {
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
     fn CGMainDisplayID() -> u32;
+    fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
     fn CGDisplayBounds(display: u32) -> core_graphics::geometry::CGRect;
 }
 
@@ -252,6 +254,9 @@ impl Host {
     }
 
     pub fn handle(&mut self, request: &Value) -> Result<Value, String> {
+        if request["op"] == "film" {
+            return self.film(request["width"].as_f64().unwrap_or(960.0));
+        }
         if !unsafe { AXIsProcessTrusted() } {
             return Err("permission:accessibility".into());
         }
@@ -764,37 +769,67 @@ impl Host {
         if !unsafe { CGPreflightScreenCaptureAccess() } {
             return Err("permission:screen".into());
         }
-        let path = std::env::temp_dir().join(format!("maxelle-{}.jpg", std::process::id()));
-        let taken = Command::new("/usr/sbin/screencapture")
-            .args(["-x", "-m", "-t", "jpg"])
-            .arg(&path)
-            .status()
-            .is_ok_and(|status| status.success());
         let bounds = unsafe { CGDisplayBounds(CGMainDisplayID()) };
         let width = bounds.size.width.min(1440.0);
-        let shrunk = taken
-            && Command::new("/usr/bin/sips")
-                .args([
-                    "--resampleWidth",
-                    &format!("{width:.0}"),
-                    "-s",
-                    "formatOptions",
-                    "55",
-                ])
-                .arg(&path)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success());
-        let bytes = std::fs::read(&path);
-        let _ = std::fs::remove_file(&path);
-        let bytes = bytes
-            .ok()
-            .filter(|_| shrunk)
-            .ok_or("Could not take a picture of the screen.")?;
+        let image = picture(width, 55, false)?;
         self.scale = bounds.size.width / width;
-        Ok(json!({ "image": base64(&bytes) }))
+        Ok(json!({ "image": image }))
     }
+
+    /// For the person's own phone, which they let see the whole screen. No model gets it.
+    fn film(&self, width: f64) -> Result<Value, String> {
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            return Err("permission:film".into());
+        }
+        if locked() {
+            return Err("This computer is locked.".into());
+        }
+        Ok(json!({ "image": picture(width.clamp(320.0, 1600.0), 45, true)? }))
+    }
+}
+
+fn locked() -> bool {
+    let session: CFDictionary<CFString, CFType> = unsafe {
+        let session = CGSessionCopyCurrentDictionary();
+        if session.is_null() {
+            return true;
+        }
+        CFDictionary::wrap_under_create_rule(session)
+    };
+    session
+        .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+        .is_some_and(|value| *value == CFBoolean::true_value().as_CFType())
+}
+
+/// The main screen as JPEG in base64.
+fn picture(width: f64, quality: u8, pointer: bool) -> Result<String, String> {
+    let path = std::env::temp_dir().join(format!("maxelle-{}.jpg", std::process::id()));
+    let taken = Command::new("/usr/sbin/screencapture")
+        .args([if pointer { "-xC" } else { "-x" }, "-m", "-t", "jpg"])
+        .arg(&path)
+        .status()
+        .is_ok_and(|status| status.success());
+    let shrunk = taken
+        && Command::new("/usr/bin/sips")
+            .args([
+                "--resampleWidth",
+                &format!("{width:.0}"),
+                "-s",
+                "formatOptions",
+                &quality.to_string(),
+            ])
+            .arg(&path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+    let bytes = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    let bytes = bytes
+        .ok()
+        .filter(|_| shrunk)
+        .ok_or("Could not take a picture of the screen.")?;
+    Ok(base64(&bytes))
 }
 
 /// Text inside a control that has no name of its own.
