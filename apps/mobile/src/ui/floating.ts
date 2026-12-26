@@ -3,7 +3,7 @@ import { Keyboard, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export function useKeyboardOpen(): boolean {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => Keyboard.isVisible());
   useEffect(() => {
     const ios = Platform.OS === 'ios';
     const shown = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () =>

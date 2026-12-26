@@ -250,13 +250,15 @@ describe('first steps on Home', () => {
   });
 
   test('give way to the keyboard', async () => {
-    const shown: (() => void)[] = [];
+    const shown: ((event: object) => void)[] = [];
     jest.spyOn(Keyboard, 'addListener').mockImplementation((event, listener) => {
-      if (event === 'keyboardWillShow') shown.push(listener as () => void);
+      if (event === 'keyboardWillShow') shown.push(listener as (event: object) => void);
       return { remove: () => {} } as never;
     });
     await open(fakePlatform({ workspace: sample() }).services);
-    await act(async () => shown.forEach((listener) => listener()));
+    await act(async () =>
+      shown.forEach((listener) => listener({ endCoordinates: { screenY: 500, height: 334 } })),
+    );
     expect(screen.queryByRole('button', { name: /First steps|^Next up/ })).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByLabelText('Message')).toBeTruthy();

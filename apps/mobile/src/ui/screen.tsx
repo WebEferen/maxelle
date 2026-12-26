@@ -1,10 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Round } from './controls';
 import { useKeyboardOpen, useTabBarSpace } from './floating';
+import { KeyboardRoom } from './keyboard-room';
 import { T } from './text';
 import { colors } from './theme';
 
@@ -42,11 +43,7 @@ export function Screen({
   // What floats over the bottom, so the content can be scrolled clear of it.
   const under = keyboard ? 0 : tabbed ? tabBar : insets.bottom;
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      role="main"
-      style={[styles.screen, { paddingTop: insets.top + 8 }]}
-    >
+    <KeyboardRoom role="main" style={[styles.screen, { paddingTop: insets.top + 8 }]}>
       <LinearGradient
         pointerEvents="none"
         colors={['rgba(255, 255, 255, 0.06)', 'rgba(255, 255, 255, 0)']}
@@ -119,7 +116,7 @@ export function Screen({
           </View>
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 

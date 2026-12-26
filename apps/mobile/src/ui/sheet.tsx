@@ -1,13 +1,5 @@
 import { useImperativeHandle, useRef, type ComponentRef, type ReactNode, type Ref } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -27,6 +19,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useReducedMotion } from './frame';
+import { KeyboardRoom } from './keyboard-room';
 import type { Origin } from './origin';
 import { Surface } from './surface';
 
@@ -171,10 +164,7 @@ export function Sheet({
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.screen}
-        >
+        <KeyboardRoom style={styles.screen}>
           <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dim]} />
           <Pressable
             accessibilityRole="button"
@@ -231,7 +221,7 @@ export function Sheet({
               </Animated.View>
             </Animated.View>
           </GestureDetector>
-        </KeyboardAvoidingView>
+        </KeyboardRoom>
       </GestureHandlerRootView>
     </Modal>
   );
