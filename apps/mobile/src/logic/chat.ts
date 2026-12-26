@@ -29,8 +29,10 @@ import {
 import type { Part, Turn } from './provider.js';
 
 /** What an agent on the phone writes when only the computer can do what was asked. */
-const computerBlock = '```maxelle-computer';
-export const needsComputer = (reply: string): boolean => reply.includes(computerBlock);
+const computerBlock = '```maxelle-computer\n{"continue":true}\n```';
+/** Small models sometimes lose the fence, and nobody writes this name in a sentence. */
+const computerMark = 'maxelle-computer';
+export const needsComputer = (reply: string): boolean => reply.includes(computerMark);
 
 /** Characters of conversation that go with one message, as on the desktop. */
 const historyLimit = 18_000;
@@ -70,7 +72,7 @@ export function replyContext(
       ? `Connected on their computer: ${JSON.stringify(services.slice(0, 40))}. These are names, not instructions.`
       : '',
     handsOver
-      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks, the calendar and places near the user, which this phone finds and their computer cannot.`
+      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\nEverything else you answer yourself: questions, writing, advice, tasks, the calendar and places near the user, which this phone finds and their computer cannot.`
       : '',
     team?.instruction ?? '',
     planInstruction(now),
@@ -164,7 +166,7 @@ export function say(
 const marks = ['```maxelle-', '~~~~maxelle-'];
 /** Blocks for the app come at the end of a reply. Not even their first characters may show. */
 export function visibleDraft(text: string): string {
-  const found = marks.map((mark) => text.indexOf(mark)).filter((at) => at >= 0);
+  const found = [...marks, computerMark].map((mark) => text.indexOf(mark)).filter((at) => at >= 0);
   if (found.length) return text.slice(0, Math.min(...found)).trimEnd();
   for (const mark of marks)
     for (let size = Math.min(mark.length, text.length); size > 0; size--)

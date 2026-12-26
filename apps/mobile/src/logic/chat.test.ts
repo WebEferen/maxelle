@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkspace, parseWorkspace } from '@maxelle/core';
-import { keepReply, replyContext, say, visibleDraft } from './chat.js';
+import { keepReply, needsComputer, replyContext, say, visibleDraft } from './chat.js';
 
 const now = new Date(2026, 0, 14, 9, 0);
 
@@ -48,6 +48,15 @@ test('a plan in a reply lands on the list and in the calendar', () => {
 test('a block never shows while it is being written', () => {
   assert.equal(visibleDraft('Done.\n``'), 'Done.');
   assert.equal(visibleDraft('Done.\n```maxelle-plan\n[{'), 'Done.');
+});
+
+test('work goes to the computer also when the model loses the fence of its block', () => {
+  for (const reply of ['```maxelle-computer\n{"continue":true}\n```', 'maxelle-computer ```']) {
+    assert.ok(needsComputer(reply));
+    assert.equal(visibleDraft(reply), '');
+  }
+  assert.ok(!needsComputer('Maxelle needs your computer for this.'));
+  assert.equal(visibleDraft('I am'), 'I am');
 });
 
 test('looking around stays on the phone, and its block is kept apart from the words', () => {
