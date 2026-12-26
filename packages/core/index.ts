@@ -1,6 +1,7 @@
 import { unlinkGoes } from './goes.js';
 import { parseFiles, parseOutside, parseSteps, parseWork } from './decode.js';
 import { decodeMentions, decodeRead } from './chat-mentions.js';
+import { decodeNearby } from './nearby-offer.js';
 import { decodeSources } from './knowledge.js';
 import type {
   Workspace,
@@ -35,6 +36,7 @@ export * from './habits.js';
 export * from './plan.js';
 export * from './automation-offer.js';
 export * from './connect-offer.js';
+export * from './nearby-offer.js';
 export * from './act-offer.js';
 export * from './social.js';
 export * from './decisions.js';
@@ -338,6 +340,7 @@ export function addMessage(
     mentions,
     read,
     from,
+    nearby,
   }: MessageInput,
 ): Workspace {
   return {
@@ -361,6 +364,7 @@ export function addMessage(
         ...(mentions?.length && role === 'user' ? { mentions: decodeMentions(mentions) } : {}),
         ...(read?.chats.length && role === 'assistant' ? { read: decodeRead(read)! } : {}),
         ...(from && role === 'assistant' ? { from } : {}),
+        ...(nearby && role === 'assistant' ? { nearby: decodeNearby(nearby)! } : {}),
       };
       if (room.messages.some((entry) => entry.id === message.id))
         throw new Error('Message already exists.');

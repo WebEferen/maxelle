@@ -10,6 +10,7 @@ import type { MessageRecall } from './recall.js';
 import { decodePlanItem, type MessagePlan, type PlanRef } from './plan.js';
 import { decodeAct } from './act-offer.js';
 import { decodeConnect, type MessageConnect } from './connect-offer.js';
+import { decodeNearby, type MessageNearby } from './nearby-offer.js';
 import { decodeFile, fileLimits, type MessageFile } from './files.js';
 import { decodeWork, type MessageWork } from './work.js';
 import { decodeAudit } from './audit.js';
@@ -228,6 +229,9 @@ function connect(value: unknown): MessageConnect {
     return invalid('message.connect');
   return { state: v.state, ...wanted };
 }
+function nearby(value: unknown): MessageNearby {
+  return decodeNearby(value) ?? invalid('message.nearby');
+}
 function folder(value: unknown): FolderAsk {
   const v = object(value, 'message.folder');
   if (v.state !== 'asked' && v.state !== 'picked' && v.state !== 'declined')
@@ -303,6 +307,7 @@ function message(value: unknown): Message {
     ...(v.memory === undefined ? {} : { memory: learned(v.memory) }),
     ...(v.automation === undefined ? {} : { automation: offered(v.automation) }),
     ...(v.connect === undefined ? {} : { connect: connect(v.connect) }),
+    ...(v.nearby === undefined || v.role !== 'assistant' ? {} : { nearby: nearby(v.nearby) }),
     ...(v.meeting === undefined ? {} : { meeting: meeting(v.meeting) }),
     ...(v.folder === undefined ? {} : { folder: folder(v.folder) }),
     ...(v.act === undefined ? {} : { act: decodeAct(v.act) ?? invalid('message.act') }),

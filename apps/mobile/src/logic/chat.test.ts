@@ -49,3 +49,24 @@ test('a block never shows while it is being written', () => {
   assert.equal(visibleDraft('Done.\n``'), 'Done.');
   assert.equal(visibleDraft('Done.\n```maxelle-plan\n[{'), 'Done.');
 });
+
+test('looking around stays on the phone, and its block is kept apart from the words', () => {
+  const first = say(createWorkspace(), '', 'Find cafes near me');
+  const room = first.workspace.rooms[0]!;
+  const { system } = replyContext(
+    first.workspace,
+    room,
+    first.workspace.agents[0]!,
+    now,
+    undefined,
+    true,
+  );
+  assert.match(system, /maxelle-nearby/);
+  assert.match(system, /places near the user, which this phone finds/);
+  const reply = '```maxelle-nearby\n{"query":"cafe"}\n```';
+  assert.equal(visibleDraft('Here.\n' + reply), 'Here.');
+  const { workspace } = keepReply(first.workspace, first.roomId, 'maxelle', reply, now);
+  const message = workspace.rooms[0]!.messages.at(-1)!;
+  assert.equal(message.text, 'Here is what is around you.');
+  assert.deepEqual(message.nearby, { query: 'cafe' });
+});

@@ -4,7 +4,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import * as SecureStore from 'expo-secure-store';
 import { deleteDatabaseAsync, openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { Linking, Platform as System } from 'react-native';
-import type { Found, PlaceAlarm, PlacesPlatform } from '../logic/places';
+import type { Found, Nearby, PlaceAlarm, PlacesPlatform } from '../logic/places';
 
 interface Native {
   /** iOS only. */
@@ -13,6 +13,8 @@ interface Native {
   cancel?(ids: string[]): Promise<void>;
   /** Android only: the address search of the system needs no permission of its own. */
   find?(address: string): Promise<Found | null>;
+  /** iOS only. */
+  nearby?(query: string, latitude: number, longitude: number): Promise<Nearby[]>;
 }
 const native = requireOptionalNativeModule<Native>('MaxellePlaces');
 
@@ -91,6 +93,12 @@ export const places: PlacesPlatform = {
         `${first.latitude.toFixed(4)}, ${first.longitude.toFixed(4)}`,
     };
   },
+  ...(native?.nearby
+    ? {
+        nearby: (query: string, latitude: number, longitude: number) =>
+          native.nearby!(query, latitude, longitude),
+      }
+    : {}),
   pending: async () => (await native?.pending?.()) ?? [],
   add: async (alarm) => void (await native?.add?.(alarm)),
   cancel: async (ids) => void (await native?.cancel?.(ids)),

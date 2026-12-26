@@ -2864,7 +2864,8 @@ async function requestReply(
       services: flowServices.list,
     });
     const linked = core.extractConnect(repeated.text);
-    const prepared = core.extractAct(linked.text, acts);
+    const around = core.extractNearby(linked.text);
+    const prepared = core.extractAct(around.text, acts);
     const made = reply.change ?? prepared.act;
     const offer = made && (await social.offer(made, roomId));
     const planned = core.extractPlan(prepared.text);
@@ -2893,6 +2894,7 @@ async function requestReply(
           repeated.offer?.title ||
           (linked.connect ? `Let’s connect ${linked.connect.service}.` : '') ||
           (noted.meeting ? 'I can take notes of it.' : '') ||
+          (around.nearby ? 'Here is what is around you.' : '') ||
           (wanted.why ? 'I need your folder for this.' : '') ||
           (listed.changes.length ? 'I updated the list.' : '') ||
           (teamed.call && part ? 'I need to ask something first.' : '') ||
@@ -2913,6 +2915,7 @@ async function requestReply(
         },
         files: written.files,
         ...(work ? { work } : {}),
+        nearby: around.nearby,
       });
       if (learned.items.length && core.learningOn(next)) {
         next = core.proposeMemory(next, roomId, id, learned.items);

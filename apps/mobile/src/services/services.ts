@@ -46,6 +46,7 @@ import { isProvider, planQuota, providers, type Options, type ProviderId } from 
 import { createCopies, type PhoneCalendar } from '../logic/copies';
 import { alarms, type Alarm } from '../logic/reminders';
 import { permissionList, type Access } from '../logic/permissions';
+import { createNearby } from '../logic/nearby';
 import { createPlaces, type PlacesPlatform } from '../logic/places';
 import { Replier } from '../logic/replier';
 import { PhoneStore, type Storage } from '../logic/store';
@@ -711,6 +712,7 @@ export function createServices(platform: Platform) {
     computers: seats,
     phone,
     places,
+    nearby: createNearby(platform.places),
     permissions,
     /** What the computer showed after the person added this phone there. */
     approvalKeys: approvals,

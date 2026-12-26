@@ -56,7 +56,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Maxelle uses your location to remind you at places you choose and to save a place when you ask.",
+          "locationWhenInUsePermission": "Maxelle uses your location to remind you at places you choose, to save a place when you ask and to find places near you.",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "motionUsagePermission": false,
