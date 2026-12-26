@@ -1,11 +1,14 @@
-import type { Push } from '../../../packages/sync/service.ts';
+import type { SendPushes } from '../../../packages/sync/service.ts';
 
 interface Ticket {
   status: string;
   details?: { error?: string };
 }
 
-export async function sendPushes(messages: Push[], request = fetch): Promise<string[]> {
+export async function sendPushes(
+  messages: Parameters<SendPushes>[0],
+  request = fetch,
+): Promise<string[]> {
   const response = await request('https://exp.host/--/api/v2/push/send', {
     method: 'POST',
     headers: {

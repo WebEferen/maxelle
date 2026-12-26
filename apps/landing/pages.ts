@@ -96,6 +96,7 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
         [
           'The lock screen of your phone',
           'To keep a Live Activity on your iPhone current while the app is closed, our server receives the phase of the work, how many parts are done out of how many, when it started, which agent picture to show, a random-looking identifier and the push address Apple gave your phone, and passes them to Apple. It receives no names, titles or text. We keep the address of an activity for up to 12 hours and the address that starts one for up to 30 days.',
+          'While syncing is on, our server also keeps a push address of your phone, also when you turned notifications off. When your computer has something new, it uses the address to wake the app for a moment, so that the widgets and the lock screen are right. That signal passes through Expo and Apple or Google. It shows nothing and carries none of your data.',
         ],
         [
           'An account and syncing',

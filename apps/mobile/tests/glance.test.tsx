@@ -387,6 +387,31 @@ describe('where the service can push', () => {
     expect(sent.at(-1)).toEqual({ step: 'forget', activity: nameOf('work:r1') });
   });
 
+  test('after a sync that a push asked for, ended work goes at once', async () => {
+    const done = teamAtWork();
+    const room = done.rooms[0]!;
+    room.team!.state = 'done';
+    room.messages.push({ ...room.messages[0]!, id: 'm2', role: 'assistant', agentId: 'maxelle' });
+    const { glance, running, keeper, tokens } = await pushing(done, () => ({
+      activity: nameOf('work:r1'),
+    }));
+    glance.activities.start('work', {} as never);
+    tokens.set([...running.keys()][0]!, 'bb22');
+    await keeper.refresh(true, true);
+    expect(running.size).toBe(0);
+  });
+
+  test('a push that work is over ends only what the service started', async () => {
+    const { glance, running, keeper, sent } = await pushing();
+    keeper.sent('r1');
+    await settle();
+    const [mine] = running.keys();
+    glance.activities.start('work', {} as never);
+    await keeper.over();
+    expect([...running.keys()]).toEqual([mine]);
+    expect(sent).toEqual([]);
+  });
+
   test('works as before where the service is not set up', async () => {
     const { running, keeper, sent, give } = await pushing(teamAtWork(), () => {
       throw Object.assign(new Error('Live updates are not set up.'), { status: 503 });

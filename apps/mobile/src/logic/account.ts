@@ -782,11 +782,11 @@ export function createAccount(options: AccountOptions) {
     async register(
       token: string,
       held: string[],
-      { reminders: remind = true, kinds = [] as ('answer' | 'waiting')[] } = {},
+      { reminders: remind = true, kinds = [] as ('answer' | 'waiting')[], quiet = false } = {},
     ): Promise<void> {
       const code = await read<string>('code');
       if (!code) return;
-      const mark = hash(JSON.stringify([token, held, remind, kinds]));
+      const mark = hash(JSON.stringify([token, held, remind, kinds, quiet]));
       if ((await storage.read(pushKey)) === mark) return;
       const keys = await openKeys(code);
       const id = await deviceId();
@@ -799,6 +799,8 @@ export function createAccount(options: AccountOptions) {
         have,
         want,
         ...(remind ? {} : { reminders: false }),
+        // Wakes the app without a sound when a computer has news.
+        ...(quiet ? { quiet: true } : {}),
       });
       await storage.write({ [pushKey]: mark });
     },

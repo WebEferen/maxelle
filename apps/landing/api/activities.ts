@@ -1,11 +1,12 @@
 import { activities } from '../server/activities.ts';
 import { apnsFrom } from '../server/apns.ts';
+import { sendPushes } from '../server/expo.ts';
 import { endpoint } from '../server/http.ts';
 
 const apns = apnsFrom();
 const answer =
   apns &&
-  endpoint((sql, user, body) => activities(sql, user, body, apns), {
+  endpoint((sql, user, body) => activities(sql, user, body, apns, new Date(), sendPushes), {
     worker: true,
   });
 

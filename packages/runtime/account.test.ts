@@ -69,7 +69,7 @@ async function world() {
       if (url.pathname === '/api/notify')
         return Response.json(
           await sendNotice(sql, user, JSON.parse(String(init?.body)), async (messages) => {
-            rung.push(...messages);
+            for (const message of messages) if ('title' in message) rung.push(message);
             return [];
           }),
         );

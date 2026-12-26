@@ -201,6 +201,7 @@ export function saveDevice(sql: Sql, user: string, input: unknown): Promise<{ sa
     // Names only the person's devices can make, so what they stand for is not told here.
     want: want.map((name) => token(name)),
     ...(body.reminders === false ? { reminders: false } : {}),
+    ...(body.quiet === true ? { quiet: true } : {}),
   });
   return inTransaction(sql, async () => {
     await withAccount(sql, user, proof, false);
@@ -227,16 +228,32 @@ export interface Push {
   sound: 'default';
   priority: 'high';
   mutableContent: true;
+  /** Also wakes the app on an iPhone, so its widgets catch up. */
+  _contentAvailable?: true;
   /** The phone opens this with the sync code and shows what is really due. */
   data: { id: string; sealed: string; notice?: true };
 }
+/** Shows nothing. It only wakes the app for a moment. */
+export interface QuietPush {
+  to: string;
+  priority: 'normal';
+  _contentAvailable: true;
+  /** `over`: the work the service last started on the lock screen has ended. */
+  data: { quiet: true; over?: true };
+}
+export const quietPush = (to: string, over = false): QuietPush => ({
+  to,
+  priority: 'normal',
+  _contentAvailable: true,
+  data: { quiet: true, ...(over ? { over: true } : {}) },
+});
 /** Answers with the addresses that no longer exist. */
-export type SendPushes = (messages: Push[]) => Promise<string[]>;
+export type SendPushes = (messages: (Push | QuietPush)[]) => Promise<string[]>;
 export const pushBatch = 100;
 
 /**
  * Rings the phones that asked for this kind of news, now. The same event rings once, whichever
- * computer tells of it first, and what it is about stays sealed.
+ * computer tells of it first, and what it is about stays sealed. The other phones catch up quietly.
  */
 export function sendNotice(
   sql: Sql,
@@ -268,27 +285,31 @@ export function sendNotice(
     if (!added.rows.length) return { sent: 0 };
     const devices = (
       await sql.query(
-        "select push->>'token' as token from maxelle.devices where user_id = $1 and push->'want' ? $2",
+        `select push->>'token' as token, push->'want' ? $2 as wants from maxelle.devices
+         where user_id = $1 and (push->'want' ? $2 or push->>'quiet' = 'true')`,
         [user, topic],
       )
     ).rows;
     if (!devices.length) return { sent: 0 };
     const gone = await send(
-      devices.map(
-        (device): Push => ({
-          to: String(device.token),
-          title: 'Maxelle',
-          body: 'Open Maxelle to see what is new.',
-          sound: 'default',
-          priority: 'high',
-          mutableContent: true,
-          data: { id, sealed, notice: true },
-        }),
+      devices.map((device) =>
+        device.wants
+          ? {
+              to: String(device.token),
+              title: 'Maxelle',
+              body: 'Open Maxelle to see what is new.',
+              sound: 'default',
+              priority: 'high',
+              mutableContent: true,
+              _contentAvailable: true,
+              data: { id, sealed, notice: true },
+            }
+          : quietPush(String(device.token)),
       ),
     );
     if (gone.length)
       await sql.query("delete from maxelle.devices where push->>'token' = any($1::text[])", [gone]);
-    return { sent: devices.length };
+    return { sent: devices.filter(({ wants }) => wants).length };
   });
 }
 

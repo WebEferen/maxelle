@@ -5,7 +5,7 @@ import { createServer, type IncomingHttpHeaders, type ServerHttp2Session } from 
 import type { AddressInfo } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
 import { jwtVerify } from 'jose';
-import type { Sql } from '../../../packages/sync/service.js';
+import { saveDevice, type SendPushes, type Sql } from '../../../packages/sync/service.js';
 import { schema } from '../../../packages/sync/testing.js';
 import { activities, activityLimits } from './activities.js';
 import { apnsFrom } from './apns.js';
@@ -68,13 +68,15 @@ async function world() {
   const apple = await fakeApple();
   let time = Date.parse('2026-12-29T10:00:00Z');
   const send = apnsFrom(env, { origins: apple.origins, now: () => time })!;
+  const quiet: Parameters<SendPushes>[0] = [];
+  const sendPushes: SendPushes = async (messages) => (quiet.push(...messages), []);
   const ask = (body: object, user = 'ann', proof = 'p') =>
-    activities(sql, user, { proof, ...body }, send, new Date(time)) as Promise<
+    activities(sql, user, { proof, ...body }, send, new Date(time), sendPushes) as Promise<
       Record<string, unknown>
     >;
   const rows = async () =>
     (await db.query('select user_id, device, activity, token from maxelle.activities')).rows;
-  return { db, apple, ask, rows, pass: (ms: number) => (time += ms), now: () => time };
+  return { db, sql, quiet, apple, ask, rows, pass: (ms: number) => (time += ms), now: () => time };
 }
 
 const push = (extra: object = {}) => ({
@@ -232,4 +234,27 @@ test('the endpoint answers 503 where no key is set', async () => {
   const { POST } = await import('../api/activities.js');
   const answer = await POST(new Request('https://maxelle.ai/api/activities', { method: 'POST' }));
   assert.equal(answer.status, 503);
+});
+
+test('a phone that was started while asleep is woken once when the work ends', async () => {
+  const { sql, quiet, ask } = await world();
+  const to = 'ExponentPushToken[a]';
+  await saveDevice(sql, 'ann', { proof: 'p', id: 'phone', token: to, quiet: true });
+  await ask({ step: 'start-token', device: 'phone', token: starter });
+  await ask(push({ begin: true }));
+  assert.deepEqual(quiet, []);
+  const end = push({ event: 'end', state: { ...state, phase: 'done' } });
+  await ask(end);
+  await ask(end);
+  assert.deepEqual(quiet, [
+    { to, priority: 'normal', _contentAvailable: true, data: { quiet: true, over: true } },
+  ]);
+  // The app asks what its activity stands for, and it stands for nothing any more.
+  assert.deepEqual(await ask({ step: 'token', device: 'phone', token: phone }), { activity: null });
+
+  // With Apple's token known the end goes straight to the lock screen.
+  await ask(push({ begin: true }));
+  await ask(register());
+  await ask(end);
+  assert.equal(quiet.length, 1);
 });

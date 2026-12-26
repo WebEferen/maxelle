@@ -247,7 +247,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
   }
 
   /** Work the service put on the lock screen while the app was closed. */
-  async function adopt(state: Kept, folder: string): Promise<void> {
+  async function adopt(state: Kept, folder: string, synced: boolean): Promise<void> {
     const { push } = glance;
     if (!push || !options.remote) return;
     const unsure = state.unsure ?? {};
@@ -279,7 +279,8 @@ export function createGlanceKeeper(options: KeeperOptions) {
         const room = store.view.workspace.rooms.find((entry) => entry.id === roomId);
         // A computer that answers its own question says so nowhere else.
         const answering = room?.messages.at(-1)?.role === 'user';
-        if (since - first >= (answering ? pushedFreshMs : unknownMs)) {
+        const patience = answering ? pushedFreshMs : synced ? 0 : unknownMs;
+        if (since - first >= patience) {
           await glance.activities.end(id);
           letGo(state, { name });
         } else still[id] = first;
@@ -339,14 +340,17 @@ export function createGlanceKeeper(options: KeeperOptions) {
     return queue;
   }
 
-  /** `look` also reads what was ticked when nothing here changed. */
-  function refresh(look = false): Promise<void> {
+  /**
+   * `look` also reads what was ticked when nothing here changed. `synced` says the store was
+   * brought up to date just now, so work it does not know going is over.
+   */
+  function refresh(look = false, synced = false): Promise<void> {
     return enqueue(async () => {
       if (!glance.available || store.view.status !== 'ready' || quiet) return;
       const state = await load();
       art ??= await glance.art();
       await widgets(state, art, look);
-      await adopt(state, art);
+      await adopt(state, art, synced);
       await work(state, art);
       await next(state, art);
       await live(state);
@@ -359,6 +363,16 @@ export function createGlanceKeeper(options: KeeperOptions) {
 
   return {
     refresh,
+    /** The work the service put on the lock screen has ended. Needs no key, so also while locked. */
+    over(): Promise<void> {
+      return enqueue(async () => {
+        if (!glance.available || quiet) return;
+        const state = await load();
+        for (const id of glance.activities.ids('work'))
+          if (id !== state.work?.id) await glance.activities.end(id);
+        delete state.unsure;
+      });
+    },
     /** Whether a link came from our widget. Read from storage, so it works as the app opens. */
     async allows(code: string | undefined): Promise<boolean> {
       return !!code && code === (await storage.read(codeKey));

@@ -42,6 +42,8 @@ import {
   saveDevice,
   sendNotice,
   type Push,
+  type QuietPush,
+  type SendPushes,
   synchronizeAccount,
   type Sql,
 } from './service.js';
@@ -268,8 +270,8 @@ test('a due reminder reaches the phones of its owner once, sealed', async () => 
   });
   await assert.rejects(dispatchAlerts(sql, () => Promise.reject(new Error('offline'))));
   const sent: Push[] = [];
-  const send = (messages: Push[]) => {
-    sent.push(...messages);
+  const send: SendPushes = (messages) => {
+    sent.push(...(messages as Push[]));
     return Promise.resolve([phone('gone')]);
   };
   await dispatchAlerts(sql, send);
@@ -302,7 +304,7 @@ test('a device that planned an alert itself gets no push for it', async () => {
     alerts: ['one', 'two'].map((id) => ({ id, due, sealed: 'x' })),
   });
   const sent: Push[] = [];
-  await dispatchAlerts(sql, async (messages) => (sent.push(...messages), []));
+  await dispatchAlerts(sql, async (messages) => (sent.push(...(messages as Push[])), []));
   assert.deepEqual(sent.map(({ to, data }) => `${data.id} ${to}`).sort(), [
     `one ${phone('not')}`,
     `two ${phone('holds')}`,
@@ -324,8 +326,21 @@ test('a notification goes at once to the phones that asked, once, and not too of
     want: ['answer'],
     reminders: false,
   });
+  await saveDevice(sql, 'user_1', {
+    proof,
+    id: 'q',
+    token: phone('quiet'),
+    quiet: true,
+    reminders: false,
+  });
   const sent: Push[] = [];
-  const send = async (messages: Push[]) => (sent.push(...messages), []);
+  const silent: QuietPush[] = [];
+  const send: SendPushes = async (messages) => {
+    for (const message of messages)
+      if ('title' in message) sent.push(message);
+      else silent.push(message);
+    return [];
+  };
   const notice = (id: string, topic = 'waiting') => ({ proof, id, topic, sealed: 'x' });
   assert.deepEqual(await sendNotice(sql, 'user_1', notice('one'), send), { sent: 1 });
   assert.deepEqual(await sendNotice(sql, 'user_1', notice('one'), send), { sent: 0 });
@@ -339,6 +354,10 @@ test('a notification goes at once to the phones that asked, once, and not too of
       ],
     ],
   );
+  // A phone that did not ask to be rung only wakes, and learns nothing from the push itself.
+  assert.deepEqual(silent, [
+    { to: phone('quiet'), priority: 'normal', _contentAvailable: true, data: { quiet: true } },
+  ]);
   await assert.rejects(async () => sendNotice(sql, 'user_1', notice('two', 'no way'), send), {
     status: 400,
   });

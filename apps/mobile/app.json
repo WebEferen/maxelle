@@ -49,7 +49,8 @@
         "expo-notifications",
         {
           "icon": "./assets/notification.png",
-          "color": "#111111"
+          "color": "#111111",
+          "enableBackgroundRemoteNotifications": true
         }
       ],
       "expo-web-browser",

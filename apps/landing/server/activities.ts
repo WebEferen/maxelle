@@ -3,10 +3,12 @@ import { agentShapes } from '../../../packages/core/agent-shape.ts';
 import {
   inTransaction,
   object,
+  quietPush,
   refuse,
   ServiceError,
   token,
   withAccount,
+  type SendPushes,
   type Sql,
 } from '../../../packages/sync/service.ts';
 import type { ApnsMessage, SendActivities } from './apns.ts';
@@ -73,6 +75,7 @@ export async function activities(
   input: unknown,
   send: SendActivities,
   now = new Date(),
+  sendPushes: SendPushes = async () => [],
 ): Promise<object> {
   const body = object(input);
   const { step } = body;
@@ -182,7 +185,20 @@ export async function activities(
         : [];
     const held = rows.length - ready.length;
     const wait = held ? { wait: activityLimits.apartMs } : {};
-    if (!ready.length && !starting.length) return { messages: [], wait };
+    // Started here while the app slept, so Apple's token for it never reached us. The app has to
+    // take it off the lock screen itself.
+    const unreachable = ends
+      ? (
+          await sql.query(
+            `update maxelle.activities a set started = null from maxelle.devices d
+             where a.user_id = $1 and a.activity = '' and a.started = $2
+             and a.device <> all($3::text[]) and d.user_id = a.user_id and d.id = a.device
+             and d.push->>'quiet' = 'true' returning d.push->>'token' as token`,
+            [user, activity, rows.map((row) => row.device)],
+          )
+        ).rows.map((row) => String(row.token))
+      : [];
+    if (!ready.length && !starting.length) return { messages: [], wait, unreachable };
 
     const sent = (
       await sql.query(
@@ -274,9 +290,14 @@ export async function activities(
         [user, activity],
       );
     }
-    return { messages, wait };
+    return { messages, wait, unreachable };
   });
-  const { messages, wait } = decided;
+  const { messages, wait, unreachable } = decided;
+  if (unreachable.length) {
+    const gone = await sendPushes(unreachable.map((to) => quietPush(to, true))).catch(() => []);
+    if (gone.length)
+      await sql.query("delete from maxelle.devices where push->>'token' = any($1::text[])", [gone]);
+  }
   if (messages.length) {
     const gone = await send(messages);
     if (gone.length)

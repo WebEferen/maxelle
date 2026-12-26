@@ -59,7 +59,8 @@ export interface Notifier {
   replace(alarms: Alarm[], hideTitles: boolean): Promise<void>;
   show(note: Note): Promise<void>;
   /** Where a push reaches this phone. Nothing where that does not work, as in Expo Go. */
-  pushToken(): Promise<string | undefined>;
+  /** `quiet`: also where notifications are not allowed, for pushes that show nothing. */
+  pushToken(quiet?: boolean): Promise<string | undefined>;
   /** Stops pushes. The reminders the phone planned itself stay. */
   stopPushes(): Promise<void>;
   /** The system gave the phone another address. */
@@ -182,6 +183,8 @@ export function createServices(platform: Platform) {
       putAway = Date.now();
       void glance.hidden();
     } else {
+      // Woken while the phone was locked, the app could not open its data.
+      if (store.view.status === 'error') void start();
       addCopies();
       for (const go of back.splice(0)) go();
       void glance.refresh(true);
@@ -585,8 +588,10 @@ export function createServices(platform: Platform) {
           ...(state.notifyAnswers ? (['answer'] as const) : []),
           ...(state.notifyWaiting ? (['waiting'] as const) : []),
         ];
+        // What is on the home and lock screen stays right while the app is closed.
+        const quiet = platform.glance.available;
         const wanted =
-          (workspace.settings.notifications || kinds.length > 0) &&
+          (workspace.settings.notifications || kinds.length > 0 || quiet) &&
           (await account.status()).state === 'on';
         if (!wanted) {
           if ((await platform.storage.read('pushing')) === null) return;
@@ -596,20 +601,56 @@ export function createServices(platform: Platform) {
           pushTo = undefined;
           return;
         }
-        pushTo ??= await platform.notifier.pushToken();
+        pushTo ??= await platform.notifier.pushToken(quiet);
         if (!pushTo) return;
         await platform.storage.write({ pushing: '1' });
         await account.register(
           pushTo,
           alarms(workspace, new Date(), state.hideTitles).map(({ id }) => id),
-          { reminders: workspace.settings.notifications, kinds },
+          { reminders: workspace.settings.notifications, kinds, ...(quiet ? { quiet } : {}) },
         );
       })
       .catch(() => {});
     return registering;
   }
 
-  async function start(): Promise<void> {
+  let starting: Promise<void> | undefined;
+  /** Runs once. It can be tried again only when the data could not be opened. */
+  function start(): Promise<void> {
+    return (starting ??= begin().finally(() => {
+      if (store.view.status !== 'ready') starting = undefined;
+    }));
+  }
+
+  let woken = 0;
+  /**
+   * A push woke the app: brings the news in and shows it on the home and lock screen. While the
+   * phone is locked its keys cannot be read, and then only finished work is taken off.
+   */
+  async function wokenUp(over: boolean): Promise<boolean> {
+    woken++;
+    try {
+      if (over) await glance.over();
+      await start();
+      if (store.view.status !== 'ready') return over;
+      try {
+        await account.status();
+      } catch {
+        return over;
+      }
+      if (over) await glance.over();
+      await sync.start();
+      await sync.run(false);
+      // A round that was cut off when the app was put away ends with an error.
+      if (sync.view.error) await sync.run(false);
+      await glance.refresh(true, sync.view.state === 'on' && !sync.view.error);
+      return true;
+    } finally {
+      woken--;
+    }
+  }
+
+  async function begin(): Promise<void> {
     await store.load();
     if (store.view.status !== 'ready') return;
     const seen = await platform.storage.read(seenKey).catch(() => null);
@@ -639,7 +680,8 @@ export function createServices(platform: Platform) {
     store.subscribe(() => {
       if (store.view.workspace === last) return;
       const gone = droppedFiles(last, store.view.workspace);
-      if (platform.notifier.available)
+      // The push that woke the app has told of it already.
+      if (platform.notifier.available && !(woken && !platform.visible()))
         for (const note of arrived(last, store.view.workspace, {
           answers: state.notifyAnswers,
           waiting: state.notifyWaiting,
@@ -818,6 +860,7 @@ export function createServices(platform: Platform) {
       },
     },
     start,
+    wokenUp,
     remind,
     files: platform.files,
     speech: platform.speech,

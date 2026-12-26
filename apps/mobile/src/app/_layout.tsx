@@ -1,4 +1,3 @@
-import '../services/crypto-setup';
 import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
@@ -10,11 +9,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { platform } from '../services/platform';
-import { createServices } from '../services/services';
+import { services } from '../services/app';
 import { Frame } from '../ui/frame';
-
-const services = createServices(platform);
 
 /** A push carries only sealed text, so it is opened here to know where a tap leads. */
 async function open(data: Record<string, unknown>) {

@@ -33,9 +33,12 @@ async function channel(hidden: boolean): Promise<string> {
 const granted = (status: Notifications.NotificationPermissionsStatus) =>
   status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
 
-async function expoToken(device?: Notifications.DevicePushToken): Promise<string | undefined> {
+async function expoToken(
+  device?: Notifications.DevicePushToken,
+  quiet = false,
+): Promise<string | undefined> {
   try {
-    if (!granted(await Notifications.getPermissionsAsync())) return undefined;
+    if (!quiet && !granted(await Notifications.getPermissionsAsync())) return undefined;
     await channel(false);
     const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
     if (!projectId) return undefined;
@@ -54,14 +57,14 @@ export const notifier: Notifier = {
     if (granted(await Notifications.getPermissionsAsync())) return true;
     return granted(await Notifications.requestPermissionsAsync());
   },
-  pushToken: () => expoToken(),
+  pushToken: (quiet) => expoToken(undefined, quiet),
   async stopPushes() {
     await Notifications.unregisterForNotificationsAsync().catch(() => {});
   },
   onPushToken(listener) {
     // With the token handed over, asking for the address does not report a new one again.
     Notifications.addPushTokenListener((device) => {
-      void expoToken(device).then((token) => token && listener(token));
+      void expoToken(device, true).then((token) => token && listener(token));
     });
   },
   async show({ id, title, body, kind, roomId }) {
