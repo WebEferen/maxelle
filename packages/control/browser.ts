@@ -1,6 +1,7 @@
 import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ToolError, type ControlContext, type ControlTool, type ToolOutput } from './contracts.js';
-import { isSecretField, lastingStep } from './guard.js';
+import { isSecretField, lastingStep, type Step } from './guard.js';
+import type { LiveTarget } from './live.js';
 import { pause, text, type PageView } from './page.js';
 
 interface Place {
@@ -163,6 +164,39 @@ export class Browser {
         throw new ToolError('Unknown action.');
     }
   }
+
+  /** What a phone of the person would touch, or what has the keyboard. */
+  async target(at?: { x: number; y: number }): Promise<LiveTarget | undefined> {
+    const found = await this.#view.evaluate(
+      at ? `__maxelle.at(${Number(at.x)}, ${Number(at.y)})` : '__maxelle.focused(true)',
+    );
+    if (!isObject(found)) return undefined;
+    const app = URL.parse(text(found.url))?.host || 'the browser';
+    // A frame from elsewhere hides what is in it.
+    if (found.blind)
+      return { role: at ? '' : 'textbox', name: 'this part of the page', app, sends: true };
+    const step = found as unknown as Step & { hint: string; editable: boolean };
+    const secret = isSecretField(step.role, step.name, step.hint);
+    return {
+      role: secret ? 'password' : step.editable ? 'textbox' : step.role,
+      name: step.name,
+      app,
+      sends: lastingStep(step, !at),
+    };
+  }
+  async tap({ x, y }: { x: number; y: number }): Promise<void> {
+    const point = await this.#view.evaluate(`__maxelle.point(${Number(x)}, ${Number(y)})`);
+    if (isObject(point)) await this.#view.click(Number(point.x), Number(point.y));
+  }
+  async wheel({ x, y, dy }: { x: number; y: number; dy: number }): Promise<void> {
+    await this.#view.evaluate(`__maxelle.wheel(${Number(x)}, ${Number(y)}, ${Number(dy)})`);
+  }
+  /** An agent sees that the person filled the field in, and not with what. */
+  async write(value: string): Promise<void> {
+    await this.#view.evaluate('__maxelle.hide()');
+    await this.#view.insert(value);
+  }
+  key = (name: string) => this.#view.press(name);
 
   rest = () => this.#view.rest?.();
   close = () => this.#view.close();

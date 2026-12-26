@@ -23,7 +23,8 @@ const image = require('node:fs').readFileSync(${JSON.stringify(
 )}, 'base64');
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, op } = JSON.parse(line);
-  console.log(JSON.stringify(op === 'film' ? { id, ok: { image } } : { id, error: 'No.' }));
+  const ok = { film: { image }, phone_at: { role: 'button', name: 'Send', app: 'Mail' } }[op] ?? null;
+  console.log(JSON.stringify({ id, ok }));
 });
 `;
 

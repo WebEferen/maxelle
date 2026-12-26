@@ -14,6 +14,31 @@ mod windows;
 #[cfg(windows)]
 use windows as system;
 
+/// How long after its own input the helper takes nothing for the hand of the person.
+#[cfg(any(target_os = "macos", windows))]
+const OWN_INPUT: Duration = Duration::from_millis(200);
+/// A mouse on a desk trembles. This many points are a person moving it.
+#[cfg(any(target_os = "macos", windows))]
+const MOVED: f64 = 24.0;
+/// The keys a phone may press. Shortcuts would lead around the closed apps.
+#[cfg(any(target_os = "macos", windows))]
+const PHONE_KEYS: &[(&str, &str)] = &[
+    ("Enter", "enter"),
+    ("Backspace", "backspace"),
+    ("Tab", "tab"),
+    ("Escape", "escape"),
+];
+#[cfg(any(target_os = "macos", windows))]
+fn is_maxelle(app: &str) -> bool {
+    ["ai.maxelle.maxelle", "maxelle-desktop.exe", "maxelle.exe"]
+        .iter()
+        .any(|own| app.eq_ignore_ascii_case(own))
+}
+#[cfg(any(target_os = "macos", windows))]
+fn at_computer(app: &str) -> String {
+    format!("{app} can be used only at the computer.")
+}
+
 pub const ARGUMENT: &str = "--maxelle-control";
 const MAX_LINE: usize = 64 * 1024;
 
@@ -103,6 +128,9 @@ pub fn serve() {
         }
         if host.escaped() {
             say(json!({ "event": "escape" }));
+        }
+        if host.touched() {
+            say(json!({ "event": "touched" }));
         }
     }
 }

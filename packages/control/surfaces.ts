@@ -1,6 +1,6 @@
 import { Browser, browserTools } from './browser.js';
 import { Chromium } from './chromium.js';
-import { yielding, type Turns } from './cloud.js';
+import { inTurn, yielding, type Turns } from './cloud.js';
 import type { Cdp } from './cdp.js';
 import { Computer, computerTools, type RemoteApps } from './computer.js';
 import type { Surfaces } from './runs.js';
@@ -17,7 +17,13 @@ export interface CloudBrowser {
   give(): Promise<unknown>;
 }
 
-export function controlSurfaces(browser: Browser, helper: string | undefined, cloud: CloudBrowser) {
+export function controlSurfaces(
+  browser: Browser,
+  helper: string | undefined,
+  cloud: CloudBrowser,
+  /** Of the person who uses this computer from a phone. */
+  turns: Turns,
+) {
   return {
     browser: () => ({
       tools: browserTools(browser),
@@ -55,7 +61,12 @@ export function controlSurfaces(browser: Browser, helper: string | undefined, cl
       };
     },
     computer: ({ stop }) => {
-      const computer = new Computer(helper, stop);
+      const computer = new Computer(
+        helper,
+        stop,
+        undefined,
+        inTurn(turns, 'The person used the computer. Look again before you go on.'),
+      );
       return {
         tools: computerTools(computer),
         guidance: `You work in the apps of the user on ${system}, in their language. Begin by opening the app you need. Prefer refs over screenshots, and keyboard shortcuts over menus. For a screenshot call save_screenshot straight away.`,

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Image, Pressable, View } from 'react-native';
+import { AppState, Image, Pressable } from 'react-native';
 import { ViewerClient } from '../../../../packages/cloud-computer/protocol';
 import { createLiveView, type Connect } from '../logic/live';
 import { useComputers, useServices } from '../services/context';
-import { Button, Card, Empty, Field, Notice } from '../ui/controls';
+import { Button, Empty, Notice } from '../ui/controls';
+import { RemoteHands } from '../ui/remote-hands';
 import { Screen } from '../ui/screen';
 import { T } from '../ui/text';
 import { useMayWatch } from '../ui/use-may-watch';
@@ -22,7 +23,6 @@ export default function Computer() {
     createLiveView({ computer: account.computer, connect: viewer, requests: cloudRequests }),
   );
   const state = useSyncExternalStore(live.subscribe, () => live.state);
-  const [text, setText] = useState('');
   const size = useRef({ width: 1, height: 1 });
 
   // Also when the phone locks or the app goes behind another one.
@@ -103,39 +103,7 @@ export default function Computer() {
               <T kind="note">Waiting for the first picture.</T>
             )}
           </Pressable>
-          {ask ? (
-            <Card>
-              <T accessibilityRole="alert">{ask.text}</T>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Button label="Go on" onPress={() => live.answer(true)} />
-                <Button label="Cancel" kind="secondary" onPress={() => live.answer(false)} />
-              </View>
-            </Card>
-          ) : null}
-          {mine ? (
-            <Card>
-              <Field
-                label="Type on the computer"
-                value={text}
-                onChangeText={setText}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Button
-                  label="Send text"
-                  onPress={() => {
-                    live.type(text);
-                    setText('');
-                  }}
-                />
-                <Button label="Enter" kind="secondary" onPress={() => live.press('Enter')} />
-                <Button label="Delete" kind="secondary" onPress={() => live.press('Backspace')} />
-                <Button label="Scroll up" kind="secondary" onPress={() => live.scroll(-1)} />
-                <Button label="Scroll down" kind="secondary" onPress={() => live.scroll(1)} />
-              </View>
-            </Card>
-          ) : null}
+          <RemoteHands ask={ask} mine={mine} hands={live} />
           <Button
             label={mine ? 'Give back' : 'Take over'}
             disabled={held && !mine}

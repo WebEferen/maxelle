@@ -24,11 +24,12 @@ export interface ApprovedPhone {
   added: string;
   /**
    * Live views, each off until turned on: the cloud computer, the browser window of this computer
-   * and, on top of that, its whole screen.
+   * and, on top of that, its whole screen. `control` lets the phone also use what it sees.
    */
   cloud?: boolean;
   watch?: boolean;
   screen?: boolean;
+  control?: boolean;
 }
 type Kept = ApprovedPhone & { secret: string };
 
@@ -114,7 +115,13 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
       keepPhones(
         read<Kept>(phonesRow).map((phone) =>
           phone.id === chosen
-            ? { ...phone, cloud, watch, screen: watch && body.screen === true }
+            ? {
+                ...phone,
+                cloud,
+                watch,
+                screen: watch && body.screen === true,
+                control: watch && body.control === true,
+              }
             : phone,
         ),
       );
@@ -151,7 +158,9 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
     async watcher(
       computer: string,
       asking: unknown,
-    ): Promise<{ phone: ApprovedPhone; scope: LiveScope; key: string } | undefined> {
+    ): Promise<
+      { phone: ApprovedPhone; scope: LiveScope; control: boolean; key: string } | undefined
+    > {
       const request = decodeLiveRequest(asking);
       if (!request) return undefined;
       let found: Kept | undefined;
@@ -166,7 +175,12 @@ export function createApprovals({ vault, durable }: { vault: Vault; durable: boo
       if (seen.some((entry) => entry.nonce === request.nonce)) return undefined;
       keep(watchedRow, [...seen, { nonce: request.nonce, at: Date.now() }]);
       const { id: chosen, name, added } = found;
-      return { phone: { id: chosen, name, added }, scope: request.scope, key };
+      return {
+        phone: { id: chosen, name, added },
+        scope: request.scope,
+        control: found.control === true,
+        key,
+      };
     },
     /** Written down before the answer is yes, so nothing is carried out a second time. */
     async use(body: Record<string, unknown>) {

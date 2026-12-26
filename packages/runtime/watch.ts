@@ -1,6 +1,8 @@
 // Lets a phone of the person see this computer. The phone proves itself with the secret from the
-// pairing, and every picture is sealed for that phone alone. It sees and touches nothing.
+// pairing, and every picture is sealed for that phone alone. It touches something only when the
+// person allowed that too.
 import type { LiveScope } from '../core/live.js';
+import type { Hands } from '../control/hands.js';
 import { createLiveSession, type FromPhone, type LiveSurface } from '../control/live.js';
 import {
   decodeParcel,
@@ -15,12 +17,17 @@ export interface Watching {
   id: string;
   name: string;
   scope: LiveScope;
+  /** It has taken over. */
+  controlling: boolean;
 }
 export interface WatchSource {
   watcher(
     computer: string,
     asking: unknown,
-  ): Promise<{ phone: { id: string; name: string }; scope: LiveScope; key: string } | undefined>;
+  ): Promise<
+    | { phone: { id: string; name: string }; scope: LiveScope; control: boolean; key: string }
+    | undefined
+  >;
 }
 /** One picture, JPEG in base64, about as wide as asked. */
 export type Shot = (width: number) => Promise<string>;
@@ -30,6 +37,9 @@ export interface WatchOptions {
   device(): string | undefined;
   send(parcel: LiveParcel): void;
   shots: Record<LiveScope, Shot>;
+  hands: Record<LiveScope, Hands>;
+  /** Agents keep still while a phone is in control. */
+  hold(on: boolean): void;
   /** Between two pictures. */
   every?: number;
   now?: () => number;
@@ -90,7 +100,15 @@ export function filmed(shot: Shot, every: number): LiveSurface['film'] {
   };
 }
 
-export function createWatch({ device, send, shots, every = 900, now = Date.now }: WatchOptions) {
+export function createWatch({
+  device,
+  send,
+  shots,
+  hands,
+  hold,
+  every = 900,
+  now = Date.now,
+}: WatchOptions) {
   let source: WatchSource | undefined;
   let open:
     | {
@@ -112,7 +130,7 @@ export function createWatch({ device, send, shots, every = 900, now = Date.now }
     if (parcel.hello?.nonce !== id) return;
     const found = await source?.watcher(computer, parcel.hello);
     if (!found) return refuse('not-allowed');
-    const { phone, scope, key } = found;
+    const { phone, scope, control, key } = found;
     if ((stopped.get(phone.id) ?? 0) > now()) return refuse('stopped');
     await open?.stop();
     const wire = await openWire(key, id, 'computer');
@@ -128,7 +146,7 @@ export function createWatch({ device, send, shots, every = 900, now = Date.now }
     const mine = {
       id,
       from,
-      phone: { id: phone.id, name: phone.name, scope },
+      phone: { id: phone.id, name: phone.name, scope, controlling: false },
       hear(next: LiveParcel) {
         void wire.open(next).then((said) => {
           if (!said || !('message' in said)) return;
@@ -143,7 +161,7 @@ export function createWatch({ device, send, shots, every = 900, now = Date.now }
     };
     const session = createLiveSession({
       phone: phone.name,
-      watchOnly: true,
+      watchOnly: !control,
       now,
       link: {
         listen: (message, closed) => ([listener, left] = [message, closed]),
@@ -154,20 +172,17 @@ export function createWatch({ device, send, shots, every = 900, now = Date.now }
           void post(() => wire.say({ t: 'bye' }));
         },
       },
-      surface: {
-        film: filmed(shots[scope], every),
-        at: async () => undefined,
-        focused: async () => undefined,
-        input: async () => {},
-        release: async () => {},
+      surface: { ...hands[scope], film: filmed(shots[scope], every) },
+      sign(state) {
+        mine.phone.controlling = !!state?.controlling;
+        hold(mine.phone.controlling);
       },
-      sign: () => {},
       ended: () => {
         if (open === mine) open = undefined;
       },
     });
     open = mine;
-    void post(() => wire.say({ t: 'ready' }));
+    void post(() => wire.say({ t: 'ready', control }));
   }
 
   return {

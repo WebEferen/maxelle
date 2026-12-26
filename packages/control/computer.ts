@@ -6,6 +6,8 @@ import { isObject, type JsonObject } from '../integrations/contracts.js';
 import { ToolError, type ControlContext, type ControlTool } from './contracts.js';
 import { isSecretField, looksLasting } from './guard.js';
 import { pictureFile } from './picture-file.js';
+import type { Input } from '../cloud-computer/protocol.js';
+import type { LiveTarget } from './live.js';
 
 const maxActions = 12;
 /** The app asks for the state several times a second and then needs a moment to hide. */
@@ -42,18 +44,23 @@ export class Computer {
   #items = new Map<number, Item>();
   #app = '';
   #pointed = new Set<string>();
+  #touched = () => {};
 
   #remote?: Promise<RemoteApps>;
 
   readonly #executable: string | (() => Promise<RemoteApps>) | undefined;
   readonly #escape: () => void;
   readonly #launch: string[];
+  readonly #turn: <T>(work: () => Promise<T>) => Promise<T>;
 
   constructor(
     executable: string | (() => Promise<RemoteApps>) | undefined,
     escape: () => void,
     launch: string[] = ['--maxelle-control'],
+    /** Waits while the person is in control from a phone. */
+    turn: <T>(work: () => Promise<T>) => Promise<T> = (work) => work(),
   ) {
+    this.#turn = turn;
     this.#executable = executable;
     this.#escape = escape;
     this.#launch = launch;
@@ -85,6 +92,7 @@ export class Computer {
       }
       if (!isObject(message)) return;
       if (message.event === 'escape') return this.#escape();
+      if (message.event === 'touched') return this.#touched();
       const waiter = this.#waiting.get(Number(message.id));
       this.#waiting.delete(Number(message.id));
       const problem = text(message.error);
@@ -94,7 +102,10 @@ export class Computer {
     return (this.#child = child);
   }
 
-  async #call(op: string, args: JsonObject = {}): Promise<unknown> {
+  #call(op: string, args: JsonObject = {}): Promise<unknown> {
+    return this.#turn(() => this.#ask(op, args));
+  }
+  async #ask(op: string, args: JsonObject): Promise<unknown> {
     if (typeof this.#executable === 'function')
       return (await (this.#remote ??= this.#executable())).call(op, args);
     const { stdin } = this.#process();
@@ -232,6 +243,26 @@ export class Computer {
   async film(width: number): Promise<string> {
     const taken = await this.#call('film', { width });
     return isObject(taken) ? text(taken.image) : '';
+  }
+  /** `touched`: the person at the computer did something. */
+  async phoneStarts(touched: () => void): Promise<void> {
+    this.#touched = touched;
+    await this.#call('phone_start');
+  }
+  async phoneStops(): Promise<void> {
+    this.#touched = () => {};
+    if (this.#child) await this.#call('phone_stop');
+  }
+  /** What is at this point, or has the keyboard. */
+  async phoneTarget(at?: { x: number; y: number }): Promise<LiveTarget | undefined> {
+    const found = await this.#call(at ? 'phone_at' : 'phone_focused', { ...at });
+    if (!isObject(found)) return undefined;
+    const app = text(found.app);
+    if (found.closed) throw new ToolError(`${app || 'This'} can be used only at the computer.`);
+    return { role: text(found.role), name: text(found.name), app };
+  }
+  async phoneInput(input: Input): Promise<void> {
+    await this.#call('phone_input', { input });
   }
   async saveScreenshot(path: string): Promise<void> {
     await this.#call('save_screenshot', { path });

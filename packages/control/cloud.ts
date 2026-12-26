@@ -38,6 +38,8 @@ export function yielding(view: PageView, turns: Turns): PageView {
     choose: (index) => turn(() => view.choose(index)),
     closeTab: (index) => turn(() => view.closeTab(index)),
     notes: () => view.notes?.() ?? [],
+    ...(view.loaded ? { loaded: (limit: number) => view.loaded!(limit) } : {}),
+    ...(view.rest ? { rest: () => view.rest!() } : {}),
     close: () => view.close(),
   };
 }

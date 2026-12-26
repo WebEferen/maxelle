@@ -313,6 +313,15 @@ test('a phone learns that it may watch only once the computer allows it, and los
   await s.approvals.allow(phone!.id, 'cloud');
   assert.equal(await may(), true);
   assert.equal(await core.mayWatch(s.phone.workspace, { ...s.key, secret: 'b'.repeat(64) }), false);
+  const views = () => {
+    const { watch, screen, control } = s.approvals.phones()[0]!;
+    return [watch, screen, control];
+  };
+  await s.approvals.allow(phone!.id, 'control');
+  assert.deepEqual(views(), [true, false, true]);
+  await s.approvals.allow(phone!.id, 'screen');
+  await s.approvals.allow(phone!.id, 'watch');
+  assert.deepEqual(views(), [false, false, false]);
   await s.approvals.remove(phone!.id);
   assert.equal(await may(), false);
 });

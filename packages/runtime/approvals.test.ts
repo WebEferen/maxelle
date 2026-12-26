@@ -76,6 +76,13 @@ test('a live view is asked for once, for a short while, and only as allowed', as
   approvals.allow({ id, watch: true, screen: true });
   assert.equal((await approvals.watcher('mac', await ask('screen', 'n3')))?.scope, 'screen');
 
+  assert.equal((await approvals.watcher('mac', await ask('window', 'c1')))?.control, false);
+  approvals.allow({ id, watch: true, control: true });
+  assert.equal((await approvals.watcher('mac', await ask('window', 'c2')))?.control, true);
+  approvals.allow({ id, watch: false, control: true });
+  approvals.allow({ id, watch: true, screen: true });
+  assert.equal((await approvals.watcher('mac', await ask('window', 'c3')))?.control, false);
+
   const old = new Date(Date.now() - liveRequestLife - 1000);
   assert.equal(await approvals.watcher('mac', await ask('window', 'n4', old)), undefined);
   const later = new Date(Date.now() + 10 * liveRequestLife);

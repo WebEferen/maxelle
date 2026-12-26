@@ -10,7 +10,7 @@ import { addPhone, openSettings, signIn, synced } from './steps.js';
 const phoneOnly = ['region', 'label-content-name-mismatch'];
 const pictures = process.env.PICTURES ?? '.build/scratch/watch';
 
-walk('a phone sees the screen of the computer once it is allowed there', async (open) => {
+walk('a phone sees and uses the screen of the computer once it is allowed there', async (open) => {
   const cloud = await fakeCloud();
   await mkdir(pictures, { recursive: true });
   try {
@@ -48,6 +48,25 @@ walk('a phone sees the screen of the computer once it is allowed there', async (
       await page.getByRole('img', { name: 'Screen of your computer' }).first().waitFor();
       assert.deepEqual(await faults(page, phoneOnly), []);
       await page.screenshot({ path: `${pictures}/phone-screen.png` });
+
+      await page.getByText(/turn on Control of this computer/).waitFor();
+      await app.page
+        .getByRole('switch', { name: /^Control of this computer/ })
+        .click({ force: true });
+      // What the phone may do changed, so it asks again.
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.getByRole('button', { name: 'Take over' }).click();
+      const screen = page.getByRole('button', { name: 'Screen of your computer' }).first();
+      await screen.click();
+      await page.getByText('Click "Send" in Mail?').waitFor();
+      assert.deepEqual(await faults(page, phoneOnly), []);
+      await page.screenshot({ path: `${pictures}/phone-control.png`, fullPage: true });
+      await page.getByRole('button', { name: 'Go on' }).click();
+      await app.page
+        .getByRole('button', { name: /^Stop phone\. .* controls this screen/ })
+        .waitFor();
+      await page.getByRole('button', { name: 'Give back' }).click();
+      await page.getByRole('button', { name: 'Take over' }).waitFor();
 
       const stop = app.page.getByRole('button', { name: /^Stop phone\. .* sees this screen/ });
       await stop.waitFor();

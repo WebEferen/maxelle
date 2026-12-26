@@ -25,6 +25,8 @@ import type { JsonObject } from '../integrations/contracts.js';
 import { accountEnvironment, codexStore, createAccounts } from './accounts.js';
 import { createAccount } from './account.js';
 import { createApprovals } from './approvals.js';
+import { yielding } from '../control/cloud.js';
+import { browserHands, createTurns, screenHands } from '../control/hands.js';
 import { createWatch } from './watch.js';
 import { createAssist } from './assist.js';
 import { createAssistants } from './assistants.js';
@@ -187,14 +189,13 @@ async function listModels(input: JsonObject): Promise<{ models: ModelOption[] }>
 
 // On Linux the app cannot draw web pages next to its own, so a separate browser does it.
 const ownView = process.env.MAXELLE_WEB_VIEW === '1';
-const browser = new Browser(
-  ownView
-    ? new WebView(hostChannel(process.stdin, process.stdout))
-    : new Chromium({
-        profile: join(dataDir, 'browser'),
-        headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
-      }),
-);
+const pages = ownView
+  ? new WebView(hostChannel(process.stdin, process.stdout))
+  : new Chromium({
+      profile: join(dataDir, 'browser'),
+      headless: process.env.MAXELLE_BROWSER_HEADLESS === '1',
+    });
+const browser = new Browser(pages);
 let personal: ReturnType<typeof createAccount> | undefined;
 const cloud = createCloudComputer({
   service: (body, ms) => {
@@ -202,20 +203,27 @@ const cloud = createCloudComputer({
     return personal.computer(body, ms);
   },
 });
-let filming: Computer | undefined;
+const turns = createTurns();
+const seenComputer = new Computer(process.env.MAXELLE_CONTROL_BIN, () => {});
 const watch = createWatch({
   device: () => personal?.here(),
   send: (parcel) => personal?.live(parcel),
   shots: {
     window: (width) => browser.screenshot(width),
-    screen: (width) =>
-      (filming ??= new Computer(process.env.MAXELLE_CONTROL_BIN, () => {})).film(width),
+    screen: (width) => seenComputer.film(width),
   },
+  hands: { window: browserHands(browser), screen: screenHands(seenComputer) },
+  hold: turns.hold,
 });
 const control = createControl(
   (input, tools, signal, onThought) =>
     modelReply(input, { tools, signal }, undefined, undefined, onThought),
-  controlSurfaces(browser, process.env.MAXELLE_CONTROL_BIN, cloud),
+  controlSurfaces(
+    new Browser(yielding(pages, turns)),
+    process.env.MAXELLE_CONTROL_BIN,
+    cloud,
+    turns,
+  ),
 );
 const files = createFiles(join(dataDir, 'files'));
 const folders = createFolders({
@@ -302,7 +310,7 @@ async function stop(): Promise<void> {
   stopping = true;
   shutdown.abort();
   await watch.close();
-  filming?.close();
+  seenComputer.close();
   accounts.close();
   personal?.close();
   voice.close();

@@ -513,7 +513,7 @@ fn approval_fields(step: &str) -> Option<&'static [&'static str]> {
         "add" => &["name", "computer"],
         "remove" => &["id"],
         "stop" => &[],
-        "allow" => &["id", "cloud", "watch", "screen"],
+        "allow" => &["id", "cloud", "watch", "screen", "control"],
         "marks" => &["computer"],
         "check" | "use" => &["computer", "decision"],
         _ => return None,
@@ -538,7 +538,7 @@ fn validate_approval_request(path: &str, body: &Value) -> Result<(), String> {
             "stop" => true,
             "allow" => {
                 body["id"].is_string()
-                    && ["cloud", "watch", "screen"]
+                    && ["cloud", "watch", "screen", "control"]
                         .iter()
                         .all(|name| body[*name].is_boolean())
             }
@@ -1304,11 +1304,11 @@ mod tests {
         assert!(!ok("remove", serde_json::json!([])));
         assert!(ok(
             "allow",
-            serde_json::json!({"id":"a","cloud":true,"watch":false,"screen":false})
+            serde_json::json!({"id":"a","cloud":true,"watch":false,"screen":false,"control":false})
         ));
         assert!(!ok(
             "allow",
-            serde_json::json!({"id":"a","cloud":"yes","watch":false,"screen":false})
+            serde_json::json!({"id":"a","cloud":"yes","watch":false,"screen":false,"control":false})
         ));
         assert!(ok("marks", serde_json::json!({"computer":"mac"})));
         assert!(ok("stop", serde_json::json!({})));

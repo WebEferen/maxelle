@@ -66,10 +66,16 @@ const stopPhone = (label: string, tip: string): string =>
 export const watchedButton = (phones: number): string =>
   phones ? stopPhone(watchedText(phones) + ' your cloud computer', watchedText(phones)) : '';
 
-export const watchedHere = ({ name, scope }: { name: string; scope: 'window' | 'screen' }) =>
-  `${name} sees ${scope === 'screen' ? 'this screen' : 'the browser of Maxelle'}`;
+export interface WatchedBy {
+  id: string;
+  name: string;
+  scope: 'window' | 'screen';
+  controlling?: boolean;
+}
+export const watchedHere = ({ name, scope, controlling }: WatchedBy) =>
+  `${name} ${controlling ? 'controls' : 'sees'} ${scope === 'screen' ? 'this screen' : 'the browser of Maxelle'}`;
 /** The same while a phone sees this computer itself. */
-export const watchedHereButton = (by: { name: string; scope: 'window' | 'screen' }): string =>
+export const watchedHereButton = (by: WatchedBy): string =>
   stopPhone(e(watchedHere(by)), e(watchedHere(by)));
 
 export type Holder = 'you' | 'other' | 'agent' | '';

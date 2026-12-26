@@ -8,6 +8,7 @@ const views: [view: LiveView, title: string, hint: string][] = [
   ['cloud', 'Cloud computer', 'See it and use it'],
   ['watch', 'Browser of this computer', 'See what an agent does there'],
   ['screen', 'Whole screen of this computer', 'See everything on it, also other apps'],
+  ['control', 'Control of this computer', 'Click and type in what the phone may see'],
 ];
 
 /** The way from nothing to a phone that syncs and approves. It is on the page in every state. */

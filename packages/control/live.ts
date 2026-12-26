@@ -18,6 +18,8 @@ export interface LiveSurface {
     frame: (picture: Omit<Frame, 'n'>) => boolean,
     say: (text: string) => void,
   ): () => void;
+  /** Before the phone takes over. Fails with the reason why it cannot. */
+  begin?(touched: () => void): Promise<void>;
   at(x: number, y: number): Promise<LiveTarget | undefined>;
   focused(): Promise<LiveTarget | undefined>;
   input(input: Input): Promise<void>;
@@ -33,7 +35,9 @@ export type FromPhone =
 export type ToPhone =
   | ControlMessage
   | { t: 'ask'; id: number; text: string }
-  | { t: 'note'; text: string };
+  | { t: 'note'; text: string }
+  /** Why a tap or a key did nothing. The picture goes on. */
+  | { t: 'told'; text: string };
 
 /** The way to the phone. Which one it is does not matter here. */
 export interface LiveLink {
@@ -52,7 +56,8 @@ const inFlight = 3;
 /** A picture nobody confirmed by then was lost on the way. */
 const lostMs = 8000;
 
-const textual = /text|combo|search|editable|stepper/i;
+const textual = /text|combo|search|editable|stepper|password/i;
+const atWork = 'Somebody is using the computer now. Take over again in a moment.';
 const messengers =
   /mail|outlook|slack|discord|whatsapp|telegram|signal|messenger|messages|wiadomo[sś]ci|teams|thunderbird|spark/i;
 
@@ -63,11 +68,20 @@ function asksClick(target: LiveTarget | undefined, known: Set<string>): string |
   return `Click "${target.name || 'this button'}" in ${target.app}?`;
 }
 
-function asksKey(input: Input, target: LiveTarget | undefined): string | undefined {
-  const enter =
-    (input.kind === 'key' && input.down && input.key === 'Enter') ||
-    (input.kind === 'text' && input.text.includes('\n'));
+/** Editors that draw themselves do not say they are one, so an app is asked about once. */
+const typing = (target: LiveTarget | undefined) => 'typing ' + (target?.app ?? '');
+
+function asksKey(
+  input: Input,
+  target: LiveTarget | undefined,
+  known: Set<string>,
+): string | undefined {
+  const enter = input.kind === 'key' && input.down && input.key === 'Enter';
   const writes = !!target && textual.test(target.role);
+  if (input.kind === 'text' && !writes)
+    return known.has(typing(target))
+      ? undefined
+      : `No text field is selected${target ? ' in ' + target.app : ''}, so the letters may act as shortcuts. Go on?`;
   const shortcut = input.kind === 'key' && (input.modifiers & 6) !== 0;
   if (enter) {
     if (shortcut || target?.sends || (writes && messengers.test(target.app)))
@@ -159,10 +173,18 @@ export function createLiveSession({
     link.send({ t: 'ask', id: asked, text });
   }
 
+  const told = (error: unknown) =>
+    over || link.send({ t: 'told', text: error instanceof Error ? error.message : String(error) });
+
   const free = () => holds && !over && !pending && now() - local >= localFirstMs;
 
-  async function enter(input: Input): Promise<void> {
+  async function enter(given: Input): Promise<void> {
     if (!free()) return;
+    // A line break would press Enter past the question it needs.
+    const input: Input =
+      given.kind === 'text'
+        ? { kind: 'text', text: given.text.replace(/[\u0000-\u001f\u007f]+/g, ' ') }
+        : given;
     if (input.kind === 'move' || input.kind === 'wheel') return surface.input(input);
     if (input.kind === 'up') {
       if (!pressed) return;
@@ -174,7 +196,8 @@ export function createLiveSession({
     }
     const target =
       input.kind === 'down' ? await surface.at(input.x, input.y) : await surface.focused();
-    const question = input.kind === 'down' ? asksClick(target, known) : asksKey(input, target);
+    const question =
+      input.kind === 'down' ? asksClick(target, known) : asksKey(input, target, known);
     if (!question) {
       if (input.kind === 'down') pressed = input;
       return surface.input(input);
@@ -183,8 +206,11 @@ export function createLiveSession({
       // What was asked about has to be what is still there.
       const still =
         input.kind === 'down' ? await surface.at(input.x, input.y) : await surface.focused();
-      if (JSON.stringify(still) !== JSON.stringify(target)) return;
-      if (!target) known.add('');
+      if (JSON.stringify(still) !== JSON.stringify(target))
+        return void told('The screen changed, so nothing was done. Try again.');
+      if (input.kind === 'text') {
+        if (/^(?:AX|custom)/.test(target?.role ?? '')) known.add(typing(target));
+      } else if (!target) known.add('');
       await surface.input(input);
       if (input.kind === 'down') await surface.input({ ...input, kind: 'up' });
       else if (input.kind === 'key')
@@ -192,7 +218,19 @@ export function createLiveSession({
     });
   }
 
-  const next = (work: () => Promise<void>) => (queue = queue.then(work).catch(() => {}));
+  /** The person at the computer pressed a key or moved the pointer. */
+  function localInput(): void {
+    local = now();
+    pending = undefined;
+    void next(letGo);
+    if (!holds) return;
+    holds = false;
+    void next(() => surface.release());
+    tell();
+    told(atWork);
+  }
+
+  const next = (work: () => Promise<void>) => (queue = queue.then(work).catch(told));
 
   link.listen(
     (message) => {
@@ -221,8 +259,17 @@ export function createLiveSession({
         cut = undefined;
       } else if (watchOnly) return;
       else if (message.t === 'take') {
-        holds = now() - local >= localFirstMs;
-        tell();
+        void next(async () => {
+          if (over || holds) return;
+          await surface.begin?.(localInput);
+          if (over) return surface.release();
+          holds = now() - local >= localFirstMs;
+          if (!holds) {
+            await surface.release();
+            told(atWork);
+          }
+          tell();
+        });
       } else if (message.t === 'give') {
         holds = false;
         pending = undefined;
@@ -241,15 +288,7 @@ export function createLiveSession({
   sign({ phone, controlling: false });
 
   return {
-    /** The person at the computer pressed a key or moved the pointer. */
-    localInput(): void {
-      local = now();
-      pending = undefined;
-      void next(letGo);
-      if (!holds) return;
-      holds = false;
-      tell();
-    },
+    localInput,
     stop: () => end('stopped'),
     locked: () => end('locked'),
     removed: () => end('removed'),

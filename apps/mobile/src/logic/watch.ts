@@ -6,13 +6,22 @@ import {
   openWire,
   type LiveParcel,
 } from '../../../../packages/sync/live-wire.js';
-import { encoded, liveIdleMs } from './live.js';
+import type { Input } from '../../../../packages/cloud-computer/protocol.js';
+import { createHands, encoded, liveIdleMs } from './live.js';
 
 export interface WatchState {
   phase: 'closed' | 'opening' | 'on';
   scope: LiveScope;
   picture?: { uri: string; width: number; height: number } | undefined;
   note: string;
+  /** The computer lets this phone use what it sees. */
+  may: boolean;
+  /** This phone has taken over. */
+  mine: boolean;
+  /** A step that waits for a second yes. */
+  ask?: { id: number; text: string } | undefined;
+  /** Why the last tap or key did nothing. */
+  told: string;
 }
 
 export interface WatchOptions {
@@ -36,9 +45,10 @@ const notes = {
   none: asleep,
 };
 
-/** Watches one computer of the person. It only shows, and keeps nothing once it is closed. */
+/** Watches one computer of the person, and uses it where that is allowed. Keeps nothing. */
 export function createWatchView({ pair, device, send, hear, nonce, now = Date.now }: WatchOptions) {
-  let state: WatchState = { phase: 'closed', scope: 'window', note: '' };
+  const still = { may: false, mine: false, ask: undefined, told: '' };
+  let state: WatchState = { phase: 'closed', scope: 'window', note: '', ...still };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<WatchState>) => {
     state = { ...state, ...patch };
@@ -47,13 +57,13 @@ export function createWatchView({ pair, device, send, hear, nonce, now = Date.no
   let end: (() => void) | undefined;
   let session = 0;
   let touched = 0;
-  let here: (() => void) | undefined;
+  let post: ((message: object) => void) | undefined;
 
   function close(note = ''): void {
     session++;
     end?.();
-    end = here = undefined;
-    set({ phase: 'closed', picture: undefined, note });
+    end = post = undefined;
+    set({ phase: 'closed', picture: undefined, note, ...still });
   }
 
   async function open(computer: string, scope: LiveScope, width: number): Promise<void> {
@@ -92,8 +102,14 @@ export function createWatchView({ pair, device, send, hear, nonce, now = Date.no
             return set({ picture: encoded(said.frame), note: '' });
           }
           const { t, text } = said.message;
-          if (t === 'ready') {
-            set({ phase: 'on' });
+          if (t === 'control') {
+            const mine = said.message.mine === true;
+            set({ mine, ...(mine ? {} : { ask: undefined }) });
+          } else if (t === 'ask')
+            set({ ask: { id: Number(said.message.id), text: String(text) }, told: '' });
+          else if (t === 'told') set({ ask: undefined, told: String(text) });
+          else if (t === 'ready') {
+            set({ phase: 'on', may: said.message.control === true });
             say({ t: 'watch', width });
           } else if (t === 'note') set({ picture: undefined, note: String(text) });
           else if (t === 'bye') close('Your computer ended the view.');
@@ -112,7 +128,7 @@ export function createWatchView({ pair, device, send, hear, nonce, now = Date.no
         deaf();
         say({ t: 'bye' });
       };
-      here = () => say({ t: 'here' });
+      post = say;
       touched = now();
       if (!send({ to: computer, from, id, hello }))
         close('Maxelle is not connected right now. Try again in a moment.');
@@ -121,7 +137,31 @@ export function createWatchView({ pair, device, send, hear, nonce, now = Date.no
     }
   }
 
+  /** The computer hears only what is done while this phone is in control. */
+  function act(...inputs: Input[]): void {
+    touched = now();
+    if (!state.mine) return;
+    // Anything else done now takes the place of what was asked.
+    if (state.ask) post?.({ t: 'answer', id: state.ask.id, yes: false });
+    if (state.ask || state.told) set({ ask: undefined, told: '' });
+    for (const input of inputs) post?.({ t: 'input', input });
+  }
+  const tell = (message: object) => {
+    touched = now();
+    post?.(message);
+  };
+
   return {
+    ...createHands(act, now),
+    take() {
+      set({ told: '' });
+      tell({ t: 'take' });
+    },
+    give: () => tell({ t: 'give' }),
+    answer(yes: boolean) {
+      if (state.ask) tell({ t: 'answer', id: state.ask.id, yes });
+      set({ ask: undefined });
+    },
     get state() {
       return state;
     },
@@ -133,7 +173,7 @@ export function createWatchView({ pair, device, send, hear, nonce, now = Date.no
     close,
     touched() {
       // The computer counts too, and does not have to hear of every touch.
-      if (now() - touched > 20_000) here?.();
+      if (now() - touched > 20_000) post?.({ t: 'here' });
       touched = now();
     },
   };

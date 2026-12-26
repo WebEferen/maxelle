@@ -141,7 +141,12 @@ import { replierFor } from './views/chat-cards.js';
 import { ControlRunner } from './control.js';
 import { WebPane } from './web-pane.js';
 import { CloudPane } from './cloud-pane.js';
-import { watchedButton, watchedHere, watchedHereButton } from './views/cloud-pane.js';
+import {
+  watchedButton,
+  watchedHere,
+  watchedHereButton,
+  type WatchedBy,
+} from './views/cloud-pane.js';
 import { Permissions } from './permissions.js';
 import { createModelPanel } from './model-panel.js';
 import { createSlash } from './slash.js';
@@ -429,7 +434,7 @@ const cloudPane = native
 /** How many phones see the cloud computer. */
 let phonesWatching = 0;
 /** The phone that sees this computer itself. */
-let watchedBy: { id: string; name: string; scope: 'window' | 'screen' } | undefined;
+let watchedBy: WatchedBy | undefined;
 const watchedItem = () =>
   watchedBy ? watchedHereButton(watchedBy) : cloudPane?.shown ? '' : watchedButton(phonesWatching);
 function watchHere() {
@@ -438,7 +443,7 @@ function watchHere() {
     .then((value) => {
       const next = approved(value).watching ?? undefined;
       if (JSON.stringify(next) === JSON.stringify(watchedBy)) return;
-      if (next && next.id !== watchedBy?.id)
+      if (next && (next.id !== watchedBy?.id || (next.controlling && !watchedBy.controlling)))
         notice(watchedHere(next) + '. You can stop it in the menu.', undefined, 'info');
       watchedBy = next;
       render(true);

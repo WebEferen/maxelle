@@ -12,8 +12,14 @@ export function pageAgent(): unknown {
     scroll(ref: number, screens: number): void;
     /** What a tap at this point of the screen reaches, or null when it is not on this page. */
     under(screenPointX: number, screenPointY: number): unknown;
-    /** What has the keyboard, or null when this page does not. */
-    focused(): unknown;
+    /** What has the keyboard, or null when this page does not. `behind`: also while it is not in front. */
+    focused(behind?: boolean): unknown;
+    /** What is at this part of the view, given as fractions of it. */
+    at(x: number, y: number): unknown;
+    point(x: number, y: number): { x: number; y: number };
+    wheel(x: number, y: number, down: number): void;
+    /** Marks what has the keyboard, so nobody reads what the person writes there. */
+    hide(): void;
     quiet(calm: number, limit: number): Promise<void>;
   }
   const world = globalThis as unknown as { __maxelle?: Agent };
@@ -248,27 +254,33 @@ export function pageAgent(): unknown {
     if (document.visibilityState !== 'visible') return null;
     const zoom = devicePixelRatio || 1;
     const edge = Math.max(0, (outerWidth - innerWidth * zoom) / 2);
-    let x = (screenPointX - screenX - edge) / zoom;
-    let y = (screenPointY - screenY - Math.max(0, outerHeight - innerHeight * zoom - edge)) / zoom;
+    const x = (screenPointX - screenX - edge) / zoom;
+    const y =
+      (screenPointY - screenY - Math.max(0, outerHeight - innerHeight * zoom - edge)) / zoom;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+    const el = deepest(x, y);
+    return el === undefined ? blind() : el && about(el);
+  }
+
+  /** Through shadow trees and frames. Undefined inside a frame that cannot be looked into. */
+  function deepest(x: number, y: number): Element | null | undefined {
     let el = document.elementFromPoint(x, y);
     while (el) {
       const inner: Element | null = el.shadowRoot?.elementFromPoint(x, y) ?? null;
       if (inner && inner !== el) el = inner;
       else if (framed(el)) {
         const page = (el as HTMLIFrameElement).contentDocument;
-        if (!page) return blind();
+        if (!page) return undefined;
         const box = el.getBoundingClientRect();
         x -= box.left + (el as HTMLElement).clientLeft;
         y -= box.top + (el as HTMLElement).clientTop;
         el = page.elementFromPoint(x, y);
       } else break;
     }
-    return el ? about(el) : null;
+    return el;
   }
 
-  function focused() {
-    if (!document.hasFocus()) return null;
+  function keyboardAt() {
     let el = document.activeElement ?? document.body;
     for (;;) {
       const inner =
@@ -277,12 +289,41 @@ export function pageAgent(): unknown {
       if (!inner) break;
       el = inner;
     }
+    return el;
+  }
+  function focused(behind = false) {
+    if (!behind && !document.hasFocus()) return null;
+    const el = keyboardAt();
     return framed(el) ? blind() : about(el);
   }
+  const point = (x: number, y: number) => ({
+    x: Math.min(x * innerWidth, innerWidth - 1),
+    y: Math.min(y * innerHeight, innerHeight - 1),
+  });
 
   world.__maxelle = {
     under,
     focused,
+    point,
+    at(x, y) {
+      const spot = point(x, y);
+      const el = deepest(spot.x, spot.y);
+      return el === undefined ? blind() : el && about(el);
+    },
+    wheel(x, y, down) {
+      const spot = point(x, y);
+      let el: Element | null = deepest(spot.x, spot.y) ?? null;
+      const scrolls = (one: Element) =>
+        one.scrollHeight > one.clientHeight + 4 &&
+        /auto|scroll/.test(getComputedStyle(one).overflowY) &&
+        (down > 0 ? one.scrollTop + one.clientHeight < one.scrollHeight - 1 : one.scrollTop > 0);
+      while (el && !scrolls(el)) el = el.parentElement;
+      (el ?? document.scrollingElement ?? document.documentElement).scrollBy({
+        top: down,
+        behavior: 'instant',
+      });
+    },
+    hide: () => keyboardAt().setAttribute('data-maxelle-private', ''),
     look,
     text: () => document.body?.innerText.replace(/\n{3,}/g, '\n\n').slice(0, 24_000) ?? '',
     place(ref) {

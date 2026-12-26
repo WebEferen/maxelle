@@ -9,8 +9,10 @@ export interface ApprovedPhone {
   /** The browser of this computer, and on top of that its whole screen. */
   watch?: boolean;
   screen?: boolean;
+  /** It may also use what it sees. */
+  control?: boolean;
 }
-export type LiveView = 'cloud' | 'watch' | 'screen';
+export type LiveView = 'cloud' | 'watch' | 'screen' | 'control';
 
 /** The runtime keeps the secrets and the list of used answers. None of them are read back. */
 export interface ApprovalVault {
@@ -73,14 +75,19 @@ export class Approvals {
     await this.#publish();
   }
 
-  /** Turns one view on or off. The whole screen includes the browser. */
+  /** Turns one view on or off. The whole screen includes the browser, and control needs a view. */
   async allow(id: string, view: LiveView): Promise<void> {
     const phone = this.phones().find((entry) => entry.id === id);
     if (!phone) return;
-    const views = { cloud: !!phone.cloud, watch: !!phone.watch, screen: !!phone.screen };
+    const views = {
+      cloud: !!phone.cloud,
+      watch: !!phone.watch,
+      screen: !!phone.screen,
+      control: !!phone.control,
+    };
     views[view] = !views[view];
-    if (view === 'screen' && views.screen) views.watch = true;
-    if (view === 'watch' && !views.watch) views.screen = false;
+    if (views.screen || views.control) views.watch ||= view !== 'watch';
+    if (!views.watch) views.screen = views.control = false;
     this.#phones = await this.#host.vault.allow(id, views);
     await this.#publish();
   }

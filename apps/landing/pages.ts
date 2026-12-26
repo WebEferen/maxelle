@@ -107,8 +107,8 @@ export function pages({ name, email, address, numbers }: typeof operator): Page[
           'We do this to provide the service you asked for. The copy stays until you choose Delete the synced copy in Settings. Delete account there removes your sign-in too; records of purchases stay as described below. Supabase and Vercel work for us as processors and may handle data in the United States under the safeguards the law requires.',
         ],
         [
-          'Seeing your computer from your phone',
-          'You can let a phone of yours see the browser or the whole screen of your computer. Both are off until you turn them on at the computer, for each phone. The computer shows that it is being watched and can stop it. The pictures are encrypted on the computer with a key only your two devices have, and pass through Supabase. We cannot see them, and they are not kept.',
+          'Using your computer from your phone',
+          'You can let a phone of yours see the browser or the whole screen of your computer, and control it. Each of these is off until you turn it on at the computer, for each phone. The computer shows that it is being watched or controlled and can stop it. The pictures, taps and what you type are encrypted with a key only your two devices have, and pass through Supabase. We cannot see them, and they are not kept.',
         ],
         [
           'The cloud computer',

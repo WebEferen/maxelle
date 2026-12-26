@@ -1,4 +1,4 @@
-use super::is_closed;
+use super::{at_computer, is_closed, is_maxelle, MOVED, OWN_INPUT, PHONE_KEYS};
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, CFTypeID, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
@@ -12,6 +12,10 @@ use core_graphics::event::{
 };
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::CGPoint;
+use core_graphics::window::{
+    copy_window_info, kCGNullWindowID, kCGWindowListExcludeDesktopElements,
+    kCGWindowListOptionOnScreenOnly,
+};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_foundation::NSString;
 use serde_json::{json, Value};
@@ -49,6 +53,15 @@ extern "C" {
     fn AXValueGetTypeID() -> CFTypeID;
     fn CGPreflightScreenCaptureAccess() -> bool;
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
+    fn AXUIElementCreateSystemWide() -> AxRef;
+    fn AXUIElementCopyElementAtPosition(
+        element: AxRef,
+        x: f32,
+        y: f32,
+        found: *mut AxRef,
+    ) -> AxError;
+    fn AXUIElementGetPid(element: AxRef, pid: *mut i32) -> AxError;
     fn CGMainDisplayID() -> u32;
     fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
     fn CGDisplayBounds(display: u32) -> core_graphics::geometry::CGRect;
@@ -88,6 +101,16 @@ pub struct Host {
     scale: f64,
     escape_down: bool,
     quiet_until: Instant,
+    phone: Option<Phone>,
+}
+/// While a phone of the person is in control.
+struct Phone {
+    posted: Instant,
+    reported: Instant,
+    pointer: CGPoint,
+    held: Option<CGPoint>,
+    /// Maxelle stepped aside, because its own windows cannot be used from there.
+    hidden: Option<i32>,
 }
 
 fn text(value: &CFType) -> Option<String> {
@@ -240,6 +263,7 @@ impl Host {
             scale: 1.0,
             escape_down: false,
             quiet_until: Instant::now(),
+            phone: None,
         }
     }
     pub fn tick(&mut self) {
@@ -251,6 +275,34 @@ impl Host {
         let pressed = down && !self.escape_down;
         self.escape_down = down;
         pressed
+    }
+
+    /// True when the person at the computer pressed something or moved the pointer while a phone
+    /// is in control.
+    pub fn touched(&mut self) -> bool {
+        let Some(phone) = &mut self.phone else {
+            return false;
+        };
+        if phone.posted.elapsed() < OWN_INPUT {
+            return false;
+        }
+        let since = phone.posted.elapsed().min(phone.reported.elapsed());
+        let since = since.saturating_sub(OWN_INPUT / 2);
+        // Both buttons going down, a key, a modifier and the wheel.
+        let pressed = [1, 3, 10, 12, 22].iter().any(|kind| {
+            let ago = unsafe { CGEventSourceSecondsSinceLastEventType(1, *kind) };
+            ago >= 0.0 && ago < since.as_secs_f64()
+        });
+        let moved = pointer()
+            .is_some_and(|at| (at.x - phone.pointer.x).hypot(at.y - phone.pointer.y) > MOVED);
+        if !pressed && !moved {
+            return false;
+        }
+        phone.reported = Instant::now();
+        if let Some(at) = pointer() {
+            phone.pointer = at;
+        }
+        true
     }
 
     pub fn handle(&mut self, request: &Value) -> Result<Value, String> {
@@ -285,6 +337,37 @@ impl Host {
             "resume" => self.resume(),
             "screenshot" => self.screenshot(),
             "save_screenshot" => self.save_screenshot(request["path"].as_str().unwrap_or_default()),
+            "phone_start" => {
+                if locked() {
+                    return Err("This computer is locked.".into());
+                }
+                pump(1);
+                let hidden = front().filter(|app| is_maxelle(&app.id)).and_then(|app| {
+                    NSRunningApplication::runningApplicationWithProcessIdentifier(app.pid)?
+                        .hide()
+                        .then_some(app.pid)
+                });
+                self.phone = Some(Phone {
+                    hidden,
+                    posted: Instant::now(),
+                    reported: Instant::now(),
+                    pointer: pointer().ok_or("Cannot move the pointer.")?,
+                    held: None,
+                });
+                Ok(Value::Null)
+            }
+            "phone_stop" => {
+                if let Some(pid) = self.phone.take().and_then(|phone| phone.hidden) {
+                    NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                        .map(|app| app.unhide());
+                }
+                Ok(Value::Null)
+            }
+            "phone_at" => Ok(self
+                .reached(screen_point(request)?)?
+                .map_or(Value::Null, |reached| reached.told())),
+            "phone_focused" => Ok(self.focused()?.told()),
+            "phone_input" => self.phone_input(&request["input"]),
             _ => Err("Unknown operation.".into()),
         }
     }
@@ -638,16 +721,7 @@ impl Host {
                 None => (line, false),
             };
             let letters: Vec<char> = words.chars().collect();
-            for part in letters.chunks(16) {
-                for down in [true, false] {
-                    let event = CGEvent::new_keyboard_event(source()?, 0, down)
-                        .map_err(|_| "Cannot type.")?;
-                    event.set_flags(CGEventFlags::empty());
-                    event.set_string(&part.iter().collect::<String>());
-                    event.post(CGEventTapLocation::HID);
-                }
-                nap(6);
-            }
+            write(&letters)?;
             if enter {
                 self.chord("shift+enter")?;
             }
@@ -786,6 +860,303 @@ impl Host {
         }
         Ok(json!({ "image": picture(width.clamp(320.0, 1600.0), 45, true)? }))
     }
+}
+
+/// What a tap or a key of the phone would reach.
+struct Reached {
+    role: String,
+    name: String,
+    app: String,
+    closed: bool,
+}
+impl Reached {
+    fn of(element: &CFType) -> Self {
+        let owner = |element: &CFType| {
+            let mut pid = 0;
+            unsafe { AXUIElementGetPid(element.as_CFTypeRef(), &mut pid) };
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .map(|app| describe(&app))
+        };
+        // A web page can live in a process of its own that has no name. Its window has one.
+        let window = ["AXWindow", "AXTopLevelUIElement"]
+            .iter()
+            .find_map(|name| attribute(element, name))
+            .filter(|window| window.type_of() == unsafe { AXUIElementGetTypeID() });
+        let own = owner(element);
+        let secret = own.as_ref().is_some_and(|app| is_closed(&app.id));
+        let app = window.as_ref().and_then(owner).or(own);
+        let read = |element: &CFType, name| {
+            attribute(element, name)
+                .and_then(|value| text(&value))
+                .unwrap_or_default()
+        };
+        let role_of =
+            |element: &CFType| role_name(&read(element, "AXRole"), &read(element, "AXSubrole"));
+        // A tap on the words of a button is a tap on the button.
+        let mut at = element.clone();
+        for _ in 0..4 {
+            if role_of(&at).is_some() {
+                break;
+            }
+            match attribute(&at, "AXParent") {
+                Some(parent) if parent.type_of() == unsafe { AXUIElementGetTypeID() } => {
+                    at = parent
+                }
+                _ => break,
+            }
+        }
+        let role = role_of(&at).map(String::from);
+        let from = if role.is_some() { &at } else { element };
+        let name = ["AXTitle", "AXDescription", "AXPlaceholderValue", "AXHelp"]
+            .iter()
+            .map(|name| read(from, name))
+            .find(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
+                let below = attribute(from, "AXChildren")
+                    .map(|value| children(&value))
+                    .unwrap_or_default();
+                if role.as_deref() == Some("textbox") {
+                    String::new()
+                } else {
+                    inner_text(&below, 2)
+                }
+            });
+        Self {
+            role: role.unwrap_or_else(|| read(element, "AXRole")),
+            name: clean(&name, 120),
+            // Whatever cannot be named is not touched.
+            closed: secret || app.as_ref().is_none_or(|app| is_closed(&app.id)),
+            app: app.map(|app| app.name).unwrap_or_default(),
+        }
+    }
+    fn told(&self) -> Value {
+        json!({ "role": self.role, "name": self.name, "app": self.app, "closed": self.closed })
+    }
+    fn open(self) -> Result<(), String> {
+        if self.closed {
+            return Err(at_computer(&self.app));
+        }
+        Ok(())
+    }
+}
+
+/// Whose window is on top at this point.
+fn window_owner(at: CGPoint) -> Option<App> {
+    let windows = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    )?;
+    windows.iter().find_map(|window| {
+        let window: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(*window as CFDictionaryRef) };
+        let number = |from: &CFDictionary<CFString, CFType>, name: &'static str| {
+            from.find(CFString::from_static_string(name))
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| value.to_f64())
+        };
+        let area = window.find(CFString::from_static_string("kCGWindowBounds"))?;
+        let area: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(area.as_CFTypeRef() as CFDictionaryRef) };
+        let (x, y) = (number(&area, "X")?, number(&area, "Y")?);
+        let inside = at.x >= x
+            && at.y >= y
+            && at.x < x + number(&area, "Width")?
+            && at.y < y + number(&area, "Height")?;
+        if !inside || number(&window, "kCGWindowAlpha")? <= 0.0 {
+            return None;
+        }
+        let pid = number(&window, "kCGWindowOwnerPID")? as i32;
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid).map(|app| describe(&app))
+    })
+}
+
+fn pointer() -> Option<CGPoint> {
+    Some(CGEvent::new(source().ok()?).ok()?.location())
+}
+/// Fractions of the main screen, which is the one the phone sees.
+fn screen_point(at: &Value) -> Result<CGPoint, String> {
+    let bounds = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+    let part = |name: &str| {
+        at[name]
+            .as_f64()
+            .filter(|part| (0.0..=1.0).contains(part))
+            .ok_or("This is not a place on the screen.")
+    };
+    Ok(CGPoint::new(
+        bounds.origin.x + part("x")? * (bounds.size.width - 1.0),
+        bounds.origin.y + part("y")? * (bounds.size.height - 1.0),
+    ))
+}
+
+impl Host {
+    /// Nothing when the app does not say what is there, but may be used.
+    fn reached(&self, at: CGPoint) -> Result<Option<Reached>, String> {
+        let mut found: AxRef = std::ptr::null();
+        let everything = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
+        let code = unsafe {
+            AXUIElementSetMessagingTimeout(everything.as_CFTypeRef(), 1.0);
+            AXUIElementCopyElementAtPosition(
+                everything.as_CFTypeRef(),
+                at.x as f32,
+                at.y as f32,
+                &mut found,
+            )
+        };
+        if code != 0 || found.is_null() {
+            let app = window_owner(at)
+                .ok_or("This place on the screen cannot be checked, so nothing was done.")?;
+            if is_closed(&app.id) {
+                return Err(at_computer(&app.name));
+            }
+            return Ok(None);
+        }
+        Ok(Some(Reached::of(&unsafe {
+            CFType::wrap_under_create_rule(found)
+        })))
+    }
+
+    fn focused(&self) -> Result<Reached, String> {
+        pump(1);
+        let app = front().ok_or("No app is in front.")?;
+        if let Some(focused) = attribute(&application(app.pid), "AXFocusedUIElement") {
+            let mut reached = Reached::of(&focused);
+            if reached.app.is_empty() {
+                reached.app = app.name;
+                reached.closed = false;
+            }
+            reached.closed |= is_closed(&app.id);
+            return Ok(reached);
+        }
+        Ok(Reached {
+            role: String::new(),
+            name: String::new(),
+            closed: is_closed(&app.id),
+            app: app.name,
+        })
+    }
+
+    /// Taps, scrolling and typing of the person themselves, from their phone.
+    fn phone_input(&mut self, input: &Value) -> Result<Value, String> {
+        if locked() {
+            return Err("This computer is locked.".into());
+        }
+        let held = self
+            .phone
+            .as_ref()
+            .ok_or("The phone is not in control.")?
+            .held;
+        let kind = input["kind"].as_str().unwrap_or("");
+        match kind {
+            "down" | "up" => {
+                let at = screen_point(input)?;
+                let right = input["button"] == "right";
+                let (button, down, up) = if right {
+                    (
+                        CGMouseButton::Right,
+                        CGEventType::RightMouseDown,
+                        CGEventType::RightMouseUp,
+                    )
+                } else {
+                    (
+                        CGMouseButton::Left,
+                        CGEventType::LeftMouseDown,
+                        CGEventType::LeftMouseUp,
+                    )
+                };
+                let count = input["count"].as_i64().unwrap_or(1).clamp(1, 3);
+                let post = |kind| -> Result<(), String> {
+                    let event = CGEvent::new_mouse_event(source()?, kind, at, button)
+                        .map_err(|_| "Cannot move the pointer.")?;
+                    event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, count);
+                    event.post(CGEventTapLocation::HID);
+                    nap(12);
+                    Ok(())
+                };
+                if kind == "down" {
+                    self.reached(at)?.map_or(Ok(()), Reached::open)?;
+                    post(CGEventType::MouseMoved)?;
+                    post(down)?;
+                } else if let Some(from) = held {
+                    if !right && (from.x - at.x).hypot(from.y - at.y) > 2.0 {
+                        post(CGEventType::LeftMouseDragged)?;
+                    }
+                    post(up)?;
+                }
+                self.posted(at, (kind == "down").then_some(at));
+            }
+            "wheel" => {
+                let at = screen_point(input)?;
+                self.reached(at)?.map_or(Ok(()), Reached::open)?;
+                CGEvent::new_mouse_event(
+                    source()?,
+                    CGEventType::MouseMoved,
+                    at,
+                    CGMouseButton::Left,
+                )
+                .map_err(|_| "Cannot scroll.")?
+                .post(CGEventTapLocation::HID);
+                let turn = |name: &str| {
+                    -(input[name].as_f64().unwrap_or(0.0).clamp(-2000.0, 2000.0) / 8.0) as i32
+                };
+                for _ in 0..8 {
+                    CGEvent::new_scroll_event(
+                        source()?,
+                        ScrollEventUnit::PIXEL,
+                        2,
+                        turn("dy"),
+                        turn("dx"),
+                        0,
+                    )
+                    .map_err(|_| "Cannot scroll.")?
+                    .post(CGEventTapLocation::HID);
+                    nap(10);
+                }
+                self.posted(at, held);
+            }
+            "text" | "key" => {
+                self.focused()?.open()?;
+                if kind == "text" {
+                    let words = input["text"].as_str().unwrap_or("");
+                    let letters: Vec<char> = words.chars().filter(|c| !c.is_control()).collect();
+                    write(&letters)?;
+                } else {
+                    let key = PHONE_KEYS
+                        .iter()
+                        .find(|(name, _)| input["key"] == *name)
+                        .ok_or("A phone cannot press this key.")?
+                        .1;
+                    self.chord(key)?;
+                }
+                let at = pointer().ok_or("Cannot type.")?;
+                self.posted(at, held);
+            }
+            _ => return Err("Unknown input.".into()),
+        }
+        Ok(Value::Null)
+    }
+
+    fn posted(&mut self, pointer: CGPoint, held: Option<CGPoint>) {
+        if let Some(phone) = &mut self.phone {
+            phone.posted = Instant::now();
+            phone.pointer = pointer;
+            phone.held = held;
+        }
+    }
+}
+
+/// Types letters wherever the keyboard is.
+fn write(letters: &[char]) -> Result<(), String> {
+    for part in letters.chunks(16) {
+        for down in [true, false] {
+            let event =
+                CGEvent::new_keyboard_event(source()?, 0, down).map_err(|_| "Cannot type.")?;
+            event.set_flags(CGEventFlags::empty());
+            event.set_string(&part.iter().collect::<String>());
+            event.post(CGEventTapLocation::HID);
+        }
+        nap(6);
+    }
+    Ok(())
 }
 
 fn locked() -> bool {

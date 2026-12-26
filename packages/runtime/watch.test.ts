@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { liveViewKey, type ApprovalKey, type LiveScope } from '../core/index.js';
 import { createWatchView } from '../../apps/mobile/src/logic/watch.js';
+import type { Hands } from '../control/hands.js';
+import type { LiveTarget } from '../control/live.js';
+import type { Input } from '../cloud-computer/protocol.js';
 import type { LiveParcel } from '../sync/live-wire.js';
 import { createWatch, jpegSize } from './watch.js';
 
@@ -19,12 +22,27 @@ const until = async (check: () => boolean, what: string) => {
 };
 const key: ApprovalKey = { computer: { id: 'mac', name: 'Studio' }, secret: 'ab'.repeat(32) };
 
-function setup(allowed: LiveScope[] = ['window', 'screen']) {
+function setup(allowed: LiveScope[] = ['window', 'screen'], control = false) {
   const passed: LiveParcel[] = [];
   const ears = new Set<(parcel: unknown) => void>();
   let connected = true;
   let shot = () => jpeg(1280, 800, 'one').toString('base64');
   const asked: number[] = [];
+  const held: boolean[] = [];
+  const done: Input[] = [];
+  let target: LiveTarget = { role: 'textbox', name: 'Note', app: 'Notes' };
+  let touch = () => {};
+  const hands: Hands = {
+    begin: async (touched) => void (touch = touched),
+    at: async () => target,
+    focused: async () => target,
+    input: async (input) => {
+      if (target.app === 'Passwords')
+        throw new Error('Passwords can be used only at the computer.');
+      done.push(input);
+    },
+    release: async () => {},
+  };
   const carry = (parcel: object) => JSON.parse(JSON.stringify(parcel)) as LiveParcel;
   const watch = createWatch({
     device: () => 'mac',
@@ -33,6 +51,8 @@ function setup(allowed: LiveScope[] = ['window', 'screen']) {
       passed.push(parcel);
       if (connected) ears.forEach((ear) => ear(carry(parcel)));
     },
+    hold: (on) => void held.push(on),
+    hands: { window: hands, screen: hands },
     shots: {
       window: async () => {
         throw new Error('No page is open.');
@@ -50,6 +70,7 @@ function setup(allowed: LiveScope[] = ['window', 'screen']) {
       return {
         phone: { id: 'p', name: 'My phone' },
         scope,
+        control,
         key: await liveViewKey(key.secret, computer, nonce),
       };
     },
@@ -77,6 +98,10 @@ function setup(allowed: LiveScope[] = ['window', 'screen']) {
     ears,
     draw: (next: () => string) => (shot = next),
     cut: () => (connected = false),
+    held,
+    done,
+    on: (next: LiveTarget) => (target = next),
+    touch: () => touch(),
   };
 }
 
@@ -87,7 +112,12 @@ test('a phone sees the screen, sealed, and the computer knows who is watching', 
   await until(() => !!s.view.state.picture, 'No picture came.');
   assert.deepEqual([s.view.state.phase, s.asked[0]], ['on', 1000]);
   assert.deepEqual([s.view.state.picture!.width, s.view.state.picture!.height], [1280, 800]);
-  assert.deepEqual(s.watch.view(), { id: 'p', name: 'My phone', scope: 'screen' });
+  assert.deepEqual(s.watch.view(), {
+    id: 'p',
+    name: 'My phone',
+    scope: 'screen',
+    controlling: false,
+  });
   // A screen that stands still sends nothing more.
   const frames = () => s.passed.filter(({ from, sealed }) => from === 'mac' && sealed).length;
   const still = frames();
@@ -166,6 +196,58 @@ test('a picture too large for the channel is asked for again, smaller', async (t
   await until(() => !!s.view.state.picture, 'No picture came.');
   assert.deepEqual(s.asked.slice(0, 3), [1200, 900, 675]);
   assert.ok(Math.max(...s.passed.map((parcel) => JSON.stringify(parcel).length)) < 256_000);
+});
+
+test('a phone takes over, uses what it sees, and hands back', async (t) => {
+  const s = setup(['screen'], true);
+  t.after(() => s.view.close());
+  await s.view.open('mac', 'screen', 1000);
+  await until(() => s.view.state.may, 'The phone may not take over.');
+  s.view.tap(0.8, 0.8);
+  s.view.take();
+  await until(() => s.view.state.mine, 'It did not take over.');
+  assert.deepEqual([s.done, s.held.at(-1), s.watch.view()?.controlling], [[], true, true]);
+
+  s.view.tap(0.1, 0.2);
+  s.view.tap(0.1, 0.2);
+  s.view.type('Hello\nthere');
+  await until(() => s.done.length === 5, 'Not everything arrived.');
+  assert.deepEqual(
+    s.done.map((input) =>
+      input.kind === 'text' ? input.text : 'count' in input ? [input.kind, input.count] : '',
+    ),
+    [['down', 1], ['up', 1], ['down', 2], ['up', 2], 'Hello there'],
+  );
+  assert.ok(!JSON.stringify(s.passed).includes('there'));
+
+  s.on({ role: 'button', name: 'Send', app: 'Mail' });
+  s.view.tap(0.5, 0.5);
+  await until(() => !!s.view.state.ask, 'Sending was not asked about.');
+  assert.equal(s.done.length, 5);
+  s.view.answer(true);
+  await until(() => s.done.length === 7, 'The yes did not go through.');
+
+  s.on({ role: 'button', name: 'Copy', app: 'Passwords' });
+  s.view.tap(0.5, 0.5);
+  await until(() => /only at the computer/.test(s.view.state.told), 'It did not say why.');
+  assert.equal(s.done.length, 7);
+
+  s.touch();
+  await until(() => !s.view.state.mine, 'The person at the computer does not go first.');
+  assert.match(s.view.state.told, /using the computer now/);
+  assert.equal(s.held.at(-1), false);
+});
+
+test('a phone that may only look cannot take over, whatever it sends', async (t) => {
+  const s = setup(['screen']);
+  t.after(() => s.view.close());
+  await s.view.open('mac', 'screen', 1000);
+  await until(() => !!s.view.state.picture, 'No picture came.');
+  assert.equal(s.view.state.may, false);
+  s.view.take();
+  s.view.tap(0.5, 0.5);
+  await new Promise((next) => setTimeout(next, 40));
+  assert.deepEqual([s.view.state.mine, s.done, s.held.includes(true)], [false, [], false]);
 });
 
 test('the size is read from the header of a picture', () => {

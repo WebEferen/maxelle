@@ -71,6 +71,31 @@ const key = (name: 'Enter' | 'Backspace', down: boolean): Input => ({
   ...(down && name === 'Enter' ? { text: '\r' } : {}),
 });
 
+/** Taps and keys as a computer takes them. Two quick taps on one spot open things there. */
+export function createHands(send: (...inputs: Input[]) => void, now: () => number) {
+  let last = { x: 0.5, y: 0.5, at: -Infinity, count: 0 };
+  return {
+    tap(x: number, y: number, button: 'left' | 'right' = 'left') {
+      const again =
+        button === 'left' &&
+        last.count === 1 &&
+        now() - last.at < 400 &&
+        Math.hypot(x - last.x, y - last.y) < 0.03;
+      last = { x, y, at: now(), count: again ? 2 : button === 'left' ? 1 : 0 };
+      const spot = { x, y, button, count: again ? 2 : 1 };
+      send({ kind: 'down', ...spot }, { kind: 'up', ...spot });
+    },
+    /** Where the last tap was, which is usually the part being read. */
+    scroll: (direction: 1 | -1) =>
+      send({ kind: 'wheel', x: last.x, y: last.y, dx: 0, dy: direction * 400 }),
+    type(text: string) {
+      if (text) send({ kind: 'text', text: text.slice(0, 4000) });
+    },
+    press: (name: 'Enter' | 'Backspace') => send(key(name, true), key(name, false)),
+  };
+}
+export type Hands = ReturnType<typeof createHands>;
+
 export function createLiveView({
   computer,
   connect,
@@ -209,15 +234,7 @@ export function createLiveView({
     touched() {
       touched = now();
     },
-    tap: (x: number, y: number) =>
-      send(
-        { kind: 'down', x, y, button: 'left', count: 1 },
-        { kind: 'up', x, y, button: 'left', count: 1 },
-      ),
-    scroll: (direction: 1 | -1) =>
-      send({ kind: 'wheel', x: 0.5, y: 0.5, dx: 0, dy: direction * 400 }),
-    type: (text: string) => text && send({ kind: 'text', text: text.slice(0, 4000) }),
-    press: (name: 'Enter' | 'Backspace') => send(key(name, true), key(name, false)),
+    ...createHands(send, now),
   };
 }
 
