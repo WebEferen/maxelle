@@ -66,3 +66,15 @@ body {
 .tx-field {
   font-size: 16px;
 }
+/* A wide table moves sideways under the finger instead of squeezing its columns. */
+.tx-block[data-type='table'] {
+  overflow-x: auto;
+}
+.tx-block table {
+  width: max-content;
+}
+.tx-block :is(th, td) {
+  min-width: 48px;
+  max-width: 240px;
+  vertical-align: top;
+}

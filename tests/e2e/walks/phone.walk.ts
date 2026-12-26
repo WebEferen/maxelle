@@ -247,6 +247,25 @@ walk('a document made on a narrow phone reaches the computer', async (open) => {
         `/v1/files/${app.workspace().documents![0]!.versions.at(-1)!.file.id}`,
       );
       assert.equal(Buffer.from(String(data), 'base64').toString(), 'Fly on Friday.');
+      // A wide table keeps readable columns and moves sideways.
+      await page.getByRole('button', { name: 'New document' }).click();
+      await page.getByRole('button', { name: /^Text,/ }).click();
+      await editor.getByRole('button', { name: 'Start writing' }).click();
+      const cell = 'A longer remark about this part of the trip';
+      await page.keyboard.insertText(
+        `| Day | City | Plan | Hotel |\n|---|---|---|---|\n| 1 | Lisbon | ${cell} | ${cell} |`,
+      );
+      await page.keyboard.press('Escape');
+      const table = editor.locator('.tx-block[data-type="table"]');
+      await table.getByRole('cell', { name: cell }).first().waitFor();
+      await page.screenshot({ path: '.build/scratch/phone-table.png' });
+      const wide = await table.evaluate((block) => ({
+        moves: block.scrollWidth > block.clientWidth,
+        columns: [...block.querySelectorAll('td')].map((entry) => entry.offsetWidth),
+        page: document.documentElement.scrollWidth <= innerWidth,
+      }));
+      assert.ok(wide.moves && wide.page, JSON.stringify(wide));
+      assert.ok(wide.columns[2]! >= 200 && wide.columns[1]! >= 60, JSON.stringify(wide));
       assert.deepEqual(
         mobile.errors.filter((error) => !error.startsWith('BackHandler')),
         [],
