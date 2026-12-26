@@ -43,6 +43,7 @@ import { useKeyboardOpen } from '../../ui/floating';
 import { useReducedMotion } from '../../ui/frame';
 import { Icon } from '../../ui/icon';
 import { Markdown } from '../../ui/markdown';
+import { NearbyCard } from '../../ui/nearby-card';
 import { fromPress, type Origin } from '../../ui/origin';
 import { Face } from '../../ui/portrait';
 import { FolderWork, Sources } from '../../ui/reply-extras';
@@ -77,6 +78,7 @@ export default function Chat() {
     ? room.agentIds.flatMap((agentId) => agentOf(agentId) ?? [])
     : [agentOf(asked ?? 'maxelle') ?? workspace.agents[0]].flatMap((entry) => entry ?? []);
   const count = room?.messages.length ?? 0;
+  const [earlier] = useState(() => new Set(room?.messages.map((message) => message.id)));
 
   useEffect(() => {
     if (room) void store.update((next) => markRoomRead(next, room.id)).catch(() => {});
@@ -173,6 +175,7 @@ export default function Chat() {
               key={message.id}
               roomId={room.id}
               message={message}
+              arrived={!earlier.has(message.id)}
               named={
                 message.role === 'assistant' &&
                 (room.agentIds.length > 1 || room.messages[index - 1]?.role !== 'assistant')
@@ -348,7 +351,17 @@ function Speaker({ agentId }: { agentId: string }) {
   );
 }
 
-function Bubble({ roomId, message, named }: { roomId: string; message: Message; named: boolean }) {
+function Bubble({
+  roomId,
+  message,
+  named,
+  arrived,
+}: {
+  roomId: string;
+  message: Message;
+  named: boolean;
+  arrived: boolean;
+}) {
   const workspace = useWorkspace();
   const { store } = useServices();
   const now = useNow();
@@ -385,6 +398,7 @@ function Bubble({ roomId, message, named }: { roomId: string; message: Message; 
       {message.files?.map((file) => (
         <FileRow key={file.id} file={file} />
       ))}
+      {message.nearby ? <NearbyCard roomId={roomId} message={message} arrived={arrived} /> : null}
       {message.act ? <ActCard roomId={roomId} message={message} /> : null}
       {message.control ? (
         <ControlCard

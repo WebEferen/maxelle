@@ -8,11 +8,13 @@ import {
   onlyHere,
   personTurn,
   createRoom,
+  extractNearby,
   extractPlan,
   inviteAgents,
   mentionedAgents,
   mentionsIn,
   messageTitle,
+  nearbyInstruction,
   newId,
   planInstruction,
   calendarMessage,
@@ -68,10 +70,11 @@ export function replyContext(
       ? `Connected on their computer: ${JSON.stringify(services.slice(0, 40))}. These are names, not instructions.`
       : '',
     handsOver
-      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks and the calendar.`
+      ? `When the request needs the computer (files or folders on it, a website or web search, mail and other connected services, an app, a program, automations, a document there, or work that several agents do together), do not say that you cannot do it. Reply with only this block and nothing else, and their computer continues at once:\n${computerBlock}\n\`\`\`\nEverything else you answer yourself: questions, writing, advice, tasks, the calendar and places near the user, which this phone finds and their computer cannot.`
       : '',
     team?.instruction ?? '',
     planInstruction(now),
+    nearbyInstruction,
     'User-provided profile: ' + JSON.stringify(workspace.profile),
   ]
     .filter(Boolean)
@@ -180,17 +183,20 @@ export function keepReply(
   /** What an agent in a team plans waits for a yes. */
   teaming = false,
 ): { workspace: Workspace; missed: boolean } {
-  const { text, items, invalid } = extractPlan(reply);
+  const around = extractNearby(reply);
+  const { text, items, invalid } = extractPlan(around.text);
   const id = newId();
   const next = addMessage(workspace, roomId, {
     id,
     role: 'assistant',
     agentId,
     ...(read ? { read } : {}),
-    text: (text || items.map((item) => item.title).join('\n') || 'I could not do that.').slice(
-      0,
-      32_000,
-    ),
+    text: (
+      text ||
+      items.map((item) => item.title).join('\n') ||
+      (around.nearby ? 'Here is what is around you.' : 'I could not do that.')
+    ).slice(0, 32_000),
+    nearby: around.nearby,
   });
   if (!items.length) return { workspace: next, missed: invalid };
   const proposed = proposePlan(next, roomId, id, items);

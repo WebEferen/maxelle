@@ -210,7 +210,7 @@ describe('what Maxelle may use', () => {
       expect(texts()).toEqual(rows);
       for (const use of [
         'Reminders, and a note when something waits for your answer.',
-        'To save a place when you ask and remind you when you get there. Maxelle keeps no record of where you go.',
+        'To save a place when you ask, remind you when you get there and find places near you. Maxelle keeps no record of where you go.',
         'To write down what you dictate. Speech becomes text on this phone.',
       ])
         expect(screen.getByText(use)).toBeTruthy();

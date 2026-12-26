@@ -14,6 +14,7 @@ import {
   folderChatInstruction,
   learningOn,
   meetingInstruction,
+  nearbyInstruction,
   joinInstruction,
   meetingMessage,
   type KnowledgeContext,
@@ -217,6 +218,7 @@ export function conversationContext(
     ...(excerpts || task || unattended || meeting || folder
       ? []
       : [automationInstructionFor(services), connectInstruction]),
+    ...(task || unattended || spoken || meeting ? [] : [nearbyInstruction]),
     ...(offers && !excerpts && !task && !unattended && !spoken && !meeting
       ? [joins ? joinInstruction : meetingInstruction]
       : []),

@@ -25,6 +25,14 @@ export const mapApps: Record<MapApp, string> = {
   google: 'Google Maps',
   waze: 'Waze',
 };
+export interface Nearby {
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  phone?: string;
+  url?: string;
+}
 export interface PlaceAlarm extends Point {
   id: string;
   kind: PlaceKind;
@@ -48,6 +56,8 @@ export interface PlacesPlatform {
   ask(): Promise<boolean>;
   here(): Promise<{ latitude: number; longitude: number; accuracy: number }>;
   find(address: string): Promise<Found | undefined>;
+  /** Absent where the system has no place search without a key. */
+  nearby?(query: string, latitude: number, longitude: number): Promise<Nearby[]>;
   /** The reminders of places the system still watches. */
   pending(): Promise<string[]>;
   add(alarm: PlaceAlarm): Promise<void>;

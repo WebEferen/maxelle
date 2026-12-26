@@ -480,6 +480,9 @@ export function thread(
               : renderPlain(m.text, names, mentionChips(m, titles))) +
             '</div>'
           : '') +
+        (m.nearby
+          ? '<p class="msg-from">Open this chat on your phone to see places near you.</p>'
+          : '') +
         sourceChips(s, m, titles) +
         fileCards(m.files, look) +
         planCard(s, m) +
