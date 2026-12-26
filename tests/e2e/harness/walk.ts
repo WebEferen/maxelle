@@ -1,3 +1,4 @@
+import type { Locator } from 'playwright';
 /** A walk through the app as a test. It may open several computers, and each one is closed. */
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -54,4 +55,18 @@ export async function waitFor(done: () => boolean | Promise<boolean>, why: strin
     assert.ok(Date.now() < until, why);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+}
+
+/** Waits until this has faded in: half of a sheet has no contrast. */
+export async function shown(words: Locator): Promise<void> {
+  await words.waitFor();
+  await waitFor(
+    () =>
+      words.evaluate((node) => {
+        for (let at: Element | null = node; at; at = at.parentElement)
+          if (Number(getComputedStyle(at).opacity) < 1) return false;
+        return true;
+      }),
+    'It did not open fully.',
+  );
 }

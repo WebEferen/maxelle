@@ -23,6 +23,8 @@ const beatMs = 60_000;
 const freshMs = 3 * beatMs;
 const putAwayMs = beatMs;
 const doneStaysMs = 3 * 60_000;
+/** Time for the sync to bring work that a push told of. */
+const unknownMs = 60_000;
 const startedStaysMs = 5 * 60_000;
 /** As long as a computer's push keeps an activity fresh. */
 const pushedFreshMs = 10 * 60_000;
@@ -40,6 +42,8 @@ interface Kept {
   starts?: string | undefined;
   /** Names the service still has to forget. */
   gone?: string[] | undefined;
+  /** Activities that show work this phone cannot find going, and since when. */
+  unsure?: Record<string, number> | undefined;
 }
 
 export interface KeeperOptions {
@@ -246,13 +250,18 @@ export function createGlanceKeeper(options: KeeperOptions) {
   async function adopt(state: Kept, folder: string): Promise<void> {
     const { push } = glance;
     if (!push || !options.remote) return;
+    const unsure = state.unsure ?? {};
+    const still: Record<string, number> = {};
+    delete state.unsure;
     for (const id of glance.activities.ids('work')) {
       if (id === state.work?.id) continue;
       const token = await push.token(id);
-      if (!token) continue;
       // The service knows which work it started on this phone.
-      const answer = await tell({ step: 'token', token, sandbox: push.sandbox });
-      if (!answer) continue;
+      const answer = token && (await tell({ step: 'token', token, sandbox: push.sandbox }));
+      if (!answer) {
+        if (unsure[id]) still[id] = unsure[id];
+        continue;
+      }
       const name = answer.activity;
       let roomId: string | undefined;
       for (const room of store.view.workspace.rooms)
@@ -263,14 +272,25 @@ export function createGlanceKeeper(options: KeeperOptions) {
         if (state.work) delete state.work.token;
         continue;
       }
-      // Kept for later when the sync has not brought the work yet.
       const job = roomId && jobOf(store.view.workspace, roomId, now(), options.hideTitles());
-      if (!roomId || !job || job.state !== 'going' || state.work) continue;
       const since = now().getTime();
+      if (!roomId || !job || job.state !== 'going') {
+        const first = unsure[id] ?? since;
+        const room = store.view.workspace.rooms.find((entry) => entry.id === roomId);
+        // A computer that answers its own question says so nowhere else.
+        const answering = room?.messages.at(-1)?.role === 'user';
+        if (since - first >= (answering ? pushedFreshMs : unknownMs)) {
+          await glance.activities.end(id);
+          letGo(state, { name });
+        } else still[id] = first;
+        continue;
+      }
+      if (state.work) continue;
       state.work = { id, roomId, since, token, name, props: { ...job.props, since, art: folder } };
       pushed = '';
       await save();
     }
+    if (Object.keys(still).length) state.unsure = still;
   }
 
   /** Keeps the service's list of where to push the same as what is on this phone. */
@@ -310,7 +330,7 @@ export function createGlanceKeeper(options: KeeperOptions) {
     clearTimeout(timer);
     timer = undefined;
     if (quiet || !glance.live || !options.visible()) return;
-    if (state.work || (sent.length && options.followWork()))
+    if (state.work || state.unsure || (sent.length && options.followWork()))
       timer = setTimeout(() => void refresh(), state.work ? beatMs : longJobMs);
   }
 

@@ -22,12 +22,16 @@ export interface LockHost {
   working(roomId: string): boolean;
   send(update: LockUpdate): Promise<unknown>;
   now?: () => number;
+  /** What the phones were told, so work that ended while Maxelle was closed is still ended there. */
+  kept?: { read(): string | null; write(text: string): void };
 }
 
 /** A reply shorter than this needs nothing on a lock screen. */
 export const longJobMs = 30_000;
 /** Said again, so the phones do not take this computer for gone. */
 const beatMs = 5 * 60_000;
+/** How long an end that did not get through is tried again. */
+const endingMs = 60 * 60_000;
 const aheadMs = 8 * 60 * 60_000;
 
 interface Job {
@@ -37,6 +41,8 @@ interface Job {
   asked: boolean;
   said: string;
   at: number;
+  /** The end that did not get through yet, and since when. */
+  ending?: { update: LockUpdate; since: number };
 }
 
 /** Tells the phones how the work of this computer goes. To be called every few seconds. */
@@ -48,6 +54,23 @@ export class LockScreen {
   #closedUntil = 0;
   constructor(host: LockHost) {
     this.#host = host;
+    try {
+      this.#jobs = new Map(JSON.parse(host.kept?.read() || '[]') as [string, Job][]);
+    } catch {
+      // Phones let go of what nobody tells them about.
+    }
+  }
+
+  #keep(): void {
+    this.#host.kept?.write(JSON.stringify([...this.#jobs].filter(([, { said }]) => said)));
+  }
+  /** Tried again at the next look when it did not get through. */
+  async #end(roomId: string, job: Job, update: LockUpdate, now: number): Promise<void> {
+    job.ending ??= { update, since: now };
+    const sent = await this.#send(job.ending.update, now);
+    if (sent || now < this.#closedUntil || now - job.ending.since >= endingMs)
+      this.#jobs.delete(roomId);
+    this.#keep();
   }
 
   async look(): Promise<void> {
@@ -56,10 +79,18 @@ export class LockScreen {
     const waiting = [...core.waitingCards(state), ...core.openQuestions(state)].map(
       ({ roomId }) => roomId,
     );
+    for (const [id, job] of this.#jobs)
+      if (!state.rooms.some((room) => room.id === id))
+        await this.#end(id, job, { ref: 'work:' + id, event: 'end' }, now);
     for (const room of state.rooms) {
       const job = this.#jobs.get(room.id);
       const here = this.#host.working(room.id);
       if (!job && !here) continue;
+      if (job?.ending && !here) {
+        await this.#end(room.id, job, job.ending.update, now);
+        continue;
+      }
+      if (job) delete job.ending;
       const { team } = room;
       const teams = team?.state === 'working' || team?.state === 'asked';
       const waits = waiting.includes(room.id) || team?.state === 'asked';
@@ -69,8 +100,8 @@ export class LockScreen {
       this.#jobs.set(room.id, next);
       const ref = 'work:' + room.id;
       if (next.team && team?.state === 'paused') {
-        this.#jobs.delete(room.id);
-        if (next.said) await this.#send({ ref, event: 'end' }, now);
+        if (next.said) await this.#end(room.id, next, { ref, event: 'end' }, now);
+        else this.#jobs.delete(room.id);
         continue;
       }
       const parts = teams ? team.parts : [];
@@ -84,10 +115,11 @@ export class LockScreen {
       );
       const told = { done, total, since: next.since, shape };
       if (!here && !waits) {
-        this.#jobs.delete(room.id);
         const all = team && next.team ? team.parts.length : 0;
         if (next.said)
-          await this.#send(
+          await this.#end(
+            room.id,
+            next,
             {
               ref,
               event: 'end',
@@ -95,6 +127,7 @@ export class LockScreen {
             },
             now,
           );
+        else this.#jobs.delete(room.id);
         continue;
       }
       const long = now - next.since >= longJobMs;
@@ -110,6 +143,7 @@ export class LockScreen {
       if (await this.#send(update, now)) {
         next.said = said;
         next.at = now;
+        this.#keep();
       }
     }
     await this.#entries(state, now);

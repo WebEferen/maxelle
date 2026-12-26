@@ -368,6 +368,25 @@ describe('where the service can push', () => {
     expect(glance.activities.start).toHaveBeenCalledTimes(1);
   });
 
+  test('takes off work that ended without anyone telling', async () => {
+    const done = teamAtWork();
+    const room = done.rooms[0]!;
+    room.team!.state = 'done';
+    room.messages.push({ ...room.messages[0]!, id: 'm2', role: 'assistant', agentId: 'maxelle' });
+    const { glance, running, keeper, sent, tokens } = await pushing(done, () => ({
+      activity: nameOf('work:r1'),
+    }));
+    glance.activities.start('work', {} as never);
+    tokens.set([...running.keys()][0]!, 'bb22');
+    await keeper.refresh(true);
+    expect(running.size).toBe(1);
+    // The sync had its time to bring the work.
+    await jest.advanceTimersByTimeAsync(61_000);
+    await keeper.refresh();
+    expect(running.size).toBe(0);
+    expect(sent.at(-1)).toEqual({ step: 'forget', activity: nameOf('work:r1') });
+  });
+
   test('works as before where the service is not set up', async () => {
     const { running, keeper, sent, give } = await pushing(teamAtWork(), () => {
       throw Object.assign(new Error('Live updates are not set up.'), { status: 503 });

@@ -6,7 +6,7 @@ import { fakeCloud } from '../harness/cloud.js';
 import { planning } from '../harness/model.js';
 import { openPhoneWeb } from '../harness/phone-web.js';
 import { ready } from '../harness/seed.js';
-import { waitFor, walk } from '../harness/walk.js';
+import { shown, waitFor, walk } from '../harness/walk.js';
 import { addPhone, go, say, signIn, syncCode, synced, syncNow } from './steps.js';
 
 const mailed = { to: 'bob@example.com', subject: 'Keys', body: 'They are at the desk.' };
@@ -98,11 +98,9 @@ walk('the screens of the phone, and an approval tapped on one', async (open) => 
         await more.scrollIntoViewIfNeeded();
         await more.click();
         const done = page.getByRole('button', { name: 'Done' });
-        await done.waitFor();
         // The walks run with reduced motion, which once left the sheet without its glass.
         await waitFor(() => page.evaluate(glassed), `${about} has no background.`);
-        // The whole sheet fades in, and half of it has no contrast.
-        await page.waitForTimeout(500);
+        await shown(done);
         assert.deepEqual(await faults(page, sheet), [], about);
         await page.screenshot({ path: `.build/scratch/${about}.png` });
         await done.click();

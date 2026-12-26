@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-import type { Locator } from 'playwright';
 import { faults } from '../harness/app.js';
 import { fakeCloud } from '../harness/cloud.js';
 import { openPhoneWeb } from '../harness/phone-web.js';
 import { ready } from '../harness/seed.js';
-import { waitFor, walk } from '../harness/walk.js';
+import { shown, waitFor, walk } from '../harness/walk.js';
 import { signIn, syncCode, synced } from './steps.js';
 
 const phoneOnly = ['region', 'label-content-name-mismatch'];
@@ -14,19 +13,6 @@ const sheet = [...phoneOnly, 'aria-allowed-attr', 'aria-dialog-name'];
 const pictures = process.env.PICTURES ?? '.build/scratch/presence';
 
 /** A sheet fades in, and contrast measured on the way there is wrong. */
-const shown = async (words: Locator) => {
-  await words.waitFor();
-  await waitFor(
-    () =>
-      words.evaluate((node) => {
-        for (let at: Element | null = node; at; at = at.parentElement)
-          if (Number(getComputedStyle(at).opacity) < 1) return false;
-        return true;
-      }),
-    'The sheet did not open fully.',
-  );
-};
-
 walk('the phone knows whether the computer is on, and a question reaches it fast', async (open) => {
   const cloud = await fakeCloud();
   cloud.state.works = true;

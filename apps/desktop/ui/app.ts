@@ -351,6 +351,10 @@ const lockScreen = new LockScreen({
   state: () => store.current,
   working: (roomId) => teams.going(roomId) || ui.writing.has(roomId),
   send: (update) => integrationRequest('POST', '/v1/account/activity', { ...update }),
+  kept: {
+    read: () => localStorage.getItem('maxelle.lock-screen'),
+    write: (text) => localStorage.setItem('maxelle.lock-screen', text),
+  },
 });
 const presence = new Presence(() => document.hasFocus());
 for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus'])

@@ -26,7 +26,7 @@ const team = (state: 'working' | 'paused' | 'done', done: number): Workspace['ro
   },
 });
 
-function computer(answer: () => unknown = () => ({ sent: 1 })) {
+function computer(answer: () => unknown = () => ({ sent: 1 }), kept = { text: '' }) {
   let workspace = createWorkspace();
   let time = Date.parse('2026-12-29T10:00:00Z');
   const working = new Set<string>();
@@ -39,6 +39,7 @@ function computer(answer: () => unknown = () => ({ sent: 1 })) {
       return answer();
     },
     now: () => time,
+    kept: { read: () => kept.text, write: (text) => void (kept.text = text) },
   });
   return {
     sent,
@@ -99,6 +100,45 @@ test('a pause takes it off at once, and a short reply is never told', async () =
   working.clear();
   await after(5000);
   assert.equal(sent.length, 2);
+});
+
+test('an end that did not get through is said again', async () => {
+  let down = false;
+  const { sent, working, set, after } = computer(() => {
+    if (down) throw new Error('No network.');
+    return { sent: 1 };
+  });
+  set((state) => ({ ...state, rooms: [team('working', 0)] }));
+  working.add('r1');
+  await after(0);
+  down = true;
+  set((state) => ({ ...state, rooms: [team('done', 2)] }));
+  working.clear();
+  await after(5000);
+  await after(5000);
+  down = false;
+  await after(5000);
+  await after(5000);
+  assert.deepEqual(
+    sent.map(({ event }) => event),
+    ['update', 'end', 'end', 'end'],
+  );
+  assert.equal(sent.at(-1)!.state!.phase, 'done');
+});
+
+test('work that ended while Maxelle was closed is ended on the phones at the next start', async () => {
+  const kept = { text: '' };
+  const before = computer(undefined, kept);
+  before.set((state) => ({ ...state, rooms: [team('working', 0)] }));
+  before.working.add('r1');
+  await before.after(0);
+  assert.doesNotMatch(kept.text, /secret|Find trains/);
+  const again = computer(undefined, kept);
+  again.set((state) => ({ ...state, rooms: [team('paused', 0)] }));
+  await again.after(5000);
+  await again.after(5000);
+  assert.deepEqual(again.sent, [{ ref: 'work:r1', event: 'end' }]);
+  assert.equal(kept.text, '[]');
 });
 
 test('answers for a phone even when it is quick', async () => {
