@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import type { Locator } from 'playwright';
 import { faults } from '../harness/app.js';
 import { fakeCloud } from '../harness/cloud.js';
 import { openPhoneWeb } from '../harness/phone-web.js';
@@ -11,6 +12,20 @@ const phoneOnly = ['region', 'label-content-name-mismatch'];
 // No sheet of the phone has a dialog name, and while one opens its view has no role yet.
 const sheet = [...phoneOnly, 'aria-allowed-attr', 'aria-dialog-name'];
 const pictures = process.env.PICTURES ?? '.build/scratch/presence';
+
+/** A sheet fades in, and contrast measured on the way there is wrong. */
+const shown = async (words: Locator) => {
+  await words.waitFor();
+  await waitFor(
+    () =>
+      words.evaluate((node) => {
+        for (let at: Element | null = node; at; at = at.parentElement)
+          if (Number(getComputedStyle(at).opacity) < 1) return false;
+        return true;
+      }),
+    'The sheet did not open fully.',
+  );
+};
 
 walk('the phone knows whether the computer is on, and a question reaches it fast', async (open) => {
   const cloud = await fakeCloud();
@@ -43,7 +58,7 @@ walk('the phone knows whether the computer is on, and a question reaches it fast
       await page.screenshot({ path: `${pictures}/home-on.png` });
       await on.click();
       await page.getByText('Where Maxelle works').waitFor();
-      await page.getByText(/Work in the cloud is/).waitFor();
+      await shown(page.getByText(/Work in the cloud is/));
       assert.deepEqual(await faults(page, sheet), []);
       await page.screenshot({ path: `${pictures}/sheet-on.png` });
       await page.getByRole('button', { name: 'Close' }).click();
@@ -71,7 +86,7 @@ walk('the phone knows whether the computer is on, and a question reaches it fast
       await off.waitFor({ timeout: 40_000 });
       await page.screenshot({ path: `${pictures}/home-off.png` });
       await off.click();
-      await page.getByText('Off or asleep', { exact: false }).waitFor();
+      await shown(page.getByText('Off or asleep', { exact: false }));
       assert.deepEqual(await faults(page, sheet), []);
       await page.screenshot({ path: `${pictures}/sheet-off.png` });
       await page.getByRole('button', { name: 'Close' }).click();
