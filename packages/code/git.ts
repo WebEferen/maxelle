@@ -23,7 +23,19 @@ const hardened = [
 
 export function git(
   args: string[],
-  { cwd, own = false }: { cwd: string; own?: boolean },
+  {
+    cwd,
+    own = false,
+    extra = {},
+    timeout = 60_000,
+    signal,
+  }: {
+    cwd: string;
+    own?: boolean;
+    extra?: Record<string, string>;
+    timeout?: number;
+    signal?: AbortSignal;
+  },
 ): Promise<string> {
   // This one runs without a sandbox, so never a program from the project.
   const program = findProgram('git', cwd, searchFolders());
@@ -39,11 +51,12 @@ export function git(
     const value = process.env[name];
     if (value) env[name] = value;
   }
+  Object.assign(env, extra);
   return new Promise((resolve, reject) => {
     execFile(
       program,
       [...hardened, ...args],
-      { cwd, env, windowsHide: true, timeout: 60_000, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env, windowsHide: true, timeout, signal, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
   });

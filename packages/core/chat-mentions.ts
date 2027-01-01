@@ -6,8 +6,8 @@ import { meetingMessage, meetingOfRoom, type MeetingLine } from './meetings.js';
 import { mentionSpans } from './mentions.js';
 import type { Room, Workspace } from './types.js';
 
-const kinds = ['chat', 'group', 'document'] as const;
-/** What a person named with "#". The title is what the text of the message says. */
+const kinds = ['chat', 'group', 'document', 'project', 'issue', 'pull'] as const;
+/** What a person named with "#", or with "&" for what belongs to a project. The title is what the text of the message says. */
 export interface ChatMention {
   kind: (typeof kinds)[number];
   id: string;
@@ -54,7 +54,7 @@ const flat = (text: string) => text.replace(/\s+/gu, ' ').trim().slice(0, 80).tr
 const latest = (room: Room) => room.messages.at(-1)?.createdAt ?? room.createdAt;
 
 /**
- * Everything "#" can name. Titles that repeat get a number by age, so what stands in a message
+ * Everything "#" and "&" can name here. Issues and pull requests come from GitHub. Titles that repeat get a number by age, so what stands in a message
  * says which one is meant.
  */
 export function chatChoices(state: Workspace): ChatChoice[] {
@@ -74,6 +74,14 @@ export function chatChoices(state: Workspace): ChatChoice[] {
       size: 1,
       at: newestVersion(document).at,
       created: document.createdAt,
+    })),
+    ...(state.projects ?? []).map((project) => ({
+      kind: 'project' as const,
+      id: project.id,
+      title: flat(project.name),
+      size: state.rooms.filter((room) => project.roomIds.includes(room.id)).length,
+      at: project.createdAt,
+      created: project.createdAt,
     })),
     ...state.rooms.map((room) => ({
       kind: 'chat' as const,
@@ -112,14 +120,22 @@ export function matchingChats(choices: readonly ChatChoice[], query: string): Ch
   return choices.filter((choice) => (' ' + plain(choice.title)).includes(wanted && ' ' + wanted));
 }
 
+/** Where "#Name" and "&Name" sit in the text. "&maxelle #12" is one name and not two. */
+export function namedSpans(text: string, names: readonly string[]) {
+  const first = mentionSpans(text, names, '&');
+  const rest = mentionSpans(text, names, '#').filter(
+    (span) => !first.some((other) => span.start < other.end && span.end > other.start),
+  );
+  return [...first, ...rest].sort((a, b) => a.start - b.start);
+}
+
 /** The chats a text names, out of those the person picked from the list while writing it. */
 export function mentionsIn(text: string, picked: readonly ChatMention[]): ChatMention[] {
   const byTitle = new Map(picked.map((entry) => [entry.title.toLowerCase(), entry]));
   const known = [...byTitle.values()];
-  const spans = mentionSpans(
+  const spans = namedSpans(
     text,
     known.map((entry) => entry.title),
-    '#',
   );
   return [...new Set(spans.map((span) => known[span.index]!))].slice(0, chatLimits.mentions);
 }
@@ -190,7 +206,10 @@ export function chatContext(
   // The names of what "#" named are not what is looked for.
   const asked = [...titles.values()]
     .sort((a, b) => b.length - a.length)
-    .reduce((text, title) => text.replaceAll('#' + title, ' '), question);
+    .reduce(
+      (text, title) => text.replaceAll('#' + title, ' ').replaceAll('&' + title, ' '),
+      question,
+    );
   const stretches: Stretches = new Map();
   const shown = new Set<string>();
   const best = new Map<string, string>();

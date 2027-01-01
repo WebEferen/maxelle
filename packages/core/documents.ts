@@ -1,5 +1,6 @@
 import { decodeFile, fileKind, type MessageFile } from './files.js';
 import { meetingOfRoom } from './meetings.js';
+import { projectOfRoom } from './projects.js';
 import { deleteRoom } from './threads.js';
 import type { Room, Workspace } from './types.js';
 
@@ -456,8 +457,8 @@ export function ofDocument(state: Workspace, roomId: string): boolean {
 
 /** The conversations that lists of conversations show. */
 export const listedRooms = (state: Workspace): Room[] =>
-  state.documents?.length || state.deletedDocuments?.length
-    ? state.rooms.filter((room) => !ofDocument(state, room.id))
+  state.documents?.length || state.deletedDocuments?.length || state.projects?.length
+    ? state.rooms.filter((room) => !ofDocument(state, room.id) && !projectOfRoom(state, room.id))
     : state.rooms;
 
 /** What an agent can write that opens in an editor. Tables stay files until somebody opens them. */

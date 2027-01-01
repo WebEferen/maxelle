@@ -101,6 +101,11 @@ export interface ServerOptions {
   control?: ControlEndpoints;
   /** Work on a folder a person picked for a chat. */
   folders?: { act(step: string, body: JsonObject): Promise<unknown> };
+  /** Projects with code: their folders here and what GitHub knows about them. */
+  code?: (parts: { vault: Vault }) => {
+    act(step: string, body: JsonObject): Promise<unknown>;
+    close(): Promise<void>;
+  };
   /** The person's computer in the cloud. */
   cloud?: {
     act(step: string, body: JsonObject): Promise<unknown>;
@@ -368,6 +373,7 @@ export async function startServer({
   accounts,
   control,
   folders,
+  code: openCode,
   cloud,
   host = '127.0.0.1',
   port = 47831,
@@ -395,6 +401,7 @@ export async function startServer({
   const store = openStore(dataDir, registry, vaultKey);
   const assistants = openAssistants?.({ vault: store.vault, dataDir });
   const providers = openProviders?.({ vault: store.vault, dataDir });
+  const code = openCode?.({ vault: store.vault });
   // Replies that can still be stopped, under their draft id.
   const stops = new Map<string, AbortController>();
   const googleActs = createGoogleActs(googleTransport);
@@ -773,6 +780,9 @@ export async function startServer({
         const step = /^\/v1\/project\/([a-z]+)$/.exec(path)?.[1];
         if (step && req.method === 'POST' && folders)
           return send(res, 200, await folders.act(step, asObject(await readBody(req, 196608))));
+        const coded = /^\/v1\/code\/([a-z-]+)$/.exec(path)?.[1];
+        if (coded && req.method === 'POST' && code)
+          return send(res, 200, await code.act(coded, asObject(await readBody(req, 8192))));
         const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
         if (remote && req.method === 'POST' && cloud)
           return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));
@@ -1036,6 +1046,7 @@ export async function startServer({
         server.closeAllConnections();
       });
       await stopped;
+      await code?.close();
       await social.close();
       store.close();
     },

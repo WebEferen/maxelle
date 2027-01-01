@@ -1,4 +1,11 @@
-import { nextRun, agentWork, type Agent, type Workspace, ofDocument } from '@maxelle/core';
+import {
+  nextRun,
+  agentWork,
+  type Agent,
+  type Workspace,
+  ofDocument,
+  projectOfRoom,
+} from '@maxelle/core';
 import { action as btn, escapeText as e, icon, type IconName } from '@maxelle/design-system';
 import { modelLine } from '../model-line.js';
 import type { Writer } from '../types.js';
@@ -103,7 +110,7 @@ function plate(work: ReturnType<typeof workOf>, now: Date): string {
 function agentPanel(s: Workspace, agent: Agent, live: Live, now: Date): string {
   const work = workOf(s, agent, live);
   const list = plate(work, now);
-  const talks = work.rooms.filter((room) => !ofDocument(s, room.id));
+  const talks = work.rooms.filter((room) => !ofDocument(s, room.id) && !projectOfRoom(s, room.id));
   const rooms = talks.slice(0, most).map((room) => {
     const writing = room === work.room;
     const last = room.messages.at(-1)?.createdAt ?? room.createdAt;

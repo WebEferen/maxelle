@@ -55,7 +55,7 @@ export async function startRuntime(
     await writeFile(join(home, 'programs', name), `#!${process.execPath}\n${script}`, {
       mode: 0o755,
     });
-  const data = join(home, 'integrations');
+  const data = join(home, 'data', 'integrations');
   const child = spawn(
     process.execPath,
     [

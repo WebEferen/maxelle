@@ -103,6 +103,14 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
             body: { room, path: dialog.folder },
           })
         : null,
+    code_add_folder: ({ project }) =>
+      dialog.folder
+        ? request({
+            method: 'POST',
+            path: '/v1/code/folder',
+            body: { project, path: dialog.folder },
+          })
+        : null,
     app_version: () => '0.0.0',
     update_check: () => ({ current: '0.0.0', version: '', notes: '', installs: false }),
     update_download: nothing,

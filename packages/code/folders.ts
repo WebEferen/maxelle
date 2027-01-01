@@ -914,6 +914,10 @@ export function createFolders({
   };
 
   return {
+    /** The real path of a folder that may be worked in. */
+    pick,
+    /** Gives the chat this folder, as the person picking it there would. */
+    connect: (room: string, path: string) => steps.folder({ room, path }) as Promise<FolderView>,
     async act(name: string, body: JsonObject): Promise<unknown> {
       if (closed) throw new ApiError(503, 'Maxelle is closing.');
       if (!Object.hasOwn(steps, name)) throw new ApiError(404, 'Unknown step.');

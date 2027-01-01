@@ -180,6 +180,7 @@ import { CloudSync } from './cloud-sync.js';
 import { codeLength } from '../../../packages/sync/auth.js';
 import { accountSection, codeDialog, deleteDialog, eraseDialog } from './views/account.js';
 import { premiumDialog, removeCloudDialog } from './views/plan.js';
+import { CodeDesk, firstTitle } from './code.js';
 import { monthSection } from './views/usage.js';
 import { DocumentSync } from './document-sync.js';
 import { addList, defaultReady, keyForm, keyPages } from './views/providers.js';
@@ -698,6 +699,34 @@ const folders = native
     })
   : undefined;
 if (folders) ui.folders = folders;
+/** Turned on in Settings. A project that came from another device shows it too. */
+const codeInMenu = 'maxelle.code';
+const showsCode = () =>
+  native && (localStorage.getItem(codeInMenu) === 'true' || !!store.current.projects?.length);
+const codeDesk = native
+  ? new CodeDesk({
+      state: () => store.current,
+      commit: (change) => commit(change),
+      render: () => {
+        if (ui.page === 'code') render(true);
+      },
+      open: (page) => go(page),
+      openRoom,
+      folder: async (roomId) => void (await folders?.refresh(roomId)),
+      draft(roomId, text, named) {
+        ui.drafts.set(roomId, text);
+        picks.set(roomId, named);
+      },
+      modal,
+      close,
+      notice: (text) => notice(text),
+      link: openLink,
+      fail,
+      allowed: () => cloud.view.plan !== 'basic',
+      shown: () => ui.page === 'code' && !document.hidden,
+      learned: () => mentions.refresh(),
+    })
+  : undefined;
 /** The message whose permission the person is giving in system settings. */
 let permitSent: { roomId: string; id: string } | undefined;
 const permissions = new Permissions(() => {
@@ -766,7 +795,7 @@ const badges = createMentionField((field) => {
 function chatSuggestions(
   field: HTMLTextAreaElement,
   query: string,
-  only?: core.ChatMention['kind'],
+  only?: 'document' | 'project',
 ): Choice[] {
   const form = field.form?.id;
   const box = pickBox(field);
@@ -774,37 +803,55 @@ function chatSuggestions(
   if (here && core.meetingOfRoom(store.current, here)) return [];
   // A picked title followed by more words is the message going on.
   if (picks.get(box)?.some(({ title }) => query.startsWith(title + ' '))) return [];
+  const pick = (chosen: core.ChatMention) =>
+    picks.set(box, [
+      ...(picks.get(box) ?? []).filter((entry) => entry.title !== chosen.title),
+      chosen,
+    ]);
   const found = core
     .matchingChats(core.chatChoices(store.current), query)
     .filter(
       ({ kind, id }) =>
         !(kind === 'chat' && (id === here || core.ofDocument(store.current, id))) &&
+        (kind === 'project' || !!core.projectOfRoom(store.current, id)) === (only === 'project') &&
         !(kind === 'document' && here && core.documentOfRoom(store.current, here)?.id === id),
     )
     .sort((a, b) => b.at.localeCompare(a.at));
-  return chatSections.flatMap(([kind, section, art]) =>
-    found
-      .filter((choice) => choice.kind === kind && (!only || kind === only))
-      .slice(0, 15)
-      .map(({ id, title, size, at }) => ({
-        section,
-        title,
-        detail:
-          kind === 'group'
-            ? size === 1
-              ? '1 chat'
-              : size + ' chats'
-            : prettyDate(dateKey(new Date(at)), { month: 'short', day: 'numeric' }),
-        art: icon(art),
-        insert: `#${title} `,
-        picked: () =>
-          picks.set(box, [
-            ...(picks.get(box) ?? []).filter((entry) => entry.title !== title),
-            { kind, id, title },
-          ]),
-      })),
+  const mark = only === 'project' ? '&' : '#';
+  const choices = (only === 'project' ? projectSections : chatSections).flatMap(
+    ([kind, section, art]) =>
+      found
+        .filter((choice) => choice.kind === kind && (only !== 'document' || kind === only))
+        .slice(0, 15)
+        .map(({ id, title, size, at }) => ({
+          section,
+          title,
+          detail:
+            kind === 'group' || kind === 'project'
+              ? size === 1
+                ? '1 chat'
+                : size + ' chats'
+              : prettyDate(dateKey(new Date(at)), { month: 'short', day: 'numeric' }),
+          art: icon(art),
+          insert: `${mark}${title} `,
+          picked: () => pick({ kind, id, title }),
+        })),
   );
+  if (only !== 'project') return choices;
+  const items = (codeDesk?.offers(query) ?? []).slice(0, 20).map(({ kind, id, title, about }) => ({
+    section: 'Issues and pull requests',
+    title,
+    detail: about,
+    art: icon('code'),
+    insert: `&${title} `,
+    picked: () => pick({ kind, id, title }),
+  }));
+  return [...choices, ...items];
 }
+const projectSections = [
+  ['project', 'Projects', 'code'],
+  ['chat', 'Conversations about them', 'chats'],
+] as const;
 const chatSections = [
   ['chat', 'Conversations', 'chats'],
   ['group', 'Groups', 'team'],
@@ -2200,6 +2247,7 @@ function render(background = false, whilePressed = false) {
         view: papers.view,
       },
     });
+  else if (ui.page === 'code') body = codeDesk?.view() ?? '';
   else if (ui.page === 'calendar')
     body = views.calendarView(
       store.current,
@@ -2282,6 +2330,15 @@ function render(background = false, whilePressed = false) {
             billing: cloud.view.billing,
           })
         : '',
+      native
+        ? switchRow(
+            'code',
+            'Show Code in the menu',
+            'Projects with their issues, pull requests and conversations. Part of Premium and Ultimate.',
+            showsCode(),
+            !!store.current.projects?.length,
+          )
+        : '',
     );
   } else if (ui.page === 'team')
     body = teamView(store.current, ui.crew, {
@@ -2302,13 +2359,20 @@ function render(background = false, whilePressed = false) {
   paint(
     desktopShell(
       // A document's conversation belongs to Documents.
-      ui.page === 'room' && core.ofDocument(store.current, ui.roomId) ? 'documents' : ui.page,
+      ui.page !== 'room'
+        ? ui.page
+        : core.projectOfRoom(store.current, ui.roomId)
+          ? 'code'
+          : core.ofDocument(store.current, ui.roomId)
+            ? 'documents'
+            : ui.page,
       expanded,
       body,
       watchedItem() + runningButton(folders?.processes.length ?? 0) + updateButton(updates.state),
       cloud.view.plan,
       (menuPlaces = placesNow()),
       moreOpen,
+      showsCode(),
     ),
     background,
   );
@@ -2530,6 +2594,7 @@ function go(page: Page, from?: DOMRect) {
       .then(() => calendars.run())
       .catch((error) => console.warn('Calendars:', messageText(error)));
   if (page === 'automations') loadFlowServices();
+  if (page === 'code') codeDesk?.look().catch(fail);
   if (page === 'settings' && native) {
     readVisits(() => visits.look());
     void cloud.refresh();
@@ -2835,8 +2900,12 @@ async function requestReply(
     });
     const targets =
       from === 'phone' ? [] : core.postTargets(store.current, roomId, turn?.mentions ?? []);
-    // Text from another chat is in the request, so it gets the caution of a document.
-    const carried = arrived || !!reading?.read.chats.length;
+    const projects =
+      meeting || prompt
+        ? undefined
+        : core.projectContext(store.current, (await codeDesk?.facts(roomId, turn)) ?? []);
+    // Text from another chat or from GitHub is in the request, so it gets the caution of a document.
+    const carried = arrived || !!reading?.read.chats.length || !!projects;
     // A failure here must not block the reply.
     // A chat with a folder works with its tools only, so nothing else meets its files.
     const view =
@@ -2958,7 +3027,10 @@ async function requestReply(
         joins: botsAvailable(),
         folder: !!folder,
         lists: !core.documentOfRoom(store.current, roomId),
-        chats: { data: reading?.data, targets },
+        chats: {
+          data: [reading?.data, projects].filter(Boolean).join('\n\n') || undefined,
+          targets,
+        },
         team,
         off,
         permits: missing,
@@ -4489,6 +4561,9 @@ async function chatAction(action: string, id: string) {
       return;
     }
     if (kind === 'document') return openDocument(target);
+    if (kind === 'project') return codeDesk?.open(target);
+    if (kind === 'issue' || kind === 'pull')
+      return codeDesk?.action('project-github', `${kind}:${target}`);
     collapsedGroups.delete(target);
     await go('chats');
     const head = app.querySelector<HTMLElement>(
@@ -4581,12 +4656,20 @@ async function postTurn(roomId: string, turn: Queued, asNote = false) {
   const invite = /^(invite|add)\s+(everyone|the whole team|all agents)[.!?\s]*$/iu.test(text);
   const mentions = asNote ? [] : core.mentionedAgents(store.current, text);
   await commit((s) => {
+    const room = s.rooms.find((entry) => entry.id === roomId);
+    const unnamed = !room?.messages.length && room?.title === firstTitle;
     let next = core.addMessage(s, roomId, {
       role: 'user',
       text,
       files,
       mentions: turn.mentions,
     });
+    if (unnamed && core.projectOfRoom(s, roomId))
+      next = core.renameRoom(
+        next,
+        roomId,
+        core.messageTitle({ text, files }).replace(/\s+/g, ' ').slice(0, 80),
+      );
     if (mentions.length) next = core.inviteAgents(next, roomId, mentions);
     if (invite && !asNote)
       next = core.inviteAgents(
@@ -4725,6 +4808,8 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
+  if (action.startsWith('project-') || action.startsWith('code-'))
+    return codeDesk?.action(action, id);
   if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
   if (action.startsWith('local-')) return localModels.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
@@ -4911,6 +4996,7 @@ async function handleAction(
       if (isNavigationPage(id)) {
         const link = button.closest('.dock-link, .dock-tray button') ?? undefined;
         moreOpen = false;
+        if (id === 'code' && codeDesk) codeDesk.project = '';
         await go(id, link?.getBoundingClientRect());
         // A pointer user keeps no focus ring or tooltip on the dock.
         app
@@ -5343,6 +5429,7 @@ async function handleForm(form: HTMLFormElement) {
     await folders!.typed(form.dataset.id!, String(new FormData(form).get('path') ?? '').trim());
     return close();
   }
+  if (form.id.startsWith('project-')) return codeDesk?.submit(form);
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
     const data = new FormData(form);
@@ -5652,6 +5739,12 @@ document.addEventListener('input', (ev) => {
     return;
   }
   if (!(input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement)) return;
+  if (input.id === 'repo-search') {
+    const wanted = input.value.trim().toLowerCase();
+    for (const row of dialogBody.querySelectorAll<HTMLElement>('[data-repo]'))
+      row.hidden = !row.dataset.repo!.includes(wanted);
+    return;
+  }
   if (input.id === 'integration-search') return filterIntegrations(app, input.value);
   if (input.id === 'effort' && input instanceof HTMLInputElement) return modelPanel.slide(input);
   if (input.closest('#model-panel') && input instanceof HTMLInputElement)
@@ -5705,12 +5798,16 @@ function switchChanged(input: HTMLInputElement) {
         ? handleAction('notifications', '', document.createElement('button'), false)
         : key === 'cloud-keys'
           ? cloud.act(input.checked ? 'keys-on' : 'keys-off')
-          : key === 'cloud-work'
-            ? cloud.act(input.checked ? 'work-on' : 'work-off')
-            : settingChange(key, input.checked, {
-                ...activityContext(),
-                render: () => void switchesSettled().then(() => render()),
-              });
+          : key === 'code'
+            ? Promise.resolve(localStorage.setItem(codeInMenu, String(input.checked))).then(() =>
+                switchesSettled().then(() => render()),
+              )
+            : key === 'cloud-work'
+              ? cloud.act(input.checked ? 'work-on' : 'work-off')
+              : settingChange(key, input.checked, {
+                  ...activityContext(),
+                  render: () => void switchesSettled().then(() => render()),
+                });
   done.catch(async (error: unknown) => {
     // Saving failed: the thumb finishes its move, then slides back before the redraw.
     await switchesSettled();

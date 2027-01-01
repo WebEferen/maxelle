@@ -44,6 +44,7 @@ import {
   listedRooms,
   meetingOfRoom,
   ofDocument,
+  projectOfRoom,
   namesOf,
 } from '@maxelle/core';
 import type { UIState } from '../types.js';
@@ -501,7 +502,11 @@ export function thread(
           ? '<div class="msg-body">' +
             (assistant
               ? renderMarkdown(m.outside?.text ?? m.text, m.id, names)
-              : renderPlain(m.text, names, mentionChips(m, titles))) +
+              : renderPlain(
+                  m.text,
+                  names,
+                  mentionChips(m, titles, (id) => !!projectOfRoom(s, id)),
+                )) +
             '</div>'
           : '') +
         (m.nearby
@@ -588,6 +593,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const live = ui.control?.of(room.id);
   const activeAgent = ui.busy.get(room.id) ?? speaker.id;
   const writers = ui.writing.get(room.id) ?? [{ key: room.id, agentId: activeAgent }];
+  const project = projectOfRoom(s, room.id);
   const toShare = busy ? undefined : ui.toShare?.(room.id);
   const folder = ui.folders?.of(room.id);
   const working = ui.folders?.live(room.id);
@@ -601,9 +607,11 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     ' or save a note to revisit later.</p></div>';
   return (
     '<section class="page studio-page conversation-room"><header class="chat-head">' +
-    (ofDocument(s, room.id)
-      ? iconButton('go', 'documents', 'Back to documents', 'left')
-      : iconButton('go', 'chats', 'Back to conversations', 'left')) +
+    (project
+      ? iconButton('project-open', project.id, 'Back to ' + project.name, 'left')
+      : ofDocument(s, room.id)
+        ? iconButton('go', 'documents', 'Back to documents', 'left')
+        : iconButton('go', 'chats', 'Back to conversations', 'left')) +
     '<h1 title="' +
     e(room.title) +
     '">' +

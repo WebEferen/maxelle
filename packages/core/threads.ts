@@ -94,6 +94,14 @@ function removeRooms(state: Workspace, ids: Set<string>): Workspace {
         }
       : {}),
     rooms: state.rooms.filter((room) => !ids.has(room.id)),
+    ...(state.projects
+      ? {
+          projects: state.projects.map((project) => ({
+            ...project,
+            roomIds: project.roomIds.filter((id) => !ids.has(id)),
+          })),
+        }
+      : {}),
     // Tasks outlive their conversation; the decoder rejects a source that points nowhere.
     tasks: state.tasks.map((task) =>
       task.source && ids.has(task.source.roomId) ? { ...task, source: null } : task,

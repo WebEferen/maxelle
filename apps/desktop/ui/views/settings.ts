@@ -17,6 +17,7 @@ export const settingsSections = [
   ['model', 'Model'],
   ['local', 'On this computer'],
   ['assistants', 'Other assistants'],
+  ['code', 'Code'],
   ['dictation', 'Dictation'],
   ['voice', 'Voice'],
   ['learning', 'Suggestions'],
@@ -301,13 +302,14 @@ export function settingsView(
   month = '',
   local = '',
   voice = '',
+  code = '',
 ) {
   return (
     '<section class="page studio-page settings-page" data-key="page:settings" data-drafts>' +
     titleBlock('Settings') +
     '<div class="set-layout"><nav class="set-nav" aria-label="Settings sections">' +
     settingsSections
-      .filter(([id]) => id !== 'voice' || voice)
+      .filter(([id]) => (id !== 'voice' || voice) && (id !== 'code' || code))
       .map(
         ([id, label], index) =>
           `<button type="button" data-action="assist-section" data-id="${id}"${index ? '' : ' aria-current="true"'}>${label}</button>`,
@@ -347,6 +349,7 @@ export function settingsView(
         (local || '<p class="set-hint">You can download them in the desktop app.</p>'),
     ) +
     section('assistants', 'Other assistants', assistants) +
+    (code ? section('code', 'Code', panel(code)) : '') +
     dictationSection(s) +
     (voice ? section('voice', 'Voice', voice) : '') +
     learningSection(s) +

@@ -2,6 +2,7 @@ import {
   chatChoices,
   meetingOfRoom,
   modelFor,
+  projectTarget,
   type ChatMention,
   type Message,
   type Workspace,
@@ -19,10 +20,18 @@ const chip = (kind: ChatMention['kind'], id: string, title: string) =>
   `<button type="button" class="mention chat-mention" data-action="hash-open" data-id="${e(kind + ':' + id)}">${e(title)}</button>`;
 
 /** What stands in for each "#Title" of a sent message. A deleted chat stays plain text. */
-export const mentionChips = ({ mentions = [] }: Message, titles: ChatTitles) =>
+export const mentionChips = (
+  { mentions = [] }: Message,
+  titles: ChatTitles,
+  inProject: (roomId: string) => boolean = () => false,
+) =>
   mentions.flatMap(({ kind, id, title }) => {
-    const now = titles.get(id);
-    return now === undefined ? [] : [{ title, html: chip(kind, id, '#' + now) }];
+    // Issues and pull requests are not in the workspace, so they keep the name they had.
+    const item = kind === 'issue' || kind === 'pull';
+    const now = item && titles.has(projectTarget(id).project) ? title : titles.get(id);
+    if (now === undefined) return [];
+    const mark = item || kind === 'project' || inProject(id) ? '&' : '#';
+    return [{ title, html: chip(kind, id, mark + now) }];
   });
 
 export function fromLine({ from }: Message, titles: ChatTitles): string {

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod banner;
+mod code;
 mod control;
 mod edge;
 mod focus;
@@ -143,6 +144,7 @@ fn main() {
             notifications::request_notifications,
             notifications::unread_badge,
             project::project_add_folder,
+            code::code_add_folder,
             provider::provider_status,
             provider::set_api_key,
             provider::forget_api_key,

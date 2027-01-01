@@ -1,4 +1,4 @@
-import { mentionSpans } from '@maxelle/core';
+import { namedSpans } from '@maxelle/core';
 import { escapeText } from '@maxelle/design-system';
 
 export interface Span {
@@ -76,8 +76,8 @@ export function createMentionField(titles: (field: HTMLTextAreaElement) => reado
   let caret = 0;
   let own = false;
   const spansOf = (field: HTMLTextAreaElement) => {
-    const known = field.value.includes('#') ? titles(field) : [];
-    return known.length ? mentionSpans(field.value, known, '#') : [];
+    const known = /[#&]/.test(field.value) ? titles(field) : [];
+    return known.length ? namedSpans(field.value, known) : [];
   };
 
   /** The badges are drawn on a copy of the text that lies under the field. */

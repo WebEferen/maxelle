@@ -20,6 +20,7 @@ import { decodeCalendars, decodeOutside } from './outside.js';
 import { decodeServices } from './services.js';
 import { decodeGoes } from './goes.js';
 import { decodeFileAsks } from './file-asks.js';
+import { decodeProjects } from './projects.js';
 import { decodeDeletedDocuments, decodeDocumentActs, decodeDocuments } from './documents.js';
 import { decodeSources } from './knowledge.js';
 import { decodeChatRef, decodeMentions, decodePost, decodeRead } from './chat-mentions.js';
@@ -562,6 +563,7 @@ export function parseWorkspace(value: unknown): Workspace {
       ? {}
       : { deletedDocuments: decodeDeletedDocuments(v.deletedDocuments) }),
     ...(v.documentSync === undefined ? {} : { documentSync: decodeDocumentActs(v.documentSync) }),
+    ...(v.projects === undefined ? {} : { projects: decodeProjects(v.projects) }),
     ...(v.meetings === undefined ? {} : { meetings: decodeMeetings(v.meetings) }),
     ...(v.automations === undefined
       ? {}

@@ -1,6 +1,7 @@
 import {
   chatQuery,
   documentQuery,
+  projectQuery,
   matchingAgents,
   mentionQuery,
   slashQuery,
@@ -37,13 +38,13 @@ function agentChoice(agent: Agent, members: readonly string[]): Choice {
 interface Sources {
   agents(): readonly Agent[];
   /** Other chats and groups that "#" can name. */
-  chats(field: HTMLTextAreaElement, query: string, only?: 'document'): Choice[];
+  chats(field: HTMLTextAreaElement, query: string, only?: 'document' | 'project'): Choice[];
   commands(query: string): Choice[];
   run(command: string, form: HTMLFormElement): void;
   announce(text: string): void;
 }
 
-/** The "@", "#", "!" and "/" lists over a composer. One is open at a time. */
+/** The "@", "#", "&", "!" and "/" lists over a composer. One is open at a time. */
 export function createMentions({ agents, chats, commands, run, announce }: Sources) {
   let open: { field: HTMLTextAreaElement; start: number; found: Choice[]; index: number } | null =
     null;
@@ -88,6 +89,11 @@ export function createMentions({ agents, chats, commands, run, announce }: Sourc
 
   function suggestions(field: HTMLTextAreaElement) {
     if (field.selectionStart !== field.selectionEnd) return null;
+    const project = projectQuery(field.value, field.selectionStart);
+    const named = project ? chats(field, project.query, 'project') : [];
+    // "&maxelle and #Plan" goes on to the list of chats.
+    if (project && named.length)
+      return { start: project.start, found: named, ...(project.query ? {} : { bare: true }) };
     const chat = chatQuery(field.value, field.selectionStart);
     if (chat) return { start: chat.start, found: chats(field, chat.query) };
     const paper = documentQuery(field.value, field.selectionStart);
@@ -115,7 +121,7 @@ export function createMentions({ agents, chats, commands, run, announce }: Sourc
     open = {
       field,
       ...next,
-      // Enter after a lone "!" sends the message.
+      // Enter after a lone "!" or "&" sends the message.
       index:
         'bare' in next ? -1 : fresh ? 0 : Math.max(0, Math.min(open!.index, next.found.length - 1)),
     };

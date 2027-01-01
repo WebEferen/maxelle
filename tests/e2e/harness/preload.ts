@@ -92,24 +92,36 @@ net.Server.prototype.listen = function (this: Net.Server, ...args: unknown[]) {
  */
 const realSpawn = processes.spawn;
 /** The scripts a test put there as programs of this computer. */
-const fakes = () => {
+const isFake = (command: string) => {
   const folder = process.env.MAXELLE_PROGRAMS_DIR;
   const { existsSync, realpathSync } = load('node:fs') as typeof Files;
-  return folder && existsSync(folder) ? realpathSync(folder) + '/' : undefined;
+  return (
+    !!folder &&
+    existsSync(folder) &&
+    existsSync(command) &&
+    realpathSync(command).startsWith(realpathSync(folder) + '/')
+  );
 };
+/** git of this computer, in the folders of a test and never over the network. */
+const isGit = (command: string, args: unknown) =>
+  !!process.env.E2E_PROGRAMS &&
+  /[/\\]git(\.exe)?$/.test(command) &&
+  !(args as string[]).some((arg) => /^(clone|fetch|pull|push)$/.test(arg));
+const realExecFile = processes.execFile;
 processes.spawn = ((command: string, args: string[] = [], options?: object) => {
   if (process.env.E2E_PROGRAMS && /[/\\]code[/\\]supervisor\.js$/.test(args[0] ?? ''))
     return realSpawn(command, args, options ?? {});
   // The stand-in for the helper that takes pictures of the screen.
   if (process.env.MAXELLE_CONTROL_BIN && command === process.env.MAXELLE_CONTROL_BIN)
     return realSpawn(command, args, options ?? {});
-  const folder = fakes();
-  if (folder && command.startsWith(folder)) return realSpawn(command, args, options ?? {});
+  if (isFake(command)) return realSpawn(command, args, options ?? {});
   const opener = /(^|\/|\\)(open|xdg-open|rundll32\.exe)$/.test(command);
   report(opener ? { opened: args.at(-1) } : { spawned: command });
   return realSpawn(opener ? process.execPath : '/e2e-no-such-program', opener ? ['-e', ''] : []);
 }) as typeof processes.spawn;
 processes.execFile = ((command: string, ...rest: unknown[]) => {
+  if (isFake(command) || isGit(command, rest[0]))
+    return realExecFile(command, ...(rest as [string[], object]));
   const done = rest.findLast((value) => typeof value === 'function') as (
     error: Error | null,
     result?: object,

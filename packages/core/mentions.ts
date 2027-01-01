@@ -12,11 +12,12 @@ export function mentionSpans(text: string, names: readonly string[], mark = '@')
   for (let at = text.indexOf(mark); at !== -1; at = text.indexOf(mark, at + 1)) {
     // An address such as mail@maxelle.app is not a mention.
     if (wordBefore.test(text.slice(0, at))) continue;
-    const rest = text.slice(at + 1).toLowerCase();
+    const rest = text.slice(at + mark.length).toLowerCase();
     const match = known.find(
       ({ name }) => name && rest.startsWith(name) && wordEnd.test(rest.slice(name.length)),
     );
-    if (match) spans.push({ start: at, end: at + 1 + match.name.length, index: match.index });
+    if (match)
+      spans.push({ start: at, end: at + mark.length + match.name.length, index: match.index });
   }
   return spans;
 }
@@ -47,6 +48,12 @@ export function matchingAgents<T extends { name: string }>(agents: readonly T[],
 /** The "#..." being typed right before the caret, if any. Titles can be several words. */
 export function chatQuery(value: string, caret: number) {
   const found = /(?<![\p{L}\p{N}_.&#])#(|[^#@\s][^#@\n]{0,59})$/u.exec(value.slice(0, caret));
+  return found ? { start: found.index, query: found[1]! } : null;
+}
+
+/** The "&..." being typed right before the caret, which lists projects. "Smith & Co" names none. */
+export function projectQuery(value: string, caret: number) {
+  const found = /(?<![\p{L}\p{N}_.&#])&(|[^&@\s][^&@\n]{0,59})$/u.exec(value.slice(0, caret));
   return found ? { start: found.index, query: found[1]! } : null;
 }
 

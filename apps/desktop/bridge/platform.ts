@@ -25,6 +25,7 @@ import {
   type PaidPlan,
 } from '../../../packages/sync/plan.js';
 import type { ModelTurn } from '@maxelle/providers/registry';
+import type { ProjectPlace } from '../../../packages/code/github-types.js';
 
 interface HostApi {
   core?: {
@@ -971,6 +972,35 @@ export async function projectAddFolder(room: string): Promise<FolderView | null>
   if (value === null) return null;
   if (!record(value) || !Array.isArray(value.changes)) return unexpected('project_add_folder');
   return value as unknown as FolderView;
+}
+export type CodeStep =
+  | 'setup'
+  | 'install'
+  | 'login'
+  | 'cancel'
+  | 'token'
+  | 'token-remove'
+  | 'repos'
+  | 'create'
+  | 'clone'
+  | 'folder'
+  | 'places'
+  | 'forget'
+  | 'board'
+  | 'item'
+  | 'session';
+/** One step of Code. Only the local runtime answers, and it checks what it gets. */
+export async function codeStep<T>(step: CodeStep, body: object): Promise<T> {
+  const value = await integrationRequest('POST', '/v1/code/' + step, body);
+  if (!record(value)) return unexpected('code ' + step);
+  return value as T;
+}
+/** Like `projectAddFolder`, for a project. */
+export async function codeAddFolder(project: string): Promise<ProjectPlace | null> {
+  const value = await call('code_add_folder', { project });
+  if (value === null) return null;
+  if (!record(value) || typeof value.path !== 'string') return unexpected('code_add_folder');
+  return value as unknown as ProjectPlace;
 }
 export const webViewPlace = (area: WebArea | null): Promise<void> =>
   callVoid('web_view_place', { area });

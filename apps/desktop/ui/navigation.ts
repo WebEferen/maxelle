@@ -9,6 +9,7 @@ const navigation = [
     ['activity', 'Activity'],
     ['chats', 'Conversations'],
     ['documents', 'Documents'],
+    ['code', 'Code'],
   ],
   [
     ['calendar', 'Calendar'],
@@ -24,6 +25,7 @@ const navigation = [
 /** What moves behind the last button first, when the window is too small for everything. */
 const leaveFirst = [
   'documents',
+  'code',
   'integrations',
   'automations',
   'team',
@@ -94,6 +96,8 @@ export function desktopShell(
   plan: Plan = 'basic',
   room = Infinity,
   more = false,
+  /** Code is in the menu once it was turned on or there is a project. */
+  code = false,
 ): string {
   const active =
     page === 'room'
@@ -104,10 +108,13 @@ export function desktopShell(
   const planName = plan === 'ultimate' ? 'Ultimate' : 'Premium';
   const name = expanded ? 'Collapse sidebar' : 'Expand sidebar';
   type Item = readonly [NavigationPage, string];
-  const wanted: readonly (readonly Item[])[] = navigation;
+  const wanted: readonly (readonly Item[])[] = code
+    ? navigation
+    : navigation.map((group) => group.filter(([id]) => id !== 'code'));
   const total = wanted.flat().length;
   // The button itself takes a place too.
-  const away = new Set<string>(total > room ? leaveFirst.slice(0, total - room + 1) : []);
+  const leaving = leaveFirst.filter((id) => code || id !== 'code');
+  const away = new Set<string>(total > room ? leaving.slice(0, total - room + 1) : []);
   const tray = wanted.flat().filter(([id]) => away.has(id));
   const link = ([id, label]: Item) => {
     const current = active === id ? ' aria-current="page"' : '';

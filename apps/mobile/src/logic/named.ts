@@ -8,6 +8,7 @@ import {
   mentionQuery,
   mentionSpans,
   ofDocument,
+  projectOfRoom,
   serviceAsked,
   slashQuery,
   type Agent,
@@ -43,8 +44,8 @@ export const nameable = (workspace: Workspace, reach: Reach, roomId = ''): ChatC
   chatChoices(workspace)
     .filter(({ kind, id }) =>
       kind === 'chat'
-        ? id !== roomId && !ofDocument(workspace, id)
-        : kind === 'group' || reach.computer,
+        ? id !== roomId && !ofDocument(workspace, id) && !projectOfRoom(workspace, id)
+        : kind === 'group' || (kind === 'document' && reach.computer),
     )
     .sort((a, b) => b.at.localeCompare(a.at));
 
@@ -154,7 +155,7 @@ const named = (chats: readonly ChatChoice[], query: string): Offer[] =>
     .slice(0, 15)
     .map((choice) => ({
       key: choice.kind + choice.id,
-      icon: chatIcon[choice.kind],
+      icon: chatIcon[choice.kind as keyof typeof chatIcon],
       title: '#' + choice.title,
       note: chatNote(choice),
       insert: `#${choice.title} `,

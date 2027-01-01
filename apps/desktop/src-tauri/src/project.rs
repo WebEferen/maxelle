@@ -54,17 +54,21 @@ fn choose_folder() -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-#[tauri::command]
-pub async fn project_add_folder(app: AppHandle, room: String) -> Result<Value, String> {
+pub async fn pick_folder(app: &AppHandle) -> Result<Option<String>, String> {
     let (chosen, wait) = std::sync::mpsc::sync_channel(1);
     app.run_on_main_thread(move || {
         let _ = chosen.send(choose_folder());
     })
     .map_err(|_| "The folder dialog could not open.")?;
-    let path = tauri::async_runtime::spawn_blocking(move || wait.recv().ok().flatten())
+    tauri::async_runtime::spawn_blocking(move || wait.recv().ok().flatten())
         .await
-        .map_err(|_| "The folder dialog could not open.")?;
-    match path {
+        .map_err(|_| "The folder dialog could not open.".into())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn project_add_folder(app: AppHandle, room: String) -> Result<Value, String> {
+    match pick_folder(&app).await? {
         Some(path) => crate::runtime::add_project_folder(app, room, path).await,
         None => Ok(Value::Null),
     }

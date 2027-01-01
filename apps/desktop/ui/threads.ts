@@ -58,8 +58,10 @@ function syncBadge(ctx: ThreadContext) {
 function syncUnreadDot(state: Workspace) {
   const unread = state.rooms.filter((room) => !room.muted && core.unreadCount(room) > 0);
   const papers = unread.filter((room) => core.ofDocument(state, room.id)).length;
-  const talks = unread.length - papers;
+  const code = unread.filter((room) => core.projectOfRoom(state, room.id)).length;
+  const talks = unread.length - papers - code;
   markDock('chats', !!talks, talks ? 'Conversations, unread replies' : 'Conversations');
+  markDock('code', !!code, code ? 'Code, unread replies' : 'Code');
   markDock('documents', !!papers, papers ? 'Documents, unread replies' : 'Documents');
 }
 

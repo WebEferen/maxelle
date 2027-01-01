@@ -14,6 +14,7 @@ export const routes = [
   'activity',
   'chats',
   'documents',
+  'code',
   'calendar',
   'tasks',
   'automations',

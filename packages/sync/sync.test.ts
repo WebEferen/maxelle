@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import {
   addMessage,
+  addProject,
+  addProjectRoom,
+  listedRooms,
   createRoom,
   createWorkspace,
   parseWorkspace,
@@ -514,6 +517,26 @@ test('automations travel, combine edits and are deleted everywhere', async () =>
   await phone.sync();
   await computer.sync();
   assert.deepEqual(computer.workspace.automations, []);
+});
+
+test('a project travels with its conversations, and both devices can add one', async () => {
+  const { sql } = await service();
+  const keys = await openKeys(await createCode());
+  const room = (state: Workspace, id: string) =>
+    addProjectRoom(createRoom(state, { id, title: id, agentIds: ['maxelle'] }), 'p1', id);
+  const start = addProject(createWorkspace(), { id: 'p1', name: 'garden', repo: 'mira/garden' });
+  const one = new Device(sql, keys, room(start, 'first'));
+  const two = new Device(sql, keys);
+  await one.sync();
+  await two.sync();
+  one.workspace = room(one.workspace, 'second');
+  two.workspace = room(two.workspace, 'third');
+  for (const device of [one, two, one]) await device.sync();
+  for (const { workspace } of [one, two]) {
+    assert.deepEqual([...workspace.projects![0]!.roomIds].sort(), ['first', 'second', 'third']);
+    const listed = listedRooms(workspace).map(({ id }) => id);
+    assert.ok(!listed.some((id) => ['first', 'second', 'third'].includes(id)));
+  }
 });
 
 test('two computers want the same question from the phone and only one answers it', async () => {

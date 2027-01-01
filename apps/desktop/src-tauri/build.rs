@@ -6,6 +6,7 @@ fn main() {
         "request_notifications",
         "unread_badge",
         "project_add_folder",
+        "code_add_folder",
         "provider_status",
         "set_api_key",
         "forget_api_key",

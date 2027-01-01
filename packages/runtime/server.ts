@@ -59,6 +59,7 @@ import { createControl } from '../control/runs.js';
 import { controlSurfaces } from '../control/surfaces.js';
 import { Computer } from '../control/computer.js';
 import { createFolders } from '../code/folders.js';
+import { createProjects } from '../code/projects.js';
 
 const dataDir = process.env.MAXELLE_INTEGRATIONS_DIR || join(homedir(), '.maxelle', 'integrations');
 const programs = createPrograms();
@@ -305,6 +306,7 @@ const server = await startServer({
   ),
   control,
   folders,
+  code: ({ vault }) => createProjects({ dir: join(dataDir, 'code'), folders, vault }),
   dataDir,
   listModels,
   accounts,

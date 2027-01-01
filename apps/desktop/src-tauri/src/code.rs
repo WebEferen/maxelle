@@ -1,0 +1,63 @@
+//! Projects with code: the steps the web view may ask for, their fields, and the dialog.
+use serde_json::Value;
+use tauri::AppHandle;
+
+/// Every step with the fields it takes. Anything else does not reach the runtime.
+pub fn fields(step: &str) -> Option<&'static [&'static str]> {
+    Some(match step {
+        "setup" | "install" | "login" | "cancel" | "token-remove" | "repos" | "places" => &[],
+        "token" => &["value"],
+        "create" => &["project", "name"],
+        "clone" => &["project", "repo"],
+        // On macOS a folder comes only from the system dialog, through `code_add_folder`.
+        "folder" if !cfg!(target_os = "macos") => &["project", "path"],
+        "forget" => &["project"],
+        "board" => &["project", "repo", "fresh"],
+        "item" => &["repo", "number"],
+        "session" => &["project", "room"],
+        _ => return None,
+    })
+}
+
+pub fn validate(step: &str, body: &Value) -> Result<(), String> {
+    let allowed = fields(step).ok_or("Unsupported integration route.")?;
+    let given = body.as_object().ok_or("Expected a request.")?;
+    if given.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err("The request contains unsupported fields.".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn code_add_folder(app: AppHandle, project: String) -> Result<Value, String> {
+    match crate::project::pick_folder(&app).await? {
+        Some(path) => crate::runtime::add_code_folder(app, project, path).await,
+        None => Ok(Value::Null),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub async fn code_add_folder(_app: AppHandle, _project: String) -> Result<Value, String> {
+    Err("Type the path of the folder.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_steps_and_fields_pass() {
+        assert!(validate("setup", &serde_json::json!({})).is_ok());
+        assert!(validate(
+            "board",
+            &serde_json::json!({"project":"p","repo":"a/b","fresh":true})
+        )
+        .is_ok());
+        assert!(validate("setup", &serde_json::json!({"value":"x"})).is_err());
+        assert!(validate("clone", &serde_json::json!({"path":"/"})).is_err());
+        assert!(validate("push", &serde_json::json!({})).is_err());
+        assert_eq!(fields("folder").is_some(), !cfg!(target_os = "macos"));
+    }
+}

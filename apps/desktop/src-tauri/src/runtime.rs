@@ -32,6 +32,8 @@ const FILES: &str = "/v1/files";
 const HEAR: &str = "/v1/voice/hear";
 const LIVE_CALL: &str = "/v1/voice/live";
 const PROJECT: &str = "/v1/project/";
+const CODE: &str = "/v1/code/";
+const CODE_CLONE: &str = "/v1/code/clone";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
@@ -493,6 +495,9 @@ fn route(method: &str, path: &str) -> Option<Method> {
         ("POST", ["", "v1", "project", step]) if super::project::fields(step).is_some() => {
             Some(Method::POST)
         }
+        ("POST", ["", "v1", "code", step]) if super::code::fields(step).is_some() => {
+            Some(Method::POST)
+        }
         ("GET", ["", "v1", "control" | "drafts", id]) if valid_id(id) => Some(Method::GET),
         ("GET", ["", "v1", "providers"]) => Some(Method::GET),
         ("POST", ["", "v1", "providers"]) => Some(Method::POST),
@@ -835,6 +840,17 @@ pub async fn add_project_folder(
     send(app, Method::POST, path, Some(body), None).await
 }
 
+#[cfg(target_os = "macos")]
+pub async fn add_code_folder(
+    app: AppHandle,
+    project: String,
+    folder: String,
+) -> Result<Value, String> {
+    let body = serde_json::json!({ "project": project, "path": folder });
+    let path = format!("{CODE}folder");
+    send(app, Method::POST, path, Some(body), None).await
+}
+
 /// The providers whose keys travel between the person's devices.
 const SYNCED: [&str; 2] = ["openai", "gemini"];
 
@@ -968,6 +984,9 @@ pub async fn runtime_request(
         let keys = body.as_ref().map(validate_provider_request).transpose()?;
         return send(app, method, path, body, keys.unwrap_or_default()).await;
     }
+    if let Some(step) = path.strip_prefix(CODE) {
+        super::code::validate(step, body.as_ref().ok_or("Expected a request.")?)?;
+    }
     if path.starts_with(PROJECT) {
         return project(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
     }
@@ -1071,7 +1090,7 @@ async fn send(
         .bearer_auth(&token);
     if documents {
         request = request.timeout(DOCUMENTS_TIMEOUT);
-    } else if path == "/v1/assist" || path == "/v1/models/reply" {
+    } else if path == "/v1/assist" || path == "/v1/models/reply" || path == CODE_CLONE {
         request = request.timeout(REPLY_TIMEOUT);
     }
     if let Some(bytes) = bytes {
@@ -1156,7 +1175,8 @@ mod tests {
                 continue;
             }
             // On macOS a folder comes only from the system dialog.
-            if cfg!(target_os = "macos") && path == "/v1/project/folder" {
+            if cfg!(target_os = "macos") && matches!(path, "/v1/project/folder" | "/v1/code/folder")
+            {
                 continue;
             }
             for assistant in ["hermes", "openclaw", "antigravity"] {
