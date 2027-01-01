@@ -21,7 +21,7 @@ If sign-up says the credential store is missing:
 
 1. On GNOME, Xfce and most other desktops, install `gnome-keyring` and unlock the login keyring (it usually unlocks when you sign in).
 2. On KDE, install and unlock KWallet.
-3. Open Maxelle again and try signing in.
+3. Quit Maxelle, open it again and sign in.
 
 Without an unlocked store, Maxelle still runs on this computer. An account and syncing wait until the store is available. The vault key stays in the system store, because a key written to disk would be readable by anything that can read the home folder.
 

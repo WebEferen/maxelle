@@ -143,10 +143,10 @@ function heldKeys(value: unknown): ApiKeys | undefined {
 function storeMessage(): string {
   const needed = 'Syncing needs the credential store of this computer.';
   if (platform() === 'linux')
-    return `${needed} Install and unlock GNOME Keyring or KWallet, then try again. https://github.com/WebEferen/maxelle/blob/main/docs/linux.md`;
-  if (platform() === 'darwin') return `${needed} Unlock Keychain, then try again.`;
-  if (platform() === 'win32') return `${needed} Unlock Credential Manager, then try again.`;
-  return `${needed} Unlock it, then try again.`;
+    return `${needed} Install and unlock GNOME Keyring or KWallet, then quit Maxelle and open it again. https://github.com/WebEferen/maxelle/blob/main/docs/linux.md`;
+  if (platform() === 'darwin') return `${needed} Unlock Keychain, then fully quit Maxelle and open it again.`;
+  if (platform() === 'win32') return `${needed} Unlock Credential Manager, then fully quit Maxelle and open it again.`;
+  return `${needed} Unlock it, then quit Maxelle and open it again.`;
 }
 
 /** A refusal of the sign-in service is not a refusal of the local runtime. */
