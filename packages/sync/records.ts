@@ -36,12 +36,13 @@ const kinds = [
   'place',
   'placelink',
   'project',
+  'workflow',
 ];
 export const choicesKey = 'proactive:choices';
 /** A newer Maxelle may sync things this one does not know, and it must leave them alone. */
 export const understood = (key: string) => kinds.includes(key.split(':', 1)[0]!);
 /** Goes up with every new kind, so that devices read again what they skipped before. */
-export const format = 12;
+export const format = 13;
 
 /**
  * The default model, memory, learned routines and rules stay on the device they were made on. Other
@@ -75,6 +76,8 @@ export function split(workspace: Workspace): Records {
     records.set(`placelink:${link.kind}:${link.recordId}`, { ...link });
   for (const project of workspace.projects ?? [])
     records.set('project:' + project.id, { ...project });
+  for (const workflow of workspace.workflows ?? [])
+    records.set('workflow:' + workflow.id, { ...workflow });
   const choices = workspace.proactive && choicesOf(workspace.proactive);
   if (choices && Object.values(choices).some((list) => list.length))
     records.set(choicesKey, { ...choices });
@@ -218,6 +221,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
   const services = ordered(records, 'services', current.services ?? []);
   const goes = ordered(records, 'goes', current.goes ?? []);
   const projects = ordered(records, 'project', current.projects ?? []);
+  const workflows = ordered(records, 'workflow', current.workflows ?? []);
   const places = ordered(records, 'place', current.places ?? []);
   const placeLinks = [...records].flatMap(([key, value]) =>
     key.startsWith('placelink:') ? [value] : [],
@@ -255,6 +259,7 @@ export function assemble(current: Workspace, records: Records, known: Records): 
     ...(services.length || current.services ? { services } : {}),
     ...(goes.length || current.goes ? { goes } : {}),
     ...(projects.length || current.projects ? { projects } : {}),
+    ...(workflows.length || current.workflows ? { workflows } : {}),
     ...(places.length || current.places ? { places } : {}),
     ...(placeLinks.length || current.placeLinks ? { placeLinks } : {}),
   });

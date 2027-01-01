@@ -1,17 +1,22 @@
 import {
   blockSummary,
   earlierResults,
+  eventId,
   fillReferences,
   findBlock,
   flowProblems,
+  listAt,
   numbering,
+  placeOf,
   schemaFields,
   type AgentBlock,
   type Block,
   type FlowContext,
   type FlowNames,
   type FlowTool,
+  type ReviewBlock,
   type ServiceBlock,
+  type SessionBlock,
 } from './flow.js';
 
 export interface FlowChange {
@@ -32,6 +37,10 @@ export interface FlowEffects {
   read(connection: string, tool: string, args: Record<string, unknown>): Promise<unknown>;
   /** Puts the change in front of the person. It must not carry it out. */
   propose(change: FlowChange): Promise<void>;
+  /** Works on the code of the project. Ends when the agent is done. */
+  session?(block: SessionBlock, prompt: string): Promise<string>;
+  /** Reads the changes of the pull request that started this. */
+  review?(block: ReviewBlock): Promise<string>;
   addTask(title: string): Promise<void>;
   notify(text: string): Promise<void>;
   step(id: string, state: StepState, result: string): void;
@@ -47,6 +56,8 @@ export interface RunLine {
 export interface RunReport {
   state: 'done' | 'failed' | 'waiting';
   lines: RunLine[];
+  /** The person is asked. Their yes goes on from here. */
+  asks?: { at: string; kind: 'comment' | 'approve'; text: string; results: Record<string, string> };
 }
 
 const resultLimit = 6000;
@@ -171,19 +182,30 @@ export async function runFlow(
   context: FlowContext,
   names: FlowNames,
   effects: FlowEffects,
+  /** What started a workflow: `title` fills in `[Event]`, `text` is data for the agents. */
+  event?: { title: string; text: string },
+  resume?: { after: string; results: Readonly<Record<string, string>> },
 ): Promise<RunReport> {
   const numbers = numbering(flow);
-  const results = new Map<string, string>();
+  const results = new Map<string, string>(Object.entries(resume?.results ?? {}));
+  if (event) results.set(eventId, event.title);
   const lines: RunLine[] = [];
   const problems = flowProblems(flow, context);
   if (!flow.length) return { state: 'done', lines };
   const earlier = (block: Block) =>
     earlierResults(flow, block.id)
       .filter(({ id }) => results.has(id))
-      .map(({ id }) => ({ id, number: numbers.get(id)!, text: results.get(id)! }));
+      .map(({ id }) => ({ number: numbers.get(id)!, text: results.get(id)! }));
+  const known = (block: Block) => [
+    ...(event ? [{ number: 0, text: event.text }] : []),
+    ...earlier(block),
+  ];
   const value = (id: string) => results.get(id) ?? '';
   const inWords = (text: string) =>
-    fillReferences(text, (id) => `(result of step ${numbers.get(id) ?? '?'})`);
+    fillReferences(
+      text,
+      (id) => `(result of step ${id === eventId ? 0 : (numbers.get(id) ?? '?')})`,
+    );
   const toolOf = (block: ServiceBlock): FlowTool => {
     const service = context.services?.find((entry) => entry.id === block.connection);
     const tool = service?.tools.find((entry) => entry.name === block.tool);
@@ -192,7 +214,7 @@ export async function runFlow(
     return tool;
   };
   const ask = (words: string, block: Block) => {
-    const data = dataSection(earlier(block), effects.marker(), promptLimit - words.length - 250);
+    const data = dataSection(known(block), effects.marker(), promptLimit - words.length - 250);
     return data ? `${words}\n\n${data}` : words;
   };
 
@@ -235,7 +257,7 @@ export async function runFlow(
         return 'waiting';
       }
       case 'condition': {
-        const previous = earlier(block).at(-1)?.text ?? '';
+        const previous = known(block).at(-1)?.text ?? '';
         const wanted = fillReferences(block.value, value).trim().toLowerCase();
         let yes: boolean | undefined;
         if (block.test === 'question') {
@@ -265,6 +287,30 @@ export async function runFlow(
         await effects.notify(words);
         return done(words);
       }
+      case 'session':
+      case 'review': {
+        if (!effects.session || !effects.review) throw new Error('This works only in a project.');
+        const reply =
+          block.type === 'review'
+            ? await effects.review(block)
+            : await effects.session(block, ask(inWords(block.instruction), block));
+        results.set(block.id, cut(reply, resultLimit));
+        return done(results.get(block.id)!);
+      }
+      case 'comment':
+      case 'approve': {
+        const words = fillReferences(block.text, value).trim().slice(0, 20_000);
+        if (!words) throw new Error('There was nothing to show you.');
+        asks = {
+          at: block.id,
+          kind: block.type,
+          text: words,
+          results: Object.fromEntries(results),
+        };
+        effects.step(block.id, 'waiting', words);
+        lines.push(line(block, 'waiting', 'waits for you'));
+        return 'waiting';
+      }
     }
   };
   const line = (block: Block, state: RunLine['state'], note: string): RunLine => ({
@@ -275,13 +321,17 @@ export async function runFlow(
     note,
   });
 
-  let list: readonly Block[] = flow;
-  for (let index = 0; index < list.length; index++) {
+  let asks: RunReport['asks'];
+  const from = resume && placeOf(flow, resume.after);
+  if (resume && !from)
+    throw new Error('The step that asked was removed, so this cannot go on. Run it again.');
+  let list: readonly Block[] = from ? listAt(flow, from) : flow;
+  for (let index = from ? from.index + 1 : 0; index < list.length; index++) {
     const block = list[index];
     effects.step(block.id, 'running', '');
     try {
       const outcome = await step(block);
-      if (outcome === 'waiting') return { state: 'waiting', lines };
+      if (outcome === 'waiting') return { state: 'waiting', lines, ...(asks ? { asks } : {}) };
       if (typeof outcome === 'object') {
         list = outcome.branch;
         index = -1;

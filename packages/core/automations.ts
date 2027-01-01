@@ -179,7 +179,7 @@ export function enableAutomation(
   };
 }
 
-export const runsHere = (item: Automation, device: string | undefined) =>
+export const runsHere = (item: Pick<Automation, 'runsOn'>, device: string | undefined) =>
   !item.runsOn || item.runsOn.id === device;
 
 /** Maxelle in the cloud is one more device, and the service names it. */

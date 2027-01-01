@@ -201,6 +201,9 @@ export const signProject = (state: Workspace, id: string, signed: boolean): Work
 export const removeProject = (state: Workspace, id: string): Workspace => ({
   ...state,
   projects: projectsOf(state).filter((project) => project.id !== id),
+  ...(state.workflows
+    ? { workflows: state.workflows.filter(({ projectId }) => projectId !== id) }
+    : {}),
 });
 
 function decodeStep(value: unknown): ProjectStep[] {

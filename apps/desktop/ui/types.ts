@@ -65,6 +65,8 @@ export interface UIState {
   folders?: FolderChats;
   /** What conversations of projects made in their own copies. */
   work?: ProjectWork;
+  /** What a workflow asks in this conversation. */
+  asks?: (roomId: string) => string;
   /** Finished task lists the person opened. */
   openLists?: Set<string>;
   connects?: { of(messageId: string): ConnectProgress | undefined };

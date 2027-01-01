@@ -11,6 +11,7 @@ import {
   replaceBlock,
   runsHere,
   saveFlow,
+  saveWorkflow,
   storedText,
   type AutomationOffer,
   type Block,
@@ -18,7 +19,10 @@ import {
   type Branch,
   type FlowPatch,
   type StepState,
+  type Workflow,
+  type WorkflowStart,
   type Workspace,
+  workflowProblems,
 } from '@maxelle/core';
 import { createFlowCanvas } from './flow-canvas.js';
 import type { FlowServices } from './flow-services.js';
@@ -43,13 +47,19 @@ export interface FlowHost {
 }
 type Target =
   | { kind: 'automation'; id: string }
+  | { kind: 'workflow'; id: string }
   | { kind: 'offer'; roomId: string; messageId: string };
 interface Subject {
   title: string;
   days: number[];
   time: string;
   blocks: Block[];
+  /** Of a workflow only. */
+  on?: WorkflowStart;
+  label?: string;
+  perDay?: number;
 }
+type Patch = FlowPatch & Partial<Pick<Workflow, 'on' | 'label' | 'perDay'>>;
 
 const blockId = () =>
   'b' +
@@ -72,10 +82,18 @@ export function createFlowEditor(host: FlowHost) {
   let saving = false;
   let redrawing = false;
 
-  const idOf = (at: Target) => (at.kind === 'automation' ? at.id : at.messageId);
+  const idOf = (at: Target) => (at.kind === 'offer' ? at.messageId : at.id);
+  const workflow = (at = target): Workflow | undefined =>
+    at?.kind === 'workflow'
+      ? host.state().workflows?.find((entry) => entry.id === at.id)
+      : undefined;
   function subject(): Subject | undefined {
     if (!target) return undefined;
     const state = host.state();
+    if (target.kind === 'workflow') {
+      const item = workflow();
+      return item && { ...item, days: [], time: '', blocks: item.flow };
+    }
     if (target.kind === 'automation') {
       const item = state.automations?.find((entry) => entry.id === idOf(target!));
       return item?.flow && { ...item, blocks: item.flow };
@@ -89,7 +107,9 @@ export function createFlowEditor(host: FlowHost) {
   }
   const agentSet = () => new Set(host.state().agents.map((agent) => agent.id));
   const problems = (blocks: Block[]) =>
-    flowProblems(blocks, { agents: agentSet(), services: host.services.list });
+    target?.kind === 'workflow'
+      ? workflowProblems(host.state(), { ...workflow()!, flow: blocks }, host.services.list)
+      : flowProblems(blocks, { agents: agentSet(), services: host.services.list });
 
   function loadServices(force = false) {
     servicesError = '';
@@ -120,20 +140,26 @@ export function createFlowEditor(host: FlowHost) {
       panel?.scrollIntoView({ block: 'nearest' });
   }
 
-  async function save(patch: FlowPatch, keep = true): Promise<void> {
+  const isOn = (at: Target) =>
+    at.kind === 'automation'
+      ? host.state().automations?.find((item) => item.id === at.id)?.enabled
+      : workflow(at)?.enabled;
+
+  async function save(patch: Patch, keep = true): Promise<void> {
     const before = subject();
     const at = target;
     if (!before || !at) return;
-    const changed = (Object.keys(patch) as (keyof FlowPatch)[]).some((key) => {
+    const changed = (Object.keys(patch) as (keyof Patch)[]).some((key) => {
       const old = key === 'flow' ? before.blocks : before[key];
       return JSON.stringify(patch[key]) !== JSON.stringify(old);
     });
     if (!changed) return;
-    const wasOn =
-      at.kind === 'automation' &&
-      host.state().automations?.find((item) => item.id === at.id)?.enabled;
+    const wasOn = isOn(at);
     await host.commit((state) => {
       if (at.kind === 'offer') return editOffer(state, at.roomId, at.messageId, patch);
+      if (at.kind === 'workflow') {
+        return saveWorkflow(state, at.id, patch);
+      }
       const next = saveFlow(state, at.id, patch);
       // Missing services are only known here, so they switch it off here too.
       const item = next.automations?.find((entry) => entry.id === at.id);
@@ -145,17 +171,15 @@ export function createFlowEditor(host: FlowHost) {
         ),
       };
     });
-    if (keep)
-      undo = [
-        ...undo.slice(-29),
-        { title: before.title, days: before.days, time: before.time, blocks: before.blocks },
-      ];
-    if (
-      wasOn &&
-      at.kind === 'automation' &&
-      !host.state().automations?.find((item) => item.id === at.id)?.enabled
-    )
-      host.notice('Turned off until every block is complete.', undefined, 'info');
+    if (keep) undo = [...undo.slice(-29), before];
+    if (wasOn && !isOn(at))
+      host.notice(
+        patch.on !== undefined || patch.label !== undefined
+          ? 'Turned off, because it starts on something else now.'
+          : 'Turned off until every block is complete.',
+        undefined,
+        'info',
+      );
   }
   async function changeBlocks(blocks: Block[], keep = true) {
     runs.delete(target ? idOf(target) : '');
@@ -169,6 +193,9 @@ export function createFlowEditor(host: FlowHost) {
     if (selected === 'start') {
       if (key === 'name') return save({ title: value }, keep);
       if (key === 'time') return save({ time: value });
+      if (key === 'on') return save({ on: value as WorkflowStart });
+      if (key === 'label') return save({ label: value }, keep);
+      if (key === 'perDay') return save({ perDay: Number(value) }, keep);
       if (key === 'schedule')
         return save({ days: value === 'hand' ? [] : [1, 2, 3, 4, 5] }).then(() =>
           host.render(true),
@@ -197,19 +224,17 @@ export function createFlowEditor(host: FlowHost) {
           ...block,
           args: { ...block.args, [field.slice(4)]: add(block.args[field.slice(4)] ?? '') },
         };
-      else if (field === 'instruction' && block.type === 'agent')
+      else if (field === 'instruction' && (block.type === 'agent' || block.type === 'session'))
         next = { ...block, instruction: add(block.instruction) };
       else if (field === 'value' && block.type === 'condition')
         next = { ...block, value: add(block.value) };
       else if (field === 'title' && block.type === 'task')
         next = { ...block, title: add(block.title) };
-      else if (field === 'text' && block.type === 'notify')
-        next = { ...block, text: add(block.text) };
+      else if (field === 'text' && 'text' in block) next = { ...block, text: add(block.text) };
     } else if (key.startsWith('arg:') && 'args' in block)
       next = { ...block, args: { ...block.args, [key.slice(4)]: text } };
-    else if (key === 'agentId' && (block.type === 'agent' || block.type === 'condition'))
-      next = { ...block, agentId: value };
-    else if (key === 'instruction' && block.type === 'agent')
+    else if (key === 'agentId' && 'agentId' in block) next = { ...block, agentId: value };
+    else if (key === 'instruction' && (block.type === 'agent' || block.type === 'session'))
       next = { ...block, instruction: text };
     else if (key === 'web' && block.type === 'agent')
       next = { ...block, web: value === 'search' || value === 'browser' ? value : '' };
@@ -227,7 +252,7 @@ export function createFlowEditor(host: FlowHost) {
       next = { ...block, test: value as typeof block.test };
     else if (key === 'value' && block.type === 'condition') next = { ...block, value: text };
     else if (key === 'title' && block.type === 'task') next = { ...block, title: text };
-    else if (key === 'text' && block.type === 'notify') next = { ...block, text };
+    else if (key === 'text' && 'text' in block) next = { ...block, text };
     if (next === block) return;
     await changeBlocks(replaceBlock(current.blocks, next), keep);
     if (key.startsWith('insert:')) element.value = '';
@@ -264,7 +289,7 @@ export function createFlowEditor(host: FlowHost) {
         const item =
           target?.kind === 'automation'
             ? host.state().automations?.find((entry) => entry.id === idOf(target!))
-            : undefined;
+            : workflow();
         // Emptied on the way to other words: that is judged when the field is left.
         if (!next.isConnected || (!next.value.trim() && (key === 'name' || item?.enabled)))
           continue;
@@ -329,7 +354,8 @@ export function createFlowEditor(host: FlowHost) {
     editing = '';
     const last = undo.pop();
     if (!last) return;
-    await save({ title: last.title, days: last.days, time: last.time, flow: last.blocks }, false);
+    const { title, days, time, blocks: flow, on, label, perDay } = last;
+    await save({ title, days, time, flow, ...(on ? { on, label, perDay } : {}) }, false);
     if (selected !== 'start' && !findBlock(last.blocks, selected)) selected = '';
     host.render();
   }
@@ -349,7 +375,12 @@ export function createFlowEditor(host: FlowHost) {
     get isOpen() {
       return !!target && !!subject();
     },
+    /** A workflow of a project is open, which belongs to Code. */
+    get project() {
+      return workflow()?.projectId ?? '';
+    },
     openAutomation: (id: string) => open({ kind: 'automation', id }),
+    openWorkflow: (id: string) => open({ kind: 'workflow', id }),
     openOffer: (roomId: string, messageId: string) => open({ kind: 'offer', roomId, messageId }),
     leave() {
       target = undefined;
@@ -362,13 +393,20 @@ export function createFlowEditor(host: FlowHost) {
         at.kind === 'automation'
           ? state.automations?.find((entry) => entry.id === at.id)
           : undefined;
+      const flow = workflow();
+      const on = flow ?? item;
+      const away = on?.runsOn && !runsHere(on, host.device()) ? on.runsOn.name : '';
       return flowPage({
         kind: at.kind,
+        project: flow && {
+          ...flow,
+          name: state.projects?.find(({ id }) => id === flow.projectId)?.name ?? 'the project',
+        },
         id: idOf(at),
         title: current.title,
         days: current.days,
         time: current.time,
-        enabled: item?.enabled ?? false,
+        enabled: on?.enabled ?? false,
         blocks: current.blocks,
         agents: state.agents,
         services: host.services.list,
@@ -378,7 +416,7 @@ export function createFlowEditor(host: FlowHost) {
         run: runs.get(idOf(at)),
         running: host.running(idOf(at)),
         canUndo: undo.length > 0,
-        elsewhere: item && !runsHere(item, host.device()) ? (item.runsOn?.name ?? '') : '',
+        elsewhere: away,
         drafting,
         draft,
       });
@@ -404,7 +442,11 @@ export function createFlowEditor(host: FlowHost) {
           return focusNode(last);
         }
         case 'flow-add':
-          if (current) host.modal('Add a block', addDialog(current.blocks, spotOf(id)));
+          if (current)
+            host.modal(
+              'Add a block',
+              addDialog(current.blocks, spotOf(id), target?.kind === 'workflow'),
+            );
           return;
         case 'flow-pick': {
           const [type, ...spot] = id.split('|');

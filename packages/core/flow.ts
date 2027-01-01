@@ -51,9 +51,43 @@ export interface NotifyBlock {
   type: 'notify';
   text: string;
 }
-export type Block = AgentBlock | ServiceBlock | ConditionBlock | TaskBlock | NotifyBlock;
+/** An agent works on the code of a project, in a copy and on a branch of its own. */
+export interface SessionBlock {
+  id: string;
+  type: 'session';
+  agentId: string;
+  instruction: string;
+}
+/** An agent reads the changes of the pull request that started the workflow. */
+export interface ReviewBlock {
+  id: string;
+  type: 'review';
+  agentId: string;
+}
+/** Both stop the workflow until the person answers. */
+export interface AskBlock {
+  id: string;
+  type: 'comment' | 'approve';
+  text: string;
+}
+export type Block =
+  | AgentBlock
+  | ServiceBlock
+  | ConditionBlock
+  | TaskBlock
+  | NotifyBlock
+  | SessionBlock
+  | ReviewBlock
+  | AskBlock;
 export type BlockType = Block['type'];
 export type Branch = 'yes' | 'no';
+/**
+ * Blocks of a project. An ordinary automation never holds them: a Maxelle that does not know them
+ * would refuse the whole workspace.
+ */
+export const projectBlocks: readonly BlockType[] = ['session', 'review', 'comment', 'approve'];
+/** Stands for what started a workflow wherever an earlier result may stand. */
+export const eventId = 'event';
 
 export interface FlowTool {
   name: string;
@@ -86,7 +120,7 @@ const unsafeKeys = new Set(['__proto__', 'constructor', 'prototype']);
 export const endsList = (type: BlockType) => type === 'condition' || type === 'change';
 
 /** Saved workspaces and synced data pass through here. Anything off refuses the whole flow. */
-export function decodeFlow(value: unknown): Block[] | undefined {
+export function decodeFlow(value: unknown, project = false): Block[] | undefined {
   const seen = new Set<string>();
   const bad = Symbol();
   const text = (entry: unknown, most: number): string => {
@@ -115,7 +149,8 @@ export function decodeFlow(value: unknown): Block[] | undefined {
   const block = (entry: unknown): Block => {
     if (!isRecord(entry)) throw bad;
     const id = text(entry.id, 40);
-    if (!blockId.test(id) || seen.has(id) || seen.size >= flowLimits.blocks) throw bad;
+    if (!blockId.test(id) || id === eventId || seen.has(id) || seen.size >= flowLimits.blocks)
+      throw bad;
     seen.add(id);
     switch (entry.type) {
       case 'agent': {
@@ -156,6 +191,21 @@ export function decodeFlow(value: unknown): Block[] | undefined {
         return { id, type: 'task', title: text(entry.title, flowLimits.text) };
       case 'notify':
         return { id, type: 'notify', text: text(entry.text, flowLimits.text) };
+      case 'session':
+        if (!project) throw bad;
+        return {
+          id,
+          type: 'session',
+          agentId: text(entry.agentId, 128),
+          instruction: text(entry.instruction, flowLimits.instruction),
+        };
+      case 'review':
+        if (!project) throw bad;
+        return { id, type: 'review', agentId: text(entry.agentId, 128) };
+      case 'comment':
+      case 'approve':
+        if (!project) throw bad;
+        return { id, type: entry.type, text: text(entry.text, flowLimits.instruction) };
       default:
         throw bad;
     }
@@ -180,10 +230,11 @@ export const findBlock = (flow: readonly Block[], id: string) =>
 export const numbering = (flow: readonly Block[]): Map<string, number> =>
   new Map(allBlocks(flow).map((block, index) => [block.id, index + 1]));
 
-export const givesResult = (block: Block) => block.type === 'agent' || block.type === 'read';
+export const givesResult = ({ type }: Block) =>
+  type === 'agent' || type === 'read' || type === 'session' || type === 'review';
 
-/** The blocks with a result that run before this one, in the order they run. */
-export function earlierResults(flow: readonly Block[], id: string): Block[] {
+/** The blocks that run before this one, in the order they run. */
+function blocksBefore(flow: readonly Block[], id: string): Block[] {
   const walk = (list: readonly Block[], before: Block[]): Block[] | undefined => {
     const seen = [...before];
     for (const block of list) {
@@ -192,12 +243,15 @@ export function earlierResults(flow: readonly Block[], id: string): Block[] {
         const found = walk(block.yes, seen) ?? walk(block.no, seen);
         if (found) return found;
       }
-      if (givesResult(block)) seen.push(block);
+      seen.push(block);
     }
     return undefined;
   };
   return walk(flow, []) ?? [];
 }
+/** Those of them that have a result. */
+export const earlierResults = (flow: readonly Block[], id: string): Block[] =>
+  blocksBefore(flow, id).filter(givesResult);
 
 /** Where a block is: its list and its place in it. */
 export function placeOf(flow: readonly Block[], id: string): Spot | undefined {
@@ -299,7 +353,13 @@ export function emptyBlock(type: BlockType, id: string, agentId: string): Block 
     case 'task':
       return { id, type, title: '' };
     case 'notify':
+    case 'comment':
+    case 'approve':
       return { id, type, text: '' };
+    case 'session':
+      return { id, type, agentId, instruction: '' };
+    case 'review':
+      return { id, type, agentId };
   }
 }
 
@@ -311,7 +371,11 @@ export const fillReferences = (text: string, value: (id: string) => string) =>
   text.replace(stored, (_, id: string) => value(id));
 export const shownText = (text: string, numbers: ReadonlyMap<string, number>) =>
   fillReferences(text, (id) =>
-    numbers.has(id) ? `[Result ${numbers.get(id)}]` : '[Missing result]',
+    numbers.has(id)
+      ? `[Result ${numbers.get(id)}]`
+      : id === eventId
+        ? '[Event]'
+        : '[Missing result]',
   );
 export function storedText(text: string, numbers: ReadonlyMap<string, number>): string {
   const ids = new Map([...numbers].map(([id, number]) => [number, id]));
@@ -320,6 +384,7 @@ export function storedText(text: string, numbers: ReadonlyMap<string, number>): 
       const id = ids.get(Number(number));
       return id ? `{{${id}}}` : whole;
     })
+    .replaceAll('[Event]', `{{${eventId}}}`)
     .replaceAll('[Missing result]', '{{missing}}');
 }
 
@@ -327,7 +392,10 @@ export function storedText(text: string, numbers: ReadonlyMap<string, number>): 
 export function blockTexts(block: Block): string[] {
   switch (block.type) {
     case 'agent':
+    case 'session':
       return [block.instruction];
+    case 'review':
+      return [];
     case 'read':
     case 'change':
       return Object.values(block.args);
@@ -336,6 +404,8 @@ export function blockTexts(block: Block): string[] {
     case 'task':
       return [block.title];
     case 'notify':
+    case 'comment':
+    case 'approve':
       return [block.text];
   }
 }
@@ -385,11 +455,15 @@ export interface FlowContext {
   agents: ReadonlySet<string>;
   /** Not loaded yet means nothing about services is checked. */
   services?: readonly FlowService[] | undefined;
+  /** What starts a workflow of a project. Missing for an ordinary automation. */
+  on?: 'issue' | 'pull' | 'label' | 'failed' | 'hand';
 }
 
 function problemOf(flow: readonly Block[], block: Block, context: FlowContext): string {
   const earlier = earlierResults(flow, block.id);
   const known = new Set(earlier.map((entry) => entry.id));
+  const started = !!context.on && context.on !== 'hand';
+  if (started) known.add(eventId);
   if (blockTexts(block).some((text) => references(text).some((id) => !known.has(id))))
     return 'It uses a result that does not come before it.';
   switch (block.type) {
@@ -413,7 +487,7 @@ function problemOf(flow: readonly Block[], block: Block, context: FlowContext): 
       return missing ? `Fill in ${missing.label}.` : '';
     }
     case 'condition':
-      if (!earlier.length)
+      if (!earlier.length && !started)
         return 'There is no earlier result to check. Put a read or agent block before it.';
       if (block.test === 'empty' || block.test === 'filled') return '';
       if (block.test === 'question' && !context.agents.has(block.agentId)) return 'Pick an agent.';
@@ -423,6 +497,23 @@ function problemOf(flow: readonly Block[], block: Block, context: FlowContext): 
       return block.title.trim() ? '' : 'Give the task a title.';
     case 'notify':
       return block.text.trim() ? '' : 'Write what the notification says.';
+    case 'session':
+      if (!context.agents.has(block.agentId)) return 'Pick an agent.';
+      if (!block.instruction.trim()) return 'Say what the agent should do.';
+      // Anybody can open those, and work on the code costs time and reads their words.
+      return (context.on === 'issue' || context.on === 'pull') &&
+        !blocksBefore(flow, block.id).some(({ type }) => type === 'approve')
+        ? 'Anyone can open one. Put “Ask me first” before it, or start on a label.'
+        : '';
+    case 'review':
+      if (context.on !== 'pull') return 'It works only when a pull request starts this.';
+      return context.agents.has(block.agentId) ? '' : 'Pick an agent.';
+    case 'comment':
+      if (context.on === 'hand' || context.on === 'failed')
+        return 'Nothing to comment on. Start with an issue or a pull request.';
+      return block.text.trim() ? '' : 'Write the comment, or add a result to it.';
+    case 'approve':
+      return block.text.trim() ? '' : 'Write what you want to be asked.';
   }
 }
 
@@ -444,6 +535,10 @@ export const blockNames: Record<BlockType, string> = {
   condition: 'Condition',
   task: 'Add a task',
   notify: 'Notify me',
+  session: 'Work on the code',
+  review: 'Read the changes',
+  comment: 'Comment on GitHub',
+  approve: 'Ask me first',
 };
 
 export interface FlowNames {
@@ -483,6 +578,14 @@ export function blockSummary(
       return `Add the task “${short(block.title)}”`;
     case 'notify':
       return `Notify: ${short(block.text)}`;
+    case 'session':
+      return `${agent(block.agentId)}: ${short(block.instruction) || 'nothing to do yet'}`;
+    case 'review':
+      return `${agent(block.agentId)} reads what the pull request changes`;
+    case 'comment':
+      return short(block.text) || 'Nothing to say yet';
+    case 'approve':
+      return short(block.text) || 'No question yet';
   }
 }
 

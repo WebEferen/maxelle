@@ -571,3 +571,70 @@
 .pull-diff b {
   font-weight: inherit;
 }
+.code-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.code-label[data-on] {
+  background: #ededed;
+  color: #171717;
+}
+.workflow-asks {
+  display: grid;
+  gap: 12px;
+}
+.workflow-ask {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+}
+.workflow-from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-weight: 600;
+}
+.workflow-from svg {
+  width: 17px;
+  height: 17px;
+}
+.workflow-from small {
+  color: #b4b4b4;
+  font-size: 13px;
+  font-weight: 400;
+}
+.workflow-label,
+.workflow-sign {
+  margin: 0;
+  color: #b4b4b4;
+  font-size: 13px;
+}
+.workflow-question {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workflow-ask textarea {
+  width: 100%;
+  resize: vertical;
+}
+.workflow-ask .code-problem {
+  margin: 0;
+}
+.workflow-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.workflow-runs {
+  margin-top: 20px;
+}
+.workflow-runs h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}

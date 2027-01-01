@@ -44,6 +44,7 @@ const shown = (more: Partial<CodeShown> = {}): CodeShown => ({
   problem: '',
   busy: 0,
   item: '',
+  flows: { asks: '', list: '' },
   ...more,
 });
 

@@ -28,6 +28,8 @@ export interface CodeShown {
   problem: string;
   /** How many of its conversations have an agent at work. */
   busy: number;
+  /** Workflows of the open project, and what they ask. */
+  flows: { asks: string; list: string };
   /** The page of one issue or pull request, when it is open. */
   item: string;
 }
@@ -387,8 +389,10 @@ function projectPage(state: Workspace, project: Project, shown: CodeShown, now: 
         ? `<p class="code-note" role="status">${shown.busy === 1 ? 'An agent is' : 'Agents are'} working in ${count(shown.busy, false, 'conversation', 'conversations')}. ${btn('project-stop', shown.busy === 1 ? 'Stop' : 'Stop all', { id })}</p>`
         : '') +
       missing +
+      shown.flows.asks +
       `<section aria-labelledby="code-talks"><h2 id="code-talks">Conversations</h2>${talks ? `<ul class="code-list">${talks}</ul>` : '<p class="empty">Start one, and name this project anywhere else with &amp;.</p>'}</section>` +
-      `<section aria-labelledby="code-github"><h2 id="code-github">GitHub</h2>${github(project, shown, now)}</section>`,
+      `<section aria-labelledby="code-github"><h2 id="code-github">GitHub</h2>${github(project, shown, now)}</section>` +
+      (repo ? shown.flows.list : ''),
   );
 }
 

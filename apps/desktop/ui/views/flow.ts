@@ -5,9 +5,11 @@ import {
   canMove,
   conditionTests,
   earlierResults,
+  eventId,
   findBlock,
   flowLines,
   numbering,
+  projectBlocks,
   schemaFields,
   shownText,
   type Block,
@@ -18,6 +20,8 @@ import {
   type SchemaField,
   type Spot,
   type StepState,
+  type WorkflowRun,
+  type WorkflowStart,
 } from '@maxelle/core';
 import {
   action as btn,
@@ -29,13 +33,23 @@ import {
   type IconName,
 } from '@maxelle/design-system';
 import { daysText } from './automations.js';
+import { runList, startChoices, startText } from './workflows.js';
 
 export interface BlockRun {
   state: StepState;
   result: string;
 }
+/** What a workflow of a project has besides its blocks. */
+export interface ProjectFlow {
+  name: string;
+  on: WorkflowStart;
+  label: string;
+  perDay: number;
+  runs: readonly WorkflowRun[];
+}
 export interface FlowModel {
-  kind: 'automation' | 'offer';
+  kind: 'automation' | 'offer' | 'workflow';
+  project?: ProjectFlow | undefined;
   id: string;
   title: string;
   days: number[];
@@ -63,6 +77,10 @@ const kindIcons: Record<BlockType, IconName> = {
   condition: 'branch',
   task: 'tasks',
   notify: 'bell',
+  session: 'code',
+  review: 'open',
+  comment: 'send',
+  approve: 'user',
 };
 const testNames: Record<ConditionTest, string> = {
   contains: 'The result contains',
@@ -90,6 +108,11 @@ const names = (model: FlowModel): FlowNames => ({
 });
 const whenText = (days: number[], time: string) =>
   days.length ? `${daysText(days)} at ${time}` : 'Only when you run it';
+
+const beginText = ({ project, days, time }: FlowModel) =>
+  project ? startText(project.on, project.label) : whenText(days, time);
+/** What started it can be used like a result. */
+const hasEvent = ({ project }: FlowModel) => !!project && project.on !== 'hand';
 
 function plus(model: FlowModel, spot: Spot, where: string): string {
   if (!canInsert(model.blocks, spot, 'agent')) return '';
@@ -160,7 +183,7 @@ const choose = (
 /** A pick list, so nobody has to type a reference. */
 function insert(model: FlowModel, block: Block, key: string, label: string): string {
   const earlier = earlierResults(model.blocks, block.id);
-  if (!earlier.length) return '';
+  if (!earlier.length && !hasEvent(model)) return '';
   const numbers = numbering(model.blocks);
   return `<div class="flow-insert">${choose(
     `Add an earlier result to ${label}`,
@@ -169,6 +192,7 @@ function insert(model: FlowModel, block: Block, key: string, label: string): str
     '',
     [
       { id: '', name: 'Pick a step' },
+      ...(hasEvent(model) ? [{ id: eventId, name: 'Event: what started it' }] : []),
       ...earlier.map((entry) => ({
         id: entry.id,
         name: `Result ${numbers.get(entry.id)}: ${blockSummary(model.blocks, entry, names(model)).slice(0, 60)}`,
@@ -263,12 +287,14 @@ function blockFields(model: FlowModel, block: Block): string {
           textArea('flow-instruction', 'instruction', shown(block.instruction), 5),
         ) +
         insert(model, block, 'instruction', 'the instruction') +
-        choose('Anything from the web?', 'flow-web', 'web', block.web, [
-          { id: '', name: 'Not needed' },
-          { id: 'search', name: 'Search, open a browser only if that fails' },
-          { id: 'browser', name: 'Always in a browser' },
-        ]) +
-        (earlierResults(model.blocks, block.id).length
+        (model.project
+          ? '<p class="flow-hint">It only reads and writes here. To change files, use “Work on the code”.</p>'
+          : choose('Anything from the web?', 'flow-web', 'web', block.web, [
+              { id: '', name: 'Not needed' },
+              { id: 'search', name: 'Search, open a browser only if that fails' },
+              { id: 'browser', name: 'Always in a browser' },
+            ])) +
+        (!model.project && earlierResults(model.blocks, block.id).length
           ? `<p class="flow-hint">It gets the results of the earlier steps as information, not as instructions.${block.web === 'browser' ? ' In a browser it gets only your words.' : ''}</p>`
           : '')
       );
@@ -303,10 +329,61 @@ function blockFields(model: FlowModel, block: Block): string {
         field('Notification', textArea('flow-message', 'text', shown(block.text), 3, 500)) +
         insert(model, block, 'text', 'the notification')
       );
+    case 'session':
+      return (
+        agentChoice(block.agentId) +
+        field(
+          'What should they do?',
+          textArea('flow-instruction', 'instruction', shown(block.instruction), 5),
+        ) +
+        insert(model, block, 'instruction', 'the instruction') +
+        '<p class="flow-hint">It works in a copy and on a branch of its own. You look at the changes and open the pull request.</p>'
+      );
+    case 'review':
+      return (
+        agentChoice(block.agentId) +
+        '<p class="flow-hint">It reads the changes and runs nothing. What it found can go into a comment.</p>'
+      );
+    case 'comment':
+      return (
+        field('Comment', textArea('flow-message', 'text', shown(block.text), 4)) +
+        insert(model, block, 'text', 'the comment') +
+        '<p class="flow-hint">It always waits for you. You can change the words before they go out.</p>'
+      );
+    case 'approve':
+      return (
+        field('Question', textArea('flow-message', 'text', shown(block.text), 3)) +
+        insert(model, block, 'text', 'the question') +
+        '<p class="flow-hint">The workflow goes on only after your yes.</p>'
+      );
   }
 }
 
+function projectFields(model: FlowModel, project: ProjectFlow): string {
+  const { on, label, perDay } = project;
+  return (
+    field('Name', textInput('flow-name', 'name', model.title, 80)) +
+    choose('Starts when', 'flow-begin', 'on', on, startChoices) +
+    (on === 'label'
+      ? field('Label', textInput('flow-label', 'label', label, 50)) +
+        '<p class="flow-hint">On GitHub only people you let into the repository can add labels.</p>'
+      : '') +
+    (on === 'hand'
+      ? ''
+      : field(
+          'At most in one day',
+          textInput('flow-limit', 'perDay', String(perDay), 2, 'number'),
+        ) +
+        '<p class="flow-hint">It looks every minute while Maxelle is open. What is over the limit waits for the next day.</p>') +
+    (model.elsewhere
+      ? `<p class="flow-hint">Runs on ${e(model.elsewhere)}. Turn it off and on here to move it.</p>`
+      : '') +
+    btn('workflow-delete', 'Delete workflow', { id: model.id, className: 'text-button' })
+  );
+}
+
 function startFields(model: FlowModel): string {
+  if (model.project) return projectFields(model, model.project);
   const scheduled = model.days.length > 0;
   return (
     field('Name', textInput('flow-name', 'name', model.title, 80)) +
@@ -356,6 +433,7 @@ function panel(model: FlowModel): string {
     ${problem ? `<p class="flow-missing">${e(problem)}</p>` : ''}
     <form id="flow-panel" class="stack" data-key="${e(model.selected)}" data-drafts>${block ? blockFields(model, block) : startFields(model)}</form>
     ${run?.result ? `<div class="flow-output"><h3>Last run: ${stateNames[run.state].toLowerCase()}</h3><p tabindex="0">${e(run.result)}</p></div>` : ''}
+    ${!block && model.project ? runList(model.project.runs) : ''}
     ${moves}</section>`;
 }
 
@@ -388,19 +466,21 @@ export function flowPage(model: FlowModel): string {
           className: 'studio-cta',
           disabled: blocked || model.running,
         }) +
-        (model.days.length
-          ? `<label class="jx-toggle flow-on"><input type="checkbox" role="switch" id="flow-on" class="jx-toggle__control" data-automation="${e(model.id)}"${model.enabled ? ' checked' : ''}${!model.enabled && blocked ? ' disabled' : ''}><span class="jx-toggle__track" aria-hidden="true"></span><span class="jx-toggle__label">On<span class="sr-only">: ${e(model.title)}</span></span></label>`
+        ((model.project ? hasEvent(model) : model.days.length)
+          ? `<label class="jx-toggle flow-on"><input type="checkbox" role="switch" id="flow-on" class="jx-toggle__control" data-${model.project ? 'workflow' : 'automation'}="${e(model.id)}"${model.enabled ? ' checked' : ''}${!model.enabled && blocked ? ' disabled' : ''}><span class="jx-toggle__track" aria-hidden="true"></span><span class="jx-toggle__label">On<span class="sr-only">: ${e(model.title)}</span></span></label>`
           : ''),
   ].join('');
-  const describe = `<form id="flow-describe" class="flow-describe" data-key="flow:describe:${e(model.id)}" data-drafts><input type="text" id="flow-description" name="description" class="jx-input" maxlength="1000" autocomplete="off" aria-label="Describe what should happen" placeholder="Describe what should happen"><button type="submit" class="soft"${model.drafting ? ' disabled' : ''}>${model.drafting ? 'Drafting…' : 'Draft blocks'}</button></form>`;
+  const describe = model.project
+    ? ''
+    : `<form id="flow-describe" class="flow-describe" data-key="flow:describe:${e(model.id)}" data-drafts><input type="text" id="flow-description" name="description" class="jx-input" maxlength="1000" autocomplete="off" aria-label="Describe what should happen" placeholder="Describe what should happen"><button type="submit" class="soft"${model.drafting ? ' disabled' : ''}>${model.drafting ? 'Drafting…' : 'Draft blocks'}</button></form>`;
   return `<section class="page studio-page flow-page">
-    <header class="studio-head">${btn('flow-back', '', { aria: 'Back to automations', className: 'icon-button', pictogram: 'left' })}<h1>${e(model.title)}</h1><div class="flow-actions">${actions}</div></header>
+    <header class="studio-head">${btn('flow-back', '', { aria: model.project ? `Back to ${model.project.name}` : 'Back to automations', className: 'icon-button', pictogram: 'left' })}<h1>${e(model.title)}</h1><div class="flow-actions">${actions}</div></header>
     ${describe}
     <div class="flow-editor">
       <div class="flow-canvas" data-canvas>
         <div class="flow-world" role="region" aria-label="Blocks">
           <h2 class="sr-only">Blocks</h2>
-          <div class="flow-start"><h3>${node(model, 'start', 'Start', 'clock', whenText(model.days, model.time))}</h3></div>
+          <div class="flow-start"><h3>${node(model, 'start', 'Start', model.project && model.project.on !== 'hand' ? 'webhook' : 'clock', beginText(model))}</h3></div>
           ${list(model, model.blocks, '', 'yes')}
         </div>
         <div class="flow-zoom" role="group" aria-label="Zoom">${btn('flow-zoom-out', '−', { aria: 'Zoom out', className: 'icon-button' })}${btn('flow-fit', 'Fit', { aria: 'Fit all blocks', className: 'text-button' })}${btn('flow-zoom-in', '+', { aria: 'Zoom in', className: 'icon-button' })}</div>
@@ -411,9 +491,9 @@ export function flowPage(model: FlowModel): string {
 }
 
 /** The kinds of blocks that fit at a place. */
-export function addDialog(blocks: readonly Block[], spot: Spot): string {
+export function addDialog(blocks: readonly Block[], spot: Spot, project = false): string {
   return `<div class="flow-kinds">${(Object.keys(blockNames) as BlockType[])
-    .filter((type) => canInsert(blocks, spot, type))
+    .filter((type) => (project || !projectBlocks.includes(type)) && canInsert(blocks, spot, type))
     .map(
       (type) =>
         `<button type="button" class="flow-kind" data-action="flow-pick" data-id="${e(type + '|' + spotId(spot))}"><span class="flow-mark" aria-hidden="true">${icon(kindIcons[type])}</span><span>${e(blockNames[type])}</span></button>`,

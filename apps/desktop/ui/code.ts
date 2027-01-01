@@ -27,6 +27,7 @@ import type {
   RepoChoice,
 } from '../../../packages/code/github-types.js';
 import { codeAddFolder, codeStep } from '@maxelle/desktop-platform';
+import type { WorkflowDesk } from './workflows.js';
 import { ItemDesk, type Helper } from './project-item.js';
 import { journal, templateForm, templateList } from './views/project-item.js';
 import {
@@ -69,6 +70,7 @@ interface Host {
   shown(): boolean;
   /** Suggestions may have changed. */
   learned(): void;
+  workflows: WorkflowDesk;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -133,10 +135,15 @@ export class CodeDesk {
       tab: this.tab,
       working: this.#working,
       problem: this.#problem,
-      busy: open ? this.#host.busy(open.roomIds).length : 0,
+      busy: open ? this.#busy(open).length : 0,
+      flows: open ? this.#host.workflows.section(open) : { asks: '', list: '' },
       item: open && !connect ? this.#item.view(open) : '',
     });
   }
+
+  #busy = ({ id, roomIds }: Project): string[] => [
+    ...new Set([...this.#host.busy(roomIds), ...this.#host.workflows.busy(id)]),
+  ];
 
   /** The page was opened, or what it shows may be old. */
   async look(): Promise<void> {
@@ -296,11 +303,14 @@ export class CodeDesk {
     }
     if (action === 'project-refresh') {
       await this.board(id, true);
+      void host.workflows.check();
       return host.render();
     }
     if (action === 'project-chat') return this.chat(id);
     if (action === 'project-stop') {
-      for (const roomId of host.busy(this.#find(id).roomIds)) host.stop(roomId);
+      const rooms = this.#busy(this.#find(id));
+      await host.workflows.stop(id);
+      rooms.forEach((roomId) => host.stop(roomId));
       return host.render();
     }
     if (action === 'project-journal') return host.modal('Journal', journal(this.#find(id)));
