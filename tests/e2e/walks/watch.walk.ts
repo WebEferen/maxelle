@@ -54,6 +54,8 @@ walk('a phone sees and uses the screen of the computer once it is allowed there'
       // What the phone may do changed, so it asks again.
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByRole('button', { name: 'Take over' }).click();
+      // Touches count once the computer has agreed.
+      await page.getByRole('button', { name: 'Give back' }).waitFor();
       const screen = page.getByRole('img', { name: 'Screen of your computer' });
       // The square of the video, drawn by the decoder of the browser.
       const bright = () =>
