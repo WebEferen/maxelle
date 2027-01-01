@@ -689,6 +689,12 @@ test('the token stays out of the checkout, the state and the errors', { skip }, 
   const refused = await s.send('r1').catch((error: Error) => error);
   assert.match((refused as Error).message, /may not write/);
   assert.doesNotMatch((refused as Error).message, /tess\/app|secret|\//);
+  await writeFile(
+    hook,
+    "#!/bin/sh\necho 'refusing to allow an OAuth App to create or update workflow `.github/workflows/a.yml` without `workflow` scope' >&2\nexit 1\n",
+  );
+  const workflows = await s.send('r1').catch((error: Error) => error);
+  assert.match((workflows as Error).message, /may not change GitHub Actions/);
   await rm(hook);
   await s.send('r1');
   s.net.down = true;

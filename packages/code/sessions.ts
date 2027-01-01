@@ -649,6 +649,11 @@ export function createSessions({
         )
       )
         throw new ApiError(403, 'This account may not write to this repository.');
+      if (/without [`'"]?workflows?[`'"]? (?:scope|permission)/i.test(said))
+        throw new ApiError(
+          403,
+          'This sign-in may not change GitHub Actions. Run “gh auth refresh -s workflow” in a terminal, or use a token that may write workflows, then send again.',
+        );
       const there = await remoteHead(session, branch!);
       if (session.head && there !== session.head && there !== commit)
         throw new ApiError(409, 'The branch on GitHub has other changes now, so nothing was sent.');
