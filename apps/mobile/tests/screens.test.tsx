@@ -1,7 +1,9 @@
 import { act, fireEvent, screen } from 'expo-router/testing-library';
 import { AccessibilityInfo } from 'react-native';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import { createCode } from '../../../packages/sync/seal';
 import { pairText } from '../../../packages/sync/pair';
+import { dayName } from '../src/logic/views';
 import { createServices } from '../src/services/services';
 import { controls, heightOf, nameOf, open, settle } from './app';
 import { day, fakePlatform, sample, used } from './fake';
@@ -80,6 +82,34 @@ describe('a phone in use', () => {
     await settle();
     expect(phone.services.store.view.workspace.tasks[0]?.done).toBe(true);
     expect(screen.getByRole('checkbox', { name: 'Water the plants' })).toBeChecked();
+  });
+
+  test('a finger pulls the calendar a week on or back, and a short pull leaves it', async () => {
+    await open(fakePlatform({ workspace: sample() }).services, '/plan');
+    const name = (offset: number) =>
+      dayName(day(offset), { weekday: 'long', month: 'long', day: 'numeric' });
+    const pull = async (x: number) => {
+      await act(async () =>
+        fireGestureHandler(getByGestureTestId('week-slide'), [
+          { translationX: 0, velocityX: 0 },
+          { translationX: x / 2, velocityX: 0 },
+          { translationX: x, velocityX: 0 },
+        ]),
+      );
+      await settle();
+    };
+    const chosen = (offset: number) =>
+      screen.getByRole('tab', { name: name(offset), selected: true });
+    expect(chosen(0)).toBeTruthy();
+    await pull(-40);
+    expect(chosen(0)).toBeTruthy();
+    await pull(-300);
+    expect(chosen(7)).toBeTruthy();
+    await pull(300);
+    await pull(300);
+    expect(chosen(-7)).toBeTruthy();
+    await press('Next week');
+    expect(chosen(0)).toBeTruthy();
   });
 
   test('adds an event with a reminder', async () => {

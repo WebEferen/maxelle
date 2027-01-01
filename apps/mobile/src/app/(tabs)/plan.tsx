@@ -10,8 +10,9 @@ import { Icon } from '../../ui/icon';
 import { OutsideSheet } from '../../ui/outside-sheet';
 import { Screen } from '../../ui/screen';
 import { T } from '../../ui/text';
-import { colors, fonts, target } from '../../ui/theme';
+import { colors, target } from '../../ui/theme';
 import { useNow } from '../../ui/use-now';
+import { WeekStrip } from '../../ui/week-strip';
 
 export default function Plan() {
   const workspace = useWorkspace();
@@ -20,8 +21,6 @@ export default function Plan() {
   const today = dayKey(useNow());
   const [day, setDay] = useState(today);
 
-  const monday = shiftDay(day, -((new Date(day + 'T12:00:00').getDay() + 6) % 7));
-  const week = Array.from({ length: 7 }, (_, index) => shiftDay(monday, index));
   const agenda = agendaForDay(workspace, day);
   const theirs = outsideEvents(workspace, day);
   const timed = [
@@ -82,30 +81,7 @@ export default function Plan() {
         </>
       }
     >
-      <View accessibilityRole="tablist" style={styles.week}>
-        {week.map((key) => {
-          const active = key === day;
-          return (
-            <Pressable
-              key={key}
-              accessibilityRole="tab"
-              accessibilityLabel={dayName(key, { weekday: 'long', month: 'long', day: 'numeric' })}
-              accessibilityState={{ selected: active }}
-              aria-selected={active}
-              onPress={() => setDay(key)}
-              style={[styles.day, active && styles.active]}
-            >
-              <T kind="small" maxFontSizeMultiplier={1.4}>
-                {dayName(key, { weekday: 'narrow' })}
-              </T>
-              <T maxFontSizeMultiplier={1.4} style={{ fontFamily: fonts.display, fontSize: 18 }}>
-                {Number(key.slice(8))}
-              </T>
-              <View style={[styles.today, key !== today && { opacity: 0 }]} />
-            </Pressable>
-          );
-        })}
-      </View>
+      <WeekStrip day={day} today={today} onDay={setDay} />
       <Pressable
         accessibilityRole="button"
         accessibilityHint="Things your team does on a schedule"
@@ -230,24 +206,6 @@ function Check({
 }
 
 const styles = StyleSheet.create({
-  week: { flexDirection: 'row', gap: 2, marginHorizontal: -8 },
-  day: {
-    flex: 1,
-    minHeight: 62,
-    paddingVertical: 6,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  active: {
-    borderColor: 'rgba(255, 255, 255, 0.25)',
-    borderTopColor: 'rgba(255, 255, 255, 0.6)',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  today: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.ink },
   slot: { flexDirection: 'row', gap: 14 },
   time: { minWidth: 46, paddingTop: 13, color: colors.inkSoft },
   entry: {
