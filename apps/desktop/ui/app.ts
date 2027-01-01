@@ -256,6 +256,8 @@ import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
 import { callsOpen } from '../../../packages/sync/plan.js';
 import { icon, installControls } from '@maxelle/design-system';
+import { installTips, tipsRedrawn } from './tips.js';
+import { installPressHold } from './press-hold.js';
 import { FolderChats } from './folders.js';
 import { runningButton, runningPanel, updateRunning } from './views/folder-card.js';
 import type { FolderRun } from '@maxelle/desktop-platform';
@@ -2154,26 +2156,11 @@ function fail(err: unknown) {
   } else notice(message, undefined, 'error');
 }
 // Replacing a button between press and release would lose the click.
-let pressed = false;
-let postponed = false;
-document.addEventListener('pointerdown', () => (pressed = true), true);
-for (const type of ['pointerup', 'pointercancel'])
-  document.addEventListener(
-    type,
-    () => {
-      pressed = false;
-      if (!postponed) return;
-      postponed = false;
-      setTimeout(() => render(true));
-    },
-    true,
-  );
+const pressHold = installPressHold((background) => render(background));
 /** A background draw skips identical markup so nothing under the person moves. */
-function render(background = false) {
-  if (background && pressed) {
-    postponed = true;
-    return;
-  }
+function render(background = false, whilePressed = false) {
+  // Any redraw replaces the dock and other controls, so hold every draw until the click lands.
+  if (pressHold.hold(background, whilePressed)) return;
   const onThisComputer = (inUse: string, setup: boolean) =>
     native ? localModelsView(localModels.view, inUse, setup) : '';
   const draft = onboardingDraft();
@@ -2386,7 +2373,8 @@ function showEarlier(byButton = false) {
 function showMoreRooms(byButton = false) {
   const before = app.querySelectorAll('.log-entry').length;
   ui.listed = (ui.listed ?? part) + part;
-  render();
+  // A drag held at the bottom edge scrolls the list, which has to grow while the button is down.
+  render(false, true);
   if (byButton) app.querySelectorAll<HTMLElement>('.log-entry')[before]?.focus();
 }
 /** Offers the way down only while the person reads higher up. */
@@ -2443,6 +2431,7 @@ function rendered() {
   flowEditor.rendered();
   meetingPane?.rendered();
   meetingPane?.mark();
+  tipsRedrawn(document);
 }
 /** Grows the field with its text (CSS caps it) and holds Send until there is something to send. */
 function fitComposer(form: HTMLFormElement) {
@@ -4929,6 +4918,10 @@ async function handleAction(
           ?.focus({ preventScroll: true });
       }
       break;
+    case 'choose-model':
+      await go('settings');
+      await activityAction('assist-section', 'model', activityContext());
+      break;
     case 'select-agent':
       ui.selected = id;
       render();
@@ -5947,14 +5940,16 @@ async function init() {
   await store.load();
   // A reloaded window finds what it left running.
   void folders?.watch().catch((error) => console.warn('Folders:', error));
-  picturesFrom({ load: documentPicture, arrived: () => render() });
+  picturesFrom({ load: documentPicture, arrived: () => render(true) });
   installControls(document);
+  installTips(document);
   mentions.install(document);
   badges.install(document);
   installThreadDrag({
     expand: (groupId) => {
       collapsedGroups.delete(groupId);
-      render();
+      // The drag is still held, and the group has to open under the pointer.
+      render(false, true);
     },
     move: (roomId, groupId) => {
       moveByDrag(roomId, groupId).catch(fail);
@@ -5964,7 +5959,7 @@ async function init() {
     try {
       Object.assign(ui, await providerStatus());
       void offers.load().then(
-        () => render(),
+        () => render(true),
         () => {},
       );
     } catch (err) {
