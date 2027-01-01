@@ -75,8 +75,8 @@ export function workCard(
     (open ? `<ul>${files.map((file) => fileRow(file, diffs)).join('')}</ul>` : '') +
     (files.length && unsent && !over ? look(work.review, reading) : '') +
     `<div class="plan-foot"><span>${e(said)}${used.replies ? `<small>${e(usedWords(used))}</small>` : ''}</span><span class="work-actions">` +
-    (pull?.url
-      ? btn('code-work-pull', 'See on GitHub', { aria: `See #${pull.number} on GitHub` })
+    (pull
+      ? btn('code-work-pull', 'See pull request', { aria: `See pull request #${pull.number}` })
       : '') +
     (unsent && !over
       ? btn('code-work-send', pull ? 'Send changes' : 'Open pull request', {

@@ -42,13 +42,14 @@ interface Cached {
 type Json = Record<string, unknown>;
 type Core = Pick<CodeSetup, 'git' | 'gh' | 'brew'>;
 
-const object = (value: unknown): Json =>
+export const object = (value: unknown): Json =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
-const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(object) : []);
-const text = (value: unknown, max = 400): string =>
+export const list = (value: unknown): Json[] => (Array.isArray(value) ? value.map(object) : []);
+export const text = (value: unknown, max = 400): string =>
   typeof value === 'string' ? value.slice(0, max) : '';
-const count = (value: unknown): number => (Number.isSafeInteger(value) ? (value as number) : 0);
-const login = (value: unknown): string => text(object(value).login, 100);
+export const count = (value: unknown): number =>
+  Number.isSafeInteger(value) ? (value as number) : 0;
+export const login = (value: unknown): string => text(object(value).login, 100);
 
 function reply(status: number, header: (name: string) => string, body: string): Reply {
   let parsed: unknown;
@@ -79,7 +80,7 @@ function failure({ status, limited }: Reply): ApiError {
   return unanswered();
 }
 
-const runState = (status: unknown, conclusion: unknown): ProjectRunInfo['state'] => {
+export const runState = (status: unknown, conclusion: unknown): ProjectRunInfo['state'] => {
   if (status === 'in_progress') return 'running';
   if (['queued', 'waiting', 'pending', 'requested'].includes(String(status))) return 'waiting';
   if (conclusion === 'success') return 'passed';
@@ -324,14 +325,20 @@ export function createGitHub({
   }
 
   /** `post` is the JSON of a write, which follows no redirect. */
-  async function viaToken(path: string, token: string, etag = '', post?: string): Promise<Reply> {
+  async function viaToken(
+    path: string,
+    token: string,
+    etag = '',
+    post?: string,
+    method = 'POST',
+  ): Promise<Reply> {
     let url = new URL(apiOrigin + path);
     for (let hop = 0; hop < 3; hop++) {
       let response: Response;
       let body: string;
       try {
         response = await send(url, {
-          ...(post === undefined ? {} : { method: 'POST', body: post }),
+          ...(post === undefined ? {} : { method, body: post }),
           redirect: 'manual',
           signal: AbortSignal.timeout(20_000),
           headers: {
@@ -356,7 +363,7 @@ export function createGitHub({
     throw unanswered();
   }
 
-  async function viaGh(path: string, etag = '', post?: string): Promise<Reply> {
+  async function viaGh(path: string, etag = '', post?: string, method = 'POST'): Promise<Reply> {
     const program = find('gh');
     if (!program) throw unanswered();
     const { stdout } = await run(
@@ -365,7 +372,7 @@ export function createGitHub({
         'api',
         '--include',
         '--method',
-        post === undefined ? 'GET' : 'POST',
+        post === undefined ? 'GET' : method,
         '--hostname',
         'github.com',
         '-H',
@@ -393,11 +400,11 @@ export function createGitHub({
     );
   }
 
-  async function get(path: string, etag?: string, post?: string): Promise<Reply> {
-    if ((await core()).gh.account) return viaGh(path, etag, post);
+  async function get(path: string, etag?: string, post?: string, method?: string): Promise<Reply> {
+    if ((await core()).gh.account) return viaGh(path, etag, post, method);
     const token = kept()?.token;
     if (!token) throw new ApiError(424, 'Connect GitHub first.');
-    return viaToken(path, token, etag, post);
+    return viaToken(path, token, etag, post, method);
   }
 
   async function read(path: string): Promise<unknown> {
@@ -621,8 +628,15 @@ export function createGitHub({
     item,
     read,
     /** The caller reads the status: what a refusal means depends on what was written. */
-    write: (path: string, body: Record<string, unknown>) =>
-      get(path, undefined, JSON.stringify(body)),
+    write: (path: string, body: Record<string, unknown>, method = 'POST') =>
+      get(path, undefined, JSON.stringify(body), method),
+    /** The same as `read`, or undefined when this sign-in may not see it or it is switched off. */
+    async glance(path: string): Promise<unknown> {
+      const answer = await get(path);
+      if (answer.status === 200) return answer.body;
+      if ([403, 404, 410].includes(answer.status) && !answer.limited) return undefined;
+      throw failure(answer);
+    },
     forgetBoard,
     cloneAccess,
     close: stopJobs,

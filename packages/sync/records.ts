@@ -98,6 +98,12 @@ const timing = ['date', 'time', 'start', 'end', 'reminderAt'];
 const names = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
+/** What two computers noted in one project. Nothing of either is lost. */
+const bothLogs = (theirs: Fields[], ours: Fields[]): Fields[] =>
+  [...theirs, ...ours.filter((entry) => !theirs.some((other) => same(entry, other)))].sort((a, b) =>
+    String(a.at).localeCompare(String(b.at)),
+  );
+
 /**
  * What a record becomes after two devices changed it. A change beats no change, an edit beats a
  * deletion, and different fields are combined. For the same field the copy that arrived first stays.
@@ -121,7 +127,9 @@ export function mergeRecord(
       ? ours
       : names(theirs) && names(ours)
         ? [...new Set([...theirs, ...ours])]
-        : theirs;
+        : key === 'log' && Array.isArray(theirs) && Array.isArray(ours)
+          ? bothLogs(theirs as Fields[], ours as Fields[])
+          : theirs;
     if (value !== undefined) merged[key] = value;
   }
   return merged;

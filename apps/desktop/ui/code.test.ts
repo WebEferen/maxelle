@@ -42,6 +42,8 @@ const shown = (more: Partial<CodeShown> = {}): CodeShown => ({
   tab: 'issues',
   working: '',
   problem: '',
+  busy: 0,
+  item: '',
   ...more,
 });
 

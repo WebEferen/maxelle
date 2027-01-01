@@ -3,6 +3,8 @@ import {
   addProjectRoom,
   chatChoices,
   createRoom,
+  firstTemplates,
+  keepTemplate,
   linkProject,
   matchingChats,
   newId,
@@ -10,6 +12,7 @@ import {
   projectTarget,
   removeProject,
   renameProject,
+  signProject,
   type ChatMention,
   type Message,
   type Project,
@@ -24,6 +27,8 @@ import type {
   RepoChoice,
 } from '../../../packages/code/github-types.js';
 import { codeAddFolder, codeStep } from '@maxelle/desktop-platform';
+import { ItemDesk, type Helper } from './project-item.js';
+import { journal, templateForm, templateList } from './views/project-item.js';
 import {
   codeView,
   folderForm,
@@ -44,11 +49,17 @@ interface Host {
   commit(change: (state: Workspace) => Workspace): Promise<unknown>;
   /** Draws the page again when it is the one being looked at. */
   render(): void;
+  /** The same for what nobody clicked. It waits for an open menu, which a redraw would close. */
+  refreshed(): void;
   open(page: 'code'): void;
   openRoom(roomId: string): void;
   /** Gets the conversation its copy while it opens. */
   prepare(project: Project, roomId: string): unknown;
   draft(roomId: string, text: string, named: ChatMention[]): void;
+  helper(roomId: string): Helper;
+  /** Conversations where an agent is at work now. */
+  busy(roomIds: readonly string[]): string[];
+  stop(roomId: string): void;
   modal(title: string, body: string): void;
   close(): void;
   notice(text: string): void;
@@ -81,8 +92,23 @@ export class CodeDesk {
   #problem = '';
   #polling = false;
   readonly #host: Host;
+  readonly #item: ItemDesk;
   constructor(host: Host) {
     this.#host = host;
+    this.#item = new ItemDesk({
+      commit: (change) => host.commit(change),
+      render: () => host.render(),
+      refreshed: () => host.refreshed(),
+      modal: (title, body) => host.modal(title, body),
+      close: () => host.close(),
+      notice: (text) => host.notice(text),
+      helper: (roomId) => host.helper(roomId),
+      pass(roomId, text) {
+        host.draft(roomId, text, []);
+        host.openRoom(roomId);
+      },
+      changed: (projectId) => void this.board(projectId, true),
+    });
   }
 
   #projects = (): readonly Project[] => this.#host.state().projects ?? [];
@@ -107,6 +133,8 @@ export class CodeDesk {
       tab: this.tab,
       working: this.#working,
       problem: this.#problem,
+      busy: open ? this.#host.busy(open.roomIds).length : 0,
+      item: open && !connect ? this.#item.view(open) : '',
     });
   }
 
@@ -120,9 +148,9 @@ export class CodeDesk {
     this.setup = setup;
     this.#places = new Map(places.map((place) => [place.project, place]));
     await this.#link(places);
-    this.#host.render();
+    this.#host.refreshed();
     void this.#poll();
-    if (this.project) await this.board(this.project);
+    if (this.project) await Promise.all([this.board(this.project), this.#item.look()]);
   }
 
   /** A remote or main branch that changed in the folder. */
@@ -152,7 +180,7 @@ export class CodeDesk {
         if (this.setup?.installing || this.setup?.login || this.#awaiting) {
           const before = JSON.stringify(this.setup);
           this.setup = await codeStep<CodeSetup>('setup', {});
-          if (JSON.stringify(this.setup) !== before) this.#host.render();
+          if (JSON.stringify(this.setup) !== before) this.#host.refreshed();
           if (this.setup.login || this.setup.using || this.setup.problem) this.#awaiting = false;
         } else if (this.project && ++rounds % 30 === 0) await this.board(this.project);
       }
@@ -184,7 +212,7 @@ export class CodeDesk {
         .then((board) => {
           const changed = JSON.stringify(board) !== JSON.stringify(this.#boards.get(id));
           this.#boards.set(id, board);
-          if (changed && this.project === id) this.#host.render();
+          if (changed && this.project === id) this.#host.refreshed();
           if (changed) this.#host.learned();
           return board;
         })
@@ -224,6 +252,7 @@ export class CodeDesk {
   }
 
   open(id: string): void {
+    this.#item.leave();
     this.project = id;
     this.connecting = false;
     this.#problem = '';
@@ -252,7 +281,10 @@ export class CodeDesk {
   async action(action: string, id: string): Promise<unknown> {
     const host = this.#host;
     if (action === 'project-open') return this.open(id);
+    if (action === 'project-item') return this.openItem(id);
+    if (action.startsWith('item-')) return this.#item.action(action, id, this.#find(this.project));
     if (action === 'project-all') {
+      this.#item.leave();
       this.project = '';
       this.connecting = false;
       this.#later = true;
@@ -267,6 +299,32 @@ export class CodeDesk {
       return host.render();
     }
     if (action === 'project-chat') return this.chat(id);
+    if (action === 'project-stop') {
+      for (const roomId of host.busy(this.#find(id).roomIds)) host.stop(roomId);
+      return host.render();
+    }
+    if (action === 'project-journal') return host.modal('Journal', journal(this.#find(id)));
+    if (action === 'project-templates')
+      return host.modal('Reply templates', templateList(this.#find(id)));
+    if (action === 'project-sign' || action === 'project-unsign') {
+      await host.commit((state) => signProject(state, id, action === 'project-sign'));
+      return host.render();
+    }
+    if (action === 'project-template' || action === 'project-template-drop') {
+      const [projectId = '', templateId = ''] = id.split(':');
+      const { templates = firstTemplates } = this.#find(projectId);
+      const found = templates.find((one) => one.id === templateId);
+      if (action === 'project-template')
+        return host.modal(
+          found ? 'Change the template' : 'New template',
+          templateForm(projectId, found),
+        );
+      await host.commit((state) =>
+        keepTemplate(state, projectId, { id: templateId, name: '', text: '' }),
+      );
+      host.modal('Reply templates', templateList(this.#find(projectId)));
+      return host.render();
+    }
     if (action === 'project-github') return this.#github(id);
     if (action === 'project-rename')
       return host.modal('Rename the project', nameForm(this.#find(id)));
@@ -345,6 +403,32 @@ export class CodeDesk {
     return this.#host.link(`https://github.com/${repo}${page ? `/${page}${number}` : ''}`);
   }
 
+  /** `kind:project.number`, from a list, a card or a name in a message. */
+  async openItem(id: string): Promise<unknown> {
+    const [kind, target = ''] = id.split(':');
+    const { project: projectId, number } = projectTarget(target);
+    const project = this.#find(projectId);
+    if (!number || (kind !== 'issue' && kind !== 'pull')) return undefined;
+    // Without GitHub here its own page explains what to do.
+    if (!this.#host.allowed() || (this.setup && !this.setup.using)) return this.#github(id);
+    const board = this.#boards.get(projectId);
+    const title = (kind === 'pull' ? board?.pulls : board?.issues)?.find(
+      (entry) => entry.number === number,
+    )?.title;
+    this.project = projectId;
+    this.connecting = false;
+    this.#problem = '';
+    const here = this.#host.shown();
+    const reading = this.#item.open(project, kind, number, title);
+    // Opening the page looks at the whole computer again, and a later redraw closes menus.
+    if (!here) this.#host.open('code');
+    else {
+      window.scrollTo(0, 0);
+      document.querySelector<HTMLElement>('#main-content')?.focus({ preventScroll: true });
+    }
+    return reading;
+  }
+
   /** A new conversation of the project, about one issue or pull request when it is given. */
   async chat(id: string): Promise<void> {
     const [kind, target = id] = id.includes(':') ? id.split(':') : ['', id];
@@ -394,6 +478,19 @@ export class CodeDesk {
       host.close();
       host.render();
       return host.notice('GitHub is connected.');
+    }
+    if (['project-remark', 'project-reply', 'project-merge', 'project-close'].includes(form.id))
+      return this.#item.submit(form, this.#find(this.project));
+    if (form.id === 'project-template') {
+      await host.commit((state) =>
+        keepTemplate(state, id, {
+          id: form.dataset.template || newId(),
+          name: value('name'),
+          text: value('text'),
+        }),
+      );
+      host.modal('Reply templates', templateList(this.#find(id)));
+      return host.render();
     }
     if (form.id === 'project-path') {
       const place = await codeStep<ProjectPlace>('folder', { project: id, path: value('path') });

@@ -93,6 +93,58 @@ export interface ProjectItem {
   cut: boolean;
 }
 
+export type CheckState = ProjectRunInfo['state'];
+export interface PullFile {
+  path: string;
+  /** Its name before, when it was moved. */
+  from: string;
+  kind: 'added' | 'modified' | 'deleted' | 'renamed';
+  added: number;
+  removed: number;
+  /** As GitHub writes it. Empty for a binary file and one that is too long to show. */
+  patch: string;
+}
+export type PullVerdict = 'comment' | 'approve' | 'changes';
+export interface PullRemark {
+  path: string;
+  line: number;
+  /** `old` is a line that the change takes away. */
+  side: 'new' | 'old';
+  text: string;
+}
+/** A pull request as it was at one commit. What is done to it names that commit. */
+export interface ProjectPullView {
+  head: string;
+  branch: string;
+  base: string;
+  draft: boolean;
+  fork: boolean;
+  /** Opened by the account that is connected here, which GitHub lets only comment on it. */
+  own: boolean;
+  /** `unknown` while GitHub is still working it out. */
+  merge: 'ready' | 'conflict' | 'blocked' | 'unknown';
+  /** The ways of merging that the repository allows, the usual one first. */
+  ways: MergeWay[];
+  mayWrite: boolean;
+  checks: { name: string; state: CheckState }[];
+  files: PullFile[];
+  /** There are more files than GitHub shows. */
+  more: boolean;
+  reviews: { author: string; at: string; verdict: PullVerdict | 'other'; body: string }[];
+  remarks: { author: string; at: string; path: string; line: number; body: string }[];
+  /** The conversation here that made it. Empty when none did. */
+  room: string;
+}
+export type MergeWay = 'squash' | 'merge' | 'rebase';
+/** What an agent that read a pull request says about it. */
+export interface PullReading {
+  by: string;
+  head: string;
+  summary: string;
+  findings: ReviewFinding[];
+  unread: number;
+}
+
 /** One file a session changed, compared with the commit it began from. */
 export interface WorkFile {
   path: string;

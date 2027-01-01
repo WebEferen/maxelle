@@ -723,3 +723,14 @@ test('places sync by name, an older device keeps them, and deletes take the link
   await old.sync();
   assert.deepEqual(old.workspace.places, []);
 });
+
+test('what two computers noted in one project is kept from both', () => {
+  const note = (at: string) => ({ at, what: 'merged', number: 1, title: '', by: '' });
+  const base = { id: 'p', log: [note('1')] };
+  const local = { id: 'p', log: [note('1'), note('3')] };
+  const remote = { id: 'p', log: [note('1'), note('2')] };
+  assert.deepEqual(mergeRecord(base, local, remote), {
+    id: 'p',
+    log: [note('1'), note('2'), note('3')],
+  });
+});

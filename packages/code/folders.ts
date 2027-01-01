@@ -987,8 +987,9 @@ export function createFolders({
     at: (room: string): string | undefined => folders.get(room)?.path,
     proposal: (room: string): Proposal | undefined => folders.get(room)?.proposal,
     /** One answer of a model without tools, about text from the folder of this chat. */
+    /** Without a conversation it is about text that came from GitHub, and no folder is read. */
     async ask(room: string, input: JsonObject): Promise<{ text: string; tokens: number }> {
-      mayRead(folderOf(room), input);
+      if (room) mayRead(folderOf(room), input);
       let tokens = 0;
       const none = () => {};
       const { text } = await reply(input, undefined, reading.signal, none, none, (more) => {

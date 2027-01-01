@@ -26,6 +26,10 @@ export interface CodeShown {
   /** What is going on now, such as copying a repository. */
   working: string;
   problem: string;
+  /** How many of its conversations have an agent at work. */
+  busy: number;
+  /** The page of one issue or pull request, when it is open. */
+  item: string;
 }
 
 const main = (action: string, label: string, id = '') =>
@@ -238,8 +242,15 @@ const talk = (kind: 'issue' | 'pull', project: Project, number: number) =>
     aria: `Talk about #${number}`,
     pictogram: 'chats',
   });
-const row = (key: string, id: string, title: string, about: string, extra = '') =>
-  `<li data-key="${e(key)}"><button type="button" class="code-row" data-action="project-github" data-id="${e(id)}"><span class="code-copy"><strong>${title}</strong><small>${about}</small></span></button>${extra}</li>`;
+const row = (
+  key: string,
+  id: string,
+  title: string,
+  about: string,
+  extra = '',
+  action = 'project-item',
+) =>
+  `<li data-key="${e(key)}"><button type="button" class="code-row" data-action="${action}" data-id="${e(id)}"><span class="code-copy"><strong>${title}</strong><small>${about}</small></span></button>${extra}</li>`;
 const runWords = {
   waiting: 'Waiting',
   running: 'Running',
@@ -291,6 +302,8 @@ function boardList(project: Project, board: ProjectBoard, tab: CodeTab, now: Dat
         `run:${project.id}.${id}`,
         `<span class="code-run" data-state="${state}" aria-hidden="true"></span>${e(name)}`,
         e([runWords[state], branch, ago(updatedAt, now)].filter(Boolean).join(' · ')),
+        '',
+        'project-github',
       ),
     )
     .join('');
@@ -342,6 +355,15 @@ function projectPage(state: Workspace, project: Project, shown: CodeShown, now: 
     attrs: { 'aria-label': 'Options for ' + name },
     items: [
       ...(repo ? [{ label: 'Open on GitHub', action: 'project-github', id: 'repo:' + id }] : []),
+      ...(repo
+        ? [
+            { label: 'Journal', action: 'project-journal', id },
+            { label: 'Reply templates', action: 'project-templates', id },
+            project.unsigned
+              ? { label: 'Say when an agent helped', action: 'project-sign', id }
+              : { label: 'Do not say when an agent helped', action: 'project-unsign', id },
+          ]
+        : []),
       { label: 'Rename', action: 'project-rename', id },
       { label: 'Choose another folder', action: 'project-folder', id },
       { label: 'Remove from Maxelle', action: 'project-remove', id },
@@ -361,6 +383,9 @@ function projectPage(state: Workspace, project: Project, shown: CodeShown, now: 
     'project:' + e(id),
     `<header class="studio-head code-head">${btn('project-all', '', { className: 'icon-button', aria: 'Back to projects', pictogram: 'left' })}<h1>${e(name)}</h1>${main('project-chat', 'New conversation', id)}${options}</header><p class="page-lead code-about">${e([repo, branch, place?.there ? place.path : ''].filter(Boolean).join(' · '))}</p>` +
       status(shown) +
+      (shown.busy
+        ? `<p class="code-note" role="status">${shown.busy === 1 ? 'An agent is' : 'Agents are'} working in ${count(shown.busy, false, 'conversation', 'conversations')}. ${btn('project-stop', shown.busy === 1 ? 'Stop' : 'Stop all', { id })}</p>`
+        : '') +
       missing +
       `<section aria-labelledby="code-talks"><h2 id="code-talks">Conversations</h2>${talks ? `<ul class="code-list">${talks}</ul>` : '<p class="empty">Start one, and name this project anywhere else with &amp;.</p>'}</section>` +
       `<section aria-labelledby="code-github"><h2 id="code-github">GitHub</h2>${github(project, shown, now)}</section>`,
@@ -370,6 +395,7 @@ function projectPage(state: Workspace, project: Project, shown: CodeShown, now: 
 export function codeView(state: Workspace, shown: CodeShown, now = new Date()): string {
   if (!shown.allowed) return pitch();
   if (shown.connect) return connectPage(shown.setup, !!state.projects?.length);
+  if (shown.project && shown.item) return page('item:' + e(shown.project.id), shown.item);
   return shown.project ? projectPage(state, shown.project, shown, now) : listPage(state, shown);
 }
 

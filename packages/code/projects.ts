@@ -7,9 +7,10 @@ import { ApiError } from '../integrations/errors.js';
 import type { Vault } from '../integrations/vault.js';
 import type { FolderView, Proposal } from './folders.js';
 import { git } from './git.js';
-import type { ProjectPlace } from './github-types.js';
+import type { MergeWay, ProjectPlace, PullRemark, PullVerdict } from './github-types.js';
 import { createGitHub, isRepo } from './github.js';
 import { Refused } from './paths.js';
+import { createPulls } from './pulls.js';
 import { createSessions } from './sessions.js';
 
 export interface ProjectFolders {
@@ -37,6 +38,56 @@ const repoOf = (body: JsonObject): string => {
   if (!isRepo(body.repo)) throw invalid();
   return body.repo;
 };
+
+const numberOf = (body: JsonObject): number => {
+  const { number } = body;
+  if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > 1e9)
+    throw invalid();
+  return number;
+};
+const words = (body: JsonObject, name: string, max: number): string => {
+  const value = body[name] ?? '';
+  if (typeof value !== 'string' || value.length > max) throw invalid();
+  return value.trim();
+};
+const oneOf = <T extends string>(body: JsonObject, name: string, known: readonly T[]): T => {
+  const found = known.find((entry) => entry === body[name]);
+  if (!found) throw invalid();
+  return found;
+};
+const commitOf = (body: JsonObject): string => {
+  const head = field(body, 'head', 64);
+  if (!/^[0-9a-f]{40,64}$/.test(head)) throw invalid();
+  return head;
+};
+const modelOf = (body: JsonObject): JsonObject => {
+  const { effort, apiKey } = body;
+  if (effort !== undefined && typeof effort !== 'string') throw invalid();
+  return {
+    provider: field(body, 'provider', 48),
+    model: field(body, 'model', 160),
+    ...(effort ? { effort } : {}),
+    // Added by the host from the vault.
+    ...(typeof apiKey === 'string' ? { apiKey } : {}),
+  };
+};
+function remarksOf({ remarks }: JsonObject): PullRemark[] {
+  if (!Array.isArray(remarks) || remarks.length > 50) throw invalid();
+  return remarks.map((entry: unknown) => {
+    if (typeof entry !== 'object' || entry === null) throw invalid();
+    const remark = entry as JsonObject;
+    const { line } = remark;
+    if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) throw invalid();
+    return {
+      path: field(remark, 'path', 1024),
+      line,
+      side: oneOf(remark, 'side', ['new', 'old'] as const),
+      text: field(remark, 'text', 8000),
+    };
+  });
+}
+const mergeWays: readonly MergeWay[] = ['squash', 'merge', 'rebase'];
+const verdicts: readonly PullVerdict[] = ['comment', 'approve', 'changes'];
 
 const safeName = (name: string): string =>
   name
@@ -88,6 +139,12 @@ export function createProjects({
   const stop = new AbortController();
   const working = new Set<Promise<unknown>>();
   const sessions = createSessions({ dir, folders, github, remote, signal: stop.signal });
+
+  const pulls = createPulls({
+    github,
+    ask: (input) => folders.ask('', input),
+    made: (repo, number) => sessions.made(repo, number),
+  });
 
   const isFolder = (path: string) =>
     stat(path).then(
@@ -278,14 +335,61 @@ export function createProjects({
         return github.board(repoOf(body), body.fresh === true);
       },
     ],
-    item: [
-      ['repo', 'number'],
+    item: [['repo', 'number'], (body) => github.item(repoOf(body), numberOf(body))],
+    pull: [['repo', 'number'], (body) => pulls.view(repoOf(body), numberOf(body))],
+    comment: [
+      ['repo', 'number', 'body'],
       (body) => {
-        const number = body.number;
-        if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || number > 1e9)
-          throw invalid();
-        return github.item(repoOf(body), number);
+        const said = words(body, 'body', 20_000);
+        if (!said) throw invalid();
+        return pulls.comment(repoOf(body), numberOf(body), said);
       },
+    ],
+    close: [
+      ['repo', 'number', 'reason'],
+      (body) =>
+        pulls.close(
+          repoOf(body),
+          numberOf(body),
+          oneOf(body, 'reason', ['completed', 'not_planned'] as const),
+        ),
+    ],
+    'pull-review': [
+      ['repo', 'number', 'head', 'verdict', 'body', 'remarks'],
+      (body) =>
+        pulls.review(repoOf(body), numberOf(body), {
+          head: commitOf(body),
+          verdict: oneOf(body, 'verdict', verdicts),
+          body: words(body, 'body', 20_000),
+          remarks: remarksOf(body),
+        }),
+    ],
+    merge: [
+      ['repo', 'number', 'head', 'base', 'way'],
+      (body) =>
+        pulls.merge(repoOf(body), numberOf(body), {
+          head: commitOf(body),
+          base: field(body, 'base', 255),
+          way: oneOf(body, 'way', mergeWays),
+        }),
+    ],
+    'pull-read': [
+      ['repo', 'number', 'head', 'provider', 'model', 'effort', 'by', 'apiKey'],
+      (body) =>
+        pulls.read(repoOf(body), numberOf(body), {
+          by: field(body, 'by', 160),
+          head: commitOf(body),
+          input: modelOf(body),
+        }),
+    ],
+    'reply-draft': [
+      ['repo', 'number', 'template', 'wish', 'provider', 'model', 'effort', 'apiKey'],
+      (body) =>
+        pulls.draft(repoOf(body), numberOf(body), {
+          template: words(body, 'template', 4000),
+          wish: words(body, 'wish', 4000),
+          input: modelOf(body),
+        }),
     ],
     session: [['project', 'room'], session],
     work: [
@@ -299,21 +403,12 @@ export function createProjects({
     publish: [['project', 'room', 'title', 'body', 'draft', 'stamp', 'risks'], publish],
     review: [
       ['project', 'room', 'provider', 'model', 'effort', 'by', 'stamp', 'apiKey'],
-      (body) => {
-        const { effort, apiKey } = body;
-        if (effort !== undefined && typeof effort !== 'string') throw invalid();
-        return sessions.review(field(body, 'project', 128), field(body, 'room', 128), {
+      (body) =>
+        sessions.review(field(body, 'project', 128), field(body, 'room', 128), {
           by: field(body, 'by', 160),
           stamp: field(body, 'stamp', 64),
-          input: {
-            provider: field(body, 'provider', 48),
-            model: field(body, 'model', 160),
-            ...(effort ? { effort } : {}),
-            // Added by the host from the vault.
-            ...(typeof apiKey === 'string' ? { apiKey } : {}),
-          },
-        });
-      },
+          input: modelOf(body),
+        }),
     ],
     'session-end': [['room'], (body) => sessions.end(field(body, 'room', 128))],
   };

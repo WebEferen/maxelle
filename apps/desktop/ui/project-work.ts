@@ -1,4 +1,4 @@
-import { projectOfRoom, type Project, type Workspace } from '@maxelle/core';
+import { projectOfRoom, type Project, type ProjectStep, type Workspace } from '@maxelle/core';
 import { codeStep, type FolderDiff } from '@maxelle/desktop-platform';
 import type { SessionWork } from '../../../packages/code/github-types.js';
 import { fixWords, sendForm } from './views/work-card.js';
@@ -14,13 +14,18 @@ interface Host {
   modal(title: string, body: string): void;
   close(): void;
   notice(text: string): void;
-  link(url: string): unknown;
+  /** Opens a pull request of a project. */
+  pull(projectId: string, number: number): unknown;
   /** Who reads the changes of this conversation with fresh eyes, and with which model. */
   reader(roomId: string): { by: string; provider: string; model: string; effort?: string };
   /** Puts words into the message box. */
   draft(roomId: string, text: string): void;
-  /** The board of the project is no longer what it was. */
-  sent(projectId: string): void;
+  /** Something went out, so the board of the project is no longer what it was. */
+  sent(
+    projectId: string,
+    roomId: string,
+    step: Pick<ProjectStep, 'what' | 'number' | 'title'>,
+  ): void;
   allowed(): boolean;
 }
 
@@ -113,7 +118,8 @@ export class ProjectWork {
       if (!this.opened.delete(roomId)) this.opened.add(roomId);
       return this.#host.render();
     }
-    if (action === 'code-work-pull') return work.pull?.url && this.#host.link(work.pull.url);
+    if (action === 'code-work-pull')
+      return work.pull && this.#host.pull(project.id, work.pull.number);
     if (action === 'code-work-send')
       return this.#host.modal(
         work.pull ? 'Send the new changes' : 'Open a pull request',
@@ -188,7 +194,12 @@ export class ProjectWork {
       this.#host.notice(
         before ? 'The changes are on GitHub.' : `Pull request #${work.pull?.number ?? ''} is open.`,
       );
-      this.#host.sent(project.id);
+      if (work.pull)
+        this.#host.sent(project.id, roomId, {
+          what: before ? 'sent' : 'opened',
+          number: work.pull.number,
+          title: String(data.get('title') ?? ''),
+        });
     } catch (error) {
       problem.textContent = message(error);
       await this.refresh(roomId);

@@ -52,7 +52,8 @@ const maxText = 1024 * 1024;
 const longest = 10 * 60_000;
 const pullFresh = 30_000;
 
-const keyShapes = [
+/** Keys that are known by how they look. */
+export const keyShapes = [
   /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/,
@@ -557,12 +558,12 @@ export function createSessions({
         },
       ],
     });
-    const findings = decodeReview(text, seen.files);
-    if (!findings) throw new ApiError(502, 'The answer could not be read. Try again.');
+    const read = decodeReview(text, seen.files);
+    if (!read) throw new ApiError(502, 'The answer could not be read. Try again.');
     return inTurn(room, async () => {
       // The conversation may have been deleted while the agent was reading.
       if (sessions.get(room) !== session) throw new ApiError(409, 'This work is gone.');
-      session.review = { by, findings, unread: seen.unread, stamp };
+      session.review = { by, findings: read.findings, unread: seen.unread, stamp };
       save();
       return report(room, session);
     });
@@ -738,6 +739,12 @@ export function createSessions({
     publish,
     review,
     end,
+    /** The conversation that made this pull request. */
+    made: (repo: string, number: number): string =>
+      [...sessions].find(
+        ([, session]) =>
+          session.pull?.number === number && session.repo.toLowerCase() === repo.toLowerCase(),
+      )?.[0] ?? '',
     async forget(project: string): Promise<void> {
       for (const [room, session] of [...sessions]) if (session.project === project) await end(room);
     },

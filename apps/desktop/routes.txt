@@ -143,6 +143,13 @@ POST /v1/code/places
 POST /v1/code/forget
 POST /v1/code/board
 POST /v1/code/item
+POST /v1/code/pull
+POST /v1/code/comment
+POST /v1/code/close
+POST /v1/code/pull-review
+POST /v1/code/merge
+POST /v1/code/pull-read
+POST /v1/code/reply-draft
 POST /v1/code/session
 POST /v1/code/work
 POST /v1/code/work-diff

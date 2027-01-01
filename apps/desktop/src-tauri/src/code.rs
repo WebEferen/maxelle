@@ -13,7 +13,17 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "folder" if !cfg!(target_os = "macos") => &["project", "path"],
         "forget" => &["project"],
         "board" => &["project", "repo", "fresh"],
-        "item" => &["repo", "number"],
+        "item" | "pull" => &["repo", "number"],
+        "comment" => &["repo", "number", "body"],
+        "close" => &["repo", "number", "reason"],
+        "pull-review" => &["repo", "number", "head", "verdict", "body", "remarks"],
+        "merge" => &["repo", "number", "head", "base", "way"],
+        "pull-read" => &[
+            "repo", "number", "head", "provider", "model", "effort", "by",
+        ],
+        "reply-draft" => &[
+            "repo", "number", "template", "wish", "provider", "model", "effort",
+        ],
         "session" | "work" => &["project", "room"],
         "work-diff" => &["room", "path"],
         "publish" => &[
@@ -79,7 +89,15 @@ mod tests {
             &serde_json::json!({"project":"p","room":"r","provider":"openai","model":"m","by":"Nova","stamp":"s"})
         )
         .is_ok());
-        assert!(validate("review", &serde_json::json!({"apiKey":"k"})).is_err());
+        for step in ["review", "pull-read", "reply-draft"] {
+            assert!(validate(step, &serde_json::json!({"apiKey":"k"})).is_err());
+        }
+        assert!(validate(
+            "merge",
+            &serde_json::json!({"repo":"a/b","number":1,"head":"c","base":"main","way":"squash"})
+        )
+        .is_ok());
+        assert!(validate("merge", &serde_json::json!({"force":true})).is_err());
         assert!(validate("session-end", &serde_json::json!({"room":"r","path":"a"})).is_err());
         assert_eq!(fields("folder").is_some(), !cfg!(target_os = "macos"));
     }

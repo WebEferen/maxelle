@@ -64,6 +64,31 @@ test('projects survive saving, and a broken one is left out', () => {
   );
 });
 
+test('a project keeps what went out, its templates and the note', () => {
+  const step = { what: 'merged', number: 4, title: 'A  fix', by: '' } as const;
+  let state = core.logProject(workspace(), 'p1', step, new Date(0));
+  assert.deepEqual(state.projects![0]!.log, [
+    { ...step, title: 'A fix', at: '1970-01-01T00:00:00.000Z' },
+  ]);
+  for (let n = 0; n < 120; n++) state = core.logProject(state, 'p1', { ...step, number: n });
+  assert.equal(state.projects![0]!.log!.length, core.projectLimits.log);
+  state = core.keepTemplate(state, 'p1', { id: 'question', name: '', text: '' });
+  state = core.keepTemplate(state, 'p1', { id: 'own', name: 'Own', text: ' Hi ' });
+  assert.deepEqual(
+    state.projects![0]!.templates!.map(({ id }) => id),
+    ['details', 'decline', 'own'],
+  );
+  assert.throws(() => core.keepTemplate(state, 'p1', { id: 'x', name: ' ', text: 'a' }), /name/);
+  state = core.signProject(state, 'p1', false);
+  assert.deepEqual(core.parseWorkspace(JSON.parse(JSON.stringify(state))), state);
+  assert.equal('unsigned' in core.signProject(state, 'p1', true).projects![0]!, false);
+  const [project] = state.projects!;
+  assert.deepEqual(
+    core.decodeProjects([{ ...project, log: [null, { at: 'x' }, { ...step, at: 'x' }] }])[0]!.log,
+    [],
+  );
+});
+
 test('"&" starts a list, and an ordinary ampersand does not', () => {
   const at = (text: string) => core.projectQuery(text, text.length);
   assert.deepEqual(at('Look at &max'), { start: 8, query: 'max' });

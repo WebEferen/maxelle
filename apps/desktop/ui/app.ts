@@ -705,7 +705,7 @@ const folders = native
     })
   : undefined;
 if (folders) ui.folders = folders;
-const projectWork = native
+const projectWork: ProjectWork | undefined = native
   ? new ProjectWork({
       state: () => store.current,
       render: () => {
@@ -715,7 +715,7 @@ const projectWork = native
       modal,
       close,
       notice: (text) => notice(text),
-      link: openLink,
+      pull: (projectId, number) => codeDesk?.openItem(`pull:${projectId}.${number}`),
       reader(roomId) {
         const state = store.current;
         const wrote = state.rooms
@@ -738,7 +738,14 @@ const projectWork = native
         render();
         app.querySelector<HTMLTextAreaElement>('#chat-compose textarea')?.focus();
       },
-      sent: (projectId) => void codeDesk?.board(projectId, true),
+      sent(projectId, roomId, step) {
+        const wrote = store.current.rooms
+          .find(({ id }) => id === roomId)
+          ?.messages.findLast(({ role }) => role !== 'user')?.agentId;
+        const by = store.current.agents.find(({ id }) => id === wrote)?.name ?? '';
+        commit((state) => core.logProject(state, projectId, { ...step, by })).catch(fail);
+        void codeDesk?.board(projectId, true);
+      },
       allowed: () => cloud.view.plan !== 'basic',
     })
   : undefined;
@@ -747,12 +754,17 @@ if (projectWork) ui.work = projectWork;
 const codeInMenu = 'maxelle.code';
 const showsCode = () =>
   native && (localStorage.getItem(codeInMenu) === 'true' || !!store.current.projects?.length);
-const codeDesk = native
+const codeDesk: CodeDesk | undefined = native
   ? new CodeDesk({
       state: () => store.current,
       commit: (change) => commit(change),
       render: () => {
         if (ui.page === 'code') render(true);
+      },
+      refreshed: function redraw() {
+        if (ui.page !== 'code') return;
+        if (app.querySelector('[data-jx-trigger][aria-expanded="true"]')) setTimeout(redraw, 200);
+        else render(true);
       },
       open: (page) => go(page),
       openRoom,
@@ -761,6 +773,20 @@ const codeDesk = native
         ui.drafts.set(roomId, text);
         picks.set(roomId, named);
       },
+      helper(roomId) {
+        const state = store.current;
+        const wrote = state.rooms
+          .find(({ id }) => id === roomId)
+          ?.messages.findLast(({ role }) => role !== 'user')?.agentId;
+        const agent =
+          state.agents.find(({ id }) => id !== 'maxelle' && id !== wrote) ??
+          state.agents.find(({ id }) => id !== wrote) ??
+          state.agents[0]!;
+        const choice = core.modelFor(state, agent.id);
+        return { by: agent.name, where: receiverOf(choice.provider), ...choice };
+      },
+      busy: (roomIds) => roomIds.filter((id) => ui.stoppable.has(id)),
+      stop: stopReply,
       modal,
       close,
       notice: (text) => notice(text),
@@ -4610,8 +4636,7 @@ async function chatAction(action: string, id: string) {
     }
     if (kind === 'document') return openDocument(target);
     if (kind === 'project') return codeDesk?.open(target);
-    if (kind === 'issue' || kind === 'pull')
-      return codeDesk?.action('project-github', `${kind}:${target}`);
+    if (kind === 'issue' || kind === 'pull') return codeDesk?.openItem(`${kind}:${target}`);
     collapsedGroups.delete(target);
     await go('chats');
     const head = app.querySelector<HTMLElement>(
@@ -4857,8 +4882,7 @@ async function handleAction(
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
   if (action.startsWith('code-work-')) return projectWork?.action(action, id, ui.roomId);
-  if (action.startsWith('project-') || action.startsWith('code-'))
-    return codeDesk?.action(action, id);
+  if (/^(?:project|code|item)-/.test(action)) return codeDesk?.action(action, id);
   if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
   if (action.startsWith('local-')) return localModels.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
@@ -6002,6 +6026,26 @@ const slotKeys: Readonly<Record<string, readonly [number, number]>> = {
 document.addEventListener('keydown', (ev) => {
   if (mentions.keydown(ev) || modelPanel.keydown(ev)) return;
   if (!dialog.open && flowEditor.keydown(ev)) return;
+  // A whole diff is one stop of Tab, and the arrows go through its lines.
+  if (
+    (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') &&
+    ev.target instanceof HTMLElement &&
+    ev.target.matches('.pull-diff button[data-action="item-line"]')
+  ) {
+    const lines = [
+      ...ev.target
+        .closest('.pull-diff')!
+        .querySelectorAll<HTMLElement>('button[data-action="item-line"]'),
+    ];
+    const next = lines[lines.indexOf(ev.target) + (ev.key === 'ArrowDown' ? 1 : -1)];
+    if (next) {
+      ev.preventDefault();
+      ev.target.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    }
+    return;
+  }
   if (ev.key === 'Escape' && voiceEscape()) {
     ev.preventDefault();
     return;

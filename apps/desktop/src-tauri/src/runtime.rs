@@ -37,7 +37,12 @@ const CODE_CLONE: &str = "/v1/code/clone";
 /// These two reach GitHub with a whole repository.
 const CODE_SESSION: &str = "/v1/code/session";
 const CODE_PUBLISH: &str = "/v1/code/publish";
-const CODE_REVIEW: &str = "/v1/code/review";
+/// An agent answers these, so they take the key of its provider.
+const CODE_ASKS: [&str; 3] = [
+    "/v1/code/review",
+    "/v1/code/pull-read",
+    "/v1/code/reply-draft",
+];
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
@@ -988,7 +993,7 @@ pub async fn runtime_request(
     }
     if let Some(step) = path.strip_prefix(CODE) {
         super::code::validate(step, body.as_ref().ok_or("Expected a request.")?)?;
-        if path == CODE_REVIEW {
+        if CODE_ASKS.contains(&path.as_str()) {
             let request = body.as_mut().ok_or("Expected a request.")?;
             let provider = request["provider"].as_str().unwrap_or_default();
             let key = provider_key(provider).await?;
@@ -1103,7 +1108,8 @@ async fn send(
         request = request.timeout(DOCUMENTS_TIMEOUT);
     } else if path == "/v1/assist"
         || path == "/v1/models/reply"
-        || [CODE_CLONE, CODE_SESSION, CODE_PUBLISH, CODE_REVIEW].contains(&path.as_str())
+        || [CODE_CLONE, CODE_SESSION, CODE_PUBLISH].contains(&path.as_str())
+        || CODE_ASKS.contains(&path.as_str())
     {
         request = request.timeout(REPLY_TIMEOUT);
     }
