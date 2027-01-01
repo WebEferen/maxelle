@@ -406,7 +406,7 @@ export const folderForm = (id: string): string =>
   `<form id="project-path" class="stack" data-id="${e(id)}"><label class="field">The whole path of the folder<input name="path" required autocomplete="off" spellcheck="false" maxlength="1024"></label>${send('Attach')}</form>`;
 
 export const removeDialog = ({ id, name }: Project): string =>
-  `<p>“${e(name)}” leaves Maxelle on all your devices. Its folder and GitHub stay as they are, and its conversations move to Conversations.</p><div class="actions">${btn('close', 'Cancel')}${btn('project-remove-yes', 'Remove', { id, className: 'primary' })}</div>`;
+  `<p>“${e(name)}” leaves Maxelle on all your devices. Its folder and GitHub stay as they are, and its conversations move to Conversations. Changes they made and you have not sent are deleted.</p><div class="actions">${btn('close', 'Cancel')}${btn('project-remove-yes', 'Remove', { id, className: 'primary' })}</div>`;
 
 export function repoList(
   repos: readonly RepoChoice[] | undefined,

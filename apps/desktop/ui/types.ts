@@ -1,5 +1,6 @@
 import type { Queued } from './message-queue.js';
 import type { FolderChats } from './folders.js';
+import type { ProjectWork } from './project-work.js';
 import type { Source, Workspace } from '@maxelle/core';
 import type { LiveControl } from './control.js';
 import type { ConnectProgress } from './connects.js';
@@ -62,6 +63,8 @@ export interface UIState {
   /** The question before a model gets visited places. */
   visits?: { card(messageId: string): string };
   folders?: FolderChats;
+  /** What conversations of projects made in their own copies. */
+  work?: ProjectWork;
   /** Finished task lists the person opened. */
   openLists?: Set<string>;
   connects?: { of(messageId: string): ConnectProgress | undefined };

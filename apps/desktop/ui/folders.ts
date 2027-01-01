@@ -23,6 +23,8 @@ interface Host {
   asked(roomId: string, ask?: { id: string; text: string; go: boolean }): void;
   /** News of what runs in the background. `redraw` when something came, went or got an address. */
   ran(redraw: boolean): void;
+  /** The folder of a chat, or what is in it, may be different. */
+  changed(roomId: string): void;
   /** Where there is no folder dialog, the path is typed. */
   askPath(roomId: string): void;
 }
@@ -94,6 +96,7 @@ export class FolderChats {
     for (const key of this.#diffs.keys())
       if (key.startsWith(roomId + '\n')) this.#diffs.delete(key);
     this.#host.render();
+    this.#host.changed(roomId);
     return view;
   }
 

@@ -313,3 +313,47 @@
     rotate: 1turn;
   }
 }
+.work-card .plan-foot {
+  flex-wrap: wrap;
+}
+.work-card .work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 0 auto;
+}
+.work-warning {
+  flex: none;
+  color: #e7cd86;
+  font-size: 12.5px;
+}
+.work-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.work-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: #ededed;
+}
+.work-risk {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #e7cd8614;
+  font-size: 13.5px;
+}
+.work-risk ul {
+  margin: 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.code-problem:empty {
+  display: none;
+}

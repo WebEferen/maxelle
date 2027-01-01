@@ -46,8 +46,8 @@ interface Host {
   render(): void;
   open(page: 'code'): void;
   openRoom(roomId: string): void;
-  /** The chat got a folder. */
-  folder(roomId: string): Promise<void>;
+  /** Gets the conversation its copy while it opens. */
+  prepare(project: Project, roomId: string): unknown;
   draft(roomId: string, text: string, named: ChatMention[]): void;
   modal(title: string, body: string): void;
   close(): void;
@@ -370,12 +370,9 @@ export class CodeDesk {
       const title = `${this.#title(project)} #${item.number}`;
       this.#host.draft(roomId, `&${title} `, [{ kind, id: target, title }]);
     }
-    if (this.#places.get(projectId)?.there ?? (await this.#there(projectId))) {
-      // Without its folder the conversation can still read what is on GitHub.
-      await codeStep('session', { project: projectId, room: roomId })
-        .then(() => this.#host.folder(roomId))
-        .catch((error: unknown) => this.#host.fail(error));
-    }
+    // Without a folder here the conversation can still read what is on GitHub.
+    if (this.#places.get(projectId)?.there ?? (await this.#there(projectId)))
+      this.#host.prepare(project, roomId);
     this.#host.openRoom(roomId);
   }
   async #there(id: string): Promise<boolean> {

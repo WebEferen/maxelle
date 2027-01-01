@@ -988,7 +988,11 @@ export type CodeStep =
   | 'forget'
   | 'board'
   | 'item'
-  | 'session';
+  | 'session'
+  | 'work'
+  | 'work-diff'
+  | 'publish'
+  | 'session-end';
 /** One step of Code. Only the local runtime answers, and it checks what it gets. */
 export async function codeStep<T>(step: CodeStep, body: object): Promise<T> {
   const value = await integrationRequest('POST', '/v1/code/' + step, body);

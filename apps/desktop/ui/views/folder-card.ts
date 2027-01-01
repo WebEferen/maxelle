@@ -98,7 +98,7 @@ export function folderLive(agent: string, live: LiveFolder, sandboxed: boolean):
   );
 }
 
-function diffView(path: string, diff: FolderDiff | null): string {
+export function diffView(path: string, diff: FolderDiff | null): string {
   if (!diff) return '<p class="folder-note">Reading…</p>';
   if (diff.binary) return '<p class="folder-note">Not a text file.</p>';
   const marks = { added: '+', removed: '−', same: ' ', gap: '' };

@@ -11,6 +11,7 @@ import {
   folderRunning,
 } from './folder-card.js';
 import { listCard } from './list-card.js';
+import { copyNote, workCard } from './work-card.js';
 import { labelOf } from './models.js';
 import { providerCard } from './provider-card.js';
 import {
@@ -596,6 +597,9 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
   const project = projectOfRoom(s, room.id);
   const toShare = busy ? undefined : ui.toShare?.(room.id);
   const folder = ui.folders?.of(room.id);
+  const made = ui.work?.of(room.id);
+  // In a copy of its own a finished change is part of the work, and only stopped ones wait.
+  const loose = !made || folder?.changes.some(({ state }) => state !== 'accepted');
   const working = ui.folders?.live(room.id);
   const consent = busy ? undefined : ui.folders?.consents.get(room.id);
   const teamOpened = !!ui.openLists?.has('team:' + room.id);
@@ -618,7 +622,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
     e(room.title) +
     '</h1>' +
     agentsButton(agents) +
-    folderMenu(folder, room.id) +
+    (made ? '' : folderMenu(folder, room.id)) +
     (ui.remote?.() ? iconButton('remote-open', '', 'Open the cloud computer', 'cloud') : '') +
     (ui.native ? iconButton('call-start', '', 'Start a voice call', 'phone') : '') +
     roomMenu(room) +
@@ -654,11 +658,15 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
           e(room.id) +
           '"></span></div>' +
           (working ? folderLive(ownName(s, activeAgent), working, !!folder?.sandboxed) : '')
-        : folderChanges(
-            folder,
-            ui.folders?.diffsOf(room.id) ?? new Map(),
-            !!ui.folders?.opened.has(room.id),
-          )) +
+        : (loose
+            ? folderChanges(
+                folder,
+                ui.folders?.diffsOf(room.id) ?? new Map(),
+                !!ui.folders?.opened.has(room.id),
+              )
+            : '') +
+          workCard(made, ui.work?.diffsOf(room.id) ?? new Map(), !!ui.work?.opened.has(room.id))) +
+    copyNote(!!ui.work?.preparing(room.id), ui.work?.failed(room.id) ?? '') +
     (room.team?.state === 'done' ? teamCard(s, room, teamOpened) : '') +
     (error && !busy ? replyError(error) : '') +
     (toShare ? shareCard(toShare.titles, toShare.messageId) : '') +
@@ -684,7 +692,7 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
       who: speakerControl(agents, speaker),
       members: room.agentIds,
       tray:
-        folderBadge(folder) +
+        (made ? '' : folderBadge(folder)) +
         (ui.autoChats?.has(room.id) ? autoBadge : '') +
         (ui.tray?.(room.id) ?? ''),
       ...(ui.native && !meetingOfRoom(s, room.id) ? { auto: !!ui.autoChats?.has(room.id) } : {}),

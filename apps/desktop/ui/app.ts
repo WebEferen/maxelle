@@ -260,6 +260,7 @@ import { icon, installControls } from '@maxelle/design-system';
 import { installTips, tipsRedrawn } from './tips.js';
 import { installPressHold } from './press-hold.js';
 import { FolderChats } from './folders.js';
+import { ProjectWork } from './project-work.js';
 import { runningButton, runningPanel, updateRunning } from './views/folder-card.js';
 import type { FolderRun } from '@maxelle/desktop-platform';
 import { Anonymiser } from './anonymise.js';
@@ -661,12 +662,16 @@ function folderAsked(roomId: string, ask?: { id: string; text: string; go: boole
 async function folderDrops(roomIds: readonly string[]): Promise<string> {
   let files = 0;
   let working = false;
+  let unsent = false;
   for (const roomId of roomIds) {
     const view = await folders?.load(roomId).catch(() => undefined);
     working ||= !!folders?.live(roomId);
     files += view?.changes.filter(({ state }) => state !== 'accepted').length ?? 0;
+    await projectWork?.refresh(roomId);
+    unsent ||= !!projectWork?.of(roomId)?.unsent;
   }
   if (working) return 'The reply that is working stops, and changes not applied are dropped.';
+  if (unsent) return 'Changes to the project that were not sent to GitHub are deleted with it.';
   if (!files) return '';
   return `${files} changed ${files === 1 ? 'file that was' : 'files that were'} not applied will be dropped. The folder itself stays as it is.`;
 }
@@ -691,6 +696,7 @@ const folders = native
         if (panel && !updateRunning(panel, folders!.processes)) panel.innerHTML = runningHtml();
         if (redraw) render();
       },
+      changed: (roomId) => void projectWork?.refresh(roomId),
       askPath: (roomId) =>
         modal(
           'Work in a folder',
@@ -699,6 +705,22 @@ const folders = native
     })
   : undefined;
 if (folders) ui.folders = folders;
+const projectWork = native
+  ? new ProjectWork({
+      state: () => store.current,
+      render: () => {
+        if (ui.page === 'room') render();
+      },
+      folder: async (roomId) => void (await folders?.refresh(roomId)),
+      modal,
+      close,
+      notice: (text) => notice(text),
+      link: openLink,
+      sent: (projectId) => void codeDesk?.board(projectId, true),
+      allowed: () => cloud.view.plan !== 'basic',
+    })
+  : undefined;
+if (projectWork) ui.work = projectWork;
 /** Turned on in Settings. A project that came from another device shows it too. */
 const codeInMenu = 'maxelle.code';
 const showsCode = () =>
@@ -712,7 +734,7 @@ const codeDesk = native
       },
       open: (page) => go(page),
       openRoom,
-      folder: async (roomId) => void (await folders?.refresh(roomId)),
+      prepare: (project, roomId) => projectWork?.prepare(project, roomId),
       draft(roomId, text, named) {
         ui.drafts.set(roomId, text);
         picks.set(roomId, named);
@@ -2378,7 +2400,10 @@ function render(background = false, whilePressed = false) {
   );
   waiting.rendered(app, ui.busy);
   growing.rendered(app, store.current.agents);
-  if (ui.page === 'room') folders?.load(ui.roomId).catch(() => {});
+  if (ui.page === 'room') {
+    folders?.load(ui.roomId).catch(() => {});
+    projectWork?.look(ui.roomId);
+  }
   if (ui.page === 'home') {
     const input = app.querySelector<HTMLTextAreaElement>('#home-compose [name="text"]');
     if (input) input.value = homeDraft;
@@ -2906,6 +2931,7 @@ async function requestReply(
         : core.projectContext(store.current, (await codeDesk?.facts(roomId, turn)) ?? []);
     // Text from another chat or from GitHub is in the request, so it gets the caution of a document.
     const carried = arrived || !!reading?.read.chats.length || !!projects;
+    await projectWork?.ready(roomId);
     // A failure here must not block the reply.
     // A chat with a folder works with its tools only, so nothing else meets its files.
     const view =
@@ -4808,6 +4834,7 @@ async function handleAction(
   }
   if (action.startsWith('file-')) return fileAction(action, id);
   if (action.startsWith('document-')) return documentAction(action, id);
+  if (action.startsWith('code-work-')) return projectWork?.action(action, id, ui.roomId);
   if (action.startsWith('project-') || action.startsWith('code-'))
     return codeDesk?.action(action, id);
   if (action.startsWith('anonymise-')) return anonymiser.action(action, id);
@@ -5429,6 +5456,7 @@ async function handleForm(form: HTMLFormElement) {
     await folders!.typed(form.dataset.id!, String(new FormData(form).get('path') ?? '').trim());
     return close();
   }
+  if (form.id === 'project-pull') return projectWork?.submit(form);
   if (form.id.startsWith('project-')) return codeDesk?.submit(form);
   if (form.id.startsWith('thread-')) return dropFiles(() => threadSubmit(form, threadContext()));
   if (form.id === 'automation-form') {
