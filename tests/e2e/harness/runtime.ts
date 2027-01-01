@@ -46,6 +46,8 @@ export async function startRuntime(
   screen = false,
   /** Node scripts that stand in for programs on this computer, by their names. */
   installed: Record<string, string> = {},
+  /** A folder with bare repositories that stands in for github.com. */
+  github = '',
 ): Promise<Runtime> {
   const home = await mkdtemp(join(tmpdir(), 'maxelle-e2e-'));
   const helper = join(home, 'screen-helper');
@@ -77,6 +79,7 @@ export async function startRuntime(
         MAXELLE_PROGRAMS_DIR: join(home, 'programs'),
         ...(screen ? { MAXELLE_CONTROL_BIN: helper } : {}),
         ...(programs ? { E2E_PROGRAMS: '1' } : {}),
+        ...(github ? { E2E_GITHUB: github } : {}),
         // The window runs in UTC, and both have to agree on what day an event is.
         ...(calendar ? { E2E_CALENDAR: calendar, TZ: 'UTC' } : {}),
       },

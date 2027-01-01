@@ -102,11 +102,26 @@ const isFake = (command: string) => {
     realpathSync(command).startsWith(realpathSync(folder) + '/')
   );
 };
+/** Repositories of a test stand in for github.com. The protocol stays closed for anything else. */
+const toLocal = (args: string[]): string[] => {
+  const github = process.env.E2E_GITHUB;
+  return github
+    ? args.map((arg) =>
+        arg === 'protocol.https.allow=always'
+          ? 'protocol.file.allow=always'
+          : // The address kept in a clone stays the real one.
+            args.includes('set-url')
+            ? arg
+            : arg.replace(/^https:\/\/github\.com\//, `file://${github}/`),
+      )
+    : args;
+};
 /** git of this computer, in the folders of a test and never over the network. */
 const isGit = (command: string, args: unknown) =>
   !!process.env.E2E_PROGRAMS &&
   /[/\\]git(\.exe)?$/.test(command) &&
-  !(args as string[]).some((arg) => /^(clone|fetch|pull|push)$/.test(arg));
+  (!!process.env.E2E_GITHUB ||
+    !(args as string[]).some((arg) => /^(clone|fetch|pull|push|ls-remote)$/.test(arg)));
 const realExecFile = processes.execFile;
 processes.spawn = ((command: string, args: string[] = [], options?: object) => {
   if (process.env.E2E_PROGRAMS && /[/\\]code[/\\]supervisor\.js$/.test(args[0] ?? ''))
@@ -120,8 +135,9 @@ processes.spawn = ((command: string, args: string[] = [], options?: object) => {
   return realSpawn(opener ? process.execPath : '/e2e-no-such-program', opener ? ['-e', ''] : []);
 }) as typeof processes.spawn;
 processes.execFile = ((command: string, ...rest: unknown[]) => {
-  if (isFake(command) || isGit(command, rest[0]))
-    return realExecFile(command, ...(rest as [string[], object]));
+  if (isFake(command)) return realExecFile(command, ...(rest as [string[], object]));
+  if (isGit(command, rest[0]))
+    return realExecFile(command, toLocal(rest[0] as string[]), ...(rest.slice(1) as [object]));
   const done = rest.findLast((value) => typeof value === 'function') as (
     error: Error | null,
     result?: object,

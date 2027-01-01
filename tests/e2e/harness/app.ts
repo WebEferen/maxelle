@@ -20,6 +20,8 @@ export interface Options {
   screen?: boolean;
   /** Programs on this computer, as scripts. Without any, none is found. */
   installed?: Record<string, string>;
+  /** A folder with `owner/name.git` in it, for git to reach in place of github.com. */
+  github?: string;
   /** More outside services with a fake, by their origin. */
   routes?: Record<string, string>;
   /** Nothing is a first start. */
@@ -72,6 +74,7 @@ export async function openApp(options: Options = {}): Promise<App> {
     options.calendar,
     options.screen,
     options.installed,
+    options.github,
   );
   const host = fakeHost(
     runtime,
