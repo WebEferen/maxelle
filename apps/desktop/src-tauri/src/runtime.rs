@@ -483,7 +483,7 @@ fn route(method: &str, path: &str) -> Option<Method> {
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
             | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "work-on"
             | "work-off" | "checkout" | "credits" | "minutes" | "portal" | "notify" | "activity"
-            | "meeting" | "look"],
+            | "meeting" | "look" | "refresh"],
         ) => Some(Method::POST),
         (
             "POST",
@@ -1612,6 +1612,7 @@ mod tests {
             ("POST", "/v1/account/portal"),
             ("POST", "/v1/account/work-on"),
             ("POST", "/v1/account/work-off"),
+            ("POST", "/v1/account/refresh"),
             ("POST", "/v1/files"),
             ("GET", "/v1/files/a-1"),
             ("GET", "/v1/files/a-1/look"),

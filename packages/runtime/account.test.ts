@@ -309,6 +309,33 @@ test('the plan arrives with the sign-in, is not asked for every time, and leaves
   assert.equal(laptop.account.status().plan, 'basic');
 });
 
+test('a plan changed on the service stays until Sync now or a refresh asks again', async () => {
+  const here = await world();
+  const { request, seen, sell } = here;
+  const laptop = device(here, request);
+  sell('basic');
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'basic');
+  sell('ultimate');
+  const asked = () => seen.filter((path) => path === '/api/account').length;
+  const before = asked();
+  await laptop.sync();
+  assert.equal(asked(), before);
+  assert.equal(laptop.account.status().plan, 'basic');
+  const shown = (await laptop.account.act('refresh', {})) as { plan: string };
+  assert.equal(shown.plan, 'ultimate');
+  assert.equal(laptop.account.status().plan, 'ultimate');
+  assert.equal(asked(), before + 1);
+  sell('premium');
+  await laptop.account.act('refresh', {});
+  assert.equal(laptop.account.status().plan, 'premium');
+  const after = asked();
+  await laptop.sync();
+  assert.equal(asked(), after);
+  assert.equal(laptop.account.status().plan, 'premium');
+});
+
 test('a plan is not shown once the session ends, nor to the next person', async () => {
   const here = await world();
   const { request, auth, sell } = here;
@@ -944,4 +971,165 @@ test('the way to visited places is open while syncing, and leaving says to forge
   }
   const cloud = device(here, here.request, true, undefined, true, true);
   assert.equal(cloud.account.visits, undefined);
+});
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  const end = performance.now() + 5000;
+  while (performance.now() < end) {
+    if (condition()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error('The expected request did not start.');
+}
+
+async function heldPlans() {
+  const here = await world();
+  const held: ReturnType<typeof deferred>[] = [];
+  const control = { hold: 0, offline: false, asked: 0 };
+  const request: typeof fetch = async (input, init) => {
+    if (new URL(String(input)).pathname === '/api/account' && init?.method === 'GET') {
+      control.asked++;
+      if (control.offline) throw new Error('offline');
+      const answer = await here.request(input, init);
+      if (control.hold > 0) {
+        control.hold--;
+        const gate = deferred();
+        held.push(gate);
+        await gate.promise;
+      }
+      return answer;
+    }
+    return here.request(input, init);
+  };
+  const laptop = device(here, request);
+  here.works.offered = true;
+  here.works.on = true;
+  here.sell('ultimate');
+  here.bill({ open: true, subscribed: true, credits: 10 });
+  return { here, laptop, held, control };
+}
+
+for (const ending of ['leave', 'delete'] as const) {
+  test('a late refresh writes nothing of the account back after ' + ending, async () => {
+    const { laptop, held, control } = await heldPlans();
+    await laptop.signIn('ann');
+    await laptop.sync();
+    control.hold = 1;
+    const pending = laptop.account.act('refresh', {});
+    await until(() => held.length === 1);
+    await laptop.account.act(ending, {});
+    held[0]!.resolve();
+    assert.equal(((await pending) as { state: string }).state, 'off');
+    assert.equal(laptop.account.status().state, 'off');
+    for (const name of ['session', 'plan', 'billing', 'work'])
+      assert.equal(laptop.secrets.has('account:' + name), false, name);
+  });
+}
+
+test('a late refresh of the previous account leaves the next account as it is', async () => {
+  const { here, laptop, held, control } = await heldPlans();
+  await laptop.signIn('ann');
+  await laptop.sync();
+  control.hold = 1;
+  const pending = laptop.account.act('refresh', {});
+  await until(() => held.length === 1);
+  await laptop.account.act('leave', {});
+  here.sell('premium');
+  here.bill({ open: true, subscribed: true, credits: 2 });
+  here.works.on = false;
+  await laptop.signIn('bob');
+  await laptop.sync();
+  const before = laptop.account.status();
+  held[0]!.resolve();
+  await pending;
+  assert.deepEqual(laptop.account.status(), before);
+  assert.equal(before.plan, 'premium');
+  assert.equal(before.billing?.credits, 2);
+  assert.equal(before.work?.on, false);
+});
+
+for (const newerFirst of [true, false]) {
+  test(
+    'only the newest refresh decides the plan when the newer answer comes ' +
+      (newerFirst ? 'first' : 'last'),
+    async () => {
+      const { here, laptop, held, control } = await heldPlans();
+      here.sell('basic');
+      await laptop.signIn('ann');
+      control.hold = 1;
+      const background = laptop.sync();
+      await until(() => held.length === 1);
+
+      here.sell('ultimate');
+      here.bill({ open: true, subscribed: true, credits: 99 });
+      control.hold = 1;
+      const first = laptop.account.act('refresh', {});
+      const second = laptop.account.act('refresh', {});
+      await until(() => held.length === 2);
+      // Signing in, the background sync and one shared refresh.
+      assert.equal(control.asked, 3);
+
+      for (const index of newerFirst ? [1, 0] : [0, 1]) {
+        held[index]!.resolve();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await Promise.all([background, first, second]);
+      assert.equal(laptop.account.status().plan, 'ultimate');
+      assert.equal(laptop.account.status().billing?.credits, 99);
+      await laptop.sync();
+      assert.equal(control.asked, 3);
+      assert.equal(laptop.account.status().plan, 'ultimate');
+    },
+  );
+}
+
+test('a late refresh does not undo a change of cloud work', async () => {
+  const { laptop, held, control } = await heldPlans();
+  await laptop.signIn('ann');
+  await laptop.sync();
+  control.hold = 1;
+  const pending = laptop.account.act('refresh', {});
+  await until(() => held.length === 1);
+  await laptop.account.act('work-off', {});
+  held[0]!.resolve();
+  await pending;
+  assert.equal(laptop.account.status().work?.on, false);
+});
+
+test('an invalidation during a shared refresh makes the next sync ask again', async () => {
+  const { laptop, held, control } = await heldPlans();
+  await laptop.signIn('ann');
+  await laptop.sync();
+  control.hold = 1;
+  const pending = laptop.account.act('refresh', {});
+  await until(() => held.length === 1);
+  await laptop.account.voice({});
+  held[0]!.resolve();
+  await pending;
+  const before = control.asked;
+  await laptop.sync();
+  assert.equal(control.asked, before + 1);
+});
+
+test('offline refreshes keep the last known plan and billing, and syncing still goes on', async () => {
+  const { here, laptop, control } = await heldPlans();
+  await laptop.signIn('ann');
+  await laptop.sync();
+  const before = laptop.account.status();
+  control.offline = true;
+  here.sell('basic');
+  assert.deepEqual(await laptop.account.act('refresh', {}), before);
+  await laptop.account.act('checkout', { plan: 'premium' });
+  const asked = control.asked;
+  await laptop.sync();
+  assert.equal(control.asked, asked + 1);
+  assert.deepEqual(laptop.account.status(), before);
+  control.offline = false;
+  assert.equal(((await laptop.account.act('refresh', {})) as { plan: string }).plan, 'basic');
 });

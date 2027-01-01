@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useRouter } from 'expo-router';
 import { Platform, View } from 'react-native';
 import { MonthTiles } from '../ui/month-tiles';
@@ -28,6 +29,9 @@ export default function Settings() {
   const plan = usePlan();
   const models = useCloud().billing?.models;
   const now = useNow();
+  useEffect(() => {
+    void services.cloud.refresh();
+  }, [services]);
 
   return (
     <Screen back title="Settings">

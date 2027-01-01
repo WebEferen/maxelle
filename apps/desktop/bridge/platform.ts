@@ -300,7 +300,8 @@ export type CloudStep =
   | 'keys-on'
   | 'keys-off'
   | 'work-on'
-  | 'work-off';
+  | 'work-off'
+  | 'refresh';
 export type BillingStep = 'checkout' | 'credits' | 'minutes' | 'portal';
 function billingPart(value: unknown): { billing?: Billing } {
   const billing = billingOf(value);
