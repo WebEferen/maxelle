@@ -34,6 +34,9 @@ test('home offers every agent and a new agent from one menu, with names escaped'
   assert.ok(html.includes('&lt;Zoë&gt;') && !html.includes('<Zoë>'));
   assert.ok(!html.includes('Whole team'));
   assert.ok(homeView(state, 'mira').includes('data-action="team-profile" data-id="mira"'));
+  assert.match(html, /title="Who to talk to"/);
+  assert.match(html, /aria-label="Who to talk to: Maxelle"/);
+  assert.match(html, /id="home-recipient"/);
 });
 
 test('the microphone appears in the composer only where the app can record', () => {

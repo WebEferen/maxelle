@@ -255,6 +255,7 @@ import { liveInstruction } from './live-call.js';
 import { liveVoice } from '../../../packages/sync/voice.js';
 import { callsOpen } from '../../../packages/sync/plan.js';
 import { icon, installControls } from '@maxelle/design-system';
+import { installTips } from './tips.js';
 import { FolderChats } from './folders.js';
 import { runningButton, runningPanel, updateRunning } from './views/folder-card.js';
 import type { FolderRun } from '@maxelle/desktop-platform';
@@ -2162,13 +2163,15 @@ for (const type of ['pointerup', 'pointercancel'])
       pressed = false;
       if (!postponed) return;
       postponed = false;
+      // After the click that follows this release, so the button is still there for it.
       setTimeout(() => render(true));
     },
     true,
   );
 /** A background draw skips identical markup so nothing under the person moves. */
 function render(background = false) {
-  if (background && pressed) {
+  // Any redraw replaces the dock and other controls, so hold every draw until the click lands.
+  if (pressed) {
     postponed = true;
     return;
   }
@@ -4913,6 +4916,10 @@ async function handleAction(
           ?.focus({ preventScroll: true });
       }
       break;
+    case 'choose-model':
+      await go('settings');
+      await activityAction('assist-section', 'model', activityContext());
+      break;
     case 'select-agent':
       ui.selected = id;
       render();
@@ -5931,8 +5938,9 @@ async function init() {
   await store.load();
   // A reloaded window finds what it left running.
   void folders?.watch().catch((error) => console.warn('Folders:', error));
-  picturesFrom({ load: documentPicture, arrived: () => render() });
+  picturesFrom({ load: documentPicture, arrived: () => render(true) });
   installControls(document);
+  installTips(document);
   mentions.install(document);
   badges.install(document);
   installThreadDrag({
@@ -5948,7 +5956,7 @@ async function init() {
     try {
       Object.assign(ui, await providerStatus());
       void offers.load().then(
-        () => render(),
+        () => render(true),
         () => {},
       );
     } catch (err) {

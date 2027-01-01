@@ -15,7 +15,11 @@ function recipient(agents: Agent[], selected: Agent): string {
     label: selected.name,
     icon: face(selected),
     className: 'team-target',
-    attrs: { id: 'home-recipient', title: 'Who to talk to' },
+    attrs: {
+      id: 'home-recipient',
+      title: 'Who to talk to',
+      'aria-label': `Who to talk to: ${selected.name}`,
+    },
     items: [
       ...agents.map(({ id, name }) => ({
         label: name,

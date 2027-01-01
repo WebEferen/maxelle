@@ -567,7 +567,7 @@ function speakerControl(agents: Agent[], speaker: Agent) {
         '</span></span>';
 }
 
-function replyError(raw: string) {
+export function replyError(raw: string) {
   const problem = replyProblem(raw);
   return (
     '<div class="reply-error" role="status"><span>' +
@@ -575,7 +575,7 @@ function replyError(raw: string) {
     '</span>' +
     (problem.retry ? button('retry', 'Retry', '', 'studio-text') : '') +
     (problem.access ? button('control-access', 'Open permissions', '', 'studio-text') : '') +
-    (problem.chooseModel ? button('go', 'Choose model', 'settings', 'studio-text') : '') +
+    (problem.chooseModel ? button('choose-model', 'Choose model', '', 'studio-text') : '') +
     '</div>'
   );
 }
