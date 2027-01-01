@@ -22,7 +22,18 @@ export interface OnboardingDraft extends ModelDraft {
   browser: boolean;
   computer: boolean;
   accessAnswered: boolean;
+  /** True after submitting a model, choosing a local model, or on replay with a saved model. */
+  modelAnswered: boolean;
+  /** The downloaded model chosen on the "On this computer" step, while it is still selected. */
+  localModelChosen?: string;
+  /** True after Continue on the local-models step, or on replay. */
+  localAnswered: boolean;
+  /** True while Finish is saving, so the summary can show progress and ignore a second submit. */
+  finishing: boolean;
 }
+
+/** Shown on the summary for a first-run step the person skipped. */
+export const deferredSetup = 'Not set, to do later';
 
 const stepNames = ['Your name', 'Model', 'About you', 'Permissions', 'On this computer', 'Summary'];
 export const questions = [
@@ -31,15 +42,24 @@ export const questions = [
   'What may I learn from?',
 ] as const;
 
-const next = (label = 'Continue') =>
-  `<button type="submit" class="jx-button jx-button--primary act">${label}</button>`;
+const next = (label = 'Continue', disabled = false) =>
+  `<button type="submit" class="jx-button jx-button--primary act"${disabled ? ' disabled' : ''}>${label}</button>`;
 const footer = (draft: OnboardingDraft, primary: string, skippable: boolean, skip = 'Skip') =>
   '<div class="ob-footer">' +
-  (draft.step ? act('onboard-back', 'Back', { variant: 'ghost', pictogram: 'left' }) : '') +
+  (draft.step
+    ? act('onboard-back', 'Back', {
+        variant: 'ghost',
+        pictogram: 'left',
+        attrs: draft.finishing ? { disabled: true } : {},
+      })
+    : '') +
   '<span></span>' +
   (skippable ? act('onboard-skip', skip, { variant: 'ghost' }) : '') +
   primary +
   '</div>';
+
+/** First-run skips stay unanswered; a replay skip keeps what was already saved. */
+const skippedOnFirstRun = (draft: OnboardingDraft, answered: boolean) => !answered && !draft.replay;
 
 function nameStep(draft: OnboardingDraft): string {
   return (
@@ -143,29 +163,44 @@ function summaryStep(draft: OnboardingDraft): string {
   const item = (label: string, value: string) =>
     `<div><dt>${label}</dt><dd>${e(value || 'Not set')}</dd></div>`;
   const first = !draft.replay && (draft.working || draft.help);
+  const finishLabel = first ? 'Start the conversation' : 'Finish';
+  const model = skippedOnFirstRun(draft, draft.modelAnswered)
+    ? deferredSetup
+    : draft.model
+      ? `${provider} · ${draft.model}`
+      : provider;
+  const mayUse = skippedOnFirstRun(draft, draft.accessAnswered)
+    ? deferredSetup
+    : [draft.browser ? 'A browser' : '', draft.computer ? 'Apps on this computer' : '']
+        .filter(Boolean)
+        .join(', ') || 'Nothing';
+  const learns = skippedOnFirstRun(draft, draft.sourcesAnswered)
+    ? deferredSetup
+    : draft.sources.map((source) => sourceNames[source]).join(', ') || 'Nothing';
+  const local = draft.localModelChosen
+    ? draft.localModelChosen
+    : skippedOnFirstRun(draft, draft.localAnswered)
+      ? deferredSetup
+      : 'You can change this later in Settings';
   return (
     `<h1 tabindex="-1">Ready, ${e(draft.name)}.</h1><p class="ob-lead">${first ? 'Your answer becomes the first message to Maxelle.' : 'Check your answers.'}</p>` +
     '<dl class="ob-summary">' +
-    item('Model', draft.model ? `${provider} · ${draft.model}` : provider) +
+    item('Model', model) +
     item('About you', draft.working) +
     item('Help with', draft.help) +
-    item(
-      'May use',
-      [draft.browser ? 'A browser' : '', draft.computer ? 'Apps on this computer' : '']
-        .filter(Boolean)
-        .join(', ') || 'Nothing',
-    ) +
-    item(
-      'Learns from',
-      draft.sources.map((source) => sourceNames[source]).join(', ') || 'Nothing',
-    ) +
+    item('May use', mayUse) +
+    item('Learns from', learns) +
+    item('On this computer', local) +
     '</dl>' +
     premiumRow(
       'basic',
       'Want them to work while this computer is off?',
       'You start on Basic, which is free. Premium adds a computer in the cloud.',
     ) +
-    footer(draft, next(first ? 'Start the conversation' : 'Finish'), false)
+    (draft.finishing
+      ? '<p class="ob-saving" role="status"><i aria-hidden="true"></i>Saving your setup…</p>'
+      : '') +
+    footer(draft, next(draft.finishing ? 'Saving…' : finishLabel, draft.finishing), false)
   );
 }
 
@@ -199,6 +234,6 @@ export function onboardingView(
     `<div class="ob-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${stepNames.length}" aria-valuenow="${draft.step + 1}" aria-label="Setup progress">` +
     stepNames.map((_, index) => `<i${index <= draft.step ? ' data-done' : ''}></i>`).join('') +
     `</div><p class="ob-step">Step ${draft.step + 1} of ${stepNames.length} · ${stepNames[draft.step]}</p>` +
-    `<form id="onboard-form" class="ob-form" data-key="step:${draft.step}:${draft.step === 2 ? draft.question : 0}">${body}</form></div></main>`
+    `<form id="onboard-form" class="ob-form" data-key="step:${draft.step}:${draft.step === 2 ? draft.question : 0}"${draft.finishing ? ' aria-busy="true"' : ''}>${body}</form></div></main>`
   );
 }

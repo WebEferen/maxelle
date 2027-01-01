@@ -199,6 +199,7 @@ import { isDownloaded, ProviderOffers } from './provider-offers.js';
 import { providerFields } from './views/provider-card.js';
 import { FocusMode } from './focus-mode.js';
 import {
+  chooseOnboardingLocalModel,
   onboardingAction,
   onboardingActive,
   onboardingChange,
@@ -1132,7 +1133,7 @@ const localModels = new LocalModelsControl({
   changed: () => render(true),
   async use(model) {
     const setup = onboardingDraft();
-    if (setup) Object.assign(setup, { provider: 'ollama', model, local: true, custom: false });
+    if (setup) chooseOnboardingLocalModel(setup, model);
     else await commit((s) => core.setSettings(s, { provider: 'ollama', model }));
     accounts.models.delete('ollama');
   },

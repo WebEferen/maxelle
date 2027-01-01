@@ -40,6 +40,9 @@ export function startOnboarding(state: core.Workspace, replay: boolean): Onboard
     sources: assistant.routines.enabled ? [...assistant.routines.sources] : [],
     sourcesAnswered: false,
     accessAnswered: false,
+    modelAnswered: replay,
+    localAnswered: replay,
+    finishing: false,
     local: replay && state.settings.provider === 'ollama',
     custom: false,
   };
@@ -75,6 +78,9 @@ export function finishOnboardingState(
       browserControl: answers.browser,
       computerControl: answers.computer,
     });
+  else if (!answers.replay)
+    // Skipping permissions on first run leaves optional access off until Settings.
+    next = core.setConsent(next, { browserControl: false, computerControl: false });
   const about = answers.working.trim();
   if (about && !next.profile.about) next = core.setProfile(next, { about });
   if (answers.sourcesAnswered)
@@ -132,39 +138,72 @@ async function leaveModelStep(
   form: HTMLFormElement,
   current: OnboardingDraft,
   ctx: OnboardingContext,
-) {
+): Promise<boolean> {
   const data = new FormData(form);
   const key = String(data.get(current.provider === 'gemini' ? 'geminiKey' : 'key') ?? '').trim();
   if (key && takesKey(current.provider)) await ctx.saveKey(key, current.provider);
   const model = data.get('model');
   // No account card was picked: the saved settings stay as they are.
-  if (typeof model !== 'string') Object.assign(current, ctx.getState().settings);
-  else current.model = model.trim() || fallbackModel(current.provider);
+  if (typeof model !== 'string') {
+    Object.assign(current, ctx.getState().settings);
+    delete current.localModelChosen;
+    return false;
+  }
+  current.model = model.trim() || fallbackModel(current.provider);
+  if (current.provider !== 'ollama' || current.model !== current.localModelChosen)
+    delete current.localModelChosen;
+  return true;
+}
+
+/** A downloaded model chosen on the "On this computer" step is the one Finish will save. */
+export function chooseOnboardingLocalModel(current: OnboardingDraft, model: string) {
+  Object.assign(current, {
+    provider: 'ollama',
+    model,
+    local: true,
+    custom: false,
+    modelAnswered: true,
+    localModelChosen: model,
+  });
 }
 
 export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingContext) {
   const current = draft;
-  if (!current) return;
+  if (!current || current.finishing) return;
   capture(form, current);
   if (current.step === 0 && !current.name) throw new Error('Enter your name.');
-  if (current.step === 1) await leaveModelStep(form, current, ctx);
+  if (current.step === 1) {
+    const submitted = await leaveModelStep(form, current, ctx);
+    current.modelAnswered = submitted || current.replay;
+  }
   if (current.step === 2 && current.question === 2) current.sourcesAnswered = true;
   if (current.step === 3) current.accessAnswered = true;
+  if (current.step === 4) current.localAnswered = true;
   if (current.step < 5) {
     forward(current);
     show(ctx);
     return;
   }
+  current.finishing = true;
+  show(ctx);
   const seed = current.replay ? '' : [current.working, current.help].filter(Boolean).join('\n\n');
-  await ctx.commit((state) => finishOnboardingState(state, current));
-  draft = undefined;
-  if (seed) await ctx.startRoom(seed);
-  else ctx.go(current.replay ? 'settings' : 'home');
+  try {
+    await ctx.commit((state) => finishOnboardingState(state, current));
+    draft = undefined;
+    if (seed) await ctx.startRoom(seed);
+    else ctx.go(current.replay ? 'settings' : 'home');
+  } catch (error) {
+    if (draft === current) {
+      current.finishing = false;
+      show(ctx);
+    }
+    throw error;
+  }
 }
 
 export async function onboardingAction(action: string, ctx: OnboardingContext) {
   const current = draft;
-  if (!current) return;
+  if (!current || current.finishing) return;
   const form = globalThis.document?.querySelector<HTMLFormElement>('#onboard-form');
   if (action === 'onboard-close') {
     draft = undefined;
@@ -178,7 +217,15 @@ export async function onboardingAction(action: string, ctx: OnboardingContext) {
   }
   if (action === 'onboard-skip') {
     // Skipping keeps whatever was there before.
-    if (current.step === 1) Object.assign(current, ctx.getState().settings);
+    if (current.step === 1) {
+      Object.assign(current, ctx.getState().settings);
+      current.modelAnswered = current.replay;
+      delete current.localModelChosen;
+    }
+    if (current.step === 2 && current.question === 2)
+      current.sourcesAnswered = current.replay && current.sourcesAnswered;
+    if (current.step === 3) current.accessAnswered = current.replay && current.accessAnswered;
+    if (current.step === 4) current.localAnswered = current.replay;
     forward(current);
   }
   show(ctx);
