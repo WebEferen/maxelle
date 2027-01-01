@@ -70,6 +70,7 @@ export function createFlowEditor(host: FlowHost) {
   let editing = '';
   let waiting: HTMLInputElement | undefined;
   let saving = false;
+  let redrawing = false;
 
   const idOf = (at: Target) => (at.kind === 'automation' ? at.id : at.messageId);
   function subject(): Subject | undefined {
@@ -236,7 +237,12 @@ export function createFlowEditor(host: FlowHost) {
   function redrawAround(field: HTMLInputElement) {
     const focused = document.activeElement === field;
     const { selectionStart, selectionEnd, scrollTop } = field;
-    host.render(true);
+    redrawing = true;
+    try {
+      host.render(true);
+    } finally {
+      redrawing = false;
+    }
     const drawn = host.root.querySelector('#' + CSS.escape(field.id));
     if (!drawn || drawn === field) return;
     drawn.replaceWith(field);
@@ -458,6 +464,8 @@ export function createFlowEditor(host: FlowHost) {
     changed(element: HTMLElement) {
       const key = element.dataset.flow;
       if (!key) return false;
+      // Chromium reports a change when a redraw takes the field out, but the person still types.
+      if (redrawing) return true;
       // A redraw before the focus has moved on would remove the field it goes to.
       setTimeout(() => {
         const keep = editing !== `${selected} ${key}`;
