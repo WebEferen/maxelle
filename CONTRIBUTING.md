@@ -17,7 +17,7 @@ Open <http://127.0.0.1:4173>. The browser preview keeps its data in IndexedDB. M
 
 ## Build the desktop app
 
-Install Rust 1.92 or newer (`rustc --version`) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. The locked Tauri crates and `tauri-cli` 2.13.1 declare that minimum. [rustup](https://rustup.rs) with the stable toolchain is enough. Then:
+Install Rust 1.92 or newer and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
