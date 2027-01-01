@@ -174,6 +174,8 @@ export function createAccount({
   /** Tells the other devices that this one is leaving. */
   close(): void;
 } {
+  /** Changes whenever the session begins or ends, so late answers of an earlier one are dropped. */
+  let sessionGeneration = 0;
   let attempt: { state: string; verifier: string; ends: number } | undefined;
   let error = '';
   let renewal: Promise<Session> | undefined;
@@ -248,6 +250,7 @@ export function createAccount({
       })
       .catch((reason: unknown) => {
         if (reason instanceof ApiError && reason.status === 401 && mine()) {
+          sessionGeneration++;
           drop('session');
           forgot?.();
           error = reason.message;
@@ -281,6 +284,7 @@ export function createAccount({
   }
 
   async function call(method: string, path: string, body?: unknown, ms = 40_000): Promise<unknown> {
+    const generation = sessionGeneration;
     const { access } = await session();
     let response: Response;
     let answer: unknown;
@@ -304,10 +308,14 @@ export function createAccount({
     if (response.status === 410 && !read('state'))
       throw new ApiError(503, 'The first sync has to finish before this.');
     if (response.status === 410) {
-      forgetCopy();
-      drop('session', 'plan', 'billing');
-      error = 'The synced copy was deleted. Everything on this device is still here.';
-      throw new ApiError(410, error);
+      const deleted = 'The synced copy was deleted. Everything on this device is still here.';
+      if (generation === sessionGeneration) {
+        sessionGeneration++;
+        forgetCopy();
+        drop('session', 'plan', 'billing');
+        error = deleted;
+      }
+      throw new ApiError(410, deleted);
     }
     const said = isObject(answer) && typeof answer.error === 'string' ? answer.error : offline;
     throw new ApiError(response.status, said.slice(0, 200));
@@ -364,19 +372,31 @@ export function createAccount({
   }
 
   /** The code goes along only when the person turns it on. The service seals it. */
+  let workSequence = 0;
+  let changingWork = 0;
   async function letWork(on: boolean) {
+    const generation = sessionGeneration;
     const code = read<string>('code');
     if (on && !code) throw new ApiError(409, 'Syncing is off.');
     const { timeZone: zone } = new Intl.DateTimeFormat().resolvedOptions();
-    const answer = await call(
-      'POST',
-      '/api/worker',
-      on ? { step: 'on', code, zone } : { step: 'off' },
-      90_000,
-    );
-    write('work', cloudWorkOf(answer) ?? { on });
-    toldDue = undefined;
-    return status();
+    workSequence++;
+    changingWork++;
+    try {
+      const answer = await call(
+        'POST',
+        '/api/worker',
+        on ? { step: 'on', code, zone } : { step: 'off' },
+        90_000,
+      );
+      if (generation === sessionGeneration) {
+        write('work', cloudWorkOf(answer) ?? { on });
+        toldDue = undefined;
+      }
+      return status();
+    } finally {
+      changingWork--;
+      workSequence++;
+    }
   }
 
   function status(): AccountState {
@@ -400,25 +420,75 @@ export function createAccount({
   /** Looked up at most once an hour, except while someone is paying. Without an answer it stays. */
   let planChecked = 0;
   let payingUntil = 0;
-  async function plan(): Promise<Plan> {
-    if (Date.now() < payingUntil || Date.now() - planChecked > 60 * 60_000) {
-      planChecked = Date.now();
-      const answer = await call('GET', '/api/account').catch(() => undefined);
-      if (isObject(answer) && answer.plan !== undefined) write('plan', planOf(answer.plan));
-      if (isObject(answer) && answer.billing !== undefined) write('billing', answer.billing);
-      const works = isObject(answer) ? cloudWorkOf(answer.work) : undefined;
-      if (works) write('work', works);
-      else if (isObject(answer)) drop('work');
+  interface PlanLookup {
+    generation: number;
+    sequence: number;
+    forced: boolean;
+    pending: boolean;
+    promise: Promise<void>;
+  }
+  let planSequence = 0;
+  let appliedPlan = 0;
+  let latestPlan: PlanLookup | undefined;
+
+  function lookupPlan(forced: boolean): PlanLookup {
+    const generation = sessionGeneration;
+    const sequence = ++planSequence;
+    const workAt = workSequence;
+    const workChanging = changingWork > 0;
+    planChecked = Date.now();
+    const lookup: PlanLookup = {
+      generation,
+      sequence,
+      forced,
+      pending: true,
+      promise: Promise.resolve(),
+    };
+    latestPlan = lookup;
+    lookup.promise = (async () => {
+      try {
+        const answer = await call('GET', '/api/account').catch(() => undefined);
+        // Neither an earlier session nor an earlier request writes over what is known now.
+        if (generation !== sessionGeneration || sequence <= appliedPlan || !isObject(answer))
+          return;
+        appliedPlan = sequence;
+        if (answer.plan !== undefined) write('plan', planOf(answer.plan));
+        if (answer.billing !== undefined) write('billing', answer.billing);
+        if (!workChanging && workAt === workSequence) {
+          const works = cloudWorkOf(answer.work);
+          if (works) write('work', works);
+          else drop('work');
+        }
+      } finally {
+        lookup.pending = false;
+      }
+    })();
+    return lookup;
+  }
+
+  async function plan(force = false): Promise<Plan> {
+    const generation = sessionGeneration;
+    const active =
+      latestPlan?.pending && latestPlan.generation === generation ? latestPlan : undefined;
+    if (active && (!force || active.forced)) {
+      await active.promise;
+    } else if (force || Date.now() < payingUntil || Date.now() - planChecked > 60 * 60_000) {
+      await lookupPlan(force).promise;
+    }
+    // A newer lookup may have begun meanwhile. The caller gets its result.
+    while (
+      generation === sessionGeneration &&
+      latestPlan?.pending &&
+      latestPlan.generation === generation
+    ) {
+      await latestPlan.promise;
     }
     return planOf(read('plan'));
   }
 
   /** The person asked, so the hour of caching gives way and the service is asked now. */
   async function refresh(): Promise<AccountState> {
-    if (read<Session>('session')) {
-      planChecked = 0;
-      await plan();
-    }
+    if (read<Session>('session')) await plan(true);
     return status();
   }
 
@@ -427,6 +497,7 @@ export function createAccount({
    * way of signing in changes.
    */
   async function welcome(tokens: Tokens): Promise<void> {
+    sessionGeneration++;
     try {
       const next = keepTokens(tokens);
       const answer = (await call('GET', '/api/account')) as {
@@ -438,7 +509,7 @@ export function createAccount({
       // A code and a history of another person must not touch this one's copy.
       if (read<string>('owner') !== owner) {
         forgetCopy();
-        drop('plan', 'billing');
+        drop('plan', 'billing', 'work');
       }
       write('owner', owner);
       // Without the code nothing syncs, and what the account has is shown all the same.
@@ -451,7 +522,10 @@ export function createAccount({
       mail = undefined;
       error = '';
       planChecked = 0;
+      // Lookups begun while signing in must not write over the plan of the new session.
+      appliedPlan = planSequence;
     } catch (reason) {
+      sessionGeneration++;
       drop('session');
       error = 'Signing in did not work. Try again.';
       throw reason instanceof ApiError ? new ApiError(reason.status, error) : reason;
@@ -892,6 +966,7 @@ export function createAccount({
       return status();
     },
     async leave() {
+      sessionGeneration++;
       const saved = read<Session>('session');
       attempt = undefined;
       mail = undefined;
@@ -909,6 +984,7 @@ export function createAccount({
       await call('DELETE', '/api/account');
       if (!lost) return steps.leave!({});
       // Nobody has the code of the copy that is gone, so this device starts the next one.
+      sessionGeneration++;
       forgetCopy();
       error = '';
       planChecked = 0;
@@ -927,6 +1003,7 @@ export function createAccount({
       if (read('code') || typeof code !== 'string' || typeof token !== 'string' || !isObject(named))
         throw new ApiError(400, 'This request is not valid.');
       const until = Date.now() + Number(hours) * 60 * 60_000;
+      sessionGeneration++;
       write('worker', { id: String(named.id), name: String(named.name) });
       write('session', {
         user: '',

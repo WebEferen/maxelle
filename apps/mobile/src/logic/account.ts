@@ -125,6 +125,16 @@ export function createAccount(options: AccountOptions) {
       throw new AccountError(404, 'Signing in with email is not available.');
   };
   let error = '';
+  /** Changes whenever the session begins or ends, so late answers of an earlier one are dropped. */
+  let sessionGeneration = 0;
+  let changingSession = 0;
+  /** The store answers later, so saving a plan and clearing the account take turns. */
+  let planQueue: Promise<unknown> = Promise.resolve();
+  function inPlanOrder<T>(job: () => Promise<T>): Promise<T> {
+    const result = planQueue.then(job, job);
+    planQueue = result.catch(() => undefined);
+    return result;
+  }
   let signingIn = false;
   let renewal: Promise<Session> | undefined;
   let mail: { email: string; resendAt: number } | undefined;
@@ -201,6 +211,7 @@ export function createAccount(options: AccountOptions) {
       })
       .catch(async (reason: unknown) => {
         if (reason instanceof AccountError && reason.status === 401 && (await mine())) {
+          sessionGeneration++;
           await drop('session');
           error = reason.message;
         }
@@ -213,6 +224,7 @@ export function createAccount(options: AccountOptions) {
   }
 
   async function call(method: string, path: string, body?: unknown): Promise<unknown> {
+    const generation = sessionGeneration;
     const { access } = await session();
     let response: Response;
     let answer: unknown;
@@ -235,10 +247,19 @@ export function createAccount(options: AccountOptions) {
     }
     if (response.ok) return answer;
     if (response.status === 410) {
-      await forgetCopy();
-      await drop('session');
-      error = 'The synced copy was deleted. Everything on this phone is still here.';
-      throw new AccountError(410, error);
+      const deleted = 'The synced copy was deleted. Everything on this phone is still here.';
+      if (generation === sessionGeneration) {
+        sessionGeneration++;
+        changingSession++;
+        try {
+          await forgetCopy();
+          await inPlanOrder(() => drop('session'));
+          error = deleted;
+        } finally {
+          changingSession--;
+        }
+      }
+      throw new AccountError(410, deleted);
     }
     const said = (answer as { error?: unknown } | undefined)?.error;
     throw new AccountError(
@@ -334,26 +355,75 @@ export function createAccount(options: AccountOptions) {
 
   /** Looked up at most once an hour. Without an answer the last known plan stays. */
   let planChecked = 0;
-  async function currentPlan(): Promise<Plan> {
-    if (Date.now() - planChecked > 60 * 60_000) {
-      planChecked = Date.now();
-      const answer = (await call('GET', '/api/account').catch(() => undefined)) as
-        | { plan?: unknown; billing?: unknown; work?: unknown }
-        | undefined;
-      if (answer) await keepPlan(answer);
-      const works = cloudWorkOf(answer?.work);
-      if (works) await write('work', works);
-      else if (answer) await drop('work');
+  let planSequence = 0;
+  let appliedPlan = 0;
+  let workSequence = 0;
+  let changingWork = 0;
+  interface PlanLookup {
+    generation: number;
+    forced: boolean;
+    pending: boolean;
+    promise: Promise<void>;
+  }
+  let latestPlan: PlanLookup | undefined;
+
+  function lookupPlan(forced: boolean): PlanLookup {
+    const generation = sessionGeneration;
+    const sequence = ++planSequence;
+    const workAt = workSequence;
+    const workChanging = changingWork > 0;
+    planChecked = Date.now();
+    const lookup: PlanLookup = { generation, forced, pending: true, promise: Promise.resolve() };
+    latestPlan = lookup;
+    lookup.promise = (async () => {
+      try {
+        const answer = (await call('GET', '/api/account').catch(() => undefined)) as
+          | { plan?: unknown; billing?: unknown; work?: unknown }
+          | undefined;
+        if (!answer || generation !== sessionGeneration) return;
+        await inPlanOrder(async () => {
+          // Neither an earlier session nor an earlier request writes over what is known now.
+          if (generation !== sessionGeneration || changingSession > 0 || sequence <= appliedPlan)
+            return;
+          appliedPlan = sequence;
+          await keepPlan(answer);
+          if (!workChanging && workAt === workSequence) {
+            const works = cloudWorkOf(answer.work);
+            if (works) await write('work', works);
+            else await drop('work');
+          }
+        });
+      } finally {
+        lookup.pending = false;
+      }
+    })();
+    return lookup;
+  }
+
+  async function currentPlan(force = false): Promise<Plan> {
+    const generation = sessionGeneration;
+    const active =
+      latestPlan?.pending && latestPlan.generation === generation ? latestPlan : undefined;
+    if (active && (!force || active.forced)) {
+      await active.promise;
+    } else if (force || Date.now() - planChecked > 60 * 60_000) {
+      await lookupPlan(force).promise;
+    }
+    // A newer lookup may have begun meanwhile. The caller gets its result.
+    while (
+      generation === sessionGeneration &&
+      latestPlan?.pending &&
+      latestPlan.generation === generation
+    ) {
+      await latestPlan.promise;
     }
     return planOf(await read('plan'));
   }
 
   /** The person asked, so the hour of caching gives way and the service is asked now. */
   async function refresh(): Promise<AccountStatus> {
-    if (await read('session')) {
-      planChecked = 0;
-      await currentPlan();
-    }
+    const generation = sessionGeneration;
+    if ((await read('session')) && generation === sessionGeneration) await currentPlan(true);
     return status();
   }
 
@@ -370,16 +440,27 @@ export function createAccount(options: AccountOptions) {
 
   /** The code goes along only when the person turns it on. The service seals it. */
   async function letWork(on: boolean): Promise<void> {
+    const generation = sessionGeneration;
     const code = await read<string>('code');
     if (on && !code) throw new AccountError(409, 'Syncing is off.');
     const { timeZone: zone } = new Intl.DateTimeFormat().resolvedOptions();
-    const answer = await call(
-      'POST',
-      '/api/worker',
-      on ? { step: 'on', code, zone } : { step: 'off' },
-    );
-    await write('work', cloudWorkOf(answer) ?? { on });
-    toldDue = undefined;
+    workSequence++;
+    changingWork++;
+    try {
+      const answer = await call(
+        'POST',
+        '/api/worker',
+        on ? { step: 'on', code, zone } : { step: 'off' },
+      );
+      await inPlanOrder(async () => {
+        if (generation !== sessionGeneration || changingSession > 0) return;
+        await write('work', cloudWorkOf(answer) ?? { on });
+        toldDue = undefined;
+      });
+    } finally {
+      changingWork--;
+      workSequence++;
+    }
   }
 
   /** Asked for only while somebody looks. */
@@ -449,7 +530,10 @@ export function createAccount(options: AccountOptions) {
    * way of signing in changes.
    */
   async function welcome(tokens: Tokens): Promise<void> {
+    sessionGeneration++;
+    changingSession++;
     try {
+      await inPlanOrder(async () => {});
       const next = await keepTokens(tokens);
       const answer = (await call('GET', '/api/account')) as {
         exists: boolean;
@@ -457,8 +541,11 @@ export function createAccount(options: AccountOptions) {
         plan?: unknown;
         billing?: unknown;
       };
-      await keepPlan(answer);
       const owner = answer.id ?? next.user;
+      await inPlanOrder(async () => {
+        if ((await read<string>('owner')) !== owner) await drop('plan', 'billing', 'work');
+        await keepPlan(answer);
+      });
       // A code and a history of another person must not touch this one's copy.
       if ((await read<string>('owner')) !== owner) await forgetCopy();
       await write('owner', owner);
@@ -469,8 +556,14 @@ export function createAccount(options: AccountOptions) {
       }
       mail = undefined;
     } catch (reason) {
-      await drop('session');
+      sessionGeneration++;
+      await inPlanOrder(() => drop('session'));
       throw reason;
+    } finally {
+      changingSession--;
+      // Lookups begun while signing in must not write over the plan of the new session.
+      appliedPlan = planSequence;
+      planChecked = 0;
     }
   }
 
@@ -561,12 +654,20 @@ export function createAccount(options: AccountOptions) {
   }
 
   async function leave(): Promise<AccountStatus> {
-    const saved = await read<Session>('session');
-    error = '';
-    mail = undefined;
-    await forgetCopy();
-    planChecked = 0;
-    await drop('session', 'owner', 'plan', 'billing', 'work');
+    sessionGeneration++;
+    changingSession++;
+    let saved: Session | undefined;
+    try {
+      saved = await read<Session>('session');
+      error = '';
+      mail = undefined;
+      await forgetCopy();
+      await inPlanOrder(() => drop('session', 'owner', 'plan', 'billing', 'work'));
+      planChecked = 0;
+    } finally {
+      sessionGeneration++;
+      changingSession--;
+    }
     if (saved) await revoke(saved).catch(() => {});
     return status();
   }

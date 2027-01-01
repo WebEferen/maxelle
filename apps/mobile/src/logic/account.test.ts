@@ -58,6 +58,13 @@ function phone(sql: Sql, emailSignIn = true) {
   const auth = fakeAuth();
   let works: object | undefined;
   let plan: unknown;
+  const control = {
+    hold: 0,
+    offline: false,
+    user: 'user_1',
+    billing: undefined as object | undefined,
+    held: [] as (() => void)[],
+  };
   const apple = { answer: (nonce: string): string | undefined => 'ola:' + nonce };
   const account = createAccount({
     emailSignIn,
@@ -73,15 +80,23 @@ function phone(sql: Sql, emailSignIn = true) {
       seen.push({ url, body });
       const answered = auth.handle(url, init);
       if (answered) return answered;
-      const user = 'user_1';
+      const user = control.user;
       const input = body ? JSON.parse(body) : undefined;
-      if (url.endsWith('/api/account') && init.method === 'GET')
-        return json({
+      if (url.endsWith('/api/account') && init.method === 'GET') {
+        if (control.offline) throw new Error('offline');
+        const answer = {
           ...(await accountExists(sql, user)),
           id: user,
           ...works,
           ...(plan ? { plan } : {}),
-        });
+          ...(control.billing ? { billing: control.billing } : {}),
+        };
+        if (control.hold > 0) {
+          control.hold--;
+          await new Promise<void>((resolve) => control.held.push(resolve));
+        }
+        return json(answer);
+      }
       if (url.endsWith('/api/worker')) {
         const work = { on: input.step !== 'off', device: { id: 'cloud-1', name: 'Cloud' } };
         if (input.step === 'on' || input.step === 'off') works = { work };
@@ -94,7 +109,7 @@ function phone(sql: Sql, emailSignIn = true) {
       return json(await synchronizeAccount(sql, user, input));
     },
   });
-  return { account, store, seen, auth, apple, sell: (next: unknown) => (plan = next) };
+  return { account, store, seen, auth, apple, control, sell: (next: unknown) => (plan = next) };
 }
 
 const chosen = 'river-lamp-42';
@@ -360,5 +375,151 @@ test('the phone wakes the cloud only while the person lets it work', async () =>
     asked().map(({ step }) => step),
     ['on', 'wake', 'off'],
   );
+  await db.close();
+});
+
+async function until(condition: () => boolean): Promise<void> {
+  const end = performance.now() + 5000;
+  while (performance.now() < end) {
+    if (condition()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error('The expected request did not start.');
+}
+
+async function heldPhone() {
+  const { db, sql } = await service();
+  const here = phone(sql);
+  here.sell('ultimate');
+  here.control.billing = { open: true, subscribed: true, credits: 10 };
+  await here.account.step('google');
+  await here.account.step('work-on');
+  await here.account.refresh();
+  const asked = () => here.seen.filter(({ url }) => url.endsWith('/api/account')).length;
+  return { ...here, db, asked };
+}
+
+for (const ending of ['leave', 'erase'] as const) {
+  test('the phone writes nothing of the account back after ' + ending, async () => {
+    const { account, store, control, db } = await heldPhone();
+    control.hold = 1;
+    const pending = account.refresh();
+    await until(() => control.held.length === 1);
+    await account.step(ending);
+    control.held[0]!();
+    assert.equal((await pending).state, 'off');
+    for (const name of ['session', 'plan', 'billing', 'work'])
+      assert.equal(store.data.has('account.' + name), false, name);
+    await db.close();
+  });
+}
+
+test('signing out on the phone waits for a plan being saved and then removes it', async () => {
+  const { account, store, sell, db } = await heldPhone();
+  const set = store.secrets.set;
+  let release: (() => void) | undefined;
+  store.secrets.set = async (name, value) => {
+    if (name === 'account.plan') {
+      await new Promise<void>((resolve) => (release = resolve));
+      store.secrets.set = set;
+    }
+    await set(name, value);
+  };
+  sell('premium');
+  const pending = account.refresh();
+  await until(() => release !== undefined);
+  const leaving = account.step('leave');
+  await new Promise((resolve) => setImmediate(resolve));
+  release!();
+  await Promise.all([pending, leaving]);
+  assert.equal((await account.status()).state, 'off');
+  for (const name of ['session', 'plan', 'billing', 'work'])
+    assert.equal(store.data.has('account.' + name), false, name);
+  await db.close();
+});
+
+test('a late refresh on the phone leaves the next account as it is', async () => {
+  const { account, store, control, sell, db } = await heldPhone();
+  control.hold = 1;
+  const pending = account.refresh();
+  await until(() => control.held.length === 1);
+  // An expired session leaves the data of its account behind without being shown.
+  store.data.delete('account.session');
+  control.user = 'user_2';
+  sell('premium');
+  control.billing = undefined;
+  await account.step('google');
+  const before = await account.status();
+  control.held[0]!();
+  await pending;
+  assert.deepEqual(await account.status(), before);
+  assert.equal(before.plan, 'premium');
+  assert.equal(before.billing, undefined);
+  assert.equal(before.work, undefined);
+  await db.close();
+});
+
+for (const newerFirst of [true, false]) {
+  test(
+    'only the newest refresh decides the plan of the phone when the newer answer comes ' +
+      (newerFirst ? 'first' : 'last'),
+    async (t) => {
+      const { account, control, sell, db, asked } = await heldPhone();
+      sell('basic');
+      const now = Date.now();
+      t.mock.method(Date, 'now', () => now + 61 * 60_000);
+      const before = asked();
+      control.hold = 2;
+      const background = account.sync(createWorkspace());
+      await until(() => control.held.length === 1);
+      sell('ultimate');
+      control.billing = { open: true, subscribed: true, credits: 99 };
+      const first = account.refresh();
+      const second = account.refresh();
+      await until(() => control.held.length === 2);
+      assert.equal(asked(), before + 2);
+      for (const index of newerFirst ? [1, 0] : [0, 1]) {
+        control.held[index]!();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      const [synced] = await Promise.all([background, first, second]);
+      assert.equal(synced.plan, 'ultimate');
+      const shown = await account.status();
+      assert.equal(shown.plan, 'ultimate');
+      assert.equal(shown.billing?.credits, 99);
+      assert.equal((await account.sync(createWorkspace())).plan, 'ultimate');
+      assert.equal(asked(), before + 2);
+      await db.close();
+    },
+  );
+}
+
+test('a late refresh on the phone does not undo a change of cloud work', async () => {
+  const { account, control, db } = await heldPhone();
+  control.hold = 1;
+  const pending = account.refresh();
+  await until(() => control.held.length === 1);
+  await account.step('work-off');
+  control.held[0]!();
+  await pending;
+  assert.equal((await account.status()).work?.on, false);
+  await db.close();
+});
+
+test('offline refreshes on the phone keep the last known plan, and syncing still goes on', async (t) => {
+  const { account, control, sell, db, asked } = await heldPhone();
+  const before = await account.status();
+  control.offline = true;
+  sell('basic');
+  assert.deepEqual(await account.refresh(), before);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 61 * 60_000);
+  const count = asked();
+  const synced = await account.sync(createWorkspace());
+  assert.equal(asked(), count + 1);
+  assert.equal(synced.plan, 'ultimate');
+  assert.deepEqual(await account.status(), before);
+  control.offline = false;
+  assert.equal((await account.refresh()).plan, 'basic');
   await db.close();
 });
