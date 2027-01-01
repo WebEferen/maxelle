@@ -716,6 +716,28 @@ const projectWork = native
       close,
       notice: (text) => notice(text),
       link: openLink,
+      reader(roomId) {
+        const state = store.current;
+        const wrote = state.rooms
+          .find(({ id }) => id === roomId)
+          ?.messages.findLast(({ role }) => role !== 'user')?.agentId;
+        const allowed = folders?.of(roomId)?.folder?.providers ?? [];
+        const may = ({ id }: core.Agent) => {
+          const { provider } = core.modelFor(state, id);
+          return provider === 'ollama' || allowed.includes(provider);
+        };
+        // Somebody who did not write it, as far as the person let their provider see this project.
+        const agent =
+          state.agents.find((one) => one.id !== wrote && may(one)) ??
+          state.agents.find(({ id }) => id === wrote) ??
+          state.agents[0]!;
+        return { by: agent.name, ...core.modelFor(state, agent.id) };
+      },
+      draft(roomId, text) {
+        ui.drafts.set(roomId, text);
+        render();
+        app.querySelector<HTMLTextAreaElement>('#chat-compose textarea')?.focus();
+      },
       sent: (projectId) => void codeDesk?.board(projectId, true),
       allowed: () => cloud.view.plan !== 'basic',
     })

@@ -147,4 +147,5 @@ POST /v1/code/session
 POST /v1/code/work
 POST /v1/code/work-diff
 POST /v1/code/publish
+POST /v1/code/review
 POST /v1/code/session-end

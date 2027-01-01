@@ -37,6 +37,7 @@ const CODE_CLONE: &str = "/v1/code/clone";
 /// These two reach GitHub with a whole repository.
 const CODE_SESSION: &str = "/v1/code/session";
 const CODE_PUBLISH: &str = "/v1/code/publish";
+const CODE_REVIEW: &str = "/v1/code/review";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
@@ -787,9 +788,9 @@ async fn gemini_key() -> Result<String, String> {
         .ok_or_else(|| "Add a Gemini API key in Settings.".to_string())
 }
 
-async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, String> {
-    let provider = validate_model_request(body)?;
-    let key = match provider {
+/// The key the named provider answers with, for the providers that take one.
+async fn provider_key(provider: &str) -> Result<Option<String>, String> {
+    Ok(match provider {
         "openai" => Some(
             crate::provider::read_key()
                 .await?
@@ -798,7 +799,11 @@ async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, Str
         "gemini" => Some(gemini_key().await?),
         "codex-sdk" => crate::provider::read_key().await.unwrap_or_default(),
         _ => None,
-    };
+    })
+}
+
+async fn attach_model_credential(body: &mut Value) -> Result<Option<String>, String> {
+    let key = provider_key(validate_model_request(body)?).await?;
     if let Some(secret) = &key {
         body["apiKey"] = Value::String(secret.clone());
     }
@@ -816,14 +821,8 @@ fn live_call_takes_key(body: &Value) -> Result<bool, String> {
 
 async fn project(app: AppHandle, path: String, mut body: Value) -> Result<Value, String> {
     let key = match super::project::validate(&path[PROJECT.len()..], &body)? {
-        Some("openai") => Some(
-            crate::provider::read_key()
-                .await?
-                .ok_or("Add an OpenAI API key in Settings.")?,
-        ),
-        Some("gemini") => Some(gemini_key().await?),
-        Some("codex-sdk") => crate::provider::read_key().await.unwrap_or_default(),
-        _ => None,
+        Some(provider) => provider_key(provider).await?,
+        None => None,
     };
     if let Some(secret) = &key {
         body["apiKey"] = Value::String(secret.clone());
@@ -989,6 +988,15 @@ pub async fn runtime_request(
     }
     if let Some(step) = path.strip_prefix(CODE) {
         super::code::validate(step, body.as_ref().ok_or("Expected a request.")?)?;
+        if path == CODE_REVIEW {
+            let request = body.as_mut().ok_or("Expected a request.")?;
+            let provider = request["provider"].as_str().unwrap_or_default();
+            let key = provider_key(provider).await?;
+            if let Some(secret) = &key {
+                request["apiKey"] = Value::String(secret.clone());
+            }
+            return send(app, method, path, body, key).await;
+        }
     }
     if path.starts_with(PROJECT) {
         return project(app, path, body.unwrap_or_else(|| serde_json::json!({}))).await;
@@ -1095,7 +1103,7 @@ async fn send(
         request = request.timeout(DOCUMENTS_TIMEOUT);
     } else if path == "/v1/assist"
         || path == "/v1/models/reply"
-        || [CODE_CLONE, CODE_SESSION, CODE_PUBLISH].contains(&path.as_str())
+        || [CODE_CLONE, CODE_SESSION, CODE_PUBLISH, CODE_REVIEW].contains(&path.as_str())
     {
         request = request.timeout(REPLY_TIMEOUT);
     }

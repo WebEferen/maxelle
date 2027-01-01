@@ -136,7 +136,13 @@ async function setup(
   type Agent = (call: ToolAccess['call'], input: string) => Promise<unknown>;
   let agent: Agent = async () => {};
   const offered: string[][] = [];
-  const reply: FolderReply = async (input, tools) => {
+  const readers: { sent: string; says: string } = { sent: '', says: '' };
+  const reply: FolderReply = async (input, tools, _signal, _text, _thought, onUsage) => {
+    onUsage?.(1500);
+    if (!tools) {
+      readers.sent = JSON.stringify(input);
+      return { text: readers.says };
+    }
     offered.push(tools.list.map((tool) => tool.name));
     await agent(tools.call, JSON.stringify(input));
     return { text: 'Done.' };
@@ -201,6 +207,7 @@ async function setup(
     onRemote('for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n');
   const state = () => readFile(join(data, 'code', 'sessions.json'), 'utf8');
   return {
+    readers,
     data,
     bare,
     person,
@@ -581,6 +588,7 @@ test('opening again keeps the work, and an older connection stays', { skip }, as
     files: [],
     stamp: '',
     unsent: false,
+    used: { replies: 0, seconds: 0, tokens: 0 },
     proposal: { title: '', body: '' },
   });
   await assert.rejects(s.send('old'), /your own folder/);
@@ -594,6 +602,45 @@ test('opening again keeps the work, and an older connection stays', { skip }, as
   await s.open('local');
   assert.equal(s.at('local'), moved);
 });
+
+test(
+  'a second look gets the diff only, and counts for exactly these changes',
+  { skip },
+  async (t) => {
+    const s = await setup(t);
+    await s.open('r1');
+    await s.says('r1', async (call) => {
+      await edit('one', 'two')(call);
+      await call('create_file', { path: 'keys.ts', content: `const t = '${token}';\n` });
+      await call('propose_pull_request', { title: 'Two', body: 'Why' });
+    });
+    const look = async (more: Record<string, unknown> = {}) =>
+      act('r1', { stamp: (await s.work('r1')).stamp, ...more });
+    const act = (room: string, more: Record<string, unknown>) =>
+      s.act('review', { project: 'p', room, by: 'Nova', provider: 'ollama', model: 'm', ...more });
+
+    s.readers.says =
+      'Here: {"findings":[{"path":"a.txt","line":1,"text":"Says two."},{"path":"/etc/passwd","text":"x"}]}';
+    const { review, used } = await look();
+    assert.deepEqual(review, {
+      by: 'Nova',
+      findings: [{ path: 'a.txt', line: 1, text: 'Says two.' }],
+      unread: 1,
+    });
+    assert.equal(used.replies, 1);
+    assert.equal(used.tokens, 1500);
+    assert.match(s.readers.sent, /-one.*\+two/);
+    assert.doesNotMatch(s.readers.sent, /github_pat_/);
+
+    await assert.rejects(look({ stamp: 'old' }), /different now/);
+    await assert.rejects(look({ provider: 'openai' }), /Allow this folder/);
+    s.readers.says = 'Looks fine to me';
+    await assert.rejects(look(), /could not be read/);
+
+    await s.says('r1', edit('two', 'three'));
+    assert.equal((await s.work('r1')).review, undefined);
+  },
+);
 
 test('ending, removing the folder and forgetting leave nothing behind', { skip }, async (t) => {
   const s = await setup(t);

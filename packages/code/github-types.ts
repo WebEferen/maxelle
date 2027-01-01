@@ -105,6 +105,19 @@ export interface WorkFile {
   /** It changes what GitHub Actions runs. */
   workflow: boolean;
 }
+export interface ReviewFinding {
+  path: string;
+  /** In the new file. 0 when it is about the whole file. */
+  line: number;
+  text: string;
+}
+export interface WorkReview {
+  /** The name of the agent that read the changes. */
+  by: string;
+  findings: ReviewFinding[];
+  /** Files it was not shown: binary, too long, or they may hold a secret. */
+  unread: number;
+}
 /** What a session of a project made, and where it went. */
 export interface SessionWork {
   /** False for a conversation that works in the person's own folder, as a local project does. */
@@ -118,6 +131,10 @@ export interface SessionWork {
   stamp: string;
   /** Something changed since the last time it was sent. */
   unsent: boolean;
+  /** What the replies here took, for the person to see. Tokens are 0 when no provider counted. */
+  used: { replies: number; seconds: number; tokens: number };
+  /** What another agent said about exactly these changes. */
+  review?: WorkReview;
   /** What the agent suggests. Shown to the person and editable. */
   proposal: { title: string; body: string };
   pull?: { number: number; url: string; state: 'open' | 'draft' | 'merged' | 'closed' };

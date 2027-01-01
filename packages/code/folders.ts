@@ -105,10 +105,12 @@ export interface FolderView {
 
 export type FolderReply = (
   input: JsonObject,
-  tools: ToolAccess,
+  /** None for an agent that only reads what it is given. */
+  tools: ToolAccess | undefined,
   signal: AbortSignal,
   onText: (text: string) => void,
   onThought: (text: string) => void,
+  onUsage?: (tokens: number) => void,
 ) => Promise<{ text: string }>;
 
 interface Run {
@@ -246,6 +248,8 @@ export function createFolders({
   const runs = new Map<string, Run>();
   const temps = new Map<string, Promise<string>>();
   let left: ((room: string, path: string) => Promise<void>) | undefined;
+  let spent: ((room: string, seconds: number, tokens: number) => void) | undefined;
+  const reading = new AbortController();
   let closed = false;
 
   const taskDir = (room: string) =>
@@ -704,6 +708,7 @@ export function createFolders({
     let thought = '';
     let thoughtSeconds = 0;
     const began = Date.now();
+    let tokens = 0;
     await inTurn(run.room, async () => {
       signal.throwIfAborted();
       const { copy, notes } = await ready(run);
@@ -753,6 +758,7 @@ export function createFolders({
               thoughtSeconds = Math.round((Date.now() - began) / 1000);
               run.view.thought = next;
             },
+            (more) => (tokens += more),
           );
           return answer.text;
         };
@@ -780,18 +786,23 @@ export function createFolders({
         run.view.state = 'done';
       } finally {
         host.close();
+        spent?.(run.room, Math.round((Date.now() - began) / 1000), tokens);
       }
     });
+  }
+
+  function mayRead(folder: Folder, input: JsonObject): void {
+    const provider = field(input, 'provider', 48);
+    field(input, 'model', 160);
+    if (provider !== 'ollama' && !folder.providers.includes(provider))
+      throw new ApiError(403, 'Allow this folder to be sent to the model provider first.');
   }
 
   function start(room: string, body: JsonObject): { id: string } {
     const folder = folderOf(room);
     const { messages, list, ...input } = body;
     delete input.room;
-    const provider = field(input, 'provider', 48);
-    field(input, 'model', 160);
-    if (provider !== 'ollama' && !folder.providers.includes(provider))
-      throw new ApiError(403, 'Allow this folder to be sent to the model provider first.');
+    mayRead(folder, input);
     if (!Array.isArray(messages) || !messages.length) throw new ApiError(400, 'Invalid request.');
     if (active(room)) throw new ApiError(409, 'A reply is still being written here.');
     for (const [id, old] of runs) if (old.room === room) runs.delete(id);
@@ -975,6 +986,20 @@ export function createFolders({
     /** The real path the chat works in. */
     at: (room: string): string | undefined => folders.get(room)?.path,
     proposal: (room: string): Proposal | undefined => folders.get(room)?.proposal,
+    /** One answer of a model without tools, about text from the folder of this chat. */
+    async ask(room: string, input: JsonObject): Promise<{ text: string; tokens: number }> {
+      mayRead(folderOf(room), input);
+      let tokens = 0;
+      const none = () => {};
+      const { text } = await reply(input, undefined, reading.signal, none, none, (more) => {
+        tokens += more;
+      });
+      return { text, tokens };
+    },
+    /** Told what each reply took, also when it did not finish. */
+    onSpent(listener: (room: string, seconds: number, tokens: number) => void): void {
+      spent = listener;
+    },
     /** Told when a folder is taken from a chat, or another takes its place. */
     onLeave(listener: (room: string, path: string) => Promise<void>): void {
       left = listener;
@@ -992,6 +1017,7 @@ export function createFolders({
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      reading.abort();
       for (const run of runs.values()) halt(run);
       await end(running());
       await Promise.all(

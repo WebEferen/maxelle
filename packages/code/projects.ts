@@ -18,6 +18,8 @@ export interface ProjectFolders {
   connectSession(room: string, path: string, source: string): Promise<FolderView>;
   at(room: string): string | undefined;
   proposal(room: string): Proposal | undefined;
+  ask(room: string, input: JsonObject): Promise<{ text: string; tokens: number }>;
+  onSpent(listener: (room: string, seconds: number, tokens: number) => void): void;
   onLeave(listener: (room: string, path: string) => Promise<void>): void;
   act(step: string, body: JsonObject): Promise<unknown>;
 }
@@ -295,6 +297,24 @@ export function createProjects({
       (body) => sessions.diff(field(body, 'room', 128), field(body, 'path', 1024)),
     ],
     publish: [['project', 'room', 'title', 'body', 'draft', 'stamp', 'risks'], publish],
+    review: [
+      ['project', 'room', 'provider', 'model', 'effort', 'by', 'stamp', 'apiKey'],
+      (body) => {
+        const { effort, apiKey } = body;
+        if (effort !== undefined && typeof effort !== 'string') throw invalid();
+        return sessions.review(field(body, 'project', 128), field(body, 'room', 128), {
+          by: field(body, 'by', 160),
+          stamp: field(body, 'stamp', 64),
+          input: {
+            provider: field(body, 'provider', 48),
+            model: field(body, 'model', 160),
+            ...(effort ? { effort } : {}),
+            // Added by the host from the vault.
+            ...(typeof apiKey === 'string' ? { apiKey } : {}),
+          },
+        });
+      },
+    ],
     'session-end': [['room'], (body) => sessions.end(field(body, 'room', 128))],
   };
 

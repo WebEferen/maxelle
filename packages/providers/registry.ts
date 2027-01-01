@@ -55,6 +55,8 @@ export interface ModelContext {
   onThought?: (text: string) => void;
   /** Gets the whole reply so far, each time it grows. Not every provider can report it. */
   onText?: (text: string) => void;
+  /** Gets the tokens of each request, where the provider counts them. */
+  onUsage?: (tokens: number) => void;
 }
 
 /** Joins separate pieces of reasoning and reports the whole each time. */
@@ -156,7 +158,7 @@ export function createRegistry(
   }
   return {
     ids: () => [...available.keys()],
-    async reply(request, { apiKey, signal, tools, onText, onSearch, onThought } = {}) {
+    async reply(request, { apiKey, signal, tools, onText, onSearch, onThought, onUsage } = {}) {
       const turn = validateTurn(request);
       const adapter = available.get(turn.provider) ?? more(turn.provider);
       if (!adapter) throw new Error('Unknown provider.');
@@ -166,6 +168,7 @@ export function createRegistry(
         ...(onText === undefined ? {} : { onText }),
         ...(onSearch === undefined ? {} : { onSearch }),
         ...(onThought === undefined ? {} : { onThought }),
+        ...(onUsage === undefined ? {} : { onUsage }),
         signal: signal ?? AbortSignal.timeout(90_000),
       });
       if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 512_000) {

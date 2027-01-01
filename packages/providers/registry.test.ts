@@ -71,7 +71,12 @@ test('Ollama confirms local weights before sending the transcript; OpenAI normal
         );
       assert.equal(url.pathname, '/api/chat');
       assert.equal(remote, false, 'The conversation must never reach an unverified model.');
-      return response({ message: { role: 'assistant', content: 'Local answer' }, done: true });
+      return response({
+        message: { role: 'assistant', content: 'Local answer' },
+        done: true,
+        prompt_eval_count: 30,
+        eval_count: 5,
+      });
     }
     assert.equal(url.href, 'https://api.openai.com/v1/chat/completions');
     assert.equal(req.headers.get('authorization'), 'Bearer fixture');
@@ -79,19 +84,27 @@ test('Ollama confirms local weights before sending the transcript; OpenAI normal
     assert.ok(isRecord(payload));
     assert.equal(payload.store, false);
     assert.deepEqual(payload.messages, input.messages);
-    return response({ choices: [{ message: { role: 'assistant', content: 'API answer' } }] });
+    return response({
+      choices: [{ message: { role: 'assistant', content: 'API answer' } }],
+      usage: { total_tokens: 12 },
+    });
   };
   t.mock.method(globalThis, 'fetch', transport);
   const registry = createRegistry([ollamaAdapter(), openaiAdapter()]);
   await assert.rejects(registry.reply({ ...input, provider: 'ollama' }), /local model weights/);
   assert.deepEqual(calls, ['/api/show']);
   remote = false;
-  assert.deepEqual(await registry.reply({ ...input, provider: 'ollama' }), {
+  let tokens = 0;
+  const onUsage = (more: number) => (tokens += more);
+  assert.deepEqual(await registry.reply({ ...input, provider: 'ollama' }, { onUsage }), {
     text: 'Local answer',
   });
-  assert.deepEqual(await registry.reply({ ...input, provider: 'openai' }, { apiKey: 'fixture' }), {
-    text: 'API answer',
-  });
+  assert.equal(tokens, 35);
+  assert.deepEqual(
+    await registry.reply({ ...input, provider: 'openai' }, { apiKey: 'fixture', onUsage }),
+    { text: 'API answer' },
+  );
+  assert.equal(tokens, 47);
   assert.deepEqual(calls, ['/api/show', '/api/show', '/api/chat', '/v1/chat/completions']);
 });
 

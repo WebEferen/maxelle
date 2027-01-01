@@ -9,7 +9,8 @@ import { ApiError } from '../integrations/errors.js';
 import { cloneFolder, packageFolders, shownDiff, skipped } from './copy.js';
 import type { FolderView } from './folders.js';
 import { git } from './git.js';
-import type { ProjectPlace, SessionWork, WorkFile } from './github-types.js';
+import type { ProjectPlace, SessionWork, WorkFile, WorkReview } from './github-types.js';
+import { decodeReview, maxDiff, reviewRules } from './review.js';
 import type { createGitHub } from './github.js';
 import { realWithin, Refused } from './paths.js';
 import type { ProjectFolders } from './projects.js';
@@ -32,6 +33,8 @@ interface Session {
   /** Saved before a push, so a push whose answer was lost is not made again. */
   next?: { commit: string; tree: string };
   pull?: Pull;
+  used?: SessionWork['used'];
+  review?: WorkReview & { stamp: string };
 }
 export interface Publication {
   title: string;
@@ -255,6 +258,19 @@ export function createSessions({
     });
   });
 
+  const unused = { replies: 0, seconds: 0, tokens: 0 };
+  folders.onSpent((room, seconds, tokens) => {
+    const session = sessions.get(room);
+    if (!session) return;
+    const used = session.used ?? unused;
+    session.used = {
+      replies: used.replies + 1,
+      seconds: used.seconds + seconds,
+      tokens: used.tokens + tokens,
+    };
+    save();
+  });
+
   const end = (room: string) =>
     inTurn(room, async () => {
       ending.add(room);
@@ -431,6 +447,7 @@ export function createSessions({
   async function report(room: string, session: Session): Promise<SessionWork> {
     await refresh(room, session);
     const { tree, files } = await changes(session);
+    const { stamp, ...review } = session.review ?? { stamp: '' };
     return {
       separate: true,
       base: session.base,
@@ -438,6 +455,8 @@ export function createSessions({
       files: files.map(({ link: _link, ...file }) => file),
       stamp: tree,
       unsent: session.sent ? !(session.sent === tree && session.pull) : files.length > 0,
+      used: session.used ?? unused,
+      ...(stamp === tree ? { review: review as WorkReview } : {}),
       proposal: folders.proposal(room) ?? { title: '', body: '' },
       ...(session.pull ? { pull: session.pull } : {}),
     };
@@ -453,6 +472,7 @@ export function createSessions({
           files: [],
           stamp: '',
           unsent: false,
+          used: unused,
           proposal: { title: '', body: '' },
         };
       return report(room, sessionOf(room, project));
@@ -482,6 +502,71 @@ export function createSessions({
       const binary = before.binary || after.binary;
       return shownDiff(value, binary, binary ? [] : diffLines(before.text, after.text));
     });
+
+  /** Another agent reads the changes. It gets the diff only, and no tools. */
+  async function review(
+    project: string,
+    room: string,
+    { by, stamp, input }: { by: string; stamp: string; input: JsonObject },
+  ): Promise<SessionWork> {
+    const session = sessionOf(room, project);
+    const seen = await inTurn(room, async () => {
+      const { tree, files, total } = await changes(session);
+      if (tree !== stamp)
+        throw new ApiError(409, 'The changes are different now. Look at them again.');
+      const shown: string[] = [];
+      let size = 0;
+      let unread = total - files.length;
+      for (const { path, binary, secret } of files) {
+        const text =
+          binary || secret || size >= maxDiff
+            ? ''
+            : await local(session.path, [
+                '--literal-pathspecs',
+                'diff-tree',
+                '-p',
+                '-r',
+                '--no-renames',
+                '--no-ext-diff',
+                '--no-textconv',
+                session.begin,
+                tree,
+                '--',
+                path,
+              ]);
+        const bytes = Buffer.byteLength(text);
+        if (!text || size + bytes > maxDiff) unread++;
+        else {
+          shown.push(text);
+          size += bytes;
+        }
+      }
+      return { files, unread, diff: shown.join('') };
+    });
+    if (!seen.diff) throw new ApiError(400, 'There is nothing here that an agent could read.');
+    const { title, body } = folders.proposal(room) ?? { title: '', body: '' };
+    const { text } = await folders.ask(room, {
+      ...input,
+      messages: [
+        { role: 'system', content: reviewRules },
+        {
+          role: 'user',
+          content:
+            JSON.stringify({ title, description: body, filesNotShown: seen.unread }) +
+            `\n\n${seen.diff}`,
+        },
+      ],
+    });
+    const findings = decodeReview(text, seen.files);
+    if (!findings) throw new ApiError(502, 'The answer could not be read. Try again.');
+    return inTurn(room, async () => {
+      // The conversation may have been deleted while the agent was reading.
+      if (sessions.get(room) !== session) throw new ApiError(409, 'This work is gone.');
+      session.review = { by, findings, unread: seen.unread, stamp };
+      save();
+      return report(room, session);
+    });
+  }
 
   async function identity(session: Session): Promise<{ name: string; email: string }> {
     const configured = (key: string) =>
@@ -646,6 +731,7 @@ export function createSessions({
     work,
     diff,
     publish,
+    review,
     end,
     async forget(project: string): Promise<void> {
       for (const [room, session] of [...sessions]) if (session.project === project) await end(room);

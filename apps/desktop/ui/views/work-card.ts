@@ -1,6 +1,6 @@
 import { field, icon, input } from '@maxelle/design-system';
 import type { FolderDiff } from '@maxelle/desktop-platform';
-import type { SessionWork, WorkFile } from '../../../../packages/code/github-types.js';
+import type { SessionWork, WorkFile, WorkReview } from '../../../../packages/code/github-types.js';
 import { action as btn, escapeText as e } from '../view-helpers.js';
 import { diffView } from './folder-card.js';
 
@@ -21,14 +21,47 @@ function fileRow(file: WorkFile, diffs: ReadonlyMap<string, FolderDiff | null>):
   );
 }
 
+const where = ({ path, line }: { path: string; line: number }) => path + (line ? `:${line}` : '');
+
+/** The message that asks for what the second look found. */
+export const fixWords = (review: WorkReview | undefined): string =>
+  review?.findings.length
+    ? `Look at these remarks and fix those that are right:\n${review.findings.map((one) => `- ${where(one)}: ${one.text}`).join('\n')}`
+    : '';
+
+function look(review: WorkReview | undefined, reading: string): string {
+  if (reading)
+    return `<p class="work-look" role="status">${e(reading)} is reading the changes…</p>`;
+  if (!review)
+    return `<div class="work-look"><span>Nobody else has read this yet</span>${btn('code-work-review', 'Get a second look')}</div>`;
+  const { by, findings, unread } = review;
+  const left = unread ? ` ${count(unread, 'file')} could not be shown.` : '';
+  return (
+    `<div class="work-look"><span>${e(by)} ${findings.length ? `has ${count(findings.length, 'remark')}` : 'found nothing wrong'}.${left}</span>` +
+    `${findings.length ? btn('code-work-fix', 'Ask to fix') : ''}</div>` +
+    (findings.length
+      ? `<ul class="work-remarks">${findings.map((one) => `<li><strong>${e(where(one))}</strong><span>${e(one.text)}</span></li>`).join('')}</ul>`
+      : '')
+  );
+}
+
+function usedWords({ replies, seconds, tokens }: SessionWork['used']): string {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const size = tokens >= 10_000 ? `${Math.round(tokens / 1000)}k` : String(tokens);
+  return [replies === 1 ? '1 reply' : `${replies} replies`, `${minutes} min`]
+    .concat(tokens ? `${size} tokens` : [])
+    .join(' · ');
+}
+
 /** What a conversation of a project made in its copy, and the way to GitHub. */
 export function workCard(
   work: SessionWork | undefined,
   diffs: ReadonlyMap<string, FolderDiff | null>,
   open: boolean,
+  reading = '',
 ): string {
   if (!work || (!work.files.length && !work.pull)) return '';
-  const { files, pull, unsent } = work;
+  const { files, pull, unsent, used } = work;
   const title = count(files.length, 'file') + ' changed';
   const over = pull?.state === 'merged' || pull?.state === 'closed';
   const said = !pull
@@ -40,7 +73,8 @@ export function workCard(
     `<section class="plan-card folder-card work-card" data-key="work-card" aria-label="Work of this conversation">` +
     `<button type="button" class="folder-head-row" data-action="code-work-list" data-id="" aria-expanded="${open}">${icon('code')}<span>${title}</span>${icon('right')}</button>` +
     (open ? `<ul>${files.map((file) => fileRow(file, diffs)).join('')}</ul>` : '') +
-    `<div class="plan-foot"><span>${e(said)}</span><span class="work-actions">` +
+    (files.length && unsent && !over ? look(work.review, reading) : '') +
+    `<div class="plan-foot"><span>${e(said)}${used.replies ? `<small>${e(usedWords(used))}</small>` : ''}</span><span class="work-actions">` +
     (pull?.url
       ? btn('code-work-pull', 'See on GitHub', { aria: `See #${pull.number} on GitHub` })
       : '') +

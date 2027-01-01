@@ -22,8 +22,15 @@ type ClaudeEvent =
   | Pick<Exclude<SDKMessage, SdkResult | SdkPart | SdkSaid>, 'type'>
   | (Pick<SdkSaid, 'type'> & { message: { content: SdkSaid['message']['content'] } })
   | Pick<SdkPart, 'type' | 'event'>
-  | Pick<Extract<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error' | 'result'>
-  | Pick<Exclude<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error'>;
+  | (Pick<
+      Extract<SdkResult, { subtype: 'success' }>,
+      'type' | 'subtype' | 'is_error' | 'result'
+    > & {
+      usage?: SdkResult['usage'];
+    })
+  | (Pick<Exclude<SdkResult, { subtype: 'success' }>, 'type' | 'subtype' | 'is_error'> & {
+      usage?: SdkResult['usage'];
+    });
 type ClaudeRequest = Parameters<typeof query>[0];
 export type ClaudeQuery = (request: ClaudeRequest) => AsyncIterable<ClaudeEvent>;
 type ClaudeLoader = () => Promise<{ query: ClaudeQuery }>;
@@ -143,7 +150,10 @@ export function claudeAdapter(
 ): ModelAdapter {
   return {
     id: 'claude-sdk',
-    async generate({ model, messages, effort }, { signal, tools, onText, onSearch, onThought }) {
+    async generate(
+      { model, messages, effort },
+      { signal, tools, onText, onSearch, onThought, onUsage },
+    ) {
       const local = await profiles?.program?.('claude-sdk');
       const signedIn = local ? undefined : await profiles?.profile('claude-sdk');
       const key = process.env.ANTHROPIC_API_KEY;
@@ -248,6 +258,14 @@ export function claudeAdapter(
               continue;
             }
             if (event.type === 'result') {
+              const { usage } = event;
+              if (usage)
+                onUsage?.(
+                  usage.input_tokens +
+                    usage.output_tokens +
+                    (usage.cache_read_input_tokens ?? 0) +
+                    (usage.cache_creation_input_tokens ?? 0),
+                );
               if (event.subtype !== 'success' || event.is_error)
                 throw (
                   limitError(event.subtype === 'success' ? event.result : '') ??
@@ -271,7 +289,10 @@ export function codexAdapter(
 ): ModelAdapter {
   return {
     id: 'codex-sdk',
-    async generate({ model, messages, effort }, { apiKey, signal, tools, onSearch, onThought }) {
+    async generate(
+      { model, messages, effort },
+      { apiKey, signal, tools, onSearch, onThought, onUsage },
+    ) {
       const local = await profiles?.program?.('codex-sdk');
       const signedIn = local ? undefined : await profiles?.profile('codex-sdk');
       const key = apiKey ?? process.env.CODEX_API_KEY ?? process.env.OPENAI_API_KEY;
@@ -295,6 +316,8 @@ export function codexAdapter(
         let last = '';
         for await (const event of events) {
           if (event.type === 'turn.failed') throw new Error(event.error.message);
+          if (event.type === 'turn.completed' && event.usage)
+            onUsage?.(event.usage.input_tokens + event.usage.output_tokens);
           if (event.type !== 'item.completed') continue;
           const { item } = event;
           if (item.type === 'web_search') onSearch?.(item.query || 'web');

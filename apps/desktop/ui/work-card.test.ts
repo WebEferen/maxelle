@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SessionWork } from '../../../packages/code/github-types.js';
-import { copyNote, sendForm, workCard } from './views/work-card.js';
+import { copyNote, fixWords, sendForm, workCard } from './views/work-card.js';
 
 const file = (path: string, more = {}) => ({
   path,
@@ -20,6 +20,7 @@ const work = (more: Partial<SessionWork> = {}): SessionWork => ({
   files: [file('a.ts')],
   stamp: 'abc',
   unsent: true,
+  used: { replies: 0, seconds: 0, tokens: 0 },
   proposal: { title: '', body: '' },
   ...more,
 });
@@ -52,6 +53,29 @@ test('files with secrets or workflows have to be looked at before sending', () =
   assert.match(form, /name="risks" required/);
   assert.match(form, /changes what GitHub Actions runs/);
   assert.match(form, /data-stamp="abc"/);
+});
+
+test('a second look is offered, said and turned into a message', () => {
+  assert.match(workCard(work(), none, false), /code-work-review/);
+  assert.match(workCard(work(), none, false, 'Nova'), /Nova is reading/);
+  const findings = [{ path: 'a.ts', line: 4, text: 'Loses <b>.' }];
+  const review = { by: 'Nova', findings, unread: 1 };
+  const shown = workCard(work({ review }), none, false);
+  assert.match(shown, /Nova has 1 remark\. 1 file could not be shown\..*a\.ts:4.*Loses &lt;b&gt;/s);
+  assert.equal(
+    fixWords(review),
+    'Look at these remarks and fix those that are right:\n- a.ts:4: Loses <b>.',
+  );
+  const clean = workCard(work({ review: { ...review, findings: [], unread: 0 } }), none, false);
+  assert.match(clean, /Nova found nothing wrong\./);
+  assert.doesNotMatch(clean, /code-work-fix/);
+});
+
+test('what the replies took is shown, without tokens nobody counted', () => {
+  const used = { replies: 3, seconds: 240, tokens: 41_200 };
+  assert.match(workCard(work({ used }), none, false), /3 replies · 4 min · 41k tokens/);
+  const silent = workCard(work({ used: { ...used, replies: 1, tokens: 0 } }), none, false);
+  assert.match(silent, /1 reply · 4 min</);
 });
 
 test('a copy that could not be made says why and can be tried again', () => {

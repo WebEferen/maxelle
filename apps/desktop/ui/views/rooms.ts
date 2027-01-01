@@ -665,7 +665,12 @@ export function roomView(s: Workspace, room: Room, ui: UIState) {
                 !!ui.folders?.opened.has(room.id),
               )
             : '') +
-          workCard(made, ui.work?.diffsOf(room.id) ?? new Map(), !!ui.work?.opened.has(room.id))) +
+          workCard(
+            made,
+            ui.work?.diffsOf(room.id) ?? new Map(),
+            !!ui.work?.opened.has(room.id),
+            ui.work?.reading(room.id),
+          )) +
     copyNote(!!ui.work?.preparing(room.id), ui.work?.failed(room.id) ?? '') +
     (room.team?.state === 'done' ? teamCard(s, room, teamOpened) : '') +
     (error && !busy ? replyError(error) : '') +

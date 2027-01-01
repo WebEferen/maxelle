@@ -1,7 +1,7 @@
 import { projectOfRoom, type Project, type Workspace } from '@maxelle/core';
 import { codeStep, type FolderDiff } from '@maxelle/desktop-platform';
 import type { SessionWork } from '../../../packages/code/github-types.js';
-import { sendForm } from './views/work-card.js';
+import { fixWords, sendForm } from './views/work-card.js';
 
 /** How long what GitHub said about a pull request is good enough while its chat is open. */
 const freshMs = 60_000;
@@ -15,6 +15,10 @@ interface Host {
   close(): void;
   notice(text: string): void;
   link(url: string): unknown;
+  /** Who reads the changes of this conversation with fresh eyes, and with which model. */
+  reader(roomId: string): { by: string; provider: string; model: string; effort?: string };
+  /** Puts words into the message box. */
+  draft(roomId: string, text: string): void;
   /** The board of the project is no longer what it was. */
   sent(projectId: string): void;
   allowed(): boolean;
@@ -30,6 +34,8 @@ export class ProjectWork {
   #preparing = new Map<string, Promise<void>>();
   /** Why a copy could not be made. */
   #failed = new Map<string, string>();
+  /** Who is reading the changes now. */
+  #reading = new Map<string, string>();
   readonly opened = new Set<string>();
   readonly #host: Host;
   constructor(host: Host) {
@@ -40,6 +46,7 @@ export class ProjectWork {
     const work = this.#works.get(roomId);
     return work?.separate ? work : undefined;
   };
+  reading = (roomId: string): string => this.#reading.get(roomId) ?? '';
   preparing = (roomId: string): boolean => this.#preparing.has(roomId);
   failed = (roomId: string): string => this.#failed.get(roomId) ?? '';
   diffsOf(roomId: string): ReadonlyMap<string, FolderDiff | null> {
@@ -112,6 +119,8 @@ export class ProjectWork {
         work.pull ? 'Send the new changes' : 'Open a pull request',
         sendForm(work, roomId, project.repo ?? '', this.#title(roomId)),
       );
+    if (action === 'code-work-review') return this.#review(project.id, roomId, work);
+    if (action === 'code-work-fix') return this.#host.draft(roomId, fixWords(work.review));
     const key = roomId + '\n' + id;
     if (this.#diffs.delete(key)) return this.#host.render();
     this.#diffs.set(key, null);
@@ -126,6 +135,28 @@ export class ProjectWork {
       this.#host.render();
     }
     return undefined;
+  }
+
+  async #review(project: string, roomId: string, { stamp }: SessionWork): Promise<void> {
+    if (this.#reading.has(roomId)) return;
+    const { by, provider, model, effort } = this.#host.reader(roomId);
+    this.#reading.set(roomId, by);
+    this.#host.render();
+    try {
+      const work = await codeStep<SessionWork>('review', {
+        project,
+        room: roomId,
+        by,
+        stamp,
+        provider,
+        model,
+        ...(effort ? { effort } : {}),
+      });
+      this.#works.set(roomId, work);
+    } finally {
+      this.#reading.delete(roomId);
+      this.#host.render();
+    }
   }
 
   #title = (roomId: string): string =>

@@ -19,6 +19,9 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "publish" => &[
             "project", "room", "title", "body", "draft", "stamp", "risks",
         ],
+        "review" => &[
+            "project", "room", "provider", "model", "effort", "by", "stamp",
+        ],
         "session-end" => &["room"],
         _ => return None,
     })
@@ -71,6 +74,12 @@ mod tests {
         assert!(validate("publish", &serde_json::json!({"branch":"main"})).is_err());
         assert!(validate("work", &serde_json::json!({"project":"p","room":"r"})).is_ok());
         assert!(validate("work-diff", &serde_json::json!({"room":"r","path":"a"})).is_ok());
+        assert!(validate(
+            "review",
+            &serde_json::json!({"project":"p","room":"r","provider":"openai","model":"m","by":"Nova","stamp":"s"})
+        )
+        .is_ok());
+        assert!(validate("review", &serde_json::json!({"apiKey":"k"})).is_err());
         assert!(validate("session-end", &serde_json::json!({"room":"r","path":"a"})).is_err());
         assert_eq!(fields("folder").is_some(), !cfg!(target_os = "macos"));
     }

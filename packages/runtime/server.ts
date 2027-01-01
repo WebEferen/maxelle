@@ -130,6 +130,7 @@ async function modelReply(
   onSearch?: (query: string) => void,
   onThought?: (text: string) => void,
   stop?: AbortSignal,
+  onUsage?: (tokens: number) => void,
 ): Promise<ModelReply> {
   const validKey =
     typeof input === 'object' &&
@@ -152,6 +153,7 @@ async function modelReply(
       ...(onText ? { onText: heard(onText) } : {}),
       ...(onSearch ? { onSearch: heard(onSearch) } : {}),
       ...(onThought ? { onThought: heard(onThought) } : {}),
+      ...(onUsage ? { onUsage } : {}),
       signal: AbortSignal.any([
         shutdown.signal,
         ...(task ? [task.signal] : [quiet.signal, AbortSignal.timeout(longestReply)]),
@@ -270,8 +272,16 @@ const files = createFiles(join(dataDir, 'files'));
 const folders = createFolders({
   dir: join(dataDir, 'folders'),
   appData: dirname(dataDir),
-  reply: (input, tools, signal, onText, onThought) =>
-    modelReply(input, { tools, signal }, onText, undefined, onThought),
+  reply: (input, tools, signal, onText, onThought, onUsage) =>
+    modelReply(
+      input,
+      tools && { tools, signal },
+      onText,
+      undefined,
+      onThought,
+      tools ? undefined : signal,
+      onUsage,
+    ),
   attach: (input) => files.attach(input),
 });
 /** The host writes the vault key as the first line, before anything else can reach this process. */

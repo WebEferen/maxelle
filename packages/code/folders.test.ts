@@ -28,7 +28,7 @@ async function setup(
   let agent: Agent = async () => {};
   const reply: FolderReply = async (input, tools) => {
     inputs.push(JSON.stringify(input));
-    await agent(tools.call);
+    await agent(tools!.call);
     return { text: 'Done.' };
   };
   const folders = createFolders({
