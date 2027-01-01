@@ -232,7 +232,7 @@ async function openRpc(child: ChildProcessWithoutNullStreams): Promise<Rpc> {
   };
   try {
     await request('initialize', {
-      clientInfo: { name: 'maxelle', title: 'Maxelle', version: '0.1.1' },
+      clientInfo: { name: 'maxelle', title: 'Maxelle', version: '0.2.0' },
     });
   } catch (error) {
     end();
