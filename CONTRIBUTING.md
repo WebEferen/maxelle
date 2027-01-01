@@ -6,7 +6,7 @@ What you send in is published under the [MIT License](LICENSE), like the rest of
 
 ## Start
 
-You need Node.js 24 or newer. Building the desktop app also needs Rust 1.92 or newer.
+You need Node.js 24 or newer.
 
 ```sh
 npm ci
