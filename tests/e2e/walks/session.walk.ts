@@ -58,7 +58,10 @@ const plans: [RegExp, Reply[]][] = [
     ],
   ],
 ];
-function script({ messages }: Asked): Reply | undefined {
+const remark = { path: 'goodbye.txt', line: 1, text: 'Nobody says who is leaving.' };
+function script({ system, messages }: Asked): Reply | undefined {
+  if (system.startsWith('You review a change'))
+    return { text: JSON.stringify({ findings: [remark] }) };
   const at = messages.findLastIndex((message) => message.role === 'user');
   const steps = plans.find(([words]) => words.test(messages[at]?.content ?? ''))?.[1];
   return steps?.[messages.slice(at + 1).filter((message) => message.role === 'tool').length];
@@ -170,6 +173,13 @@ walk(
         await dialog.getByRole('button', { name: 'Open pull request' }).click();
         await dialog.waitFor({ state: 'hidden' });
       };
+      await card.getByRole('button', { name: 'Get a second look' }).click();
+      await card.getByText(remark.text).waitFor();
+      assert.deepEqual(await faults(page), []);
+      await card.getByRole('button', { name: 'Ask to fix' }).click();
+      const box = page.getByRole('textbox', { name: /^Message/ });
+      assert.match(await box.inputValue(), /goodbye\.txt:1: Nobody says/);
+      await box.fill('');
       await send('Say goodbye');
       await card.getByText('#1 is open').waitFor();
       await page.getByRole('button', { name: 'Back to garden' }).click();

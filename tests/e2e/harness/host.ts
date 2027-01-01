@@ -31,6 +31,7 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
           '/v1/models/list',
           '/v1/control',
           '/v1/project/reply',
+          '/v1/code/review',
         ].includes(String(path))
       ) {
         const key = keys.get(String(sent.provider));
