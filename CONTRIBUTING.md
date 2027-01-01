@@ -6,7 +6,7 @@ What you send in is published under the [MIT License](LICENSE), like the rest of
 
 ## Start
 
-You need Node.js 24 or newer.
+You need Node.js 24 or newer. Building the desktop app also needs Rust 1.92 or newer.
 
 ```sh
 npm ci
@@ -17,7 +17,7 @@ Open <http://127.0.0.1:4173>. The browser preview keeps its data in IndexedDB. M
 
 ## Build the desktop app
 
-Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, then:
+Install Rust 1.92 or newer (`rustc --version`) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. The locked Tauri crates and `tauri-cli` 2.13.1 declare that minimum. [rustup](https://rustup.rs) with the stable toolchain is enough. Then:
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
@@ -63,6 +63,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 | Path                                                                                               | What lives there                                                |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
+| [`docs/linux.md`](docs/linux.md)                                                                   | Installing the Linux package and unlocking the credential store |
 | [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
 | [`apps/mobile`](apps/mobile)                                                                       | The Expo app for iPhone and Android                             |
 | [`packages/sync`](packages/sync)                                                                   | Encrypted syncing: merging, sealing and the service             |

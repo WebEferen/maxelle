@@ -690,8 +690,21 @@ test('someone else’s sign-in and a missing credential store are refused', asyn
   assert.equal(laptop.account.status().state, 'signing-in');
   await assert.rejects(
     device(here, request, false).account.act('sign-in', { provider: 'google' }),
-    { status: 503 },
+    (error: unknown) => {
+      assert.equal((error as { status: number }).status, 503);
+      const message = error instanceof Error ? error.message : '';
+      assert.match(message, /credential store of this computer/);
+      assert.match(message, /try again/);
+      if (process.platform === 'linux') {
+        assert.match(message, /GNOME Keyring or KWallet/);
+        assert.match(message, /docs\/linux\.md/);
+      }
+      return true;
+    },
   );
+  await assert.rejects(device(here, request, false).account.act('email', { email: 'a@b.pl' }), {
+    status: 503,
+  });
   await assert.rejects(laptop.account.act('constructor', {}), { status: 404 });
 });
 

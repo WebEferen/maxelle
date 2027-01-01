@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { hostname } from 'node:os';
+import { hostname, platform } from 'node:os';
 import {
   claimAutomations,
   nextRunOn,
@@ -137,6 +137,16 @@ function heldKeys(value: unknown): ApiKeys | undefined {
       ),
     ),
   };
+}
+
+/** What to do when this computer has no place to keep the sign-in. */
+function storeMessage(): string {
+  const needed = 'Syncing needs the credential store of this computer.';
+  if (platform() === 'linux')
+    return `${needed} Install and unlock GNOME Keyring or KWallet, then try again. https://github.com/WebEferen/maxelle/blob/main/docs/linux.md`;
+  if (platform() === 'darwin') return `${needed} Unlock Keychain, then try again.`;
+  if (platform() === 'win32') return `${needed} Unlock Credential Manager, then try again.`;
+  return `${needed} Unlock it, then try again.`;
 }
 
 /** A refusal of the sign-in service is not a refusal of the local runtime. */
@@ -450,7 +460,7 @@ export function createAccount({
   }
 
   function needStore(): void {
-    if (!durable) throw new ApiError(503, 'Syncing needs the credential store of this computer.');
+    if (!durable) throw new ApiError(503, storeMessage());
   }
 
   function needEmail(): void {

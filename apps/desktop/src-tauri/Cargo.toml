@@ -3,6 +3,7 @@ name = "maxelle-desktop"
 version = "0.1.1"
 description = "Your own team of AI assistants"
 edition = "2021"
+rust-version = "1.92"
 publish = false
 
 [build-dependencies]

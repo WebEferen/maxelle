@@ -168,6 +168,7 @@ function permissionSection(
   s: Workspace,
   now: Date,
   system: SystemPermissions,
+  native: boolean,
   cloud?: CloudSetting,
 ): string {
   const { routines, consents } = assistantOf(s);
@@ -224,7 +225,7 @@ function permissionSection(
         ),
       ) +
       '<h3>System permissions</h3>' +
-      systemAccess(system, s.places?.length ?? 0, !!cloud?.signedIn) +
+      systemAccess(system, s.places?.length ?? 0, !!cloud?.signedIn, native) +
       '<h3>Learn from</h3><p class="set-lead">Turning one off deletes the activity learned from it. Memory notes stay until you delete them.</p>' +
       panel(
         learnableSources
@@ -349,7 +350,7 @@ export function settingsView(
     dictationSection(s) +
     (voice ? section('voice', 'Voice', voice) : '') +
     learningSection(s) +
-    permissionSection(s, now, system, cloud) +
+    permissionSection(s, now, system, chooser.native, cloud) +
     notificationSection(s, now) +
     section(
       'setup',
