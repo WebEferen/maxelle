@@ -74,11 +74,21 @@ function placesRow(places: number, syncing: boolean): string {
 }
 
 /** The real state of each system permission, with a way to change it. */
-export function systemAccess(system: SystemPermissions, places: number, syncing: boolean): string {
+export function systemAccess(
+  system: SystemPermissions,
+  places: number,
+  syncing: boolean,
+  here = false,
+): string {
   const phone = placesRow(places, syncing);
   const known = system.permissions.filter((entry) => uses[entry.id]);
-  if (!known.length)
-    return `<p class="set-lead access-list">System permissions show up here in the desktop app.</p><ul class="set-panel" aria-label="From your phone">${phone}</ul>`;
+  if (!known.length) {
+    // The browser preview has no host. Linux reports no system permissions of its own.
+    const lead = here
+      ? 'No additional system permissions are required on this computer.'
+      : 'System permissions show up here in the desktop app.';
+    return `<p class="set-lead access-list">${lead}</p><ul class="set-panel" aria-label="From your phone">${phone}</ul>`;
+  }
   const rows = known
     .map(({ id, state }) => {
       const [title, use] = uses[id];

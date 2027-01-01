@@ -65,6 +65,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml   # after 
 | Path                                                                                               | What lives there                                                |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [`apps/desktop`](apps/desktop)                                                                     | The Tauri app: TypeScript interface, typed bridge and Rust host |
+| [`docs/linux.md`](docs/linux.md)                                                                   | Installing the Linux package and unlocking the credential store |
 | [`apps/landing`](apps/landing)                                                                     | The website (`npm run preview:landing`)                         |
 | [`apps/mobile`](apps/mobile)                                                                       | The Expo app for iPhone and Android                             |
 | [`packages/sync`](packages/sync)                                                                   | Encrypted syncing: merging, sealing and the service             |

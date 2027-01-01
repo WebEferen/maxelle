@@ -120,11 +120,12 @@ function accessStep(
   system: SystemPermissions,
   places: number,
   syncing: boolean,
+  native: boolean,
 ): string {
   return (
     '<h1 tabindex="-1">What may I do on this computer?</h1><p class="ob-lead">Nothing here is required. You can change it any time in Settings, Permissions.</p>' +
     controlSwitches('onboard:', draft, system) +
-    systemAccess(system, places, syncing) +
+    systemAccess(system, places, syncing, native) +
     footer(draft, next(), true)
   );
 }
@@ -184,7 +185,7 @@ export function onboardingView(
         : draft.step === 2
           ? talkStep(draft, chooser.native)
           : draft.step === 3
-            ? accessStep(draft, system, places, syncing)
+            ? accessStep(draft, system, places, syncing, chooser.native)
             : draft.step === 4
               ? localStep(draft, local)
               : summaryStep(draft);

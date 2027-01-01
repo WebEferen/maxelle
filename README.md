@@ -76,7 +76,7 @@ Installers come with every [release](https://github.com/WebEferen/maxelle/releas
 | **Linux**              | [Download for Linux](https://maxelle.ai/download/linux)     | 64-bit Debian or Ubuntu                                    |
 | **iPhone and Android** | Works from source, not in the stores yet                    | See [Run the phone app](CONTRIBUTING.md#run-the-phone-app) |
 
-1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, open the package.
+1. **Install it.** On a Mac, open the file and drag Maxelle to Applications. On Windows, run the installer. On Linux, run `sudo apt update`, then install the package (`sudo apt install ./Maxelle-Linux-x64.deb`). See [Linux notes](docs/linux.md).
 2. **Choose who answers.** Sign in with ChatGPT or the Claude Console, use the Claude plan of the Claude Code on your computer, paste an OpenAI or Gemini key, use the models of your Maxelle plan, or use a free model on your own computer with [Ollama](https://ollama.com).
 3. **Say something.** _“Dentist on Friday at nine, and I still owe Ola the photos.”_ One lands in your calendar, the other on your list.
 
