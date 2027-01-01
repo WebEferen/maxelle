@@ -14,7 +14,12 @@ pub fn fields(step: &str) -> Option<&'static [&'static str]> {
         "forget" => &["project"],
         "board" => &["project", "repo", "fresh"],
         "item" => &["repo", "number"],
-        "session" => &["project", "room"],
+        "session" | "work" => &["project", "room"],
+        "work-diff" => &["room", "path"],
+        "publish" => &[
+            "project", "room", "title", "body", "draft", "stamp", "risks",
+        ],
+        "session-end" => &["room"],
         _ => return None,
     })
 }
@@ -58,6 +63,15 @@ mod tests {
         assert!(validate("setup", &serde_json::json!({"value":"x"})).is_err());
         assert!(validate("clone", &serde_json::json!({"path":"/"})).is_err());
         assert!(validate("push", &serde_json::json!({})).is_err());
+        assert!(validate(
+            "publish",
+            &serde_json::json!({"project":"p","room":"r","title":"t","body":"","draft":false,"stamp":"s","risks":false})
+        )
+        .is_ok());
+        assert!(validate("publish", &serde_json::json!({"branch":"main"})).is_err());
+        assert!(validate("work", &serde_json::json!({"project":"p","room":"r"})).is_ok());
+        assert!(validate("work-diff", &serde_json::json!({"room":"r","path":"a"})).is_ok());
+        assert!(validate("session-end", &serde_json::json!({"room":"r","path":"a"})).is_err());
         assert_eq!(fields("folder").is_some(), !cfg!(target_os = "macos"));
     }
 }

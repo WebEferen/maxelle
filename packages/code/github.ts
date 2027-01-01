@@ -52,7 +52,7 @@ const login = (value: unknown): string => text(object(value).login, 100);
 
 function reply(status: number, header: (name: string) => string, body: string): Reply {
   let parsed: unknown;
-  if (status === 200)
+  if (status === 200 || status === 201)
     try {
       parsed = JSON.parse(body);
     } catch {
@@ -149,9 +149,9 @@ export function createGitHub({
   const folders = () => programs ?? searchFolders();
   const find = (name: string) => findProgram(name, dir, folders());
 
-  const run = (file: string, args: string[]) =>
+  const run = (file: string, args: string[], input?: string) =>
     new Promise<{ ok: boolean; stdout: string; all: string }>((resolve) => {
-      execFile(
+      const child = execFile(
         file,
         args,
         {
@@ -163,6 +163,7 @@ export function createGitHub({
         },
         (error, stdout, stderr) => resolve({ ok: !error, stdout, all: stdout + stderr }),
       );
+      if (input !== undefined) child.stdin?.on('error', () => {}).end(input);
     });
 
   async function readCore(): Promise<Core> {
@@ -322,13 +323,15 @@ export function createGitHub({
     );
   }
 
-  async function viaToken(path: string, token: string, etag = ''): Promise<Reply> {
+  /** `post` is the JSON of a write, which follows no redirect. */
+  async function viaToken(path: string, token: string, etag = '', post?: string): Promise<Reply> {
     let url = new URL(apiOrigin + path);
     for (let hop = 0; hop < 3; hop++) {
       let response: Response;
       let body: string;
       try {
         response = await send(url, {
+          ...(post === undefined ? {} : { method: 'POST', body: post }),
           redirect: 'manual',
           signal: AbortSignal.timeout(20_000),
           headers: {
@@ -344,7 +347,7 @@ export function createGitHub({
         throw unanswered();
       }
       const location = response.headers.get('location');
-      if (![301, 302, 307, 308].includes(response.status) || !location)
+      if (post !== undefined || ![301, 302, 307, 308].includes(response.status) || !location)
         return reply(response.status, (name) => response.headers.get(name) ?? '', body);
       url = new URL(location, url);
       // The token goes nowhere else.
@@ -353,21 +356,26 @@ export function createGitHub({
     throw unanswered();
   }
 
-  async function viaGh(path: string, etag = ''): Promise<Reply> {
+  async function viaGh(path: string, etag = '', post?: string): Promise<Reply> {
     const program = find('gh');
     if (!program) throw unanswered();
-    const { stdout } = await run(program, [
-      'api',
-      '--include',
-      '--method',
-      'GET',
-      '--hostname',
-      'github.com',
-      '-H',
-      'Accept: application/vnd.github+json',
-      ...(etag ? ['-H', `If-None-Match: ${etag}`] : []),
-      path,
-    ]);
+    const { stdout } = await run(
+      program,
+      [
+        'api',
+        '--include',
+        '--method',
+        post === undefined ? 'GET' : 'POST',
+        '--hostname',
+        'github.com',
+        '-H',
+        'Accept: application/vnd.github+json',
+        ...(etag ? ['-H', `If-None-Match: ${etag}`] : []),
+        ...(post === undefined ? [] : ['--input', '-']),
+        path,
+      ],
+      post,
+    );
     const end = /\r?\n\r?\n/.exec(stdout);
     const head = (end ? stdout.slice(0, end.index) : stdout).split(/\r?\n/);
     const status = Number(/^HTTP\/[\d.]+ (\d{3})/.exec(head[0])?.[1]);
@@ -385,17 +393,23 @@ export function createGitHub({
     );
   }
 
-  async function get(path: string, etag?: string): Promise<Reply> {
-    if ((await core()).gh.account) return viaGh(path, etag);
+  async function get(path: string, etag?: string, post?: string): Promise<Reply> {
+    if ((await core()).gh.account) return viaGh(path, etag, post);
     const token = kept()?.token;
     if (!token) throw new ApiError(424, 'Connect GitHub first.');
-    return viaToken(path, token, etag);
+    return viaToken(path, token, etag, post);
   }
 
   async function read(path: string): Promise<unknown> {
     const answer = await get(path);
     if (answer.status !== 200) throw failure(answer);
     return answer.body;
+  }
+
+  async function forgetBoard(given: string): Promise<void> {
+    const repo = given.toLowerCase();
+    held.delete(repo);
+    await rm(boardFile(repo), { force: true });
   }
 
   async function forgetBoards(): Promise<void> {
@@ -605,6 +619,11 @@ export function createGitHub({
     repos,
     board,
     item,
+    read,
+    /** The caller reads the status: what a refusal means depends on what was written. */
+    write: (path: string, body: Record<string, unknown>) =>
+      get(path, undefined, JSON.stringify(body)),
+    forgetBoard,
     cloneAccess,
     close: stopJobs,
   };

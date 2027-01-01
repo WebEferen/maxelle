@@ -782,7 +782,7 @@ export async function startServer({
           return send(res, 200, await folders.act(step, asObject(await readBody(req, 196608))));
         const coded = /^\/v1\/code\/([a-z-]+)$/.exec(path)?.[1];
         if (coded && req.method === 'POST' && code)
-          return send(res, 200, await code.act(coded, asObject(await readBody(req, 8192))));
+          return send(res, 200, await code.act(coded, asObject(await readBody(req, 196608))));
         const remote = /^\/v1\/cloud\/([a-z]+)$/.exec(path)?.[1];
         if (remote && req.method === 'POST' && cloud)
           return send(res, 200, await cloud.act(remote, asObject(await readBody(req, 65536))));

@@ -53,7 +53,7 @@ interface Manifest {
 
 const hashOf = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
 
-const skipped = (path: string): boolean =>
+export const skipped = (path: string): boolean =>
   path
     .split('/')
     .some((part) => isGitName(part) || part === 'node_modules' || part === '..' || part === '') ||
@@ -125,7 +125,7 @@ async function isRepository(project: string): Promise<boolean> {
 }
 
 /** Installed packages are cloned, so the project runs in the copy and the original stays as it is. */
-async function cloneFolder(from: string, to: string): Promise<void> {
+export async function cloneFolder(from: string, to: string): Promise<void> {
   await mkdir(dirname(to), { recursive: true });
   if (process.platform === 'darwin')
     await new Promise<void>((done, fail) => {
@@ -139,7 +139,7 @@ async function cloneFolder(from: string, to: string): Promise<void> {
     });
 }
 
-async function packageFolders(root: string, folder = '', depth = 0): Promise<string[]> {
+export async function packageFolders(root: string, folder = '', depth = 0): Promise<string[]> {
   const found: string[] = [];
   for (const entry of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
     if (!entry.isDirectory() || isGitName(entry.name)) continue;
@@ -171,6 +171,21 @@ async function packageStamp(root: string, folders: readonly string[]): Promise<s
       if (data) found.push(`${folder}/${name}:${hashOf(data)}`);
     }
   return hashOf(found.join('\n'));
+}
+
+/** The changed lines with a little around each, cut to what can be shown. */
+export function shownDiff(path: string, binary: boolean, lines: CodeDiffLine[]): CodeDiff {
+  const near = new Set<number>();
+  lines.forEach((line, at) => {
+    if (line.kind !== 'same') for (let i = at - context; i <= at + context; i++) near.add(i);
+  });
+  const shown: CodeDiffLine[] = [];
+  let at = 0;
+  for (; at < lines.length && shown.length < maxShown; at++) {
+    if (near.has(at)) shown.push({ kind: lines[at].kind, text: lines[at].text.slice(0, 400) });
+    else if (shown.at(-1)?.kind !== 'gap') shown.push({ kind: 'gap', text: '' });
+  }
+  return { path, binary, truncated: at < lines.length, lines: shown };
 }
 
 export async function createCopy(
@@ -513,17 +528,7 @@ export class Copy {
       binary = before.binary || after.binary;
       lines = binary ? [] : diffLines(before.text, after.text);
     }
-    const near = new Set<number>();
-    lines.forEach((line, at) => {
-      if (line.kind !== 'same') for (let i = at - context; i <= at + context; i++) near.add(i);
-    });
-    const shown: CodeDiffLine[] = [];
-    let at = 0;
-    for (; at < lines.length && shown.length < maxShown; at++) {
-      if (near.has(at)) shown.push({ kind: lines[at].kind, text: lines[at].text.slice(0, 400) });
-      else if (shown.at(-1)?.kind !== 'gap') shown.push({ kind: 'gap', text: '' });
-    }
-    return { path, binary, truncated: at < lines.length, lines: shown };
+    return shownDiff(path, binary, lines);
   }
 
   /** The whole file as the copy has it now, to read and not to edit. */

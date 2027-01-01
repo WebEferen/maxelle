@@ -1,19 +1,25 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { JsonObject } from '../integrations/contracts.js';
 import { ApiError } from '../integrations/errors.js';
 import type { Vault } from '../integrations/vault.js';
-import type { FolderView } from './folders.js';
+import type { FolderView, Proposal } from './folders.js';
 import { git } from './git.js';
 import type { ProjectPlace } from './github-types.js';
 import { createGitHub, isRepo } from './github.js';
 import { Refused } from './paths.js';
+import { createSessions } from './sessions.js';
 
 export interface ProjectFolders {
   pick(path: string): Promise<string>;
   connect(room: string, path: string): Promise<FolderView>;
+  connectSession(room: string, path: string, source: string): Promise<FolderView>;
+  at(room: string): string | undefined;
+  proposal(room: string): Proposal | undefined;
+  onLeave(listener: (room: string, path: string) => Promise<void>): void;
+  act(step: string, body: JsonObject): Promise<unknown>;
 }
 
 const githubRemote =
@@ -79,6 +85,7 @@ export function createProjects({
   };
   const stop = new AbortController();
   const working = new Set<Promise<unknown>>();
+  const sessions = createSessions({ dir, folders, github, remote, signal: stop.signal });
 
   const isFolder = (path: string) =>
     stat(path).then(
@@ -194,13 +201,37 @@ export function createProjects({
     return keep(project, await folders.pick(top));
   }
 
-  async function session(body: JsonObject): Promise<FolderView> {
-    const path = places.get(field(body, 'project', 128));
-    const room = field(body, 'room', 128);
-    if (!path) throw new ApiError(404, 'This project has no folder on this computer.');
-    if (!(await isFolder(path)))
-      throw new ApiError(404, 'The folder of this project was moved or deleted.');
-    return folders.connect(room, path);
+  function session(body: JsonObject): Promise<FolderView> {
+    const project = field(body, 'project', 128);
+    return sessions.open(project, field(body, 'room', 128), async () => {
+      const path = places.get(project);
+      if (!path) throw new ApiError(404, 'This project has no folder on this computer.');
+      if (!(await isFolder(path)))
+        throw new ApiError(404, 'The folder of this project was moved or deleted.');
+      return { ...(await place(project, path)), name: safeName(basename(path)) };
+    });
+  }
+
+  function publish(body: JsonObject) {
+    const { title, body: text, draft, risks, stamp } = body;
+    const subject = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : '';
+    if (
+      !subject ||
+      subject.length > 200 ||
+      typeof text !== 'string' ||
+      text.length > 20_000 ||
+      typeof draft !== 'boolean' ||
+      typeof risks !== 'boolean' ||
+      typeof stamp !== 'string'
+    )
+      throw invalid();
+    return sessions.publish(field(body, 'project', 128), field(body, 'room', 128), {
+      title: subject,
+      body: text,
+      draft,
+      risks,
+      stamp,
+    });
   }
 
   const steps: Record<string, [fields: string[], run: (body: JsonObject) => unknown]> = {
@@ -229,8 +260,10 @@ export function createProjects({
     ],
     forget: [
       ['project'],
-      (body) => {
-        places.delete(field(body, 'project', 128));
+      async (body) => {
+        const project = field(body, 'project', 128);
+        await sessions.forget(project);
+        places.delete(project);
         save();
         return { ok: true };
       },
@@ -253,6 +286,16 @@ export function createProjects({
       },
     ],
     session: [['project', 'room'], session],
+    work: [
+      ['project', 'room'],
+      (body) => sessions.work(field(body, 'project', 128), field(body, 'room', 128)),
+    ],
+    'work-diff': [
+      ['room', 'path'],
+      (body) => sessions.diff(field(body, 'room', 128), field(body, 'path', 1024)),
+    ],
+    publish: [['project', 'room', 'title', 'body', 'draft', 'stamp', 'risks'], publish],
+    'session-end': [['room'], (body) => sessions.end(field(body, 'room', 128))],
   };
 
   return {

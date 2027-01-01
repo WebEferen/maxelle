@@ -34,6 +34,9 @@ const LIVE_CALL: &str = "/v1/voice/live";
 const PROJECT: &str = "/v1/project/";
 const CODE: &str = "/v1/code/";
 const CODE_CLONE: &str = "/v1/code/clone";
+/// These two reach GitHub with a whole repository.
+const CODE_SESSION: &str = "/v1/code/session";
+const CODE_PUBLISH: &str = "/v1/code/publish";
 const HIDDEN: &str = "/v1/hidden/";
 const SOCIAL: &str = "/v1/social/";
 const APPROVALS: &str = "/v1/approvals/";
@@ -1090,7 +1093,10 @@ async fn send(
         .bearer_auth(&token);
     if documents {
         request = request.timeout(DOCUMENTS_TIMEOUT);
-    } else if path == "/v1/assist" || path == "/v1/models/reply" || path == CODE_CLONE {
+    } else if path == "/v1/assist"
+        || path == "/v1/models/reply"
+        || [CODE_CLONE, CODE_SESSION, CODE_PUBLISH].contains(&path.as_str())
+    {
         request = request.timeout(REPLY_TIMEOUT);
     }
     if let Some(bytes) = bytes {

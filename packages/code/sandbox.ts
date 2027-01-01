@@ -71,6 +71,8 @@ export interface Walls {
   /** The app's own data. */
   data: string;
   network: boolean;
+  /** More that a command may not read. */
+  closed?: string[];
   home?: string;
 }
 
@@ -82,6 +84,7 @@ export function profile({
   git,
   data,
   network,
+  closed = [],
   home = homedir(),
 }: Walls): string {
   const at = (path: string) => `(subpath ${JSON.stringify(real(path))})`;
@@ -95,6 +98,7 @@ export function profile({
     '/Library/Keychains',
     '/Volumes',
     '/Users/Shared',
+    ...closed,
   ];
   return [
     '(version 1)',

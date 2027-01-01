@@ -39,6 +39,14 @@ interface Folder {
   providers: string[];
   /** Commands allowed in this chat without asking. */
   rules: Rule[];
+  /** Set for the checkout of a session: the person's own folder, which commands may not read. */
+  source?: string;
+  /** The pull request the agent of a session suggests. */
+  proposal?: Proposal;
+}
+export interface Proposal {
+  title: string;
+  body: string;
 }
 
 export interface CommandAsk {
@@ -163,6 +171,9 @@ const rules = [
   'Then say in a few sentences what you found or changed, in the language of the person.',
 ].join('\n');
 
+const proposeRule =
+  'When the work is done, call propose_pull_request with a title and a body that says what changed and why. Write "Fixes #N" in the body when the conversation is about issue N. The person sees it and sends it.';
+
 /** How far from passing, so that rounds can be compared. */
 export function failures(output: string): number {
   const counted =
@@ -234,6 +245,7 @@ export function createFolders({
   };
   const runs = new Map<string, Run>();
   const temps = new Map<string, Promise<string>>();
+  let left: ((room: string, path: string) => Promise<void>) | undefined;
   let closed = false;
 
   const taskDir = (room: string) =>
@@ -334,6 +346,7 @@ export function createFolders({
       git: copy.git,
       data: appData,
       network,
+      closed: [folderOf(room).source ?? []].flat(),
     });
     return { command: sandboxProgram, args: ['-p', walls, program, ...args], cwd: copy.dir, env };
   }
@@ -556,9 +569,32 @@ export function createFolders({
         required: ['argv'],
       },
     };
+    const session = folderOf(run.room).source !== undefined;
+    const propose = {
+      name: 'propose_pull_request',
+      description:
+        'When the work is done: suggests the title and text of a pull request. Nothing is sent; the person sees it and sends it.',
+      inputSchema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, body: { type: 'string' } },
+        required: ['title', 'body'],
+      },
+    };
     const tools: typeof files = {
-      list: [...files.list, tool, goal],
+      list: [...files.list, tool, goal, ...(session ? [propose] : [])],
       async call(name, args) {
+        if (session && name === propose.name) {
+          const title =
+            typeof args.title === 'string' ? args.title.replace(/\s+/g, ' ').trim() : '';
+          if (!title || typeof args.body !== 'string')
+            return { text: 'Give "title" and "body" as text.', failed: true };
+          folderOf(run.room).proposal = {
+            title: title.slice(0, 200),
+            body: args.body.trim().slice(0, 20_000),
+          };
+          save();
+          return { text: 'The person will see it and send it.' };
+        }
         if (name === goal.name) {
           try {
             // Set once, so a later round cannot swap the check for an easier one.
@@ -687,6 +723,7 @@ export function createFolders({
           content: [
             first.role === 'system' ? String(first.content) : '',
             rules,
+            folder.source === undefined ? '' : proposeRule,
             sandbox
               ? ''
               : 'This computer has no sandbox, so the person is asked before every command.',
@@ -847,10 +884,12 @@ export function createFolders({
       const room = field(body, 'room', 128);
       const path = await pick(field(body, 'path', 1024));
       if (active(room)) throw new ApiError(409, 'Stop the reply first, or wait for it.');
-      if (folders.get(room)?.path !== path) {
+      const before = folders.get(room)?.path;
+      if (before !== path) {
         await drop(room);
         folders.set(room, { path, auto: false, providers: [], rules: [] });
         save();
+        if (before) await left?.(room, before);
       }
       return view(room);
     },
@@ -860,8 +899,10 @@ export function createFolders({
       if (run) halt(run);
       await run?.done;
       await drop(room);
+      const before = folders.get(room)?.path;
       folders.delete(room);
       save();
+      if (before) await left?.(room, before);
       return view(room);
     },
     async allow(body) {
@@ -918,6 +959,26 @@ export function createFolders({
     pick,
     /** Gives the chat this folder, as the person picking it there would. */
     connect: (room: string, path: string) => steps.folder({ room, path }) as Promise<FolderView>,
+    /**
+     * Gives the chat a checkout the app made for it, which is in the app's data where `pick`
+     * allows nothing. Never reachable from a request.
+     */
+    async connectSession(room: string, path: string, source: string): Promise<FolderView> {
+      if (active(room)) throw new ApiError(409, 'Stop the reply first, or wait for it.');
+      if (folders.get(room)?.path !== path) {
+        await drop(room);
+        folders.set(room, { path, source, auto: true, providers: [], rules: [] });
+        save();
+      }
+      return view(room);
+    },
+    /** The real path the chat works in. */
+    at: (room: string): string | undefined => folders.get(room)?.path,
+    proposal: (room: string): Proposal | undefined => folders.get(room)?.proposal,
+    /** Told when a folder is taken from a chat, or another takes its place. */
+    onLeave(listener: (room: string, path: string) => Promise<void>): void {
+      left = listener;
+    },
     async act(name: string, body: JsonObject): Promise<unknown> {
       if (closed) throw new ApiError(503, 'Maxelle is closing.');
       if (!Object.hasOwn(steps, name)) throw new ApiError(404, 'Unknown step.');

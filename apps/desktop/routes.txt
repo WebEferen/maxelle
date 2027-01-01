@@ -144,3 +144,7 @@ POST /v1/code/forget
 POST /v1/code/board
 POST /v1/code/item
 POST /v1/code/session
+POST /v1/code/work
+POST /v1/code/work-diff
+POST /v1/code/publish
+POST /v1/code/session-end
