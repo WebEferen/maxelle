@@ -1,5 +1,8 @@
 use super::video::Video;
-use super::{at_computer, base64, is_closed, is_maxelle, say, MOVED, OWN_INPUT, PHONE_KEYS};
+use super::{
+    at_computer, base64, is_closed, is_maxelle, is_sum, say, FIELD_WAIT, MOVED, OWN_INPUT,
+    PHONE_KEYS, SUM_WAIT,
+};
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, CFTypeID, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
@@ -713,9 +716,9 @@ impl Host {
 
     /// Waits for a place to type, because a new window takes a moment to appear and letters
     /// sent before that are lost. Returns the subrole of the field.
-    fn focused_field(&self) -> Result<String, String> {
+    fn focused_field(&self, wait: Duration) -> Result<String, String> {
         let app = application(self.pid);
-        let end = Instant::now() + Duration::from_millis(2500);
+        let end = Instant::now() + wait;
         loop {
             if let Some(focused) = attribute(&app, "AXFocusedUIElement") {
                 let read = |name| attribute(&focused, name).and_then(|value| text(&value));
@@ -757,7 +760,15 @@ impl Host {
             self.chord(if add { "cmd+down" } else { "cmd+a" })?;
             nap(20);
         }
-        if self.focused_field()? == "AXSecureTextField" {
+        let sum = reference == 0 && is_sum(value);
+        let field = self.focused_field(if sum { SUM_WAIT } else { FIELD_WAIT });
+        if sum && field.is_err() {
+            for letter in value.chars().filter(|c| *c != ' ') {
+                write(&[letter])?;
+            }
+            return Ok(Value::Null);
+        }
+        if field? == "AXSecureTextField" {
             return Err("Only the person fills in this field. Use hand_over.".into());
         }
         if value.is_empty() {

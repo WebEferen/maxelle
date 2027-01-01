@@ -82,6 +82,21 @@ const CLOSED: &[&str] = &[
     "bitwarden.exe",
     "keepassxc.exe",
 ];
+/// A sum such as 347*28+15=, which a calculator takes without a field to type into.
+#[cfg(any(target_os = "macos", windows, test))]
+fn is_sum(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit())
+        && text.contains(['+', '-', '*', '/', '='])
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || " .,+-*/=()%".contains(c))
+}
+/// A new window takes a moment before a field in it can be typed into.
+#[cfg(any(target_os = "macos", windows))]
+const FIELD_WAIT: Duration = Duration::from_millis(2500);
+#[cfg(any(target_os = "macos", windows))]
+const SUM_WAIT: Duration = Duration::from_millis(300);
+
 pub fn is_closed(app: &str) -> bool {
     let app = app.to_lowercase();
     CLOSED.iter().any(|closed| {
@@ -184,7 +199,15 @@ pub fn serve() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_closed;
+    use super::{is_closed, is_sum};
+
+    #[test]
+    fn only_a_sum_is_typed_without_a_field() {
+        assert!(is_sum("347 * 28 + 15="));
+        for other in ["1234", "+", "", "1+1 apples", "2027-01-01\n"] {
+            assert!(!is_sum(other), "{other}");
+        }
+    }
 
     #[test]
     fn agents_stay_out_of_terminals_and_secret_stores() {

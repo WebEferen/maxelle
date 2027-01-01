@@ -69,7 +69,7 @@ export function controlSurfaces(
       );
       return {
         tools: computerTools(computer),
-        guidance: `You work in the apps of the user on ${system}, in their language. Begin by opening the app you need. Prefer refs over screenshots, and keyboard shortcuts over menus. For a screenshot call save_screenshot straight away.`,
+        guidance: `You work in the apps of the user on ${system}, in their language. Begin by opening the app you need, with the first steps in the same call. Prefer refs over screenshots, and keyboard shortcuts over menus. For a screenshot call save_screenshot straight away.`,
         prepare: () => computer.prepare(),
         resume: () => computer.resume(),
         finish: () => computer.close(),

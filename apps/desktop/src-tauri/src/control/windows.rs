@@ -1,4 +1,6 @@
-use super::{at_computer, is_closed, is_maxelle, MOVED, OWN_INPUT, PHONE_KEYS};
+use super::{
+    at_computer, is_closed, is_maxelle, is_sum, FIELD_WAIT, MOVED, OWN_INPUT, PHONE_KEYS, SUM_WAIT,
+};
 use serde_json::{json, Value};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -684,9 +686,9 @@ impl Host {
 
     /// Waits for a place to type, because a new window takes a moment to appear and letters
     /// sent before that are lost. Tells whether the field is a secret one.
-    fn focused_field(&self) -> Result<bool, String> {
+    fn focused_field(&self, wait: Duration) -> Result<bool, String> {
         let automation = self.automation()?;
-        let end = Instant::now() + Duration::from_millis(2500);
+        let end = Instant::now() + wait;
         loop {
             if let Ok(focused) = automation.get_focused_element() {
                 // Editors that draw themselves report only a pane, a group or a custom control.
@@ -733,7 +735,15 @@ impl Host {
             self.chord(if add { "ctrl+end" } else { "ctrl+a" })?;
             nap(20);
         }
-        if self.focused_field()? {
+        let sum = reference == 0 && is_sum(value);
+        let field = self.focused_field(if sum { SUM_WAIT } else { FIELD_WAIT });
+        if sum && field.is_err() {
+            for letter in value.chars().filter(|c| *c != ' ') {
+                write(letter.encode_utf8(&mut [0; 4]))?;
+            }
+            return Ok(Value::Null);
+        }
+        if field? {
             return Err(SECRET.into());
         }
         if value.is_empty() {

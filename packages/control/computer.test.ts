@@ -65,6 +65,37 @@ test('Enter in a messenger counts as sending', async (t) => {
   assert.equal(asks[0]?.text, 'Send this in Slack?');
 });
 
+test('a slow screen is waited for, so the model does not have to ask again', async (t) => {
+  const slow = `
+  let pressed = 0, looks = 0;
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, op } = JSON.parse(line);
+    if (op === 'press' || op === 'open') pressed = Date.now();
+    const late = pressed ? Date.now() - pressed : 0;
+    const items = [{ ref: 1, role: 'button', name: 'Go' }];
+    if (late > 250) items.push({ text: 'first part' });
+    if (late > 320) items.push({ text: 'second part' });
+    console.log(JSON.stringify({ id, ok: op === 'look' ? { app: 'A', window: 'W', items } : null }));
+  });`;
+  const computer = new Computer(process.execPath, () => {}, ['-e', slow]);
+  t.after(() => computer.close());
+  const [tool] = computerTools(computer);
+  const context = {
+    signal: new AbortController().signal,
+    step: () => {},
+    ask: async () => true,
+    clear: () => {},
+  };
+  const act = async (...actions: object[]) => (await tool.run({ actions }, context)).text;
+  await act();
+  assert.match(await act({ do: 'click', ref: 1 }), /first part/);
+  await act({ do: 'open', app: 'A' });
+  assert.match(await act({ do: 'open', app: 'A' }), /App: A/);
+  const begun = Date.now();
+  await act();
+  assert.ok(Date.now() - begun < 400, 'only looking does not wait');
+});
+
 test('without the desktop app control says so', async () => {
   await assert.rejects(new Computer(undefined, () => {}).prepare(), /desktop app/);
 });

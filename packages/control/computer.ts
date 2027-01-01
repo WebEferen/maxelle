@@ -13,6 +13,8 @@ import type { VideoFrame } from '../sync/live-wire.js';
 const maxActions = 12;
 /** The app asks for the state several times a second and then needs a moment to hide. */
 const clearMs = 900;
+/** How long a press may take to show. Asking the model again takes longer. */
+const showsMs = 800;
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 interface Item {
@@ -44,6 +46,7 @@ export class Computer {
   #next = 0;
   #items = new Map<number, Item>();
   #app = '';
+  #seen = '';
   #pointed = new Set<string>();
   #touched = () => {};
   #video?: { frame(frame: VideoFrame): void; ended(why: string): void };
@@ -149,6 +152,20 @@ export class Computer {
   }
 
   async look(): Promise<string> {
+    return (this.#seen = await this.#read());
+  }
+  /** The same once what was done shows. A window that has just opened is still filling up. */
+  async lookAfter(opened: boolean): Promise<string> {
+    const before = this.#seen;
+    const end = Date.now() + showsMs;
+    for (let last = ''; ; ) {
+      await pause(90);
+      const now = await this.look();
+      if ((now !== before && (!opened || now === last)) || Date.now() > end) return now;
+      last = now;
+    }
+  }
+  async #read(): Promise<string> {
     const seen = await this.#call('look');
     this.#items.clear();
     if (!isObject(seen)) return 'The screen could not be read.';
@@ -330,8 +347,9 @@ export function computerTools(computer: Computer): ControlTool[] {
       name: 'computer',
       description:
         'Acts in the apps of this computer and returns what the front window shows now, with a number for every control. ' +
-        'Send several actions at once whenever the next ones do not depend on seeing the result: it is much faster. ' +
-        'Send an empty list just to look.',
+        'Send everything you can foresee in one call, and never open alone: {"actions":[{"do":"open","app":"Notes"},{"do":"key","key":"cmd+n"},{"do":"type","text":"Hello"}]}. ' +
+        'Without ref, type writes where the cursor is. ' +
+        'Every call waits for the window and shows it once it has come to rest, so do not add a wait. Send an empty list just to look.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -368,12 +386,14 @@ export function computerTools(computer: Computer): ControlTool[] {
       async run(args, context) {
         const actions = Array.isArray(args.actions) ? args.actions.slice(0, maxActions) : [];
         let done = 0;
+        let opened = false;
         let problem = '';
         for (const action of actions) {
           context.signal.throwIfAborted();
           if (!isObject(action)) throw new ToolError('Every action is an object.');
           try {
             await computer.act(action, context);
+            opened ||= action.do === 'open';
             done++;
           } catch (error) {
             if (context.signal.aborted) throw error;
@@ -381,9 +401,8 @@ export function computerTools(computer: Computer): ControlTool[] {
             break;
           }
         }
-        if (done) await pause(180);
         context.signal.throwIfAborted();
-        return { text: problem + (await computer.look()) };
+        return { text: problem + (await (done ? computer.lookAfter(opened) : computer.look())) };
       },
     },
     {
