@@ -39,7 +39,9 @@ walk('make an account with an email, sign out, sign in with the password', async
     const email = page.getByLabel('Email', { exact: true });
     await email.fill('ann@example.com');
     await page.getByRole('button', { name: 'New here, or forgot the password?' }).click();
-    await page.getByLabel('Code', { exact: true }).pressSequentially(await sent(cloud, 'ann'));
+    await page
+      .getByRole('textbox', { name: 'Code', exact: true })
+      .pressSequentially(await sent(cloud, 'ann'));
     const chosen = page.getByLabel(/^New password/);
     await waitFor(
       () => chosen.evaluate((field) => field === document.activeElement),
@@ -95,7 +97,9 @@ walk(
         await page.getByLabel('Email').fill('ann@example.com');
         await press('Send me a code');
         await title('Check your email');
-        await page.getByLabel('Code', { exact: true }).fill(cloud.auth.codeFor('ann@example.com'));
+        await page
+          .getByRole('textbox', { name: 'Code', exact: true })
+          .fill(cloud.auth.codeFor('ann@example.com'));
         await page.getByLabel(/^New password/).fill('river-lamp-42');
         await press('Continue');
         await title('Connect your computer');
