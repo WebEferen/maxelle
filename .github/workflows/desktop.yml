@@ -176,7 +176,11 @@ jobs:
       - name: Build installer
         if: ${{ !inputs.version }}
         working-directory: apps/desktop
-        run: npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles ${{ matrix.bundles }} -- --locked
+        shell: bash
+        run: |
+          bundle() { npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles ${{ matrix.bundles }} -- --locked; }
+          # macOS now and then says "Resource busy" while it makes the disk image.
+          bundle || { [ "$RUNNER_OS" = macOS ] || exit 1; sleep 30; bundle; }
       - name: Build release installer
         if: inputs.version
         working-directory: apps/desktop
@@ -188,7 +192,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           node -e 'const { VERSION: version, MAXELLE_UPDATE_KEY: pubkey } = process.env; require("node:fs").writeFileSync("release.conf.json", JSON.stringify({ version, bundle: { createUpdaterArtifacts: true }, plugins: { updater: { pubkey } } }))'
-          npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --config release.conf.json --bundles ${{ matrix.bundles }} -- --locked
+          bundle() { npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --config release.conf.json --bundles ${{ matrix.bundles }} -- --locked; }
+          bundle || { [ "$RUNNER_OS" = macOS ] || exit 1; sleep 30; bundle; }
       - name: Check runtime inside Debian package
         if: runner.os == 'Linux'
         shell: bash

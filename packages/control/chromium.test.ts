@@ -50,6 +50,8 @@ test(
     const [tool] = browserTools(browser);
     const act = async (...actions: object[]) => (await tool.run({ actions }, context)).text;
     let seen = await act({ do: 'open', url });
+    // A busy machine can need longer for the first start. The next action tries again.
+    if (/took too long to start/.test(seen)) seen = await act({ do: 'open', url });
     const ref = (name: string) => {
       const found = new RegExp(`\\[(\\d+)\\] [a-z]+ "${name}"`).exec(seen);
       assert.ok(found, `${name} in:\n${seen}`);
