@@ -92,3 +92,33 @@ export interface ProjectItem {
   /** Older comments were left out. */
   cut: boolean;
 }
+
+/** One file a session changed, compared with the commit it began from. */
+export interface WorkFile {
+  path: string;
+  kind: 'added' | 'modified' | 'deleted';
+  added: number;
+  removed: number;
+  binary: boolean;
+  /** It looks like it holds a key or a password. */
+  secret: boolean;
+  /** It changes what GitHub Actions runs. */
+  workflow: boolean;
+}
+/** What a session of a project made, and where it went. */
+export interface SessionWork {
+  /** False for a conversation that works in the person's own folder, as a local project does. */
+  separate: boolean;
+  /** The branch the work goes into. */
+  base: string;
+  /** Its own branch on GitHub. Empty until something was sent. */
+  branch: string;
+  files: WorkFile[];
+  /** Names exactly these changes. Sending asks for it, so only what was seen goes out. */
+  stamp: string;
+  /** Something changed since the last time it was sent. */
+  unsent: boolean;
+  /** What the agent suggests. Shown to the person and editable. */
+  proposal: { title: string; body: string };
+  pull?: { number: number; url: string; state: 'open' | 'draft' | 'merged' | 'closed' };
+}
