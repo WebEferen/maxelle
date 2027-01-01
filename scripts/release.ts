@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +70,15 @@ export function releaseNotes(subjects: readonly string[]): string {
     .join('\n\n');
 }
 
+/** Notes written by hand for one version. What was committed after them is added, never lost. */
+export function writtenNotes(written: string, later: readonly string[]): string {
+  const added = releaseNotes(later)
+    .split('\n')
+    .filter((line) => line.startsWith('- '));
+  const also = added.length ? '\n\n### Also in this version\n\n' + added.join('\n') : '';
+  return written.trim() + also;
+}
+
 export const installers = {
   mac: 'Maxelle-macOS-arm64.dmg',
   windows: 'Maxelle-Windows-x64.exe',
@@ -113,10 +123,20 @@ async function plan(bump: Bump): Promise<void> {
   );
   const last = latestTag(git('tag', '--list', 'v*').split('\n'));
   const format = '--format=%s%x00%(trailers:key=Changelog,valueonly,separator=%x20)';
-  const commits = git('log', '--no-merges', format, last ? last + '..HEAD' : 'HEAD');
-  const changes = releaseNotes(commits.split('\n').map(noted));
+  const since = (start: string) =>
+    git('log', '--no-merges', format, start ? start + '..HEAD' : 'HEAD')
+      .split('\n')
+      .map(noted);
+  const changes = releaseNotes(since(last));
   const version = nextVersion(config.version, last, bump);
-  const notes = last ? changes : 'The first public version of Maxelle.';
+  const page = join(project, `docs/releases/${version}.md`);
+  const written = existsSync(page) ? await readFile(page, 'utf8') : '';
+  const writtenAt = written.trim() && git('log', '-1', '--format=%H', '--', page).trim();
+  const notes = written.trim()
+    ? writtenNotes(written, writtenAt ? since(writtenAt) : [])
+    : last
+      ? changes
+      : 'The first public version of Maxelle.';
   await writeFile('release-notes.md', notes + '\n');
   const result = `version=${version}\nprevious=${last}\nchanged=${changes !== ''}\n`;
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, result);

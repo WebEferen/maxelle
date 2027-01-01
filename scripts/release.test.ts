@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { latestTag, nextVersion, noted, releaseNotes, updateFeed } from './release.js';
+import {
+  latestTag,
+  nextVersion,
+  noted,
+  releaseNotes,
+  updateFeed,
+  writtenNotes,
+} from './release.js';
 
 test('versions count up from the newest tag, and a higher one in the code wins', () => {
   assert.equal(latestTag(['v0.9.0', 'v0.10.0', 'vnext', '1.0.0', '']), 'v0.10.0');
@@ -33,6 +40,16 @@ test('a commit can say what people read about it, or that they read nothing', ()
   assert.equal(noted('Rework the queue\0Answers arrive in order'), 'Answers arrive in order');
   assert.equal(noted('Split a module\0Skip'), '');
   assert.equal(noted('Add voice calls\0'), 'Add voice calls');
+});
+
+test('notes written by hand stand as they are, and later commits are added below', () => {
+  const written = '### New\n\n- Voice calls\n';
+  assert.equal(writtenNotes(written, []), '### New\n\n- Voice calls');
+  assert.equal(writtenNotes(written, ['', 'Bump the lock file']), '### New\n\n- Voice calls');
+  assert.equal(
+    writtenNotes(written, ['Fix a menu that opened twice', 'Add themes']),
+    '### New\n\n- Voice calls\n\n### Also in this version\n\n- Add themes\n- Fix a menu that opened twice',
+  );
 });
 
 test('the update feed names its version in every address and refuses unsigned files', () => {
