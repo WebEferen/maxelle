@@ -31,13 +31,38 @@ function stashTree(root: ParentNode): void {
   for (const el of root.querySelectorAll<HTMLElement>('[title]')) stash(el);
 }
 
+/**
+ * A redraw replaces the pressed control with a new one that has its title back, for example Send
+ * becoming Stop under the pointer. While the pointer has not moved since the press, hide it again.
+ */
+let pressedAt: { x: number; y: number } | null = null;
+
+export function tipsRedrawn(doc: Document = document): void {
+  if (!pressedAt || typeof doc.elementFromPoint !== 'function') return;
+  const under = doc.elementFromPoint(pressedAt.x, pressedAt.y);
+  const el = under ? hostOf(under) : null;
+  if (el) stash(el);
+}
+
 /** Hide hover titles on press, send and menu open; put them back when the pointer leaves. */
 export function installTips(root: Document | HTMLElement = document): void {
   root.addEventListener(
     'pointerdown',
     (event) => {
+      const point = event as PointerEvent;
+      if (typeof point.clientX === 'number' && point.isPrimary !== false)
+        pressedAt = { x: point.clientX, y: point.clientY };
       const el = hostOf(event.target);
       if (el) stash(el);
+    },
+    true,
+  );
+  root.addEventListener(
+    'pointermove',
+    (event) => {
+      const point = event as PointerEvent;
+      if (!pressedAt || typeof point.clientX !== 'number') return;
+      if (point.clientX !== pressedAt.x || point.clientY !== pressedAt.y) pressedAt = null;
     },
     true,
   );
