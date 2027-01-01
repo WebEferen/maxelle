@@ -90,6 +90,8 @@ export function fakeHost(runtime: Runtime, saved: { workspace: unknown; key?: st
     voice_stream_take: () => ({ audio: '', level: 0 }),
     permission_status: () => ({ platform: 'macos', permissions: [] }),
     permission_request: nothing,
+    guide_drag: nothing,
+    guide_close: nothing,
     permission_open: nothing,
     app_reopen: nothing,
     open_link: ({ url }) => (links.push(String(url)), null),

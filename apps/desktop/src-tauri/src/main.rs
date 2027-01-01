@@ -2,7 +2,9 @@
 
 mod banner;
 mod control;
+mod edge;
 mod focus;
+mod guide;
 #[cfg(windows)]
 mod held;
 mod instance;
@@ -125,6 +127,7 @@ fn main() {
             app.manage(store);
             app.manage(updates::Updates::default());
             app.manage(banner::Banner::default());
+            app.manage(edge::Edge::default());
             app.manage(focus::Focus::default());
             app.manage(meeting::Meetings::default());
             app.manage(runtime::IntegrationRuntime::new()?);
@@ -163,6 +166,8 @@ fn main() {
             banner::control_banner,
             banner::control_banner_state,
             banner::control_banner_answer,
+            guide::guide_drag,
+            guide::guide_close,
             focus::focus_state,
             focus::focus_current,
             focus::focus_layout,
@@ -196,6 +201,8 @@ fn main() {
             if closing {
                 meeting::shut(app);
                 banner::close(app);
+                edge::close(app);
+                guide::close(app);
                 focus::close(app);
                 web_view::shut();
                 if let Some(runtime) = app.try_state::<runtime::IntegrationRuntime>() {

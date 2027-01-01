@@ -33,6 +33,15 @@ pub async fn control_banner(app: AppHandle, state: Value) -> Result<(), String> 
     if let Ok(mut current) = app.state::<Banner>().0.lock() {
         *current = state.clone();
     }
+    let works = state["target"] == "computer" && state["held"] != true;
+    crate::edge::set(
+        &app,
+        match (works, state["ask"].is_string()) {
+            (false, _) => crate::edge::Light::Off,
+            (_, true) => crate::edge::Light::Asks,
+            _ => crate::edge::Light::Works,
+        },
+    );
     let window = app.get_webview_window(LABEL);
     if hide {
         if let Some(window) = window {

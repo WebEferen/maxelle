@@ -1,0 +1,82 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+/* Only a strip along the edges is painted. Everything in it moves by transforms alone. */
+#edge {
+  --depth: 22px;
+  --tint: 108 140 255;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  background: rgb(var(--tint) / 50%);
+  transition:
+    opacity 0.3s ease,
+    background-color 0.3s ease;
+  -webkit-mask:
+    linear-gradient(#000, transparent) top / 100% var(--depth) no-repeat,
+    linear-gradient(transparent, #000) bottom / 100% var(--depth) no-repeat,
+    linear-gradient(90deg, #000, transparent) left / var(--depth) 100% no-repeat,
+    linear-gradient(90deg, transparent, #000) right / var(--depth) 100% no-repeat;
+  mask:
+    linear-gradient(#000, transparent) top / 100% var(--depth) no-repeat,
+    linear-gradient(transparent, #000) bottom / 100% var(--depth) no-repeat,
+    linear-gradient(90deg, #000, transparent) left / var(--depth) 100% no-repeat,
+    linear-gradient(90deg, transparent, #000) right / var(--depth) 100% no-repeat;
+}
+#edge[data-light='works'] {
+  opacity: 1;
+}
+#edge[data-light='asks'] {
+  --tint: 255 190 92;
+  opacity: 1;
+  background: rgb(var(--tint) / 75%);
+}
+i {
+  --size: 44vw;
+  position: absolute;
+  top: calc(var(--size) / -2);
+  left: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #59c8ff 20%, rgb(79 125 255 / 85%) 55%, transparent);
+  animation: around 6.4s linear infinite;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+}
+i + i {
+  background: radial-gradient(closest-side, #ff8ad8 20%, rgb(168 92 255 / 85%) 55%, transparent);
+  animation-delay: -3.2s;
+}
+[data-light='asks'] i {
+  opacity: 0;
+}
+/* The long sides take longer, so the light keeps one speed on a 16:10 screen. */
+@keyframes around {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  31% {
+    transform: translate3d(100vw, 0, 0);
+  }
+  50% {
+    transform: translate3d(100vw, 100vh, 0);
+  }
+  81% {
+    transform: translate3d(0, 100vh, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #edge[data-light='works'] {
+    background: rgb(var(--tint) / 80%);
+  }
+  i {
+    display: none;
+  }
+}

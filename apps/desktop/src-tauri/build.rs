@@ -30,6 +30,8 @@ fn main() {
         "control_banner",
         "control_banner_state",
         "control_banner_answer",
+        "guide_drag",
+        "guide_close",
         "focus_state",
         "focus_current",
         "focus_layout",

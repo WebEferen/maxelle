@@ -263,6 +263,7 @@ const control = createControl(
     cloud,
     turns,
   ),
+  { held: turns.held },
 );
 const files = createFiles(join(dataDir, 'files'));
 const folders = createFolders({

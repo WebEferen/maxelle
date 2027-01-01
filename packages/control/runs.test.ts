@@ -148,3 +148,21 @@ test('thoughts, steps and answers are kept in the order they came', async () => 
     { kind: 'thought', text: 'Paid now.' },
   ]);
 });
+
+test('the state says when the person holds the computer from a phone', async () => {
+  let held = false;
+  const surface: ControlSurface = { tools: [buy], guidance: '', finish: () => {} };
+  const control = createControl(
+    async (_input, tools) => {
+      await tools.call('buy', {});
+      return { text: 'Done.' };
+    },
+    { browser: () => surface, computer: () => surface },
+    { held: () => held },
+  );
+  const { id } = await control.start(turn);
+  assert.equal(control.status(id).held, undefined);
+  held = true;
+  assert.equal(control.status(id).held, true);
+  await control.close();
+});

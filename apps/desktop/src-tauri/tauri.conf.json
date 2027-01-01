@@ -22,7 +22,7 @@
       "backgroundThrottling": "disabled"
     }],
     "security": {
-      "capabilities": ["main-window", "control-window", "focus-window"],
+      "capabilities": ["main-window", "control-window", "focus-window", "edge-window", "guide-window"],
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src maxelle-preview:; base-uri 'none'; form-action 'none'"
     }
   },

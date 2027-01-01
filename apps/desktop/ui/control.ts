@@ -81,7 +81,12 @@ export class ControlRunner {
           shown = '';
           await Promise.allSettled([focusVeil(veiled), ...(veiled ? [showBanner(null)] : [])]);
         }
-        const next = JSON.stringify([status.state, status.work.at(-1), status.ask?.id]);
+        const next = JSON.stringify([
+          status.state,
+          status.work.at(-1),
+          status.ask?.id,
+          status.held,
+        ]);
         if (next !== shown && !veiled) {
           shown = next;
           this.#live.set(roomId, { target, status });
@@ -89,6 +94,7 @@ export class ControlRunner {
           void showBanner({
             target,
             step: status.steps.at(-1) ?? 'Thinking',
+            ...(status.held ? { held: true } : {}),
             ...(status.ask ? { ask: status.ask.text, kind: status.ask.kind } : {}),
           });
         }

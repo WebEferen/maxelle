@@ -39,12 +39,13 @@ export function browserHands(browser: Browser): Hands {
 }
 
 /** Agents wait while a phone is in control, and look again afterwards. */
-export function createTurns(): Turns & { hold(on: boolean): void } {
+export function createTurns(): Turns & { hold(on: boolean): void; held(): boolean } {
   let count = 0;
   let held: { promise: Promise<void>; resolve(): void } | undefined;
   return {
     free: () => held?.promise ?? Promise.resolve(),
     taken: () => count,
+    held: () => !!held,
     hold(on) {
       if (on === !!held) return;
       if (on) {

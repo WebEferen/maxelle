@@ -1,0 +1,120 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #fff;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#guide {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  margin: 10px;
+  padding: 12px 40px 12px 14px;
+  border: 1px solid #ffffff2e;
+  border-top-color: #ffffff52;
+  border-radius: 22px;
+  background: linear-gradient(140deg, #ffffff14, transparent 45%), #171717f2;
+  box-shadow: 0 6px 10px #0007;
+  cursor: grab;
+}
+#guide:active {
+  cursor: grabbing;
+}
+.lift {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+.lift img {
+  position: absolute;
+  inset: 3px;
+  border-radius: 15px;
+  animation: lift 2.2s cubic-bezier(0.3, 0, 0.2, 1) infinite;
+  -webkit-user-drag: none;
+}
+.trail {
+  position: absolute;
+  inset: 3px;
+  border: 1.5px dashed #ffffff4d;
+  border-radius: 15px;
+}
+strong {
+  display: block;
+  font-size: 15px;
+}
+p {
+  margin: 2px 0 0;
+  color: #c6c6c6;
+}
+.close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.close:hover {
+  background: #ffffff1f;
+}
+.close:focus-visible {
+  outline: 2px solid #fafafa;
+}
+.close path {
+  stroke: #c6c6c6;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+[data-done] .lift img {
+  animation: none;
+}
+[data-done] .trail {
+  border: 2px solid #7fe0a5;
+  inset: 0;
+  border-radius: 18px;
+}
+@keyframes lift {
+  0%,
+  18% {
+    transform: none;
+    opacity: 1;
+  }
+  62% {
+    transform: translateY(-26px) scale(0.94);
+    opacity: 1;
+  }
+  78% {
+    transform: translateY(-34px) scale(0.9);
+    opacity: 0;
+  }
+  79% {
+    transform: none;
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lift img {
+    animation: none;
+  }
+}

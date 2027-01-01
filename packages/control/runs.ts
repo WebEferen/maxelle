@@ -17,6 +17,8 @@ export interface ControlStatus {
   text: string;
   /** The screen should show nothing of Maxelle now. */
   clear?: boolean;
+  /** The person uses this computer from a phone, and the agent waits. */
+  held?: boolean;
 }
 interface Run extends ControlStatus {
   target: ControlTarget;
@@ -72,7 +74,11 @@ const rules = [
 export function createControl(
   reply: Reply,
   surfaces: Surfaces,
-  { unwatched = unwatchedMs, abandoned = abandonedMs } = {},
+  {
+    unwatched = unwatchedMs,
+    abandoned = abandonedMs,
+    held = () => false,
+  }: { unwatched?: number; abandoned?: number; held?: () => boolean } = {},
 ): ControlService {
   let current: Run | undefined;
 
@@ -271,6 +277,7 @@ export function createControl(
         text,
         ...(question ? { ask: question } : {}),
         ...(clear ? { clear } : {}),
+        ...(held() ? { held: true } : {}),
       };
     },
     answer(id, question, allowed) {

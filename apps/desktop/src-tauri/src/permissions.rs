@@ -47,6 +47,12 @@ mod system {
             _ => "denied",
         }
     }
+    pub fn granted(kind: &str) -> bool {
+        match kind {
+            "accessibility" => trusted(false),
+            _ => unsafe { CGPreflightScreenCaptureAccess() },
+        }
+    }
     pub fn status() -> Vec<(&'static str, &'static str)> {
         let given = |on: bool| if on { "granted" } else { "ask" };
         vec![
@@ -159,6 +165,9 @@ mod system {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub use system::granted;
+
 /// The permissions this system has, with "granted", "denied" or "ask" for each.
 #[tauri::command]
 pub async fn permission_status() -> Value {
@@ -170,20 +179,22 @@ pub async fn permission_status() -> Value {
 }
 
 #[tauri::command]
-pub async fn permission_request(kind: String) -> Result<(), String> {
-    if system::request(&kind) {
+pub async fn permission_request(app: tauri::AppHandle, kind: String) -> Result<(), String> {
+    // The card at the list says more than the question of the system, which only leads there.
+    if !crate::guide::helps(&kind) && system::request(&kind) {
         return Ok(());
     }
-    permission_open(kind).await
+    permission_open(app, kind).await
 }
 
 #[tauri::command]
-pub async fn permission_open(kind: String) -> Result<(), String> {
+pub async fn permission_open(app: tauri::AppHandle, kind: String) -> Result<(), String> {
     system::open(&kind)
         .ok_or("There is no system setting for this.")?
         .spawn()
-        .map(|_| ())
-        .map_err(|_| "Could not open system settings.".into())
+        .map_err(|_| "Could not open system settings.")?;
+    crate::guide::show(&app, &kind);
+    Ok(())
 }
 
 /// Some permissions count only for a process started after they were given.

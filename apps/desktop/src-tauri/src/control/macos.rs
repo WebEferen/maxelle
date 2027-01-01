@@ -1030,7 +1030,12 @@ fn window_owner(at: CGPoint) -> Option<App> {
             return None;
         }
         let pid = number(&window, "kCGWindowOwnerPID")? as i32;
-        NSRunningApplication::runningApplicationWithProcessIdentifier(pid).map(|app| describe(&app))
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .map(|app| describe(&app))?;
+        // The light around the screen lies over everything and lets clicks through.
+        let light = is_maxelle(&app.id)
+            && number(&window, "kCGWindowLayer") == Some(f64::from(crate::edge::LAYER));
+        (!light).then_some(app)
     })
 }
 

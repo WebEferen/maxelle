@@ -751,6 +751,7 @@ export interface ControlStatus {
   ask?: ControlAsk | undefined;
   text: string;
   clear?: boolean;
+  held?: boolean;
 }
 const controlStates = ['running', 'waiting', 'done', 'failed', 'stopped'] as const;
 function decodeControl(value: unknown): ControlStatus {
@@ -766,6 +767,7 @@ function decodeControl(value: unknown): ControlStatus {
     steps: value.steps.filter((step: unknown) => typeof step === 'string'),
     work: decodeItems(value.work),
     ...(value.clear === true ? { clear: true } : {}),
+    ...(value.held === true ? { held: true } : {}),
     ...(record(ask) && typeof ask.id === 'string' && typeof ask.text === 'string'
       ? {
           ask: {
