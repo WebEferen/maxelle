@@ -238,8 +238,11 @@ test('a phone takes over, uses what it sees, and hands back', async (t) => {
   assert.equal(s.done.length, 7);
 
   s.touch();
-  await until(() => !s.view.state.mine, 'The person at the computer does not go first.');
-  assert.match(s.view.state.told, /using the computer now/);
+  await until(
+    () => /using the computer now/.test(s.view.state.told),
+    'The person at the computer does not go first.',
+  );
+  assert.equal(s.view.state.mine, false);
   assert.equal(s.held.at(-1), false);
 });
 
