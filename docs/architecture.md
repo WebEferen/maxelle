@@ -101,7 +101,7 @@ An MCP server can also be a program on this computer: a package from npm or PyPI
 
 The local workspace is usable offline. Model calls and remote MCP reads require their configured provider to be reachable, and a local MCP program needs the network for its first download. Before sending a message, the app commits the user’s text locally, so a failed provider call leaves a recoverable note. Dictation has distinct capture, review and transcription stages. Audio is held temporarily in memory. Two bundled models do the work without the network: Parakeet Redux turns speech into text and Supertonic 3 speaks the replies in a call. Each runs in a process of its own that ends after three idle minutes and gives its memory back. A language outside the bundled model uses the recognizer built into macOS, or OpenAI after an explicit upload decision. Transcription produces an unsent draft.
 
-The main process launches and supervises the local service. Control requests and webhook deliveries use separate routes and authentication. External ingress should forward only its webhook route. Provider and connector failures are surfaced to the caller. [Integration operations and retention](../packages/integrations/README.md)
+The main process launches and supervises the local service. One desktop process owns a user's data folder: a second launch focuses the window already running. The service listens on `127.0.0.1:47831`. Control requests and webhook deliveries use separate routes and authentication. External ingress should forward only its webhook route. Provider and connector failures are surfaced to the caller. [Integration operations and retention](../packages/integrations/README.md)
 
 ## Meetings
 
