@@ -128,3 +128,4 @@ POST /v1/project/discard
 POST /v1/project/undo
 POST /v1/account/work-on
 POST /v1/account/work-off
+POST /v1/account/refresh

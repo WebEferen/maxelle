@@ -875,6 +875,7 @@ const cloud: CloudSync = new CloudSync({
   step: cloudStep,
   pay: cloudBilling,
   enter: cloudEnterCode,
+  refresh: () => cloudStep('refresh'),
   email: cloudEmail,
   otp: cloudOtp,
   password: cloudPassword,
@@ -2539,7 +2540,10 @@ function go(page: Page, from?: DOMRect) {
       .then(() => calendars.run())
       .catch((error) => console.warn('Calendars:', messageText(error)));
   if (page === 'automations') loadFlowServices();
-  if (page === 'settings' && native) readVisits(() => visits.look());
+  if (page === 'settings' && native) {
+    readVisits(() => visits.look());
+    void cloud.refresh();
+  }
   if (page === 'integrations' || page === 'automations')
     return loadIntegrations(integrationContext()).catch(fail);
 }
@@ -4735,7 +4739,10 @@ async function handleAction(
   if (action.startsWith('local-')) return localModels.action(action, id);
   if (action.startsWith('meeting-')) return meetingAction(action, id, meetingContext());
   if (action.startsWith('assist-')) return activityAction(action, id, activityContext());
-  if (action === 'premium') return modal('Plans', premiumDialog(native ? cloud.view : undefined));
+  if (action === 'premium') {
+    if (native) await cloud.refresh();
+    return modal('Plans', premiumDialog(native ? cloud.view : undefined));
+  }
   if (action.startsWith('billing-')) return billingAction(action, id);
   if (action.startsWith('onboard-')) return onboardingAction(action, onboardingContext());
   if (action.startsWith('memory-')) return memoryAction(action, id);

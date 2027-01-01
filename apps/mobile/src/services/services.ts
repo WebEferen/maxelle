@@ -335,6 +335,7 @@ export function createServices(platform: Platform) {
       return step === 'keys-on' || step === 'keys-off' ? account.status() : account.step(step);
     },
     enter: (code) => account.enter(code),
+    refresh: () => account.refresh(),
     email: (address) => account.email(address),
     otp: (code, password) => account.otp(code, password),
     password: (address, password) => account.password(address, password),
@@ -919,6 +920,7 @@ export function createServices(platform: Platform) {
       otp: sync.otp.bind(sync),
       password: sync.password.bind(sync),
       now: () => sync.run(true),
+      refresh: () => sync.refresh(),
       returned: () => {
         sync.returned();
         void papers.run(false);

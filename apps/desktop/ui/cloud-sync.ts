@@ -8,6 +8,8 @@ export interface CloudHost {
   /** Missing on the phone, which sells nothing. */
   pay?(step: BillingStep, plan?: PaidPlan): Promise<CloudAccount>;
   enter(code: string): Promise<CloudAccount>;
+  /** Asks the service for the plan now. Missing where the host only reads what it last held. */
+  refresh?(): Promise<CloudAccount>;
   /** Emails a code to set a password with, for a new account or a forgotten password. */
   email(address: string): Promise<CloudAccount>;
   otp(code: string, password: string): Promise<CloudAccount>;
@@ -209,11 +211,34 @@ export class CloudSync {
     this.plan(0);
   }
 
-  /** `asked` is a click. Then the progress shows. */
+  /** Looks the plan up now, for a screen that shows it or a sync the person asked for. */
+  async refresh(): Promise<void> {
+    if (!this.host.refresh) return;
+    if (this.view.state !== 'on' && this.view.state !== 'code') return;
+    try {
+      await this.host.refresh();
+      this.take(await this.host.status());
+    } catch {
+      // The last known plan stays until the next look.
+    }
+  }
+
+  /** `asked` is a click. Then the progress shows, and the plan is looked up first. */
   run(asked: boolean): Promise<void> {
     if (this.view.state !== 'on') return Promise.resolve();
     clearTimeout(this.timer);
-    if (asked) this.set({ syncing: true });
+    if (!asked) return this.round();
+    this.set({ syncing: true });
+    // A round already under way may have read the plan before this click.
+    return Promise.resolve(this.running)
+      .then(() => this.refresh())
+      .then(() => {
+        this.set({ syncing: true });
+        return this.round();
+      });
+  }
+
+  private round(): Promise<void> {
     if (!this.running) {
       this.began = Date.now();
       this.nudged = false;

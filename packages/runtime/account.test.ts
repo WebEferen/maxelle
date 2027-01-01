@@ -309,6 +309,33 @@ test('the plan arrives with the sign-in, is not asked for every time, and leaves
   assert.equal(laptop.account.status().plan, 'basic');
 });
 
+test('a plan changed on the service stays until Sync now or a refresh asks again', async () => {
+  const here = await world();
+  const { request, seen, sell } = here;
+  const laptop = device(here, request);
+  sell('basic');
+  await laptop.signIn('ann');
+  await laptop.sync();
+  assert.equal(laptop.account.status().plan, 'basic');
+  sell('ultimate');
+  const asked = () => seen.filter((path) => path === '/api/account').length;
+  const before = asked();
+  await laptop.sync();
+  assert.equal(asked(), before);
+  assert.equal(laptop.account.status().plan, 'basic');
+  const shown = (await laptop.account.act('refresh', {})) as { plan: string };
+  assert.equal(shown.plan, 'ultimate');
+  assert.equal(laptop.account.status().plan, 'ultimate');
+  assert.equal(asked(), before + 1);
+  sell('premium');
+  await laptop.account.act('refresh', {});
+  assert.equal(laptop.account.status().plan, 'premium');
+  const after = asked();
+  await laptop.sync();
+  assert.equal(asked(), after);
+  assert.equal(laptop.account.status().plan, 'premium');
+});
+
 test('a plan is not shown once the session ends, nor to the next person', async () => {
   const here = await world();
   const { request, auth, sell } = here;

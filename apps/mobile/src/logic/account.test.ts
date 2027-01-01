@@ -57,6 +57,7 @@ function phone(sql: Sql, emailSignIn = true) {
   const seen: { url: string; body: string }[] = [];
   const auth = fakeAuth();
   let works: object | undefined;
+  let plan: unknown;
   const apple = { answer: (nonce: string): string | undefined => 'ola:' + nonce };
   const account = createAccount({
     emailSignIn,
@@ -75,7 +76,12 @@ function phone(sql: Sql, emailSignIn = true) {
       const user = 'user_1';
       const input = body ? JSON.parse(body) : undefined;
       if (url.endsWith('/api/account') && init.method === 'GET')
-        return json({ ...(await accountExists(sql, user)), id: user, ...works });
+        return json({
+          ...(await accountExists(sql, user)),
+          id: user,
+          ...works,
+          ...(plan ? { plan } : {}),
+        });
       if (url.endsWith('/api/worker')) {
         const work = { on: input.step !== 'off', device: { id: 'cloud-1', name: 'Cloud' } };
         if (input.step === 'on' || input.step === 'off') works = { work };
@@ -88,7 +94,7 @@ function phone(sql: Sql, emailSignIn = true) {
       return json(await synchronizeAccount(sql, user, input));
     },
   });
-  return { account, store, seen, auth, apple };
+  return { account, store, seen, auth, apple, sell: (next: unknown) => (plan = next) };
 }
 
 const chosen = 'river-lamp-42';
@@ -302,6 +308,34 @@ test('asks for the kinds of news it wants, and reads what a push was about', asy
   const sealed = await keys.seal(id, { kind: 'waiting', recordId: 'r' });
   assert.deepEqual(await account.readPush(id, sealed), { kind: 'waiting', recordId: 'r' });
   await assert.rejects(account.readPush('other', sealed));
+  await db.close();
+});
+
+test('a plan changed on the service stays until a refresh asks again', async () => {
+  const { db, sql } = await service();
+  const { account, seen, sell } = phone(sql);
+  sell('basic');
+  await account.step('google');
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+  try {
+    installCrypto(globalThis, {
+      getRandomValues: (array) => webcrypto.getRandomValues(array),
+      randomUUID,
+    });
+    await account.keep((await account.sync(createWorkspace())).ticket);
+    assert.equal((await account.status()).plan, 'basic');
+    sell('ultimate');
+    const asked = () => seen.filter(({ url }) => url.endsWith('/api/account')).length;
+    const before = asked();
+    await account.keep((await account.sync(createWorkspace())).ticket);
+    assert.equal(asked(), before);
+    assert.equal((await account.status()).plan, 'basic');
+    assert.equal((await account.refresh()).plan, 'ultimate');
+    assert.equal(asked(), before + 1);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', real);
+  }
   await db.close();
 });
 

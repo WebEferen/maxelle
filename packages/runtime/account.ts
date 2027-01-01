@@ -413,6 +413,15 @@ export function createAccount({
     return planOf(read('plan'));
   }
 
+  /** The person asked, so the hour of caching gives way and the service is asked now. */
+  async function refresh(): Promise<AccountState> {
+    if (read<Session>('session')) {
+      planChecked = 0;
+      await plan();
+    }
+    return status();
+  }
+
   /**
    * Whose copy this device holds is told by the id of the account, which stays the same when the
    * way of signing in changes.
@@ -872,6 +881,7 @@ export function createAccount({
     },
     'work-on': () => letWork(true),
     'work-off': () => letWork(false),
+    refresh,
     portal: () => pay({ step: 'portal' }),
     'keys-on'() {
       drop('keys');

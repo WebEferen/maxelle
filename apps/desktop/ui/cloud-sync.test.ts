@@ -68,6 +68,36 @@ test('a failure is shown, keeps the workspace and does not end the session', asy
   await sync.act('leave');
 });
 
+test('a sync the person asked for looks the plan up first, and a quiet one does not', async () => {
+  const asked: string[] = [];
+  let plan: CloudAccount['plan'] = 'basic';
+  const { sync } = setup({
+    status: () => Promise.resolve({ ...on, plan }),
+    refresh: () => {
+      asked.push('refresh');
+      if (plan === 'basic') plan = 'ultimate';
+      return Promise.resolve({ ...on, plan });
+    },
+    sync: () => {
+      asked.push('sync');
+      return Promise.resolve({ ticket: 't', plan });
+    },
+  });
+  await sync.run(false);
+  assert.deepEqual(asked, ['sync']);
+  assert.equal(sync.view.plan, 'basic');
+  asked.length = 0;
+  await sync.run(true);
+  assert.deepEqual(asked, ['refresh', 'sync']);
+  assert.equal(sync.view.plan, 'ultimate');
+  asked.length = 0;
+  plan = 'premium';
+  await sync.refresh();
+  assert.deepEqual(asked, ['refresh']);
+  assert.equal(sync.view.plan, 'premium');
+  await sync.act('leave');
+});
+
 test('nothing is sent while signed out', async () => {
   const { sync, box } = setup();
   sync.view = { ...sync.view, state: 'off' };

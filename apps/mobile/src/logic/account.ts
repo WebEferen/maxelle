@@ -348,6 +348,15 @@ export function createAccount(options: AccountOptions) {
     return planOf(await read('plan'));
   }
 
+  /** The person asked, so the hour of caching gives way and the service is asked now. */
+  async function refresh(): Promise<AccountStatus> {
+    if (await read('session')) {
+      planChecked = 0;
+      await currentPlan();
+    }
+    return status();
+  }
+
   let toldDue: string | undefined;
   /** The cloud sleeps until then, so it has to know when the person changed something. */
   async function planWork(workspace: Workspace): Promise<void> {
@@ -625,7 +634,8 @@ export function createAccount(options: AccountOptions) {
         | 'erase'
         | 'delete'
         | 'work-on'
-        | 'work-off',
+        | 'work-off'
+        | 'refresh',
     ): Promise<AccountStatus> {
       if (step === 'apple') await signInWithApple();
       else if (step === 'google' || step === 'github') await signIn(step);
@@ -633,6 +643,7 @@ export function createAccount(options: AccountOptions) {
         mail = undefined;
         error = '';
       } else if (step === 'work-on' || step === 'work-off') await letWork(step === 'work-on');
+      else if (step === 'refresh') return refresh();
       else if (step === 'leave') return leave();
       else {
         await call('DELETE', step === 'delete' ? '/api/account?everything=1' : '/api/account');
@@ -640,6 +651,7 @@ export function createAccount(options: AccountOptions) {
       }
       return status();
     },
+    refresh,
     /** For the person to read. Asked for by a tap, never sent anywhere. */
     reveal: async () => (await read<string>('code')) ?? '',
     async enter(typed: string): Promise<AccountStatus> {
