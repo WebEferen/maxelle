@@ -5,7 +5,7 @@ import { createWatchView } from '../../apps/mobile/src/logic/watch.js';
 import type { Hands } from '../control/hands.js';
 import type { LiveSurface, LiveTarget } from '../control/live.js';
 import type { Input } from '../cloud-computer/protocol.js';
-import type { LiveParcel, VideoFrame } from '../sync/live-wire.js';
+import { openWire, type LiveParcel, type VideoFrame } from '../sync/live-wire.js';
 import { createWatch, jpegSize } from './watch.js';
 
 /** The start of a JPEG of this size, and something that tells two pictures apart. */
@@ -244,6 +244,32 @@ test('a phone takes over, uses what it sees, and hands back', async (t) => {
   );
   assert.equal(s.view.state.mine, false);
   assert.equal(s.held.at(-1), false);
+});
+
+test('nothing is lost when a later message is opened sooner', async () => {
+  const phone = await openWire('ab'.repeat(32), 'n1', 'phone');
+  const computer = await openWire('ab'.repeat(32), 'n1', 'computer');
+  const { subtle } = globalThis.crypto;
+  const decrypt = subtle.decrypt;
+  let calls = 0;
+  subtle.decrypt = async function (...args: Parameters<SubtleCrypto['decrypt']>) {
+    await new Promise((next) => setTimeout(next, 30 - 10 * calls++));
+    return decrypt.apply(subtle, args);
+  };
+  try {
+    const sent = [];
+    for (const word of ['a', 'b', 'c'])
+      sent.push({ to: 'mac', from: 'p', id: 'n1', ...(await phone.say({ word })) });
+    const heard = await Promise.all(sent.map((parcel) => computer.open(parcel)));
+    assert.deepEqual(heard, [
+      { message: { word: 'a' } },
+      { message: { word: 'b' } },
+      { message: { word: 'c' } },
+    ]);
+    assert.equal(await computer.open(sent[0]!), undefined);
+  } finally {
+    subtle.decrypt = decrypt;
+  }
 });
 
 test('a phone that may only look cannot take over, whatever it sends', async (t) => {

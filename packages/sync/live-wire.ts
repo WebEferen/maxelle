@@ -123,6 +123,39 @@ export async function openWire(key: string, id: string, side: Side) {
     return { c, sealed: encode(sealed) };
   }
 
+  type Opened =
+    | { message: Record<string, unknown> }
+    | { frame: Frame }
+    | { video: VideoFrame }
+    | undefined;
+  async function unseal(parcel: LiveParcel): Promise<Opened> {
+    const { c, sealed } = parcel;
+    if (parcel.id !== id || c === undefined || sealed === undefined || c <= heard) return undefined;
+    try {
+      const bytes = decode(sealed);
+      const plain = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: mark(other, c) },
+        secret,
+        bytes.slice(12),
+      );
+      if (c <= heard) return undefined;
+      heard = c;
+      const kind = new Uint8Array(plain)[0];
+      if (kind === picture) return { frame: readFrame(plain.slice(1)) };
+      if (kind === video) {
+        const whole = unpackVideo(new Uint8Array(plain).subarray(1));
+        return whole && { video: whole };
+      }
+      const message: unknown = JSON.parse(new TextDecoder().decode(plain.slice(1)));
+      return typeof message === 'object' && message
+        ? { message: message as Record<string, unknown> }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  let opening: Promise<unknown> = Promise.resolve();
+
   return {
     say: (message: object) => seal(words, text.encode(JSON.stringify(message))),
     show: (frame: Frame) => seal(picture, packFrame(frame)),
@@ -132,37 +165,14 @@ export async function openWire(key: string, id: string, side: Side) {
       for (let part = 0; part < parts; part++)
         send(await seal(video, packVideo(frame, part, parts)));
     },
-    /** Nothing for a parcel that is old, repeated or not from the other side. */
-    async open(
-      parcel: LiveParcel,
-    ): Promise<
-      { message: Record<string, unknown> } | { frame: Frame } | { video: VideoFrame } | undefined
-    > {
-      const { c, sealed } = parcel;
-      if (parcel.id !== id || c === undefined || sealed === undefined || c <= heard)
-        return undefined;
-      try {
-        const bytes = decode(sealed);
-        const plain = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: mark(other, c) },
-          secret,
-          bytes.slice(12),
-        );
-        if (c <= heard) return undefined;
-        heard = c;
-        const kind = new Uint8Array(plain)[0];
-        if (kind === picture) return { frame: readFrame(plain.slice(1)) };
-        if (kind === video) {
-          const whole = unpackVideo(new Uint8Array(plain).subarray(1));
-          return whole && { video: whole };
-        }
-        const message: unknown = JSON.parse(new TextDecoder().decode(plain.slice(1)));
-        return typeof message === 'object' && message
-          ? { message: message as Record<string, unknown> }
-          : undefined;
-      } catch {
-        return undefined;
-      }
+    /**
+     * Nothing for a parcel that is old, repeated or not from the other side. One after another:
+     * a later one that is done sooner would make the earlier one look old, and it would be lost.
+     */
+    open(parcel: LiveParcel): Promise<Opened> {
+      const opened = opening.then(() => unseal(parcel));
+      opening = opened;
+      return opened;
     },
   };
 }
