@@ -128,6 +128,7 @@ pub fn fail(message: &str) {
     tell(&text);
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn helper_args(args: &[String]) -> bool {
     matches!(
         args.get(1).map(String::as_str),
@@ -289,7 +290,8 @@ fn linux_gui_pids() -> Vec<u32> {
 /// --maxelle-control) share the binary but never open a window.
 #[cfg(windows)]
 fn window_pids() -> Vec<u32> {
-    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
 
     unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
