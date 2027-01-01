@@ -22,8 +22,10 @@ export interface OnboardingDraft extends ModelDraft {
   browser: boolean;
   computer: boolean;
   accessAnswered: boolean;
-  /** True after Continue on the model step, or on replay when a model was already saved. */
+  /** True after submitting a model, choosing a local model, or on replay with a saved model. */
   modelAnswered: boolean;
+  /** The downloaded model chosen on the "On this computer" step, while it is still selected. */
+  localModelChosen?: string;
   /** True after Continue on the local-models step, or on replay. */
   localAnswered: boolean;
   /** True while Finish is saving, so the summary can show progress and ignore a second submit. */
@@ -174,9 +176,11 @@ function summaryStep(draft: OnboardingDraft): string {
   const learns = skippedOnFirstRun(draft, draft.sourcesAnswered)
     ? deferredSetup
     : draft.sources.map((source) => sourceNames[source]).join(', ') || 'Nothing';
-  const local = skippedOnFirstRun(draft, draft.localAnswered)
-    ? deferredSetup
-    : 'You can change this later in Settings';
+  const local = draft.localModelChosen
+    ? draft.localModelChosen
+    : skippedOnFirstRun(draft, draft.localAnswered)
+      ? deferredSetup
+      : 'You can change this later in Settings';
   return (
     `<h1 tabindex="-1">Ready, ${e(draft.name)}.</h1><p class="ob-lead">${first ? 'Your answer becomes the first message to Maxelle.' : 'Check your answers.'}</p>` +
     '<dl class="ob-summary">' +

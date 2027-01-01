@@ -138,14 +138,33 @@ async function leaveModelStep(
   form: HTMLFormElement,
   current: OnboardingDraft,
   ctx: OnboardingContext,
-) {
+): Promise<boolean> {
   const data = new FormData(form);
   const key = String(data.get(current.provider === 'gemini' ? 'geminiKey' : 'key') ?? '').trim();
   if (key && takesKey(current.provider)) await ctx.saveKey(key, current.provider);
   const model = data.get('model');
   // No account card was picked: the saved settings stay as they are.
-  if (typeof model !== 'string') Object.assign(current, ctx.getState().settings);
-  else current.model = model.trim() || fallbackModel(current.provider);
+  if (typeof model !== 'string') {
+    Object.assign(current, ctx.getState().settings);
+    delete current.localModelChosen;
+    return false;
+  }
+  current.model = model.trim() || fallbackModel(current.provider);
+  if (current.provider !== 'ollama' || current.model !== current.localModelChosen)
+    delete current.localModelChosen;
+  return true;
+}
+
+/** A downloaded model chosen on the "On this computer" step is the one Finish will save. */
+export function chooseOnboardingLocalModel(current: OnboardingDraft, model: string) {
+  Object.assign(current, {
+    provider: 'ollama',
+    model,
+    local: true,
+    custom: false,
+    modelAnswered: true,
+    localModelChosen: model,
+  });
 }
 
 export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingContext) {
@@ -154,8 +173,8 @@ export async function onboardingSubmit(form: HTMLFormElement, ctx: OnboardingCon
   capture(form, current);
   if (current.step === 0 && !current.name) throw new Error('Enter your name.');
   if (current.step === 1) {
-    await leaveModelStep(form, current, ctx);
-    current.modelAnswered = true;
+    const submitted = await leaveModelStep(form, current, ctx);
+    current.modelAnswered = submitted || current.replay;
   }
   if (current.step === 2 && current.question === 2) current.sourcesAnswered = true;
   if (current.step === 3) current.accessAnswered = true;
@@ -201,6 +220,7 @@ export async function onboardingAction(action: string, ctx: OnboardingContext) {
     if (current.step === 1) {
       Object.assign(current, ctx.getState().settings);
       current.modelAnswered = current.replay;
+      delete current.localModelChosen;
     }
     if (current.step === 2 && current.question === 2)
       current.sourcesAnswered = current.replay && current.sourcesAnswered;
