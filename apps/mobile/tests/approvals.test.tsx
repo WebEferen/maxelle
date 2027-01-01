@@ -14,7 +14,7 @@ import {
   signedBy,
   type MessageAct,
 } from '@maxelle/core';
-import { open, settle } from './app';
+import { appears, open, settle } from './app';
 import { fakePlatform, used } from './fake';
 
 const computer = { id: 'mac', name: 'Studio Mac' };
@@ -63,8 +63,7 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   expect(screen.getByRole('button', { name: 'Save as draft' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
   await press('Send');
-  // Signing is real work, which the fake clock does not move.
-  expect(await screen.findByText('Waits for your computer. Keep Maxelle open there.')).toBeTruthy();
+  await appears('Waits for your computer. Keep Maxelle open there.');
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
   await act(() => phone.services.decide('r', 'm', 'mail-send'));
   const { workspace } = phone.services.store.view;
@@ -79,7 +78,7 @@ test('a phone the computer added answers, takes it back and hears why nothing wa
   await press('Take back');
   expect(phone.services.store.view.workspace.decisions![0]!.state).toBe('withdrawn');
   await press('Send');
-  await screen.findByText('Waits for your computer. Keep Maxelle open there.');
+  await appears('Waits for your computer. Keep Maxelle open there.');
   const { id } = phone.services.store.view.workspace.decisions![0]!;
   await act(() =>
     phone.services.store.update((state) => refuseDecision(state, id, 'The card changed.')),
@@ -153,7 +152,7 @@ test('a question of a running task is answered from the phone, for the computer 
   await act(() => phone.services.addApproval(approvalText({ computer, secret })));
   await settle();
   await press('Allow');
-  await screen.findAllByText('Waits for your computer. Keep Maxelle open there.');
+  await appears('Waits for your computer. Keep Maxelle open there.');
   expect(phone.services.store.view.workspace.decisions![0]).toMatchObject({
     card: 'question',
     messageId: 'ask-1',
@@ -169,5 +168,5 @@ test('the cloud computer is offered only to a phone a computer allowed', async (
   expect(screen.getByText('Not turned on')).toBeTruthy();
   const marks = [await liveMark(secret, computer.id)];
   await act(() => phone.services.store.update((state) => setLiveGrant(state, computer.id, marks)));
-  await screen.findByText('Watch');
+  await appears('Watch');
 });

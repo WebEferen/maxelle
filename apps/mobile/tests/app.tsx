@@ -27,6 +27,9 @@ import Visits from '../src/app/visits';
 import Waiting from '../src/app/waiting';
 import Welcome from '../src/app/welcome';
 
+// Taken before any test swaps the clock.
+const realTimeout = setTimeout;
+
 const metrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, bottom: 34, left: 0, right: 0 },
@@ -73,6 +76,13 @@ export async function open(services: Services, path = '/') {
 }
 
 export const settle = () => act(async () => void (await jest.advanceTimersByTimeAsync(50)));
+
+/** For what waits on real work such as signing: `findByText` only moves the fake clock along. */
+export async function appears(text: string): Promise<void> {
+  for (let tries = 0; tries < 500 && !screen.queryAllByText(text).length; tries++)
+    await act(() => new Promise<void>((done) => realTimeout(done, 20)));
+  expect(screen.queryAllByText(text)).not.toHaveLength(0);
+}
 
 type Node = NonNullable<ReturnType<typeof screen.getByTestId>>;
 
