@@ -97,19 +97,29 @@ fn main() {
             notifications::setup(app.handle());
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
-            // Linux without a session bus cannot use the plugin, and an older build never registered it.
-            if instance::other_gui_running() {
-                instance::refuse();
-                std::process::exit(0);
-            }
-            match instance::claim(&directory) {
-                Ok(guard) => {
+            // The folder lock comes first, so of two launches close together exactly one holds it.
+            match instance::claim_waiting(&directory) {
+                instance::Claim::Held(guard) => {
                     app.manage(guard);
                 }
-                Err(_) => {
+                instance::Claim::Busy => {
                     instance::refuse();
                     std::process::exit(0);
                 }
+                instance::Claim::Unsupported => {
+                    eprintln!(
+                        "Maxelle's data folder cannot be locked; continuing without the lock."
+                    );
+                }
+                instance::Claim::Failed(message) => {
+                    instance::fail(&message);
+                    std::process::exit(1);
+                }
+            }
+            // Linux without a session bus cannot use the plugin, and an older build never registered it.
+            if instance::older_gui_running() {
+                instance::refuse();
+                std::process::exit(0);
             }
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
             app.manage(store);
