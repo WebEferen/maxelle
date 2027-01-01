@@ -132,6 +132,21 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ob-saving {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--jx-ink-muted);
+}
+.ob-saving i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ededed;
+}
 .ob-footer {
   display: flex;
   align-items: center;
@@ -167,6 +182,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .ob-form[data-enter] {
     animation: item-in 220ms ease both;
+  }
+  .ob-saving i {
+    animation: ob-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes ob-pulse {
+  50% {
+    opacity: 0.25;
+    transform: scale(1.12);
   }
 }
 .ob-answer-field {
