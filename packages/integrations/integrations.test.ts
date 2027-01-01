@@ -458,6 +458,16 @@ test('the table of a hidden copy is sealed on disk, checked, and goes when delet
   assert.equal((await app.request('GET', '/v1/hidden/a-1')).data.table, null);
 });
 
+test('a second server cannot take a port that is already listening', async (t) => {
+  const app = await fixture(t);
+  const other = await mkdtemp(join(tmpdir(), 'maxelle-test-'));
+  t.after(() => rm(other, { recursive: true, force: true }));
+  await assert.rejects(
+    () => startServer({ dataDir: other, port: Number(new URL(app.base()).port) }),
+    (error: NodeJS.ErrnoException) => error.code === 'EADDRINUSE',
+  );
+});
+
 test('a table sealed with another key reads as missing and is left where it is', async (t) => {
   const app = await fixture(t, { vaultKey: Buffer.alloc(32, 7) });
   const table = [{ replacement: 'E-mail 1', value: 'jan@example.com' }];

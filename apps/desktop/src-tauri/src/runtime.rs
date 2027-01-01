@@ -5,13 +5,16 @@ use serde_json::Value;
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
+const PORT: u16 = 47831;
 const ORIGIN: &str = "http://127.0.0.1:47831";
+const PORT_IN_USE: &[u8] = b"MAXELLE_RUNTIME_PORT_IN_USE";
 const CONTROL: &str = "/v1/control";
 const READY: &[u8] = b"MAXELLE_RUNTIME_READY";
 const MAX_REQUEST: usize = 1024 * 1024;
@@ -121,6 +124,9 @@ impl IntegrationRuntime {
                 );
             }
             process.recent_starts.push_back(Instant::now());
+            if port_busy() {
+                return Err(start_failed(""));
+            }
             let runtime = runtime_assets(app)?;
             process.launch(app, &runtime, &state_directory)?;
         }
@@ -211,7 +217,7 @@ impl Process {
             .env_remove("NODE_PATH")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -236,7 +242,13 @@ impl Process {
         }
         self.input = Some(input.clone());
         let output = child.stdout.take();
+        let errors = child.stderr.take();
         self.child = Some(child);
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        if let Some(errors) = errors {
+            let captured = captured.clone();
+            std::thread::spawn(move || drain_stderr(errors, captured));
+        }
         let app = app.clone();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let reader = std::thread::Builder::new()
@@ -280,11 +292,53 @@ impl Process {
             });
         if reader.is_err() || ready_rx.recv_timeout(Duration::from_secs(12)).is_err() {
             self.stop_child();
-            return Err(
-                "Cannot start the integration runtime. Check that port 47831 is available.".into(),
-            );
+            let stderr = captured
+                .lock()
+                .ok()
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+            return Err(start_failed(&stderr));
         }
         Ok(())
+    }
+}
+
+fn drain_stderr(mut errors: impl Read, captured: Arc<Mutex<Vec<u8>>>) {
+    let mut buf = [0u8; 512];
+    while let Ok(read) = errors.read(&mut buf) {
+        if read == 0 {
+            break;
+        }
+        if let Ok(mut held) = captured.lock() {
+            held.extend_from_slice(&buf[..read]);
+            if held.len() > 4096 {
+                let extra = held.len() - 4096;
+                held.drain(..extra);
+            }
+        }
+    }
+}
+
+fn port_busy() -> bool {
+    TcpStream::connect_timeout(
+        &SocketAddr::from(([127, 0, 0, 1], PORT)),
+        Duration::from_millis(200),
+    )
+    .is_ok()
+}
+
+fn start_failed(stderr: &str) -> String {
+    let taken = port_busy()
+        || stderr
+            .as_bytes()
+            .windows(PORT_IN_USE.len())
+            .any(|window| window == PORT_IN_USE)
+        || stderr.contains("EADDRINUSE")
+        || stderr.contains("address already in use");
+    if taken {
+        "Cannot start the integration runtime because port 47831 is already in use. Close the other copy of Maxelle, or the program using that port, and try again.".into()
+    } else {
+        "Cannot start the integration runtime.".into()
     }
 }
 
@@ -427,12 +481,14 @@ fn route(method: &str, path: &str) -> Option<Method> {
         (
             "POST",
             ["", "v1", "account", "sign-in" | "cancel" | "reveal" | "code" | "sync" | "keep" | "file" | "leave" | "erase"
-            | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "work-on" | "work-off" | "checkout"
-            | "credits" | "minutes" | "portal" | "notify" | "activity" | "meeting" | "look"],
+            | "documents" | "documents-keep" | "delete" | "keys-on" | "keys-off" | "work-on"
+            | "work-off" | "checkout" | "credits" | "minutes" | "portal" | "notify" | "activity"
+            | "meeting" | "look"],
         ) => Some(Method::POST),
         (
             "POST",
-            ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input" | "disconnect"],
+            ["", "v1", "cloud", "status" | "start" | "stop" | "erase" | "view" | "take" | "give" | "input"
+            | "disconnect"],
         ) => Some(Method::POST),
         ("POST", ["", "v1", "project", step]) if super::project::fields(step).is_some() => {
             Some(Method::POST)
@@ -458,11 +514,10 @@ fn route(method: &str, path: &str) -> Option<Method> {
             Some(Method::POST)
         }
         ("DELETE", ["", "v1", "integrations", id]) if valid_id(id) => Some(Method::DELETE),
-        ("POST", ["", "v1", "integrations", id, "test" | "tools" | "call" | "act" | "sign-in" | "cloud"])
-            if valid_id(id) =>
-        {
-            Some(Method::POST)
-        }
+        (
+            "POST",
+            ["", "v1", "integrations", id, "test" | "tools" | "call" | "act" | "sign-in" | "cloud"],
+        ) if valid_id(id) => Some(Method::POST),
         _ => None,
     }
 }
@@ -691,7 +746,11 @@ fn validate_provider_request(body: &Value) -> Result<Vec<String>, String> {
         return Err("The provider request contains unsupported fields.".into());
     }
     let key = body["key"].as_str().unwrap_or_default();
-    Ok(if key.len() >= 8 { vec![key.into()] } else { vec![] })
+    Ok(if key.len() >= 8 {
+        vec![key.into()]
+    } else {
+        vec![]
+    })
 }
 
 /// The table of one hidden copy and nothing beside it.
@@ -1225,7 +1284,9 @@ mod tests {
         let valid = serde_json::json!({"ref":"work:room","event":"update","begin":true,
             "state":{"phase":"working","done":1,"total":2,"since":1,"shape":"mira"}});
         assert!(validate_activity_request(&valid).is_ok());
-        assert!(validate_activity_request(&serde_json::json!({"ref":"work:r","event":"end"})).is_ok());
+        assert!(
+            validate_activity_request(&serde_json::json!({"ref":"work:r","event":"end"})).is_ok()
+        );
         for (field, value) in [("title", "Trip"), ("goal", "secret")] {
             let mut request = valid.clone();
             request[field] = Value::String(value.into());
@@ -1309,6 +1370,24 @@ mod tests {
     }
 
     #[test]
+    fn a_taken_runtime_port_is_named_in_the_error() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", PORT)).ok();
+        if listener.is_some() || port_busy() {
+            assert!(start_failed("").contains("port 47831 is already in use"));
+            assert!(start_failed("listen EADDRINUSE").contains("port 47831 is already in use"));
+        }
+        assert!(
+            start_failed("MAXELLE_RUNTIME_PORT_IN_USE").contains("port 47831 is already in use")
+        );
+        if listener.is_none() && !port_busy() {
+            assert_eq!(
+                start_failed("the runtime crashed"),
+                "Cannot start the integration runtime."
+            );
+        }
+    }
+
+    #[test]
     fn the_window_may_wait_for_news_of_other_devices() {
         assert!(route("POST", "/v1/account/look").is_some());
         assert!(route("GET", "/v1/account/look").is_none());
@@ -1378,9 +1457,15 @@ mod tests {
     #[test]
     fn only_the_start_of_an_own_live_call_takes_the_key() {
         let takes = |body: Value| live_call_takes_key(&body);
-        assert_eq!(takes(serde_json::json!({"do":"open","source":"gemini"})), Ok(true));
+        assert_eq!(
+            takes(serde_json::json!({"do":"open","source":"gemini"})),
+            Ok(true)
+        );
         assert_eq!(takes(serde_json::json!({"do":"open"})), Ok(false));
-        assert_eq!(takes(serde_json::json!({"do":"step","source":"gemini"})), Ok(false));
+        assert_eq!(
+            takes(serde_json::json!({"do":"step","source":"gemini"})),
+            Ok(false)
+        );
         assert!(takes(serde_json::json!({"do":"open","source":"gemini","apiKey":"k"})).is_err());
     }
 

@@ -495,7 +495,9 @@ mod system {
             }
             "shot" => picture(
                 tab,
-                request["width"].as_f64().map(|width| width.clamp(120.0, 2000.0)),
+                request["width"]
+                    .as_f64()
+                    .map(|width| width.clamp(120.0, 2000.0)),
                 reply,
             ),
             _ => reply(Err("Unknown action.".into())),

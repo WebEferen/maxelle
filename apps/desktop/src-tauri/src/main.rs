@@ -5,6 +5,7 @@ mod control;
 mod focus;
 #[cfg(windows)]
 mod held;
+mod instance;
 mod links;
 mod meeting;
 mod notifications;
@@ -77,7 +78,14 @@ fn main() {
     if let Some(command) = held::asked() {
         held::run(command);
     }
-    let builder = tauri::Builder::default().plugin(tauri_plugin_updater::Builder::new().build());
+    // The helper and the Windows job runner re-launch this binary; they must not count as a second app.
+    // Single-instance has to be the first plugin so a second launch never opens the data folder.
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || instance::raise(&handle));
+        }))
+        .plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(not(target_os = "macos"))]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder
@@ -89,6 +97,20 @@ fn main() {
             notifications::setup(app.handle());
             let directory = app.path().app_data_dir()?;
             std::fs::create_dir_all(&directory)?;
+            // Linux without a session bus cannot use the plugin, and an older build never registered it.
+            if instance::other_gui_running() {
+                instance::refuse();
+                std::process::exit(0);
+            }
+            match instance::claim(&directory) {
+                Ok(guard) => {
+                    app.manage(guard);
+                }
+                Err(_) => {
+                    instance::refuse();
+                    std::process::exit(0);
+                }
+            }
             let store = Store::open(&directory.join("workspace.sqlite3"))?;
             app.manage(store);
             app.manage(updates::Updates::default());

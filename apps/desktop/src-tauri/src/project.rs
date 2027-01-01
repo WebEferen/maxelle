@@ -85,7 +85,11 @@ mod tests {
         let ok = |step: &str, body: Value| validate(step, &body).map(|_| ());
         assert!(ok("state", serde_json::json!({"room":"r"})).is_ok());
         assert_eq!(
-            validate("reply", &serde_json::json!({"provider":"ollama","room":"r"})).unwrap(),
+            validate(
+                "reply",
+                &serde_json::json!({"provider":"ollama","room":"r"})
+            )
+            .unwrap(),
             Some("ollama")
         );
         for extra in ["apiKey", "path", "sandbox"] {

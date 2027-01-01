@@ -336,6 +336,10 @@ const server = await startServer({
   files,
   voice: { ...voice, live: liveCalls.act },
   ...(vaultKey ? { vaultKey } : {}),
+}).catch((error: unknown) => {
+  if (error && typeof error === 'object' && 'code' in error && error.code === 'EADDRINUSE')
+    process.stderr.write('MAXELLE_RUNTIME_PORT_IN_USE\n');
+  throw error;
 });
 const models = createLocalModels(join(dirname(dataDir), 'models'));
 const privacy = createPrivacy(models);
