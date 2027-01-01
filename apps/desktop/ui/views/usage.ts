@@ -128,12 +128,13 @@ export function monthSection(month: MonthUsage, now = new Date()): string {
 /** One square per day, like a wall of small windows. */
 export function daysSection(state: Workspace, now: Date): string {
   const { weeks, messages, answers, automations, activeDays, busiest } = usage(state, now);
-  const dayText = (date: string) =>
-    new Date(date + 'T12:00').toLocaleDateString('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-    });
+  // One for all the squares: making it for each took 50 ms.
+  const format = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
+  const dayText = (date: string) => format.format(new Date(date + 'T12:00'));
   const summary = activeDays
     ? `${plural(messages, 'message')} from you, ${plural(answers, 'answer')} and ${plural(automations, 'automation run')} on ${plural(activeDays, 'day')} in the last ${weeks.length} weeks.${busiest ? ` The busiest was ${dayText(busiest.date)}.` : ''}`
     : 'Days when you talk to your agents light up here.';
