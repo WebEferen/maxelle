@@ -68,6 +68,7 @@ export * from './automations.js';
 export * from './flow.js';
 export * from './flow-run.js';
 export * from './workflows.js';
+export * from './project-share.js';
 export * from './asks.js';
 export * from './usage.js';
 export * from './learning.js';

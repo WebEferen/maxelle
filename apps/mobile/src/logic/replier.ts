@@ -201,8 +201,8 @@ export class Replier {
   }
 
   /** Something other than a reply went wrong in this conversation. */
-  fail(roomId: string, agentIds: readonly string[], text: string): void {
-    this.set(roomId, { trouble: { agentIds: [...agentIds], text, needsSetup: true } });
+  fail(roomId: string, agentIds: readonly string[], text: string, needsSetup = true): void {
+    this.set(roomId, { trouble: { agentIds: [...agentIds], text, needsSetup } });
   }
 
   clear(roomId: string): void {

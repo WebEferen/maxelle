@@ -1,4 +1,5 @@
 import { mentionsIn, offeredServices, type ChatChoice, type ChatMention } from '@maxelle/core';
+import type { Prepared } from '../logic/projects';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -42,6 +43,7 @@ export function Composer({
   onStarted,
   roomId = '',
   members = [],
+  initial,
 }: {
   placeholder: string;
   onSend: (text: string, files: Picked[], mentions: ChatMention[]) => Promise<void> | void;
@@ -53,12 +55,14 @@ export function Composer({
   /** The conversation it writes in. "#" does not offer it. */
   roomId?: string;
   members?: readonly string[];
+  /** A prepared message, which the person can change before sending. */
+  initial?: Prepared | undefined;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initial?.text ?? '');
   const [files, setFiles] = useState<Picked[]>([]);
   const [problem, setProblem] = useState('');
   const [menu, setMenu] = useState<{ origin?: Origin | undefined; start?: 'model' }>();
-  const [picked, setPicked] = useState<ChatChoice[]>([]);
+  const [picked, setPicked] = useState<ChatChoice[]>(initial?.picked ?? []);
   const [cursor, setCursor] = useState(0);
   const router = useRouter();
   const workspace = useWorkspace();

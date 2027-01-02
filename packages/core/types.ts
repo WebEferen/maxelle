@@ -1,5 +1,6 @@
 import type { DeletedDocument, DocumentActs, WorkDocument } from './documents.js';
 import type { Project } from './projects.js';
+import type { ProjectAsk, ProjectShare } from './project-share.js';
 import type { Workflow } from './workflows.js';
 import type { MessageSource } from './knowledge.js';
 import type { Place, PlaceLink } from './places.js';
@@ -266,6 +267,8 @@ export interface Workspace {
   /** Projects of Code. */
   projects?: Project[];
   workflows?: Workflow[];
+  projectShares?: ProjectShare[];
+  projectAsks?: ProjectAsk[];
   /** Notes of meetings. They do not travel to other computers, their transcripts never do. */
   meetings?: Meeting[];
 }

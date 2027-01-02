@@ -11,6 +11,8 @@ import Chats from '../src/app/(tabs)/chats';
 import Documents from '../src/app/(tabs)/documents';
 import Home from '../src/app/(tabs)/index';
 import Plan from '../src/app/(tabs)/plan';
+import ProjectScreen from '../src/app/project';
+import Projects from '../src/app/projects';
 import Team from '../src/app/(tabs)/team';
 import Add from '../src/app/add';
 import AgentForm from '../src/app/agent/[id]';
@@ -65,6 +67,8 @@ export async function open(services: Services, path = '/') {
       'file/[id]': FilePage,
       mind: Mind,
       places: Places,
+      project: ProjectScreen,
+      projects: Projects,
       settings: Settings,
       visits: Visits,
       waiting: Waiting,

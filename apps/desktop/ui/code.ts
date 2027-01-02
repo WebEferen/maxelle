@@ -27,6 +27,7 @@ import type {
   RepoChoice,
 } from '../../../packages/code/github-types.js';
 import { codeAddFolder, codeStep } from '@maxelle/desktop-platform';
+import type { ProjectPhone } from './project-phone.js';
 import type { WorkflowDesk } from './workflows.js';
 import { ItemDesk, type Helper } from './project-item.js';
 import { journal, templateForm, templateList } from './views/project-item.js';
@@ -71,6 +72,7 @@ interface Host {
   /** Suggestions may have changed. */
   learned(): void;
   workflows: WorkflowDesk;
+  phone: ProjectPhone;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -137,6 +139,7 @@ export class CodeDesk {
       problem: this.#problem,
       busy: open ? this.#busy(open).length : 0,
       flows: open ? this.#host.workflows.section(open) : { asks: '', list: '' },
+      phone: !!open && this.#host.phone.on(open.id),
       item: open && !connect ? this.#item.view(open) : '',
     });
   }
@@ -306,6 +309,7 @@ export class CodeDesk {
       void host.workflows.check();
       return host.render();
     }
+    if (action.startsWith('project-phone')) return host.phone.action(action, id);
     if (action === 'project-chat') return this.chat(id);
     if (action === 'project-stop') {
       const rooms = this.#busy(this.#find(id));

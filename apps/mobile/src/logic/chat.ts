@@ -24,6 +24,8 @@ import {
   newId,
   offerReady,
   planInstruction,
+  projectOfRoom,
+  renameRoom,
   calendarMessage,
   permitGiven,
   permitInstruction,
@@ -39,6 +41,7 @@ import {
   type Room,
   type Workspace,
 } from '@maxelle/core';
+import { firstTitle } from './projects.js';
 import type { Part, Turn } from './provider.js';
 
 /** What an agent on the phone writes when only the computer can do what was asked. */
@@ -172,12 +175,21 @@ export function say(
         agentIds: mentions.length ? mentions : [first],
       });
   const named = mentionsIn(text, picked);
+  const before = next.rooms.find((entry) => entry.id === id);
+  const unnamed =
+    !before?.messages.length && before?.title === firstTitle && !!projectOfRoom(next, id);
   next = addMessage(next, id, {
     role: 'user',
     text,
     ...(files.length ? { files } : {}),
     ...(named.length ? { mentions: named } : {}),
   });
+  if (unnamed)
+    next = renameRoom(
+      next,
+      id,
+      messageTitle({ text, files }).replace(/\s+/g, ' ').trim().slice(0, 80),
+    );
   const room = next.rooms.find((entry) => entry.id === id)!;
   const last = room.messages.findLast((message) => message.role === 'assistant')?.agentId;
   const usual = last && room.agentIds.includes(last) ? last : room.agentIds[0]!;

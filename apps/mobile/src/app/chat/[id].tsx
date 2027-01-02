@@ -3,6 +3,7 @@ import {
   cloudCan,
   markRoomRead,
   planStands,
+  projectOfRoom,
   undoPlan,
   type Message,
   type Room,
@@ -55,11 +56,16 @@ import { TaskList } from '../../ui/task-list';
 import { TeamRunCard } from '../../ui/team-run';
 import { T } from '../../ui/text';
 import { colors } from '../../ui/theme';
+import { prepared } from '../../logic/projects';
 import { useNow } from '../../ui/use-now';
 import { useSay } from '../../ui/use-say';
 
 export default function Chat() {
-  const { id, agent: asked } = useLocalSearchParams<{ id: string; agent?: string }>();
+  const {
+    id,
+    agent: asked,
+    about,
+  } = useLocalSearchParams<{ id: string; agent?: string; about?: string }>();
   const workspace = useWorkspace();
   const { store, replier, answer, stopTeam, goOnTeam, endTeam } = useServices();
   const replies = useReplies();
@@ -82,6 +88,7 @@ export default function Chat() {
     ? room.agentIds.flatMap((agentId) => agentOf(agentId) ?? [])
     : [agentOf(asked ?? 'maxelle') ?? workspace.agents[0]].flatMap((entry) => entry ?? []);
   const count = room?.messages.length ?? 0;
+  const first = room && !count && about ? prepared(workspace, room.id, about) : undefined;
   const [earlier] = useState(() => new Set(room?.messages.map((message) => message.id)));
 
   useEffect(() => {
@@ -252,6 +259,7 @@ export default function Chat() {
           <Composer
             placeholder="Message"
             roomId={room?.id ?? ''}
+            initial={first}
             members={members.map((member) => member.id)}
             onSend={send}
             {...(replying && room ? { onStop: () => replier.stop(room.id) } : {})}
@@ -336,7 +344,7 @@ function Waiting({ room }: { room: Room }) {
               onPress={() => void answer(room.id, ask.agentIds)}
             />
           ) : null}
-          {models ? (
+          {models && !projectOfRoom(workspace, room.id) ? (
             <Button
               label="Answer on this phone"
               kind="secondary"

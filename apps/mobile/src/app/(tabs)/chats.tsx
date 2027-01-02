@@ -1,3 +1,4 @@
+import { listedRooms } from '@maxelle/core';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -27,6 +28,7 @@ export default function Chats() {
   const now = useNow();
   const [search, setSearch] = useState('');
   const rows = chatRows(workspace, search);
+  const listed = listedRooms(workspace).length;
   const toggle = useChatToggle();
   const [menu, setMenu] = useState<{ id: string; page: ChatPage; origin?: Origin | undefined }>();
   const chosen = workspace.rooms.find((room) => room.id === menu?.id);
@@ -97,7 +99,7 @@ export default function Chats() {
       title="Chats"
       right={<Round icon="plus" label="New conversation" solid onPress={start} />}
     >
-      {workspace.rooms.length ? (
+      {listed ? (
         <Field
           label="Search"
           placeholder="A person, a place, a thing you said"
@@ -110,9 +112,7 @@ export default function Chats() {
           <Button label="Start a conversation" onPress={start} />
         </Empty>
       )}
-      {workspace.rooms.length && !rows.length ? (
-        <Empty title="Nothing found" text="Try another word." />
-      ) : null}
+      {listed && !rows.length ? <Empty title="Nothing found" text="Try another word." /> : null}
       {hasGroups && !search.trim() ? (
         <View role="radiogroup" accessibilityLabel="Order of conversations" style={styles.orders}>
           {[false, true].map((grouped) => {

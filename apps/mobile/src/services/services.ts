@@ -1,6 +1,9 @@
 import {
   addDecision,
   approvalKey,
+  askWorkflow,
+  projectOfRoom,
+  shareOf,
   type LiveRequest,
   cloudViewKey,
   makeLiveRequest,
@@ -377,6 +380,7 @@ export function createServices(platform: Platform) {
           .filter(({ team }) => team?.state === 'working')
           .map(({ messages, createdAt }) => ({ at: messages.at(-1)?.createdAt ?? createdAt })),
         ...(store.view.workspace.mindAsks ?? []),
+        ...(store.view.workspace.projectAsks ?? []),
         ...(store.view.workspace.questions ?? []),
         ...(store.view.workspace.fileAsks ?? []).filter(({ state }) => state === 'waiting'),
         ...(store.view.workspace.decisions ?? []).filter(
@@ -418,6 +422,8 @@ export function createServices(platform: Platform) {
     const earlier = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages ?? [];
     for (const { id, ask } of earlier) if (ask) await store.update((next) => endAsk(next, id));
     const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+    const project = projectOfRoom(store.view.workspace, roomId);
+    if (project) return toProject(project.id, roomId, agentIds, !!last?.files?.length);
     if (view.billing?.models) await services.usePlan();
     // Whoever runs the team has its lead read this.
     const team = store.view.workspace.rooms.find(({ id }) => id === roomId);
@@ -442,6 +448,29 @@ export function createServices(platform: Platform) {
       );
     await toComputer(roomId, agentIds);
   }
+  /** Work on a project is never answered by this phone or the cloud. */
+  async function toProject(
+    projectId: string,
+    roomId: string,
+    agentIds: readonly string[],
+    files: boolean,
+  ): Promise<void> {
+    const refuse = (text: string, again = agentIds, settings = false) =>
+      replier.fail(roomId, again, text, settings);
+    if (!shareOf(store.view.workspace, projectId))
+      return refuse(
+        'Your message is saved. On your computer, open the project in Code, menu, "Work from your phone". Then try again.',
+      );
+    if (sync.view.state !== 'on')
+      return refuse(
+        'Your message is saved. Turn on syncing in Settings, so your computer can answer.',
+        agentIds,
+        true,
+      );
+    if (files) return refuse('Files stay on this phone. Send your computer words only.', []);
+    const room = store.view.workspace.rooms.find(({ id }) => id === roomId);
+    await toComputer(roomId, room?.team && teamOpen(room) ? [room.team.lead] : agentIds);
+  }
   async function missingPermits(): Promise<AskedPermit[]> {
     const states = await Promise.all(
       (['notifications', 'calendar', 'microphone'] as const).map(async (id) => {
@@ -460,7 +489,9 @@ export function createServices(platform: Platform) {
     await store.update((next) => setPermit(next, roomId, messageId, permit));
     // A plan is saved already, and its reminders come by themselves now.
     if (on && !message.plan && messages.at(-1) === message)
-      await replier.answer(roomId, [message.agentId], sync.view.state === 'on');
+      await (projectOfRoom(store.view.workspace, roomId)
+        ? answer(roomId, [message.agentId])
+        : replier.answer(roomId, [message.agentId], sync.view.state === 'on'));
     if (on && permit.kind === 'calendar') await sendEvents(roomId, messageId);
   }
   /** Events planned for the request that needed the calendar go to it. */
@@ -495,16 +526,18 @@ export function createServices(platform: Platform) {
   ): Promise<void> {
     replier.clear(roomId);
     const last = store.view.workspace.rooms.find(({ id }) => id === roomId)?.messages.at(-1);
+    const inProject = !!projectOfRoom(store.view.workspace, roomId);
+    const held = inProject ? { computer: true as const } : only;
     // Only words of the person. A file could hold instructions of somebody else.
     const go =
-      last?.role === 'user' && !last.files?.length
+      !inProject && last?.role === 'user' && !last.files?.length
         ? await signGo(roomId, last, await approvals())
         : undefined;
     await store.update((next) =>
-      askComputer(next, roomId, agentIds, new Date(), '', { ...only, ...(go ? { go } : {}) }),
+      askComputer(next, roomId, agentIds, new Date(), '', { ...held, ...(go ? { go } : {}) }),
     );
     await sync.run(false);
-    if (!only.computer) wake(agentIds);
+    if (!held.computer) wake(agentIds);
   }
   let waking: ReturnType<typeof setTimeout> | undefined;
   /** The computer goes first. The cloud takes it when nobody else does. */
@@ -796,7 +829,16 @@ export function createServices(platform: Platform) {
     answer,
     answerPermit,
     stopTeam,
-    goOnTeam: (roomId: string) => {
+    /** Starts nothing here. The computer that shares the project takes it at its next sync. */
+    async askWorkflow(workflowId: string, event: string): Promise<void> {
+      if (sync.view.state !== 'on')
+        throw new Error('Turn on syncing in Settings, so your computer gets this.');
+      await store.update((next) => askWorkflow(next, workflowId, event));
+      await sync.run(false);
+    },
+    goOnTeam: async (roomId: string) => {
+      if (projectOfRoom(store.view.workspace, roomId))
+        return replier.fail(roomId, [], 'Go on with this team on your computer.', false);
       glance.sent(roomId);
       return replier.goOn(roomId);
     },

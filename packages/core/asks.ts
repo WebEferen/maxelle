@@ -55,9 +55,9 @@ export function askComputer(
 }
 
 /** Whether this computer can answer it, for example because it holds the document. */
-type Holds = (ask: MessageAsk) => boolean;
-const takes = (ask: MessageAsk, holds: Holds, now: Date) =>
-  ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) <= fresh && holds(ask);
+type Holds = (ask: MessageAsk, roomId: string) => boolean;
+const takes = (ask: MessageAsk, roomId: string, holds: Holds, now: Date) =>
+  ask.state === 'waiting' && now.getTime() - Date.parse(ask.at) <= fresh && holds(ask, roomId);
 
 /** Takes what waits. Another computer may do the same, so it counts only after a sync. */
 export function claimAsks(
@@ -66,9 +66,9 @@ export function claimAsks(
   now = new Date(),
   holds: Holds = () => true,
 ): Workspace {
-  return edit(state, (message) => {
+  return edit(state, (message, roomId) => {
     const ask = message.ask!;
-    if (!takes(ask, holds, now)) return undefined;
+    if (!takes(ask, roomId, holds, now)) return undefined;
     return { ...message, ask: { ...ask, state: 'working', by: device, at: now.toISOString() } };
   });
 }
@@ -118,7 +118,9 @@ export function claimedAsks(state: Workspace, device: string): Asked[] {
   );
 }
 export const asksWait = (state: Workspace, now = new Date(), holds: Holds = () => true): boolean =>
-  state.rooms.some((room) => room.messages.some(({ ask }) => ask && takes(ask, holds, now)));
+  state.rooms.some((room) =>
+    room.messages.some(({ ask }) => ask && takes(ask, room.id, holds, now)),
+  );
 
 /** The answer is there, or `error` says why it is not. */
 export function endAsk(state: Workspace, messageId: string, error = ''): Workspace {

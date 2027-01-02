@@ -261,6 +261,7 @@ import { installTips, tipsRedrawn } from './tips.js';
 import { installPressHold } from './press-hold.js';
 import { FolderChats } from './folders.js';
 import { WorkflowDesk } from './workflows.js';
+import { ProjectPhone } from './project-phone.js';
 import { ProjectWork } from './project-work.js';
 import { runningButton, runningPanel, updateRunning } from './views/folder-card.js';
 import type { FolderRun } from '@maxelle/desktop-platform';
@@ -844,6 +845,35 @@ You do one step of a workflow in a software project. Return only what the step a
     })
   : undefined;
 if (workflows) ui.asks = (roomId) => workflows.card(roomId);
+const projectPhone: ProjectPhone | undefined = native
+  ? new ProjectPhone({
+      state: () => store.current,
+      async commit(change) {
+        const before = store.current;
+        await store.update(change, () => {});
+        if (store.current !== before) cloud.soon();
+      },
+      device: () => cloud.view.device,
+      allowed: () => cloud.view.plan !== 'basic' && !cloud.view.worker,
+      board: async (projectId) => codeDesk?.board(projectId),
+      async prepare(projectId, roomId) {
+        const project = store.current.projects?.find(({ id }) => id === projectId);
+        if (!project) throw new Error('This project is not here any more.');
+        await projectWork?.ready(roomId);
+        if (!projectWork?.of(roomId)) await projectWork?.prepare(project, roomId);
+        const problem = projectWork?.failed(roomId);
+        if (problem) throw new Error(problem);
+      },
+      allow: (roomId, provider) => folders!.allow(roomId, provider),
+      onClaudePlan: () => accounts.onClaudePlan(),
+      start: (id, event) => workflows!.fromPhone(id, event),
+      receiver: receiverOf,
+      modal,
+      close,
+      render: () => render(),
+      notice: (text, kind) => notice(text, undefined, kind),
+    })
+  : undefined;
 const codeDesk: CodeDesk | undefined = native
   ? new CodeDesk({
       state: () => store.current,
@@ -886,6 +916,7 @@ const codeDesk: CodeDesk | undefined = native
       shown: () => ui.page === 'code' && !document.hidden,
       learned: () => mentions.refresh(),
       workflows: workflows!,
+      phone: projectPhone!,
     })
   : undefined;
 /** The message whose permission the person is giving in system settings. */
@@ -1129,6 +1160,7 @@ const cloud: CloudSync = new CloudSync({
     void tendServices().catch((err) => console.warn('Integrations:', messageText(err)));
     void tendMind()
       .then(sendFiles)
+      .then(() => projectPhone?.begin())
       .then(answerAsks)
       .then(tendPhones)
       .catch((err) => console.warn('Phone:', messageText(err)));
@@ -3079,7 +3111,7 @@ async function requestReply(
     // A chat with a folder works with its tools only, so nothing else meets its files.
     const view =
       folders &&
-      (from === 'here' || from === 'team') &&
+      (from === 'here' || from === 'team' || (from === 'phone' && projectPhone?.opens(roomId))) &&
       !meeting &&
       !core.documentOfRoom(store.current, roomId)
         ? await folders.load(roomId).catch(() => undefined)
@@ -4361,7 +4393,8 @@ async function answerAsks() {
     if (core.teamStopAsked(room) && teams.going(room.id)) stopReply(room.id);
   const holds = cloud.view.worker
     ? core.cloudAnswers(store.current)
-    : ({ document, service }: core.MessageAsk) =>
+    : ({ document, service }: core.MessageAsk, roomId: string) =>
+        !!projectPhone?.holds(roomId) &&
         (!document || !!store.current.documents?.some((entry) => entry.id === document)) &&
         (!service || core.hasService(store.current, device.id, service));
   if (core.asksWait(store.current, new Date(), holds)) {
@@ -4398,6 +4431,7 @@ async function answerAsks() {
       const paper = document && documentById(document);
       if (paper && !store.current.rooms.some((room) => room.id === paper.roomId))
         await commit((s) => core.linkDocument(s, paper.id, roomId));
+      await projectPhone?.ready(roomId, agentIds);
       for (const agentId of agentIds) {
         await requestReply(roomId, agentId, '', 'phone', '', document);
         error = ui.errors.get(roomId);
@@ -6345,6 +6379,7 @@ async function init() {
     if (native) void purgeDocuments().catch(fail);
     void checkAutomations();
     void workflows?.check();
+    void projectPhone?.share().catch((err) => console.warn('Code:', messageText(err)));
     social.poll();
     scheduleAssistant(0);
     followCalendars();

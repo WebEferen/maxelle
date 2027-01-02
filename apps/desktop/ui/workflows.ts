@@ -437,6 +437,21 @@ export class WorkflowDesk {
       void this.#begin(id, event, true).catch((error) => this.#host.fail(error));
     });
 
+  /** Something the person tapped on a phone. What was not agreed here yet stops it. */
+  async fromPhone(id: string, key: string): Promise<void> {
+    const item = this.#find(id);
+    const event =
+      key === 'hand' && item.on === 'hand'
+        ? { key, kind: '' as const, number: 0, title: '' }
+        : workflowExamples(
+            item,
+            (await this.#host.board(item.projectId)) ?? { issues: [], pulls: [], runs: [] },
+            this.#project(item.projectId).branch,
+          ).find((entry) => entry.key === key);
+    if (!event) throw new Error('What it should run on is not there any more.');
+    void this.#begin(id, event, true).catch((error) => this.#host.fail(error));
+  }
+
   async action(action: string, id: string): Promise<unknown> {
     const host = this.#host;
     if (action === 'workflow-new') return host.modal('New workflow', presetDialog(id));

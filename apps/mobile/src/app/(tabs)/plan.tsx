@@ -96,6 +96,28 @@ export default function Plan() {
         <Icon name="right" size={16} color={colors.dim} />
       </Pressable>
       <Line />
+      {workspace.projects?.length ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Your projects and the work of your agents on them"
+            onPress={() => router.push('/projects')}
+            style={({ pressed }) => [styles.more, pressed && { opacity: 0.7 }]}
+          >
+            <Icon name="code" size={20} />
+            <View style={{ flex: 1 }}>
+              <T kind="item">Code</T>
+              <T kind="small">
+                {workspace.projects.length === 1
+                  ? '1 project'
+                  : `${workspace.projects.length} projects`}
+              </T>
+            </View>
+            <Icon name="right" size={16} color={colors.dim} />
+          </Pressable>
+          <Line />
+        </>
+      ) : null}
       {!timed.length && !open.length && !late.length ? (
         <Empty
           art="plan"

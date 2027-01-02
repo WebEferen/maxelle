@@ -28,6 +28,8 @@ export interface CodeShown {
   problem: string;
   /** How many of its conversations have an agent at work. */
   busy: number;
+  /** A phone may start work in the open project. */
+  phone: boolean;
   /** Workflows of the open project, and what they ask. */
   flows: { asks: string; list: string };
   /** The page of one issue or pull request, when it is open. */
@@ -366,6 +368,9 @@ function projectPage(state: Workspace, project: Project, shown: CodeShown, now: 
               : { label: 'Do not say when an agent helped', action: 'project-unsign', id },
           ]
         : []),
+      shown.phone
+        ? { label: 'Stop work from your phone', action: 'project-phone-off', id }
+        : { label: 'Work from your phone', action: 'project-phone', id },
       { label: 'Rename', action: 'project-rename', id },
       { label: 'Choose another folder', action: 'project-folder', id },
       { label: 'Remove from Maxelle', action: 'project-remove', id },
@@ -434,6 +439,9 @@ export const nameForm = (project?: Project): string =>
 
 export const folderForm = (id: string): string =>
   `<form id="project-path" class="stack" data-id="${e(id)}"><label class="field">The whole path of the folder<input name="path" required autocomplete="off" spellcheck="false" maxlength="1024"></label>${send('Attach')}</form>`;
+
+export const phoneDialog = (id: string, receivers: readonly string[]): string =>
+  `<p>You can give agents work in this project and start its workflows from your phone. They do it on this computer while Maxelle is open, and you send the changes from here.</p><p>${receivers.length ? `Parts of the code go to ${e(receivers.join(', '))} without asking each time.` : 'The code stays on this computer.'} Your phone also gets the titles of open issues and pull requests, encrypted like the rest.</p><div class="actions">${btn('close', 'Cancel')}${btn('project-phone-yes', 'Turn on', { id, className: 'primary' })}</div>`;
 
 export const removeDialog = ({ id, name }: Project): string =>
   `<p>“${e(name)}” leaves Maxelle on all your devices. Its folder and GitHub stay as they are, and its conversations move to Conversations. Changes they made and you have not sent are deleted.</p><div class="actions">${btn('close', 'Cancel')}${btn('project-remove-yes', 'Remove', { id, className: 'primary' })}</div>`;

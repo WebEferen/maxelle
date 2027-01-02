@@ -204,6 +204,9 @@ export const removeProject = (state: Workspace, id: string): Workspace => ({
   ...(state.workflows
     ? { workflows: state.workflows.filter(({ projectId }) => projectId !== id) }
     : {}),
+  ...(state.projectShares
+    ? { projectShares: state.projectShares.filter((share) => share.id !== id) }
+    : {}),
 });
 
 function decodeStep(value: unknown): ProjectStep[] {
