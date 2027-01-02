@@ -28,6 +28,7 @@
 - **Learns your routines.** Groceries every Thursday? It asks once if you want the list ready next time. Say no and it leaves it.
 - **Runs a team.** Give Maxelle something bigger and it splits the work between agents. They work at the same time where they can and ask each other when something is missing. Maxelle checks what comes back and hands you one result.
 - **Comes along on your phone.** Conversations, plan and documents in your pocket. Ask for a cafe nearby, or watch your computer from the sofa and take over with a tap.
+- **Works on your code.** Attach a project from GitHub and agents fix issues on branches of their own, read pull requests and prepare replies. You see the changes, and you open, comment and merge. Part of Premium and Ultimate.
 - **Works beside you.** Documents and spreadsheets you edit together, notes from meetings, voice, automations, and a browser it can use while you watch.
 
 <table>
