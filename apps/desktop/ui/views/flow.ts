@@ -1,4 +1,5 @@
 import {
+  allBlocks,
   blockNames,
   blockSummary,
   canInsert,
@@ -45,6 +46,7 @@ export interface ProjectFlow {
   on: WorkflowStart;
   label: string;
   perDay: number;
+  tokens?: number;
   runs: readonly WorkflowRun[];
 }
 export interface FlowModel {
@@ -360,7 +362,8 @@ function blockFields(model: FlowModel, block: Block): string {
 }
 
 function projectFields(model: FlowModel, project: ProjectFlow): string {
-  const { on, label, perDay } = project;
+  const { on, label, perDay, tokens } = project;
+  const works = allBlocks(model.blocks).some(({ type }) => type === 'session');
   return (
     field('Name', textInput('flow-name', 'name', model.title, 80)) +
     choose('Starts when', 'flow-begin', 'on', on, startChoices) +
@@ -375,6 +378,13 @@ function projectFields(model: FlowModel, project: ProjectFlow): string {
           textInput('flow-limit', 'perDay', String(perDay), 2, 'number'),
         ) +
         '<p class="flow-hint">It looks every minute while Maxelle is open. What is over the limit waits for the next day.</p>') +
+    (works
+      ? field(
+          'Stop work on the code after (thousand tokens)',
+          textInput('flow-tokens', 'tokens', tokens ? String(tokens) : '', 6, 'number'),
+        ) +
+        '<p class="flow-hint">Empty means no limit. Codex and Claude Code say what they used only at the end of a turn, so there it can stop late. Nothing works longer than 30 minutes.</p>'
+      : '') +
     (model.elsewhere
       ? `<p class="flow-hint">Runs on ${e(model.elsewhere)}. Turn it off and on here to move it.</p>`
       : '') +

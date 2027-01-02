@@ -58,8 +58,9 @@ interface Subject {
   on?: WorkflowStart;
   label?: string;
   perDay?: number;
+  tokens?: number;
 }
-type Patch = FlowPatch & Partial<Pick<Workflow, 'on' | 'label' | 'perDay'>>;
+type Patch = FlowPatch & Partial<Pick<Workflow, 'on' | 'label' | 'perDay' | 'tokens'>>;
 
 const blockId = () =>
   'b' +
@@ -196,6 +197,7 @@ export function createFlowEditor(host: FlowHost) {
       if (key === 'on') return save({ on: value as WorkflowStart });
       if (key === 'label') return save({ label: value }, keep);
       if (key === 'perDay') return save({ perDay: Number(value) }, keep);
+      if (key === 'tokens') return save({ tokens: Number(value) || 0 }, keep);
       if (key === 'schedule')
         return save({ days: value === 'hand' ? [] : [1, 2, 3, 4, 5] }).then(() =>
           host.render(true),
@@ -354,8 +356,8 @@ export function createFlowEditor(host: FlowHost) {
     editing = '';
     const last = undo.pop();
     if (!last) return;
-    const { title, days, time, blocks: flow, on, label, perDay } = last;
-    await save({ title, days, time, flow, ...(on ? { on, label, perDay } : {}) }, false);
+    const { title, days, time, blocks: flow, on, label, perDay, tokens = 0 } = last;
+    await save({ title, days, time, flow, ...(on ? { on, label, perDay, tokens } : {}) }, false);
     if (selected !== 'start' && !findBlock(last.blocks, selected)) selected = '';
     host.render();
   }

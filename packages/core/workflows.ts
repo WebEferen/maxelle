@@ -26,6 +26,8 @@ export interface Workflow {
   enabled: boolean;
   /** Runs it may start by itself in one day. What is over the limit waits for the next day. */
   perDay: number;
+  /** Thousands of tokens after which work on the code stops. Missing without a limit. */
+  tokens?: number;
   count: { day: string; runs: number };
   /** What was there or was done already, so the same thing never starts it twice. */
   seen: string[];
@@ -70,6 +72,7 @@ export interface WorkflowBoard {
 export const workflowLimits = {
   workflows: 40,
   perDay: 50,
+  tokens: 100_000,
   runs: 20,
   seen: 500,
   title: 80,
@@ -280,8 +283,11 @@ export function addWorkflow(
   };
 }
 
+const tokensOf = (value: unknown): number =>
+  typeof value === 'number' && value >= 1 ? Math.min(workflowLimits.tokens, Math.round(value)) : 0;
+
 export type WorkflowPatch = Partial<
-  Pick<Workflow, 'title' | 'on' | 'label' | 'perDay' | 'flow' | 'providers'>
+  Pick<Workflow, 'title' | 'on' | 'label' | 'perDay' | 'tokens' | 'flow' | 'providers'>
 >;
 /** One that is left unfinished, or starts on something else now, is switched off. */
 export const saveWorkflow = (state: Workspace, id: string, patch: WorkflowPatch): Workspace =>
@@ -290,8 +296,11 @@ export const saveWorkflow = (state: Workspace, id: string, patch: WorkflowPatch)
     if (!flow) throw new Error('That is too much for one workflow. Shorten it or remove a block.');
     const on = patch.on ?? item.on;
     const label = (patch.label ?? item.label).trim().slice(0, workflowLimits.label);
+    const { tokens: before, ...rest } = item;
+    const tokens = tokensOf(patch.tokens ?? before);
     const next: Workflow = {
-      ...item,
+      ...rest,
+      ...(tokens ? { tokens } : {}),
       title: patch.title?.trim().slice(0, workflowLimits.title) || item.title,
       on,
       label,
@@ -584,6 +593,7 @@ export function decodeWorkflows(value: unknown): Workflow[] {
           flow,
           enabled: entry.enabled === true,
           perDay: Math.min(workflowLimits.perDay, Math.max(1, number(entry.perDay) || 10)),
+          ...(tokensOf(entry.tokens) ? { tokens: tokensOf(entry.tokens) } : {}),
           count: { day: words(count.day, 10), runs: number(count.runs) },
           seen: texts(entry.seen, 80).slice(-workflowLimits.seen),
           after: number(entry.after),

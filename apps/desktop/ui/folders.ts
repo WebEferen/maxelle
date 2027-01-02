@@ -160,6 +160,8 @@ export class FolderChats {
     list: ChecklistItem[],
     draft: (run: FolderRun) => void,
     stop: AbortSignal,
+    /** Tokens after which it stops. */
+    most = 0,
   ): Promise<(FolderReplyResult & { stopped?: boolean }) | null> {
     const { id } = await projectStep<{ id: string }>('reply', {
       room: roomId,
@@ -168,6 +170,7 @@ export class FolderChats {
       messages,
       list,
       ...(effort ? { effort } : {}),
+      ...(most ? { most } : {}),
     });
     let shown = '';
     let asked: string | undefined;

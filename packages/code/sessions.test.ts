@@ -666,6 +666,30 @@ test('ending, removing the folder and forgetting leave nothing behind', { skip }
   assert.deepEqual(await hashes(s.person), before);
 });
 
+test('a reply stops when it goes over its token limit', { skip }, async (t) => {
+  const s = await setup(t);
+  await s.open('r1');
+  const ask = async (most: number) => {
+    const { id } = (await s.folders.act('reply', {
+      room: 'r1',
+      provider: 'ollama',
+      model: 'm',
+      messages: [{ role: 'user', content: 'Change it' }],
+      most,
+    })) as { id: string };
+    for (;;) {
+      const run = (await s.folders.act('run', { id })) as FolderRun;
+      if (run.state !== 'running') return run;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  assert.equal((await ask(1500)).state, 'done');
+  const stopped = await ask(1499);
+  assert.equal(stopped.state, 'failed');
+  assert.match(stopped.error!, /token limit/);
+  assert.equal((await ask(0)).state, 'done');
+});
+
 test('without GitHub the last fetched main is used, or it says why not', { skip }, async (t) => {
   const s = await setup(t);
   await rm(s.bare, { recursive: true });

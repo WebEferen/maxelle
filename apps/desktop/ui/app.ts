@@ -801,7 +801,7 @@ You do one step of a workflow in a software project. Return only what the step a
         if (!text.trim()) throw new Error('No reply came back.');
         return text.trim();
       },
-      async work(project, roomId, agentId, prompt) {
+      async work(project, roomId, agentId, prompt, tokens) {
         if (!projectWork?.of(roomId)) await projectWork?.prepare(project, roomId);
         const problem = projectWork?.failed(roomId);
         if (problem) throw new Error(problem);
@@ -809,7 +809,10 @@ You do one step of a workflow in a software project. Return only what the step a
         if (provider !== 'ollama') await folders!.allow(roomId, provider);
         const messages = () => store.current.rooms.find(({ id }) => id === roomId)?.messages ?? [];
         const before = messages().length;
-        await requestReply(roomId, agentId, '', 'here', prompt);
+        if (tokens) tokenLimits.set(roomId, tokens);
+        await requestReply(roomId, agentId, '', 'here', prompt).finally(() =>
+          tokenLimits.delete(roomId),
+        );
         const failed = ui.errors.get(roomId);
         // Retry would repeat the step without its data, and the report says what failed.
         ui.errors.delete(roomId);
@@ -3689,6 +3692,8 @@ async function untilStopped<T>(signal: AbortSignal, draft: string, reply: Promis
     signal.removeEventListener('abort', ask);
   }
 }
+/** Set while a workflow works in a conversation. */
+const tokenLimits = new Map<string, number>();
 /** One reply with the tools of the folder of this chat. */
 async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0], stop: AbortSignal) {
   const draft = core.newId();
@@ -3705,7 +3710,7 @@ async function inFolder(roomId: string, turn: Parameters<typeof plainReply>[0], 
   const done = await growing.follow(
     roomId,
     draft,
-    () => folders!.reply(roomId, turn, roomList(roomId), follow, stop),
+    () => folders!.reply(roomId, turn, roomList(roomId), follow, stop, tokenLimits.get(roomId)),
     async () => grown,
   );
   return done && { ...done, change: undefined };

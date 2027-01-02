@@ -73,7 +73,13 @@ interface Host {
   /** One answer of an agent that has no tools at all. */
   say(agentId: string, prompt: string): Promise<string>;
   /** An agent works on the files of the project in this conversation. */
-  work(project: Project, roomId: string, agentId: string, prompt: string): Promise<string>;
+  work(
+    project: Project,
+    roomId: string,
+    agentId: string,
+    prompt: string,
+    tokens: number,
+  ): Promise<string>;
   /** The agent, and what answers for it. */
   helper(agentId: string): Helper;
   /** The editor shows this workflow. */
@@ -235,7 +241,7 @@ export class WorkflowDesk {
     resume?: { after: string; results: Readonly<Record<string, string>> },
   ): Promise<void> {
     const host = this.#host;
-    const { projectId, title, flow, on } = this.#find(id);
+    const { projectId, title, flow, on, tokens = 0 } = this.#find(id);
     const project = this.#project(projectId);
     const { event, roomId } = this.#run(id, runId)!;
     const agentId = host.state().rooms.find((room) => room.id === roomId)?.agentIds[0] ?? 'maxelle';
@@ -276,7 +282,7 @@ export class WorkflowDesk {
           propose: (change) => host.propose(roomId, change),
           session: async (block, prompt) => {
             await this.#mayRead(id, block.agentId);
-            return host.work(project, roomId, block.agentId, prompt);
+            return host.work(project, roomId, block.agentId, prompt, tokens * 1000);
           },
           review: async (block) => {
             await this.#mayRead(id, block.agentId);

@@ -110,6 +110,15 @@ walk(
       assert.deepEqual(await faults(page), []);
       await dialog.getByRole('button', { name: 'Agree' }).click();
       await waitFor(() => on.isChecked(), 'It did not turn on.');
+      const limit = page.getByLabel('Stop work on the code after (thousand tokens)');
+      await page.locator('.flow-node[data-id="start"]').click();
+      await limit.fill('500');
+      await limit.press('Tab');
+      assert.deepEqual(await faults(page), []);
+      await back.click();
+      await page.getByRole('button', { name: /^Build what I label On/ }).click();
+      await page.locator('.flow-node[data-id="start"]').click();
+      assert.equal(await limit.inputValue(), '500');
       await back.click();
       issues[0]!.labels = [{ name: 'maxelle' }];
       await refresh.click();

@@ -92,6 +92,17 @@ test('a day has a limit, and the rest waits for the next one', () => {
   assert.equal(dueEvents(first(state), later, 'main', new Date(2027, 0, 3, 8))[0]!.number, 7);
 });
 
+test('a token limit is kept, capped, and taken away by zero', () => {
+  const limited = (tokens: number) => first(saveWorkflow(setup('build'), 'w', { tokens }));
+  assert.equal(limited(200).tokens, 200);
+  assert.equal(limited(9_999_999).tokens, 100_000);
+  assert.ok(!('tokens' in limited(0)));
+  const state = saveWorkflow(setup('build'), 'w', { tokens: 200 });
+  assert.equal(first(saveWorkflow(state, 'w', { title: 'New' })).tokens, 200);
+  assert.equal(decodeWorkflows([first(state)])[0]!.tokens, 200);
+  assert.ok(!('tokens' in decodeWorkflows([{ ...first(state), tokens: 'many' }])[0]!));
+});
+
 test('a label starts work on the code, in any case of letters, and only once it is put on', () => {
   const state = on(setup('build'));
   assert.deepEqual(dueEvents(first(state), board(), 'main'), []);

@@ -133,6 +133,7 @@ interface Run {
 }
 
 const replyMs = 30 * 60_000;
+const pastLimit = 'It reached the token limit of this workflow and was stopped.';
 /** Work until a check passes: more time, and it ends by itself. */
 const checkMs = 60 * 60_000;
 const maxRounds = 12;
@@ -702,6 +703,7 @@ export function createFolders({
     input: JsonObject,
     messages: JsonObject[],
     given: ChecklistItem[],
+    most: number,
   ): Promise<void> {
     const folder = folderOf(run.room);
     const { signal } = run.abort;
@@ -709,6 +711,8 @@ export function createFolders({
     let thoughtSeconds = 0;
     const began = Date.now();
     let tokens = 0;
+    let over = false;
+    const cut = new AbortController();
     await inTurn(run.room, async () => {
       signal.throwIfAborted();
       const { copy, notes } = await ready(run);
@@ -751,15 +755,24 @@ export function createFolders({
           const answer = await reply(
             input,
             { url: host.url, token: host.token, ...tools },
-            signal,
+            AbortSignal.any([signal, cut.signal]),
             (text) => (run.view.text = text),
             (next) => {
               thought = next;
               thoughtSeconds = Math.round((Date.now() - began) / 1000);
               run.view.thought = next;
             },
-            (more) => (tokens += more),
-          );
+            (more) => {
+              tokens += more;
+              if (!most || tokens <= most || over) return;
+              over = true;
+              cut.abort();
+            },
+          ).catch((error: unknown) => {
+            if (over) throw new Refused(pastLimit);
+            throw error;
+          });
+          if (over) throw new Refused(pastLimit);
           return answer.text;
         };
         const answered = await ask(full);
@@ -800,7 +813,7 @@ export function createFolders({
 
   function start(room: string, body: JsonObject): { id: string } {
     const folder = folderOf(room);
-    const { messages, list, ...input } = body;
+    const { messages, list, most, ...input } = body;
     delete input.room;
     mayRead(folder, input);
     if (!Array.isArray(messages) || !messages.length) throw new ApiError(400, 'Invalid request.');
@@ -825,7 +838,8 @@ export function createFolders({
       },
       Math.min(5000, unwatched),
     );
-    run.done = work(run, input, messages as JsonObject[], decodeChecklist(list))
+    const limit = typeof most === 'number' && most > 0 ? most : 0;
+    run.done = work(run, input, messages as JsonObject[], decodeChecklist(list), limit)
       .catch((error: unknown) => {
         if (run.abort.signal.aborted) return;
         run.view.state = 'failed';
